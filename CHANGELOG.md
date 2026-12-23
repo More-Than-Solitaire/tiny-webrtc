@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- `close()` sends everything given to `send` first, for up to 30 seconds. In 0.1.0, closing during a large send lost what was still waiting.
+- `close()` sends everything given to `send` first, for up to 30 seconds. In 0.1.0, closing right after sending could lose
+  the last message, and most of a large send.
 - `send` returns false when 16 MB is waiting to go out. In 0.1.0, the web view closed the connection.
 - `ChannelConfig` refuses a label or a protocol over 65,535 bytes, which WebRTC can't send.
 - `maxMessageSize` follows the other side's SDP in old web views too.

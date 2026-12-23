@@ -36,6 +36,19 @@ class Loopback(private val webRtc: TinyWebRtc) {
         ) { "The last text is lost" }
     }
 
+    /** A last message arrives though the connection is closed right after it's sent, from either side */
+    @Throws(Exception::class)
+    suspend fun deliversALastMessage() = repeat(6) { number ->
+        webRtc.connected { offering, answering ->
+            val (closing, other) = if (number % 2 == 0) offering to answering else answering to offering
+            check(closing.send("bye")) { "Not sent" }
+            closing.close()
+            val texts = within("the other side closing") { other.incoming.toList() }.map { (it as Message.Text).text }
+            check(texts == listOf("bye")) { "Time $number: got $texts" }
+            check(other.failure == null) { "Closing is not a failure: ${other.failure}" }
+        }
+    }
+
     /** Messages with nothing in them arrive too, which web views from 2019 can't do */
     @Throws(Exception::class)
     suspend fun carriesEmptyMessages() = webRtc.connected { offering, answering ->

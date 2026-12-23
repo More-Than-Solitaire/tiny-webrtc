@@ -28,6 +28,9 @@ class LoopbackTest {
     }
 
     @Test
+    fun deliversALastMessage() = runBlocking { Loopback(webRtc).deliversALastMessage() }
+
+    @Test
     fun sendsALot() = runBlocking { Loopback(webRtc).sendsALot() }
 
     @Test
