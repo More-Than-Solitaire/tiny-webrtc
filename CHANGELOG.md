@@ -6,8 +6,6 @@
   the main one, which `send`, `incoming` and `bufferedAmount` are still about. Each `DataChannel` has its own state and messages, and closes by
   itself. In 0.1, a second channel from the other side was closed.
 - The connection closes with its last channel, which is the main one unless there are others.
-- When the app has no memory left for a message, nothing after it arrives any more, not even that the channel closed. In 0.1.1, a channel that
-  closed right then could look complete.
 - `close()` right after an empty message sends it too.
 
 ## 0.1.1 (2026-12-23)
