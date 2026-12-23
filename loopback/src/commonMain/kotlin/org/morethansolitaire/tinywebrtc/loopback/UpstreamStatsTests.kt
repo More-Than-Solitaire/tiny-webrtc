@@ -82,7 +82,8 @@ class UpstreamStatsTests(private val webRtc: TinyWebRtc) {
     @Throws(Exception::class)
     suspend fun aChannelStartsWithNothing() = webRtc.connected { offering, answering ->
         listOf(offering, answering).forEach { side ->
-            val stats = side.stats()
+            // what a web view says can be from just before the channel opened
+            val stats = side.statsWhen("the channel") { it.channels.isNotEmpty() }
             check(stats.channels.keys == setOf(side.channel)) { "There are ${stats.channels.size} channels" }
             with(side.count(stats)) { check(bytesSent == 0L && bytesReceived == 0L) { "Sent $bytesSent and received $bytesReceived" } }
         }
@@ -94,6 +95,7 @@ class UpstreamStatsTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun countsTheBytesOfMessages() = webRtc.connected { offering, answering ->
+        listOf(offering, answering).forEach { side -> side.statsWhen("the channel") { side.channel in it.channels } }
         val messages = listOf("hello", "世界你好").flatMap { listOf(Message.Text(it), Message.Binary(it.encodeToByteArray())) }
         var each = 0L
         messages.forEach { message ->

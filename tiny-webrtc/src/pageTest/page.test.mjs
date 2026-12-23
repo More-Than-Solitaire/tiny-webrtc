@@ -52,7 +52,10 @@ class Page {
         createDataChannel = (label) => page.channel(label);
         createOffer = async () => ({ type: 'offer', sdp: 'v=0\r\n' });
         setLocalDescription = async (description) => { this.localDescription = description; };
-        getStats = async () => new Map([['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }]]);
+        getStats = async () => new Map([
+          ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
+          ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
+        ]);
         close() {}
       },
       Uint8Array,
@@ -73,9 +76,15 @@ class Page {
     const page = this;
     const channel = {
       label, id, readyState, protocol: '', ordered: true, maxPacketLifeTime: null, maxRetransmits: null,
-      inside: [], outside: [], lost: null,
+      inside: [], outside: [], lost: null, taken: [],
+      /** WebRTC's own state, if it isn't what it tells the page */
+      really: null,
       get bufferedAmount() { return total(this.outside); },
-      send(data) { this.outside.push(data.length ?? data.byteLength); page.fill(this); },
+      send(data) {
+        if (this.really === 'connecting') return;
+        this.taken.push(data);
+        this.outside.push(data.length ?? data.byteLength); page.fill(this);
+      },
       close() {
         if (this.lost !== null) return;
         this.lost = total(this.inside) + total(this.outside);
@@ -226,7 +235,7 @@ test('closing an only channel, or the connection, before it opens is quick', asy
 
 test("the main channel of this library's offer is known though another overtakes it", () => {
   const page = new Page();
-  page.js("theirs = 'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'; pc = {}");
+  page.js("theirs = 'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'; pc = new RTCPeerConnection()");
   const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
   arrive(3, 'files');
   arrive(1, 'main');
@@ -235,7 +244,7 @@ test("the main channel of this library's offer is known though another overtakes
 
 test("the main channel of another page's offer is the first to come", () => {
   const page = new Page();
-  page.js("theirs = 'v=0\\r\\n'; pc = {}");
+  page.js("theirs = 'v=0\\r\\n'; pc = new RTCPeerConnection()");
   const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
   arrive(11, 'main');
   arrive(1, 'files');
@@ -269,6 +278,27 @@ test('an empty message is waited for', async () => {
   assert.equal(page.channels[1].readyState, 'closed');
 });
 
+test("what's sent in the other side's channel before WebRTC has really opened it isn't lost, even when closing at once", async () => {
+  const page = new Page();
+  page.js('pc = new RTCPeerConnection()');
+  const channel = page.channel('fire-me!', { id: 1, readyState: 'open' });
+  channel.really = 'connecting';
+  page.context.arriving = channel;
+  page.js('arrive(arriving)');
+  channel.onopen();
+  page.js("send(0, 'first', 5)");
+  // a busy connection can take long
+  await page.run(5_000);
+  page.js("send(0, 'second', 6)");
+  page.js('closeChannel(0)');
+  await page.run(30);
+  channel.really = 'open';
+  await page.run(1_000);
+  assert.deepEqual(channel.taken, ['first', 'second']);
+  assert.equal(channel.readyState, 'closed');
+  assert.equal(channel.lost, 0);
+});
+
 /** Has the page's `getStats` give `stats`, by their ids, and returns the lines it posts as the answer to question 7 */
 async function answered(page, stats) {
   page.context.report = async () => new Map(Object.entries(stats));
@@ -294,7 +324,8 @@ for (const [name, id] of [['an old', 'datachannelid'], ['a new', 'dataChannelIde
       // its id is the main channel's now
       closed: { type: 'data-channel', state: 'closed', [id]: 1, bytesSent: 9, bytesReceived: 9 },
       main: { type: 'data-channel', state: 'open', [id]: 1, bytesSent: 10, bytesReceived: 20 },
-      other: { type: 'data-channel', state: 'open', [id]: 3, bytesSent: 30, bytesReceived: 40 },
+      // the web view says it's open before WebRTC does
+      other: { type: 'data-channel', state: 'connecting', [id]: 3, bytesSent: 30, bytesReceived: 40 },
     }), ['host', 'srflx', '0.025', '500', '0', '0 10 20', '1 30 40']);
   });
 }
