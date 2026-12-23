@@ -649,6 +649,7 @@ class PagePeerConnectionTest {
         val offer = start { peer.createOffer() }
         page.posts("sdp", "offer 2 a=candidate:1", channel = 1)
         page.posts("described", channel = 1)
+        delay(1)
         val answer = start { peer.acceptOffer("offer") }
         page.posts("undone", channel = 1)
         page.posts("sdp", "answer a=candidate:1", channel = 2)
@@ -660,6 +661,24 @@ class PagePeerConnectionTest {
         assertEquals("answer a=candidate:1", answer.await().getOrThrow())
         delay(1)
         assertEquals("offerAgain(3)", page.scripts.last())
+        described(3, "offer 3")
+        assertEquals("offer 3", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun anAnswerWaitsUntilThePageMadeAnOffer() = runTest {
+        offered()
+        val offer = start { peer.createOffer() }
+        val answer = start { peer.acceptOffer("offer") }
+        // the page would have two at once otherwise, and forget the first
+        assertEquals("offerAgain(1)", page.scripts.last())
+        page.posts("described", channel = 1)
+        delay(1)
+        assertEquals("""answerAgain(2, "offer")""", page.scripts.last())
+        page.posts("undone", channel = 1)
+        described(2, "answer")
+        assertEquals("answer", answer.await().getOrThrow())
+        delay(1)
         described(3, "offer 3")
         assertEquals("offer 3", offer.await().getOrThrow())
     }

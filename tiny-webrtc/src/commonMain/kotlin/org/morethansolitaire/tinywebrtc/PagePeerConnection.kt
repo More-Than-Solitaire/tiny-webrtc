@@ -63,7 +63,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** The offers and answers under way, by what the page calls them */
     private val steps = MutableStateFlow(emptyMap<Int, Step>())
 
-    /** Held while this side makes an answer, as an offer that overtakes it would confuse the other side */
+    /** Held while this side makes an answer, as an offer that overtakes it would confuse the other side, and until the page made an offer */
     private val answering = Mutex()
 
     /** What [offers] waits for; it's enough to know once that an offer is needed */
@@ -256,18 +256,31 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         }
 
     override suspend fun createOffer(): String {
-        if (start()) return step { load(PeerPage.offer(config)) }.description()
+        if (start()) {
+            return during { _, step ->
+                load(PeerPage.offer(config))
+                step.ready()
+            }.description()
+        }
         while (true) {
-            // the other side has to have the answer first
-            answering.withLock { }
-            val step = step { number -> run(PeerPage.offerAgain(number)) }
+            val step =
+                during { number, step ->
+                    // the other side has to have the answer first, and one that comes meanwhile takes this back
+                    answering.withLock {
+                        run(PeerPage.offerAgain(number))
+                        step.described.await()
+                    }
+                    step.ready()
+                }
             if (!step.undone) return step.description()
         }
     }
 
     override suspend fun acceptOffer(offer: String): String = answering.withLock {
-        val first = start()
-        step { number -> if (first) load(PeerPage.answer(config, offer)) else run(PeerPage.answerAgain(number, offer)) }.description()
+        during { number, step ->
+            if (start()) load(PeerPage.answer(config, offer)) else run(PeerPage.answerAgain(number, offer))
+            step.ready()
+        }.description()
     }
 
     /** Whether this is the first offer or answer, which [load] makes; only the first call gets true */
@@ -276,23 +289,23 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** Loads the page, which starts with [script] */
     private fun load(script: String) = page.load(PeerPage.html(script), listener)
 
-    /** Has the page make an offer or answer with [script], which is given its number, and returns once it's ready to send or [Step.undone] */
-    private suspend fun step(script: (Int) -> Unit): Step = during(Step(), script) { step ->
-        step.described.await()
-        if (config.trickle) return@during
+    /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
+    private suspend fun Step.ready() {
+        described.await()
+        if (config.trickle) return
         // the other side can't reach a description without candidates, however long the first one takes
-        withTimeoutOrNull(config.gatheringTimeout) { step.gathered.await() } ?: step.found.await()
+        withTimeoutOrNull(config.gatheringTimeout) { gathered.await() } ?: found.await()
     }
 
-    /** Lets the page tell [step] about what [script] does, which is given its number, while [block] waits for it; returns [step] */
-    private suspend fun during(step: Step, script: (Int) -> Unit, block: suspend (Step) -> Unit): Step {
+    /** Runs [block] with a new step and its number, which the page can tell about it until then, and returns the step */
+    private suspend fun during(block: suspend (Int, Step) -> Unit): Step {
         val number = stepped.updateAndGet { it + 1 } - 1
+        val step = Step()
         steps.update { it + (number to step) }
         try {
             // it may have ended before it could see this step
             end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
-            script(number)
-            block(step)
+            block(number, step)
             return step
         } finally {
             steps.update { it - number }
@@ -301,7 +314,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     override suspend fun acceptAnswer(answer: String) {
         check(waiting.value == null || end.value != null) { "There's no offer to answer yet" }
-        during(Step(), { number -> run(PeerPage.accept(number, answer)) }) { it.described.await() }
+        during { number, step ->
+            run(PeerPage.accept(number, answer))
+            step.described.await()
+        }
     }
 
     override fun restartIce() {
@@ -360,7 +376,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         /** This side's SDP with the ICE candidates found so far, or null before there's one */
         @Volatile private var sdp: String? = null
 
-        /** Whether the other side's offer took the place of this one, which mustn't be sent any more */
+        /** Whether another offer took the place of this one, which mustn't be sent any more */
         @Volatile var undone = false
             private set
 

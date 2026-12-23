@@ -420,6 +420,16 @@ test('an offer goes out again as it is until it is answered, and the next is a n
   assert.equal(outcome(await step(page, 'accept', 8, description({ version: 5 }))), 'There is no offer it could answer');
 });
 
+test('a step that still looks for candidates is told when there is another description', async () => {
+  const page = await linked({ offers: true });
+  await step(page, 'offerAgain', 2);
+  await step(page, 'offerAgain', 3);
+  await step(page, 'accept', 4, description({ version: 3 }));
+  await step(page, 'offerAgain', 5);
+  const undone = page.posts.filter((it) => it.type === 'undone').map((it) => it.key);
+  assert.deepEqual(undone.filter((it) => it > 0), [2, 3]);
+});
+
 test('an answer says which offer it is for', async () => {
   const page = await linked({ offers: false });
   const answer = sdpOf(await step(page, 'answerAgain', 1, description({ version: 7 })));

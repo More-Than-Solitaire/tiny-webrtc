@@ -150,8 +150,10 @@ internal object PeerPage {
           say('sdp', own.sdp + (offering ? '$MAIN_IS_FIRST\r\n' : '') + answers);
           if (complete.indexOf(ufrags(own.sdp)[0]) >= 0) say('gathered');
         }
-        // takes note that the step [number] made this side's description, or that it's about the one [others] made
+        // Takes note that the step [number] made this side's description, or that it's about the one [others] made. Steps that still look for
+        // candidates of the description before it would wait forever.
         function made(number, others) {
+          if (!others) say('undone');
           current = (others || []).concat(number);
           describe();
           say('described');
