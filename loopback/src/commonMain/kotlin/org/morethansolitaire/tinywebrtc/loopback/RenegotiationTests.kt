@@ -81,8 +81,9 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
                     launch {
                         var count = 0
                         while (talking.value) {
-                            // it's refused while the link is down, so it can go later
-                            if (from.send("$count ".padEnd(1_000, 'x'))) count++
+                            // An offer waits its turn behind what's sent, and a slow device would never get to it. It's refused while the
+                            // link is down, so it can go later.
+                            if (from.bufferedAmount.value < 2_000 && from.send("$count ".padEnd(1_000, 'x'))) count++
                             delay(3.milliseconds)
                         }
                         within("the link") { from.state.first { it == PeerConnectionState.OPEN } }

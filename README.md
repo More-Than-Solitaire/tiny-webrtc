@@ -141,7 +141,8 @@ for (message in receivedFromOtherSide) {
   on the other side has to do the same: with "perfect negotiation", it's the polite one unless it made the first offer.
 - Send offers and answers in the order you get them, and with `trickle`, candidates after their offer or answer. What gets there late or twice
   is refused. An offer that isn't answered comes again after 15 seconds.
-- `createOffer()` makes a new offer too, whenever you like.
+- `createOffer()` makes a new offer too, whenever you like. It waits its turn behind the messages you gave to `send`, so keep
+  `bufferedAmount` low if it has to be quick.
 
 ### More channels
 
