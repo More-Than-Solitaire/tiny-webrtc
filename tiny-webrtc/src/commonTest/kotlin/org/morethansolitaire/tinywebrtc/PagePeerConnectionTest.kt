@@ -628,6 +628,36 @@ class PagePeerConnectionTest {
         assertEquals(listOf(30_000L, 30_000L), page.closed)
     }
 
+    @Test
+    fun withoutATurnServerThatWorksATricklingSideFailsToo() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        assertEquals("offer", offer.await().getOrThrow())
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("candidate", "0\nufrag\n0\n")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertContains(assertNotNull(peer.failure).message!!, "TURN")
+        // it ends, with only the news that there are no more
+        assertEquals(listOf(""), peer.candidates.toList().map { it.candidate })
+    }
+
+    @Test
+    fun aTricklingSideWithATurnServerGoesOn() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        offer.await().getOrThrow()
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("candidate", "0\nufrag\n0\ncandidate:1")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        assertNull(peer.failure)
+    }
+
     /** Fails unless nothing is known in [stats] */
     private fun assertUnknown(stats: ConnectionStats) {
         assertEquals(listOf(null, null, null, null), listOf(stats.route, stats.roundTripTime, stats.bytesSent, stats.bytesReceived))
@@ -748,5 +778,134 @@ class PagePeerConnectionTest {
         assertEquals(listOf(500L), page.closed)
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertNull(peer.failure)
+    }
+
+    /** A connection on [page] that hands over its candidates as they're found */
+    private fun trickling() = PagePeerConnection(page, PeerConfig(trickle = true))
+
+    @Test
+    fun aTricklingOfferDoesNotWaitForCandidates() = runTest {
+        val trickling = trickling()
+        val offer = start { trickling.createOffer() }
+        page.posts("sdp", "offer")
+        assertFalse(offer.isCompleted)
+        page.posts("described")
+        assertEquals("offer", offer.await().getOrThrow())
+        assertEquals(0, currentTime)
+    }
+
+    @Test
+    fun aTricklingAnswerDoesNotWaitForCandidates() = runTest {
+        val trickling = trickling()
+        val answer = start { trickling.acceptOffer("offer") }
+        page.posts("sdp", "answer")
+        page.posts("described")
+        assertEquals("answer", answer.await().getOrThrow())
+        assertEquals(0, currentTime)
+    }
+
+    @Test
+    fun candidatesWaitUntilTheyAreCollected() = runTest {
+        val trickling = trickling()
+        val offer = start { trickling.createOffer() }
+        page.posts("candidate", "0\nabcd\ndata\ncandidate:1 1 udp 1 a.local 9 typ host")
+        page.posts("sdp", "offer")
+        page.posts("described")
+        offer.await().getOrThrow()
+        page.posts("candidate", "\n\n0\ncandidate:2")
+        page.posts("candidate", "1\n\n\ncandidate:3")
+        page.posts("candidate", "0\nabcd\ndata\n")
+        trickling.close()
+        val (first, second, third, last) = trickling.candidates.toList()
+        assertEquals("candidate:1 1 udp 1 a.local 9 typ host", first.candidate)
+        assertEquals(listOf<Any?>("data", 0, "abcd"), listOf(first.sdpMid, first.sdpMLineIndex, first.usernameFragment))
+        assertEquals("candidate:2", second.candidate)
+        assertEquals(listOf<Any?>("0", null, null), listOf(second.sdpMid, second.sdpMLineIndex, second.usernameFragment))
+        assertEquals("candidate:3", third.candidate)
+        assertEquals(listOf<Any?>(null, 1, null), listOf(third.sdpMid, third.sdpMLineIndex, third.usernameFragment))
+        assertEquals("", last.candidate)
+        assertEquals(listOf<Any?>("data", 0, "abcd"), listOf(last.sdpMid, last.sdpMLineIndex, last.usernameFragment))
+    }
+
+    @Test
+    fun aSideThatDoesNotTrickleHandsOverNoCandidates() = runTest {
+        val offer = start { peer.createOffer() }
+        page.posts("candidate", "0\nabcd\ndata\ncandidate:1")
+        page.posts("sdp", "offer")
+        page.posts("described")
+        page.posts("gathered")
+        offer.await().getOrThrow()
+        peer.close()
+        assertTrue(peer.candidates.toList().isEmpty())
+    }
+
+    @Test
+    fun candidatesFromBeforeTheOfferWaitForIt() = runTest {
+        val early = peer.addCandidate(IceCandidate("candidate:1", sdpMid = "0"))
+        val answer = start { peer.acceptOffer("offer") }
+        assertEquals(emptyList(), page.scripts)
+        page.posts("sdp", "answer")
+        page.posts("described")
+        assertEquals(listOf("""addCandidate(1, { candidate: "candidate:1", sdpMid: "0" })"""), page.scripts)
+        assertFalse(early.isCompleted)
+        page.posts("added", "1\n")
+        early.await()
+        page.posts("gathered")
+        answer.await().getOrThrow()
+    }
+
+    @Test
+    fun aCandidateCannotRunAsAScript() = runTest {
+        offered(open = false)
+        peer.addCandidate(IceCandidate("\"</script>", sdpMid = "\\\n", sdpMLineIndex = 65_535, usernameFragment = "\"+alert(1)"))
+        peer.addCandidate(IceCandidate(""))
+        assertEquals(
+            listOf(
+                """addCandidate(1, { candidate: "\"\u003c/script>", sdpMid: "\\\u000a", sdpMLineIndex: 65535, """ +
+                    """usernameFragment: "\"+alert(1)" })""",
+                """addCandidate(2, { candidate: "" })""",
+            ),
+            page.scripts,
+        )
+    }
+
+    @Test
+    fun aRefusedCandidateLeavesTheConnection() = runTest {
+        offered(open = false)
+        val bad = peer.addCandidate(IceCandidate("bad", sdpMid = "0"))
+        val good = peer.addCandidate(IceCandidate("candidate:1", sdpMid = "0"))
+        page.posts("added", "2\n")
+        good.await()
+        assertFalse(bad.isCompleted)
+        page.posts("added", "1\nOperationError: no\ngood")
+        assertEquals("OperationError: no\ngood", assertFailsWith<PeerConnectionException> { bad.await() }.message)
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("open", "1000")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertNull(peer.failure)
+    }
+
+    @Test
+    fun aCandidateForAPartThereCannotBeIsRefused() = runTest {
+        offered(open = false)
+        // the page would take 65536 for 0
+        for (index in listOf(-1, 65_536)) {
+            assertFailsWith<PeerConnectionException> { peer.addCandidate(IceCandidate("candidate:1", sdpMLineIndex = index)).await() }
+        }
+        assertEquals(emptyList(), page.scripts)
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+    }
+
+    @Test
+    fun theEndRefusesTheCandidatesThatWait() = runTest {
+        val waiting = peer.addCandidate(IceCandidate("candidate:1", sdpMid = "0"))
+        offered(open = false)
+        page.posts("link", "failed")
+        assertEquals(peer.failure?.message, assertFailsWith<PeerConnectionException> { waiting.await() }.message)
+        // the page may still have an answer
+        page.posts("added", "1\n")
+        val scripts = page.scripts.toList()
+        assertFailsWith<PeerConnectionException> { peer.addCandidate(IceCandidate("candidate:2", sdpMid = "0")).await() }
+        assertEquals(scripts, page.scripts)
     }
 }

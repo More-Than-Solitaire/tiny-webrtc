@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -71,13 +72,22 @@ public interface PeerConnection {
     public val maxMessageSize: Long
 
     /**
-     * Makes the channel and returns the offer for the other side's [acceptOffer], an SDP with its ICE candidates in it.
+     * This side's ICE candidates for the other side's [addCandidate], if [PeerConfig.trickle] is set, and otherwise none. The last has an
+     * empty [IceCandidate.candidate]. They wait in memory until they're collected, so collect them once the offer or answer is sent, as a
+     * web page refuses those that come before it. Each goes to one collector only. It ends once the connection is closed.
+     */
+    public val candidates: Flow<IceCandidate>
+
+    /**
+     * Makes the channel and returns the offer for the other side's [acceptOffer], an SDP with its ICE candidates in it, unless they
+     * [trickle][PeerConfig.trickle].
      * @throws PeerConnectionException if the web view or WebRTC fails, or the connection is closed meanwhile
      */
     public suspend fun createOffer(): String
 
     /**
-     * Takes the other side's [offer] and returns the answer for its [acceptAnswer], an SDP with its ICE candidates in it.
+     * Takes the other side's [offer] and returns the answer for its [acceptAnswer], an SDP with its ICE candidates in it, unless they
+     * [trickle][PeerConfig.trickle].
      * @throws PeerConnectionException if the offer isn't one, the web view or WebRTC fails, or the connection is closed meanwhile
      */
     public suspend fun acceptOffer(offer: String): String
@@ -87,6 +97,14 @@ public interface PeerConnection {
      * @throws PeerConnectionException if the answer isn't one, which leaves the connection waiting for another
      */
     public suspend fun acceptAnswer(answer: String)
+
+    /**
+     * Takes one of the other side's ICE candidates, whether or not this side trickles its own. One that comes before the other side's
+     * description is kept until then, so don't wait for the result before giving that.
+     * @return completes once it's in use, or fails with a [PeerConnectionException] if WebRTC refuses it, which leaves the connection as
+     * it is, or if the connection closes first. News that there are no more is never refused.
+     */
+    public fun addCandidate(candidate: IceCandidate): Deferred<Unit>
 
     /**
      * Sends [text] in [channel]; false, sending nothing, unless it's open and [bufferedAmount] has room for it: 16 MB at most.

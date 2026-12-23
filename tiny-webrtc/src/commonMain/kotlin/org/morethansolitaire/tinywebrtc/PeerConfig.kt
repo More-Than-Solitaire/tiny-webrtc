@@ -14,6 +14,11 @@ public class PeerConfig(
      * first one can take longer.
      */
     public val gatheringTimeout: Duration = 2.seconds,
+    /**
+     * Whether to return offers and answers at once, without waiting for ICE candidates, and hand those over in
+     * [PeerConnection.candidates] as they're found. [gatheringTimeout] isn't used then.
+     */
+    public val trickle: Boolean = false,
     /** Which ways to the other side may be used */
     public val iceTransportPolicy: IceTransportPolicy = IceTransportPolicy.ALL,
 )

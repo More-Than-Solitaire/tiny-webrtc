@@ -69,8 +69,7 @@ peer.close()
 
 - **Always `close()` a connection**, even one that never opened: it holds a web view until then, or until it closes by itself.
 - The other side can be anything with WebRTC, such as a web page: `createOffer()` and `acceptOffer()` return a normal SDP with the ICE candidates in
-  it. Candidates sent separately ("trickled") aren't supported, so a web page has to wait for its `icegatheringstate` to be `complete` before
-  it sends its own.
+  it. If the other side sends its candidates separately, give them to `addCandidate`; see [Trickle ICE](#trickle-ice).
 - **There's no STUN or TURN server by default.** Without one, only devices that reach each other directly can connect, so usually ones on the same
   network.
 - `send` never waits. When sending a lot, wait for `peer.bufferedAmount` to fall before sending more; with 16 MB waiting, `send` returns false.
@@ -78,6 +77,35 @@ peer.close()
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
+
+### Trickle ICE
+
+`createOffer()` and `acceptOffer()` look for ICE candidates, the ways to reach this side, for up to 2 seconds. To connect sooner, set `trickle`:
+they return at once, and the candidates follow one by one.
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(iceServers = servers, trickle = true))
+sendToOtherSide(peer.createOffer())
+launch { peer.candidates.collect { sendToOtherSide(it) } } // the last has an empty `candidate`
+```
+
+```kotlin
+// for each candidate from the other side, before or after its offer or answer
+val added = peer.addCandidate(IceCandidate(candidate, sdpMid, sdpMLineIndex, usernameFragment))
+launch {
+    try {
+        added.await()
+    } catch (ex: PeerConnectionException) {
+        println("Not a usable candidate: ${ex.message}") // the connection goes on without it
+    }
+}
+```
+
+- An `IceCandidate` has the four fields of a browser's `RTCIceCandidateInit`, so a web page can give it to `pc.addIceCandidate`, and send what
+  `JSON.stringify(event.candidate)` makes of its own. When that's `null`, there are no more: that's `IceCandidate("")` here.
+- `addCandidate` keeps what comes before the other side's offer or answer until that's there. A web page doesn't, so collect `candidates` after
+  sending the offer or answer, as above; they wait until then.
+- Either side can trickle without the other: `addCandidate` always works.
 
 ### More channels
 
@@ -133,7 +161,7 @@ val config = PeerConfig(iceServers = listOf(turnServer), iceTransportPolicy = Ic
 ```
 
 If none of the servers works, `createOffer()` or `acceptOffer()` throws once WebRTC has given up on them, and the connection closes with that
-`failure`.
+`failure`. With `trickle`, you have the offer or answer by then, so watch the `state`.
 
 ## Good to know
 

@@ -62,6 +62,8 @@ abstract interface org.morethansolitaire.tinywebrtc/DataChannel { // org.moretha
 abstract interface org.morethansolitaire.tinywebrtc/PeerConnection { // org.morethansolitaire.tinywebrtc/PeerConnection|null[0]
     abstract val bufferedAmount // org.morethansolitaire.tinywebrtc/PeerConnection.bufferedAmount|{}bufferedAmount[0]
         abstract fun <get-bufferedAmount>(): kotlinx.coroutines.flow/StateFlow<kotlin/Long> // org.morethansolitaire.tinywebrtc/PeerConnection.bufferedAmount.<get-bufferedAmount>|<get-bufferedAmount>(){}[0]
+    abstract val candidates // org.morethansolitaire.tinywebrtc/PeerConnection.candidates|{}candidates[0]
+        abstract fun <get-candidates>(): kotlinx.coroutines.flow/Flow<org.morethansolitaire.tinywebrtc/IceCandidate> // org.morethansolitaire.tinywebrtc/PeerConnection.candidates.<get-candidates>|<get-candidates>(){}[0]
     abstract val channel // org.morethansolitaire.tinywebrtc/PeerConnection.channel|{}channel[0]
         abstract fun <get-channel>(): org.morethansolitaire.tinywebrtc/DataChannel // org.morethansolitaire.tinywebrtc/PeerConnection.channel.<get-channel>|<get-channel>(){}[0]
     abstract val failure // org.morethansolitaire.tinywebrtc/PeerConnection.failure|{}failure[0]
@@ -75,6 +77,7 @@ abstract interface org.morethansolitaire.tinywebrtc/PeerConnection { // org.more
     abstract val state // org.morethansolitaire.tinywebrtc/PeerConnection.state|{}state[0]
         abstract fun <get-state>(): kotlinx.coroutines.flow/StateFlow<org.morethansolitaire.tinywebrtc/PeerConnectionState> // org.morethansolitaire.tinywebrtc/PeerConnection.state.<get-state>|<get-state>(){}[0]
 
+    abstract fun addCandidate(org.morethansolitaire.tinywebrtc/IceCandidate): kotlinx.coroutines/Deferred<kotlin/Unit> // org.morethansolitaire.tinywebrtc/PeerConnection.addCandidate|addCandidate(org.morethansolitaire.tinywebrtc.IceCandidate){}[0]
     abstract fun close() // org.morethansolitaire.tinywebrtc/PeerConnection.close|close(){}[0]
     abstract fun openChannel(org.morethansolitaire.tinywebrtc/ChannelConfig): org.morethansolitaire.tinywebrtc/DataChannel // org.morethansolitaire.tinywebrtc/PeerConnection.openChannel|openChannel(org.morethansolitaire.tinywebrtc.ChannelConfig){}[0]
     abstract fun send(kotlin/ByteArray): kotlin/Boolean // org.morethansolitaire.tinywebrtc/PeerConnection.send|send(kotlin.ByteArray){}[0]
@@ -147,6 +150,19 @@ final class org.morethansolitaire.tinywebrtc/ConnectionStats { // org.morethanso
         final fun <get-route>(): org.morethansolitaire.tinywebrtc/Route? // org.morethansolitaire.tinywebrtc/ConnectionStats.route.<get-route>|<get-route>(){}[0]
 }
 
+final class org.morethansolitaire.tinywebrtc/IceCandidate { // org.morethansolitaire.tinywebrtc/IceCandidate|null[0]
+    constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/Int? = ..., kotlin/String? = ...) // org.morethansolitaire.tinywebrtc/IceCandidate.<init>|<init>(kotlin.String;kotlin.String?;kotlin.Int?;kotlin.String?){}[0]
+
+    final val candidate // org.morethansolitaire.tinywebrtc/IceCandidate.candidate|{}candidate[0]
+        final fun <get-candidate>(): kotlin/String // org.morethansolitaire.tinywebrtc/IceCandidate.candidate.<get-candidate>|<get-candidate>(){}[0]
+    final val sdpMLineIndex // org.morethansolitaire.tinywebrtc/IceCandidate.sdpMLineIndex|{}sdpMLineIndex[0]
+        final fun <get-sdpMLineIndex>(): kotlin/Int? // org.morethansolitaire.tinywebrtc/IceCandidate.sdpMLineIndex.<get-sdpMLineIndex>|<get-sdpMLineIndex>(){}[0]
+    final val sdpMid // org.morethansolitaire.tinywebrtc/IceCandidate.sdpMid|{}sdpMid[0]
+        final fun <get-sdpMid>(): kotlin/String? // org.morethansolitaire.tinywebrtc/IceCandidate.sdpMid.<get-sdpMid>|<get-sdpMid>(){}[0]
+    final val usernameFragment // org.morethansolitaire.tinywebrtc/IceCandidate.usernameFragment|{}usernameFragment[0]
+        final fun <get-usernameFragment>(): kotlin/String? // org.morethansolitaire.tinywebrtc/IceCandidate.usernameFragment.<get-usernameFragment>|<get-usernameFragment>(){}[0]
+}
+
 final class org.morethansolitaire.tinywebrtc/IceServer { // org.morethansolitaire.tinywebrtc/IceServer|null[0]
     constructor <init>(kotlin.collections/List<kotlin/String>, kotlin/String? = ..., kotlin/String? = ...) // org.morethansolitaire.tinywebrtc/IceServer.<init>|<init>(kotlin.collections.List<kotlin.String>;kotlin.String?;kotlin.String?){}[0]
     constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/String? = ...) // org.morethansolitaire.tinywebrtc/IceServer.<init>|<init>(kotlin.String;kotlin.String?;kotlin.String?){}[0]
@@ -160,7 +176,7 @@ final class org.morethansolitaire.tinywebrtc/IceServer { // org.morethansolitair
 }
 
 final class org.morethansolitaire.tinywebrtc/PeerConfig { // org.morethansolitaire.tinywebrtc/PeerConfig|null[0]
-    constructor <init>(kotlin.collections/List<org.morethansolitaire.tinywebrtc/IceServer> = ..., org.morethansolitaire.tinywebrtc/ChannelConfig = ..., kotlin.time/Duration = ..., org.morethansolitaire.tinywebrtc/IceTransportPolicy = ...) // org.morethansolitaire.tinywebrtc/PeerConfig.<init>|<init>(kotlin.collections.List<org.morethansolitaire.tinywebrtc.IceServer>;org.morethansolitaire.tinywebrtc.ChannelConfig;kotlin.time.Duration;org.morethansolitaire.tinywebrtc.IceTransportPolicy){}[0]
+    constructor <init>(kotlin.collections/List<org.morethansolitaire.tinywebrtc/IceServer> = ..., org.morethansolitaire.tinywebrtc/ChannelConfig = ..., kotlin.time/Duration = ..., kotlin/Boolean = ..., org.morethansolitaire.tinywebrtc/IceTransportPolicy = ...) // org.morethansolitaire.tinywebrtc/PeerConfig.<init>|<init>(kotlin.collections.List<org.morethansolitaire.tinywebrtc.IceServer>;org.morethansolitaire.tinywebrtc.ChannelConfig;kotlin.time.Duration;kotlin.Boolean;org.morethansolitaire.tinywebrtc.IceTransportPolicy){}[0]
 
     final val channel // org.morethansolitaire.tinywebrtc/PeerConfig.channel|{}channel[0]
         final fun <get-channel>(): org.morethansolitaire.tinywebrtc/ChannelConfig // org.morethansolitaire.tinywebrtc/PeerConfig.channel.<get-channel>|<get-channel>(){}[0]
@@ -170,6 +186,8 @@ final class org.morethansolitaire.tinywebrtc/PeerConfig { // org.morethansolitai
         final fun <get-iceServers>(): kotlin.collections/List<org.morethansolitaire.tinywebrtc/IceServer> // org.morethansolitaire.tinywebrtc/PeerConfig.iceServers.<get-iceServers>|<get-iceServers>(){}[0]
     final val iceTransportPolicy // org.morethansolitaire.tinywebrtc/PeerConfig.iceTransportPolicy|{}iceTransportPolicy[0]
         final fun <get-iceTransportPolicy>(): org.morethansolitaire.tinywebrtc/IceTransportPolicy // org.morethansolitaire.tinywebrtc/PeerConfig.iceTransportPolicy.<get-iceTransportPolicy>|<get-iceTransportPolicy>(){}[0]
+    final val trickle // org.morethansolitaire.tinywebrtc/PeerConfig.trickle|{}trickle[0]
+        final fun <get-trickle>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/PeerConfig.trickle.<get-trickle>|<get-trickle>(){}[0]
 }
 
 final class org.morethansolitaire.tinywebrtc/PeerConnectionException : kotlin/Exception { // org.morethansolitaire.tinywebrtc/PeerConnectionException|null[0]

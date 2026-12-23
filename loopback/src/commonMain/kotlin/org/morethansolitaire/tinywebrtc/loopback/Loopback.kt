@@ -157,12 +157,34 @@ class Loopback(private val webRtc: TinyWebRtc) {
                 check(candidates.isNotEmpty() && candidates.all { " typ relay raddr 0.0.0.0 " in it }) { "It offers $candidates" }
                 check(offering.send("hello")) { "Not sent" }
                 check(answering.nextText() == "hello") { "Not the text that was sent" }
-                listOf(offering, answering).forEach { side ->
-                    val route = side.stats().route
-                    check(route == Route.RELAYED) { "Through a TURN server, the route is $route" }
-                }
+                checkRelayed(offering, answering)
             }
         }
+        val trickling = PeerConfig(iceServers = listOf(server), iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true)
+        val offering = webRtc.connect(trickling)
+        val answering = webRtc.connect(trickling)
+        try {
+            val answer = within("the answer") { answering.acceptOffer(offering.createOffer()) }
+            within("the answer to be taken") { offering.acceptAnswer(answer) }
+            for ((from, to) in listOf(offering to answering, answering to offering)) {
+                val candidates = from.allCandidates()
+                check(candidates.size > 1 && candidates.all { it.isLast || " typ relay raddr 0.0.0.0 " in it.candidate }) {
+                    "It hands over ${candidates.map { it.candidate }}"
+                }
+                to.take(candidates)
+            }
+            answering.checkConnected(offering)
+            checkRelayed(offering, answering)
+        } finally {
+            offering.close()
+            answering.close()
+        }
+    }
+
+    /** Fails unless each of [sides] says that its connection goes through a TURN server */
+    private suspend fun checkRelayed(vararg sides: PeerConnection) = sides.forEach { side ->
+        val route = side.stats().route
+        check(route == Route.RELAYED) { "Through a TURN server, the route is $route" }
     }
 
     /** Closing a channel loses nothing that was sent in it, though another channel is never quiet */
