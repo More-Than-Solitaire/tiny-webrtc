@@ -111,11 +111,11 @@ class UpstreamTrickleTests(private val webRtc: TinyWebRtc) {
         // one that waits for the description is refused just the same
         val early = bad.mapValues { answering.addCandidate(it.value) }
         val answer = answering.acceptOffer(offer)
-        val taken =
-            (early.values + bad.values.map { answering.addCandidate(it) }).zip(bad.keys + bad.keys).filter { (step, _) ->
-                runCatching { failure { step.await() } }.isFailure
-            }
-        check(taken.isEmpty()) { "It took ${taken.map { it.second }}" }
+        val late = bad.mapValues { answering.addCandidate(it.value) }
+        for (steps in listOf(early, late)) {
+            val taken = steps.filterValues { runCatching { failure { it.await() } }.isFailure }.keys
+            check(taken.isEmpty()) { "It took $taken" }
+        }
         answering.take(all)
         offering.acceptAnswer(answer)
         answering.checkConnected(offering)

@@ -133,7 +133,12 @@ internal object PeerPage {
           const added = (e) => post('added', number + '\n' + (e || ''));
           // not every web view can take the news that there are no more, and none needs it
           const refused = (e) => added(candidate.candidate ? e : '');
-          const add = () => new Promise((done) => done(pc.addIceCandidate(candidate))).then(() => added(), refused);
+          const add = () => {
+            // Chrome takes one of another description without a word, and never uses it
+            const ufrag = candidate.usernameFragment;
+            if (ufrag && pc.remoteDescription.sdp.split(/\r?\n/).indexOf('a=ice-ufrag:' + ufrag) < 0) return refused('It belongs to another description');
+            new Promise((done) => done(pc.addIceCandidate(candidate))).then(() => added(), refused);
+          };
           if (pc.remoteDescription) add(); else early.push(add);
         }
         // adds the candidates that waited for the other side's description
