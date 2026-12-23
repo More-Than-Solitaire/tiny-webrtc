@@ -41,11 +41,15 @@ internal object PeerPage {
           const size = /^a=max-message-size:(\d+)/m.exec(theirs);
           return size ? Number(size[1]) || Infinity : 65536;
         }
-        // Android throws when the app has no memory left for a message. What comes after it mustn't arrive as if nothing were missing, and
-        // telling the app can take a few tries, as that needs memory too.
+        // Android throws when the app has no memory left for a message. Neither what comes after it nor the channel closing may reach the app
+        // before the failure does, or it would look as if nothing were missing.
         function full() {
-          channel.onmessage = null;
-          try { fail('The app has no memory left for a message'); } catch (error) { later(100).then(full); }
+          channel.onmessage = channel.onclose = null;
+          tellFull();
+        }
+        // this needs memory too, so it can take a few tries
+        function tellFull() {
+          try { fail('The app has no memory left for a message'); } catch (error) { later(100).then(tellFull); }
         }
         function use(c) {
           channel = c;
