@@ -132,7 +132,7 @@ class TrickleTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun aWebPageCanTrickle(page: WebPage) = webRtc.unconnected { offering, _ ->
-        page.run(
+        page.runSoon(
             """
             var pc = new RTCPeerConnection(), found = [], errors = [], added = 0, answer = '';
             pc.onicecandidate = (e) => {
@@ -149,12 +149,12 @@ class TrickleTests(private val webRtc: TinyWebRtc) {
             ''
             """.trimIndent(),
         )
-        page.run("take(${inPage(within("the offer") { offering.createOffer() })}); ''")
+        page.runSoon("take(${inPage(within("the offer") { offering.createOffer() })}); ''")
         offering.acceptAnswer(page.next("answer"))
 
         val mine = offering.allCandidates()
         mine.forEach {
-            page.run(
+            page.runSoon(
                 "add({ candidate: ${inPage(it.candidate)}, sdpMid: ${it.sdpMid?.let(::inPage)}, sdpMLineIndex: ${it.sdpMLineIndex}, " +
                     "usernameFragment: ${it.usernameFragment?.let(::inPage)} }); ''",
             )
@@ -169,6 +169,9 @@ class TrickleTests(private val webRtc: TinyWebRtc) {
         check(offering.send("hello")) { "Not sent" }
         check(offering.nextText() == "HELLO") { "Not what the page answers" }
     }
+
+    /** Runs [script] in the page, and fails if it never answers */
+    private suspend fun WebPage.runSoon(script: String) = within("the page to run a script") { run(script) }
 
     /** What the page has for [expression] once that isn't empty; fails if anything failed in the page */
     private suspend fun WebPage.next(expression: String): String = within("the page's $expression") {
