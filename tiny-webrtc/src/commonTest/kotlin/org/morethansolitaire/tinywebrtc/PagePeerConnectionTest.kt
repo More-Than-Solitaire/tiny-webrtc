@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.currentTime
@@ -92,10 +93,40 @@ class PagePeerConnectionTest {
     @Test
     fun theOfferDoesNotWaitForeverForCandidates() = runTest {
         val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("described")
+        assertEquals("offer a=candidate:1", offer.await().getOrThrow())
+        assertEquals(2_000, currentTime)
+    }
+
+    @Test
+    fun theOfferWaitsForAFirstCandidate() = runTest {
+        val offer = start { peer.createOffer() }
         page.posts("sdp", "offer")
         page.posts("described")
+        delay(10_000)
+        assertFalse(offer.isCompleted)
+        page.posts("sdp", "offer a=candidate:1")
+        assertEquals("offer a=candidate:1", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun anOfferWithNoCandidatesToFindIsStillMade() = runTest {
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        delay(10_000)
+        page.posts("gathered")
         assertEquals("offer", offer.await().getOrThrow())
-        assertEquals(2_000, currentTime)
+    }
+
+    @Test
+    fun closingEndsTheSearchForCandidates() = runTest {
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        peer.close()
+        assertIs<PeerConnectionException>(offer.await().exceptionOrNull())
     }
 
     @Test

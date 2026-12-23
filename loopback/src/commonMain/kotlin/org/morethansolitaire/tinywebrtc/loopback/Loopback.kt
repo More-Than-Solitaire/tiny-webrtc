@@ -59,6 +59,14 @@ class Loopback(private val webRtc: TinyWebRtc) {
         check((answering.next() as Message.Text).text.isEmpty()) { "The empty text is lost" }
         check((answering.next() as Message.Binary).bytes.isEmpty()) { "The empty bytes are lost" }
         check((answering.next() as Message.Text).text == "end") { "The last text is lost" }
+
+        // closing has to wait for one too, though it has no bytes to wait for
+        repeat(5) {
+            val channel = offering.openChannel(ChannelConfig(label = "empty")).opened()
+            check(channel.send("")) { "Not sent" }
+            channel.close()
+            check(answering.nextChannel().rest() == listOf("")) { "The empty text is lost when closing" }
+        }
     }
 
     /** A long send goes out completely, and [PeerConnection.bufferedAmount] follows it back to 0 */

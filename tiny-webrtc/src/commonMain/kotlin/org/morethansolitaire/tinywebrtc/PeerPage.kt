@@ -43,7 +43,7 @@ internal object PeerPage {
         // what opens the app's channels that can't be made yet
         const held = new Map();
         let pc, theirs = '', offering = false, main = false, arrived = 0;
-        // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, leave it out of theirs; WebRTC assumes 65536 when it isn't there, and 0 is no limit
+        // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
         function described() {
           const size = /^a=max-message-size:(\d+)/m.exec(theirs);
           return size ? Number(size[1]) || Infinity : 65536;
@@ -55,13 +55,14 @@ internal object PeerPage {
           post('sent', Math.max(0, it.taken - waiting), it.key);
         }
         function use(c, key) {
-          const it = { c: c, key: key, taken: 0, closing: false };
+          const it = { c: c, key: key, taken: 0, used: false, closing: false };
           it.gone = new Promise((done) => {
             it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); release(key); };
           });
           channels.set(key, it);
           c.binaryType = 'arraybuffer';
-          c.onopen = () => { post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || Infinity, described()), key); release(key); };
+          // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
+          c.onopen = () => { post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key); release(key); };
           // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
           c.onclose = () => { if (it.closing) later(300).then(it.end); else it.end(); };
           c.onbufferedamountlow = () => report(it);
@@ -124,7 +125,7 @@ internal object PeerPage {
         function send(key, data, size) {
           const it = channels.get(key);
           if (!it || it.c.readyState !== 'open') return;
-          try { it.c.send(data); it.taken += size; report(it); } catch (e) { post('refused', e, key); closeChannel(key); }
+          try { it.c.send(data); it.used = true; it.taken += size; report(it); } catch (e) { post('refused', e, key); closeChannel(key); }
         }
         const later = (ms) => new Promise((done) => setTimeout(done, ms));
         // how many bytes the connection has sent and received
@@ -158,7 +159,7 @@ internal object PeerPage {
           // some web views don't say that a channel which never opened has closed
           if (it.c.readyState === 'connecting') { it.c.close(); it.c.onclose(); return it.gone; }
           const close = () => it.c.close();
-          if (it.taken > 0) drained(it.c).then(close, close); else close();
+          if (it.used) drained(it.c).then(close, close); else close();
           return it.gone;
         }
         function shut() {

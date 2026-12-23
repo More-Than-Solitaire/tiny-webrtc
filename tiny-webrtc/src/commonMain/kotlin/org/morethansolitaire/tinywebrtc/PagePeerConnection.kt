@@ -59,6 +59,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** Completes once there's an SDP */
     private val described = CompletableDeferred<Unit>()
 
+    /** Completes once an ICE candidate is in [sdp], or there are none to find */
+    private val found = CompletableDeferred<Unit>()
+
     /** Completes once every ICE candidate is in [sdp] */
     private val gathered = CompletableDeferred<Unit>()
 
@@ -71,14 +74,20 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             override fun onPosted(text: String) {
                 val event = PeerPage.decode(text)
                 when (event.type) {
-                    "sdp" -> sdp = event.value
+                    "sdp" -> {
+                        sdp = event.value
+                        if ("a=candidate:" in event.value) found.complete(Unit)
+                    }
 
                     "described" -> {
                         runWaiting()
                         described.complete(Unit)
                     }
 
-                    "gathered" -> gathered.complete(Unit)
+                    "gathered" -> {
+                        gathered.complete(Unit)
+                        found.complete(Unit)
+                    }
 
                     "accepted" -> accepted?.complete(Unit)
 
@@ -206,7 +215,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (end.getAndUpdate { it ?: End(failure) } != null) return
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
-        described.completeExceptionally(error)
+        listOf(described, gathered, found).forEach { it.completeExceptionally(error) }
         accepted?.completeExceptionally(error)
         channels.value.values.forEach { it.end(failure) }
         arrived.close()
@@ -223,7 +232,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         check(started.compareAndSet(expect = false, update = true)) { "A connection makes one offer or answer; use a new one" }
         page.load(PeerPage.html(script), listener)
         described.await()
-        withTimeoutOrNull(config.gatheringTimeout) { gathered.await() }
+        // the other side can't reach a description without candidates, however long the first one takes
+        withTimeoutOrNull(config.gatheringTimeout) { gathered.await() } ?: found.await()
         return sdp ?: throw PeerConnectionException("WebRTC has no local description")
     }
 
