@@ -2,8 +2,10 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withTimeout
 import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.DataChannel
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
@@ -13,15 +15,20 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** Runs [block] with two connected sides, and closes both; [changeOffer] is what the network does to the offer on its way */
+/**
+ * Runs [block] with two connected sides, and closes both. [changeOffer] is what the network does to the offer on its way, and [before]
+ * runs before there's an offer.
+ */
 internal suspend fun TinyWebRtc.connected(
     channel: ChannelConfig = ChannelConfig(label = "loopback"),
     changeOffer: (String) -> String = { it },
+    before: (offering: PeerConnection, answering: PeerConnection) -> Unit = { _, _ -> },
     block: suspend (offering: PeerConnection, answering: PeerConnection) -> Unit,
 ) {
     val offering = connect(PeerConfig(channel = channel))
     val answering = connect()
     try {
+        before(offering, answering)
         val offer = within("the offer") { offering.createOffer() }
         check("a=candidate:" in offer) { "The offer has no ICE candidates: $offer" }
         val answer = within("the answer") { answering.acceptOffer(changeOffer(offer)) }
@@ -42,6 +49,29 @@ internal suspend fun PeerConnection.next(): Message = within("a message") { inco
 
 /** The next message, which has to be text */
 internal suspend fun PeerConnection.nextText(): String = (next() as Message.Text).text
+
+/** The next message in this channel, which has to be text */
+internal suspend fun DataChannel.nextText(): String = (within("a message") { incoming.first() } as Message.Text).text
+
+/** The texts that are still to come in this channel, once the other side has closed it */
+internal suspend fun DataChannel.rest(): List<String> = within("the channel closing") {
+    incoming.toList()
+}.map { (it as Message.Text).text }
+
+/** The next channel the other side opens */
+internal suspend fun PeerConnection.nextChannel(): DataChannel = within("a channel") { incomingChannels.first() }
+
+/** This channel, once it's open */
+internal suspend fun DataChannel.opened(): DataChannel {
+    val state = within("the channel opening") { state.first { it != PeerConnectionState.CONNECTING } }
+    check(state == PeerConnectionState.OPEN) { "The channel didn't open: $failure" }
+    return this
+}
+
+/** Returns once this channel has closed */
+internal suspend fun DataChannel.closed() {
+    within("the channel closing") { state.first { it == PeerConnectionState.CLOSED } }
+}
 
 /** Fails unless [block] throws a [PeerConnectionException] */
 internal suspend fun failure(block: suspend () -> Unit) {

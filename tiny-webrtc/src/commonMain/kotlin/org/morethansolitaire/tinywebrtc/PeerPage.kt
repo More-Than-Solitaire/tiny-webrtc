@@ -7,17 +7,26 @@ internal object PeerPage {
     /** What the page's script calls the app: an object with `post` on Android, a message handler on iOS */
     const val BRIDGE_NAME = "TinyWebRtcBridge"
 
-    /** The script that sends what waits, closes the channel and then the connection, and posts `shut` */
+    /** What the page calls the main channel */
+    const val MAIN = 0
+
+    /** The script that sends what waits, closes the channels and then the connection, and posts `shut` */
     const val CLOSE = "shut()"
 
-    /** Something the page posted: what happened, and what it's about */
-    class Event(val type: String, val value: String)
+    /**
+     * The line in this library's offers that says the main channel has the lowest id. Offers of others can't be relied on for that, and
+     * WebRTC skips lines it doesn't know.
+     */
+    private const val MAIN_IS_FIRST = "a=tiny-webrtc-main-is-first"
+
+    /** Something the page posted: what happened, in which channel (or [MAIN] if it's about none), and what it's about */
+    class Event(val type: String, val channel: Int, val value: String)
 
     /** What the scripts below call */
     private val SCRIPT =
         """
-        function post(type, value) {
-          const text = type + '\n' + (value === undefined ? '' : value);
+        function post(type, value, key) {
+          const text = type + ' ' + (key || $MAIN) + '\n' + (value === undefined ? '' : value);
           if (window.$BRIDGE_NAME) $BRIDGE_NAME.post(text); else webkit.messageHandlers.$BRIDGE_NAME.postMessage(text);
         }
         const fail = (e) => post('failed', e);
@@ -29,38 +38,75 @@ internal object PeerPage {
           return btoa(text);
         }
         const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-        let pc, channel, theirs = '', taken = 0;
-        // the event fires once the buffer falls to the threshold, so halving it each time follows a long send down to 0
-        function report() {
-          const waiting = channel.bufferedAmount;
-          channel.bufferedAmountLowThreshold = Math.floor(waiting / 2);
-          post('sent', Math.max(0, taken - waiting));
-        }
+        // the channels there are, by what the app calls them
+        const channels = new Map();
+        // what opens the app's channels that can't be made yet
+        const held = new Map();
+        let pc, theirs = '', offering = false, main = false, arrived = 0;
         // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, leave it out of theirs; WebRTC assumes 65536 when it isn't there, and 0 is no limit
         function described() {
           const size = /^a=max-message-size:(\d+)/m.exec(theirs);
           return size ? Number(size[1]) || Infinity : 65536;
         }
-        function use(c) {
-          channel = c;
-          channel.binaryType = 'arraybuffer';
-          channel.onopen = () => post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || Infinity, described()));
-          channel.onclose = () => post('closed');
-          channel.onbufferedamountlow = report;
-          channel.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data); else post('bytes', encode(e.data)); };
+        // the event fires once the buffer falls to the threshold, so halving it each time follows a long send down to 0
+        function report(it) {
+          const waiting = it.c.bufferedAmount;
+          it.c.bufferedAmountLowThreshold = Math.floor(waiting / 2);
+          post('sent', Math.max(0, it.taken - waiting), it.key);
+        }
+        function use(c, key) {
+          const it = { c: c, key: key, taken: 0, closing: false };
+          it.gone = new Promise((done) => {
+            it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); release(key); };
+          });
+          channels.set(key, it);
+          c.binaryType = 'arraybuffer';
+          c.onopen = () => { post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || Infinity, described()), key); release(key); };
+          // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
+          c.onclose = () => { if (it.closing) later(300).then(it.end); else it.end(); };
+          c.onbufferedamountlow = () => report(it);
+          c.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data, key); else post('bytes', encode(e.data), key); };
+        }
+        // Takes a channel the other side opened. Its main one comes first, unless the network lost it and was quicker with another; ids start
+        // at 0 or 1 and go up.
+        function arrive(c) {
+          const overtook = c.id > 1 && theirs.indexOf('$MAIN_IS_FIRST') >= 0;
+          const key = main || overtook ? --arrived : $MAIN;
+          if (key === $MAIN) main = true;
+          // Chrome 74 has another name for the lifetime, and 65535 for no limit
+          const old = c.maxPacketLifeTime === undefined;
+          const limit = (n) => (n === null || n === undefined || (old && n === 65535) ? '' : n);
+          const options = [c.ordered, limit(c.maxRetransmits), limit(old ? c.maxRetransmitTime : c.maxPacketLifeTime), c.label.length];
+          post('channel', options.join('\n') + '\n' + c.label + c.protocol, key);
+          use(c, key);
+        }
+        function open(key, label, options) {
+          const make = () => { try { use(pc.createDataChannel(label, options), key); } catch (e) { post('refused', e, key); } };
+          const first = channels.get($MAIN);
+          // a channel that's made between the offer and the connection can take the lowest id before the main one has its own
+          if (offering && first && first.c.readyState === 'connecting') held.set(key, make); else make();
+        }
+        // makes the channels that waited for the main one, if [key] is that
+        function release(key) {
+          if (key !== $MAIN) return;
+          const all = Array.from(held.values());
+          held.clear();
+          all.forEach((make) => make());
         }
         function connect(configuration) {
           pc = new RTCPeerConnection(configuration);
-          const describe = () => { if (pc.localDescription) post('sdp', pc.localDescription.sdp); };
+          const describe = () => { if (pc.localDescription) post('sdp', pc.localDescription.sdp + (offering ? '$MAIN_IS_FIRST\r\n' : '')); };
           pc.onicecandidate = describe;
           pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { describe(); post('gathered'); } };
           pc.onconnectionstatechange = () => post('link', pc.connectionState);
+          pc.ondatachannel = (e) => arrive(e.channel);
           return (description) => pc.setLocalDescription(description).then(() => { describe(); post('described'); });
         }
         function offer(configuration, label, options) {
+          offering = main = true;
           try {
             const describe = connect(configuration);
-            use(pc.createDataChannel(label, options));
+            use(pc.createDataChannel(label, options), $MAIN);
             pc.createOffer().then(describe).catch(fail);
           } catch (e) { fail(e); }
         }
@@ -68,7 +114,6 @@ internal object PeerPage {
           theirs = sdp;
           try {
             const describe = connect(configuration);
-            pc.ondatachannel = (e) => { if (channel) e.channel.close(); else use(e.channel); };
             pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => pc.createAnswer()).then(describe).catch(fail);
           } catch (e) { fail(e); }
         }
@@ -76,9 +121,10 @@ internal object PeerPage {
           theirs = sdp;
           pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => post('accepted'), (e) => post('rejected', e));
         }
-        function send(data, size) {
-          if (channel.readyState !== 'open') return;
-          try { channel.send(data); taken += size; report(); } catch (e) { fail(e); }
+        function send(key, data, size) {
+          const it = channels.get(key);
+          if (!it || it.c.readyState !== 'open') return;
+          try { it.c.send(data); it.taken += size; report(it); } catch (e) { post('refused', e, key); closeChannel(key); }
         }
         const later = (ms) => new Promise((done) => setTimeout(done, ms));
         // how many bytes the connection has sent and received
@@ -89,25 +135,39 @@ internal object PeerPage {
             return bytes;
           });
         }
-        // Waits until nothing more goes out. A channel that's closed before loses what was sent last, even with nothing buffered any more:
-        // the last message in Chrome 159, and up to 2 MB before Chrome 125.
-        function drained() {
-          if (channel.readyState !== 'open') return Promise.resolve();
-          if (channel.bufferedAmount > 0) return later(50).then(drained);
+        // Waits until nothing more of a channel goes out. One that's closed before loses what was sent last, even with nothing buffered any
+        // more: the last message in Chrome 159, and up to 2 MB before Chrome 125. [since] is what the connection had sent when the buffer
+        // was empty.
+        function drained(c, since) {
+          if (c.readyState !== 'open') return Promise.resolve();
+          if (c.bufferedAmount > 0) return later(50).then(() => drained(c));
           return traffic().then((before) => later(250).then(traffic).then((after) => {
             const sent = after.sent - before.sent;
-            // answering what the other side sends takes bytes too, but fewer than it sends
-            if (sent > 2000 && sent > after.received - before.received) return drained();
+            const from = since === undefined ? before.sent : since;
+            // Answering what the other side sends takes bytes too, but far fewer than it sends. Other channels may never be quiet, but they
+            // take turns, so this one's 2 MB is out once each could have sent as much.
+            if (sent > 2000 + (after.received - before.received) / 5 && after.sent - from < 2e6 * channels.size) return drained(c, from);
           }));
+        }
+        // closes a channel once what waits in it is out, and returns when it's gone
+        function closeChannel(key) {
+          if (held.delete(key)) return post('closed', '', key);
+          const it = channels.get(key);
+          if (!it || it.closing) return it && it.gone;
+          it.closing = true;
+          // some web views don't say that a channel which never opened has closed
+          if (it.c.readyState === 'connecting') { it.c.close(); it.c.onclose(); return it.gone; }
+          const close = () => it.c.close();
+          if (it.taken > 0) drained(it.c).then(close, close); else close();
+          return it.gone;
         }
         function shut() {
           const finish = () => { if (pc) pc.close(); post('shut'); };
-          if (!channel || channel.readyState !== 'open') return finish();
-          // closing the connection at once can drop the channel's close, and the other side would wait for a timeout
-          channel.onclose = () => later(300).then(finish);
-          pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(); };
-          const close = () => channel.close();
-          if (taken > 0) drained().then(close, close); else close();
+          held.clear();
+          // again, for channels that arrive meanwhile
+          const next = () => (channels.size > 0 ? Promise.all(Array.from(channels.keys(), closeChannel)).then(next) : finish());
+          if (pc) pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(); };
+          next();
         }
         """.trimIndent()
 
@@ -122,7 +182,7 @@ internal object PeerPage {
         |</script>
         """.trimMargin()
 
-    /** The script that makes the channel and an offer */
+    /** The script that makes the main channel and an offer */
     fun offer(config: PeerConfig): String = "offer(${configuration(config)}, ${quote(config.channel.label)}, ${options(config.channel)})"
 
     /** The script that answers the other side's offer [sdp] */
@@ -131,14 +191,39 @@ internal object PeerPage {
     /** The script that applies the other side's answer [sdp] */
     fun accept(sdp: String): String = "accept(${quote(sdp)})"
 
-    /** The script that sends [text], [size] bytes long */
-    fun send(text: String, size: Int): String = "send(${quote(text)}, $size)"
+    /** The script that opens the channel [key] */
+    fun open(key: Int, channel: ChannelConfig): String = "open($key, ${quote(channel.label)}, ${options(channel)})"
 
-    /** The script that sends [bytes] */
-    fun send(bytes: ByteArray): String = "send(decode(${quote(Base64.encode(bytes))}), ${bytes.size})"
+    /** The script that sends [text], [size] bytes long, in the channel [key] */
+    fun send(key: Int, text: String, size: Int): String = "send($key, ${quote(text)}, $size)"
+
+    /** The script that sends [bytes] in the channel [key] */
+    fun send(key: Int, bytes: ByteArray): String = "send($key, decode(${quote(Base64.encode(bytes))}), ${bytes.size})"
+
+    /** The script that closes the channel [key] once what waits in it is out */
+    fun close(key: Int): String = "closeChannel($key)"
 
     /** The event in [text], as the page's `post` wrote it */
-    fun decode(text: String): Event = Event(text.substringBefore('\n'), text.substringAfter('\n', ""))
+    fun decode(text: String): Event {
+        val head = text.substringBefore('\n')
+        return Event(head.substringBefore(' '), head.substringAfter(' ').toInt(), text.substringAfter('\n'))
+    }
+
+    /**
+     * What the other side's channel is like, from the [value] of a `channel` event: ordered, both limits, the label's length, and
+     * then the label and the protocol, which can have any character in them.
+     * @throws IllegalArgumentException if there can't be such a channel
+     */
+    fun channel(value: String): ChannelConfig {
+        val (ordered, retransmits, lifeTime, length, texts) = value.split('\n', limit = 5)
+        return ChannelConfig(
+            label = texts.take(length.toInt()),
+            ordered = ordered.toBoolean(),
+            maxRetransmits = retransmits.toIntOrNull(),
+            maxPacketLifeTimeMs = lifeTime.toIntOrNull(),
+            protocol = texts.drop(length.toInt()),
+        )
+    }
 
     /** The `RTCConfiguration` of [config] */
     private fun configuration(config: PeerConfig): String =

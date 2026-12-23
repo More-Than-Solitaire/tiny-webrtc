@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Several channels on one connection: `PeerConnection.openChannel` opens one, `incomingChannels` has those the other side opens, and `channel` is
+  the main one, which `send`, `incoming` and `bufferedAmount` are still about. Each `DataChannel` has its own state and messages, and closes by
+  itself. In 0.1.0, a second channel from the other side was closed.
+- The connection closes with its last channel, which is the main one unless there are others.
 - `close()` sends everything given to `send` first, for up to 30 seconds. In 0.1.0, closing right after sending could lose
   the last message, and most of a large send.
 - `send` returns false when 16 MB is waiting to go out. In 0.1.0, the web view closed the connection.

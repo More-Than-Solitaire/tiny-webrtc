@@ -1,7 +1,10 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
@@ -94,6 +97,70 @@ class Loopback(private val webRtc: TinyWebRtc) {
         } finally {
             offering.close()
             answering.close()
+        }
+    }
+
+    /** Closing a channel loses nothing that was sent in it, though another channel is never quiet */
+    @Throws(Exception::class)
+    suspend fun closesAChannelWhileAnotherIsBusy() = webRtc.connected { offering, answering ->
+        coroutineScope {
+            val busy =
+                launch {
+                    while (true) {
+                        offering.bufferedAmount.first { it < 500_000 }
+                        check(offering.send(ByteArray(50_000))) { "Not sent" }
+                    }
+                }
+            val receiving = launch { answering.incoming.collect {} }
+            repeat(4) { number ->
+                val channel = offering.openChannel(ChannelConfig(label = "$number")).opened()
+                val texts = if (number % 2 == 0) listOf("bye") else List(40) { "$it ".padEnd(50_000, 'x') }
+                texts.forEach { check(channel.send(it)) { "Not sent" } }
+                channel.close()
+                val got = answering.nextChannel().rest()
+                check(got == texts) { "Channel $number: sent ${texts.size} texts and got ${got.size}" }
+            }
+            busy.cancel()
+            receiving.cancel()
+        }
+    }
+
+    /** Closing the connection loses nothing that waits in any channel, nor what's in one that was closed just before */
+    @Throws(Exception::class)
+    suspend fun deliversEveryChannelOnClose() = webRtc.connected { offering, answering ->
+        val texts = List(50) { "$it ".padEnd(50_000, 'x') }
+        val channels = List(3) { offering.openChannel(ChannelConfig(label = "$it")).opened() }
+        (channels + offering.channel).forEach { channel -> texts.forEach { check(channel.send(it)) { "Not sent" } } }
+        channels.first().close()
+        offering.close()
+        // it's all there though nobody looked at a channel before the end
+        within("the other side closing") { answering.state.first { it == PeerConnectionState.CLOSED } }
+        val incoming = within("the channels") { answering.incomingChannels.toList() }
+        check(incoming.map { it.config.label }.sorted() == listOf("0", "1", "2")) { "Got ${incoming.map { it.config.label }}" }
+        (incoming + answering.channel).forEach { channel ->
+            val got = channel.rest()
+            check(got == texts) { "${channel.config.label}: sent ${texts.size} texts and got ${got.size}" }
+        }
+        check(answering.failure == null) { "Closing is not a failure: ${answering.failure}" }
+    }
+
+    /** The connection goes on without its main channel, and closes with the last one */
+    @Throws(Exception::class)
+    suspend fun closesWithItsLastChannel() = webRtc.connected { offering, answering ->
+        val channel = answering.openChannel(ChannelConfig(label = "last")).opened()
+        val incoming = offering.nextChannel()
+        check(offering.send("bye")) { "Not sent" }
+        offering.channel.close()
+        check(answering.channel.rest() == listOf("bye")) { "The last text of the main channel is lost" }
+        check(incoming.send("still here")) { "Not sent" }
+        check(channel.nextText() == "still here") { "Not the text that was sent" }
+        check(offering.state.value == PeerConnectionState.OPEN && answering.state.value == PeerConnectionState.OPEN) { "It closed" }
+        check(channel.send("end")) { "Not sent" }
+        channel.close()
+        check(incoming.rest() == listOf("end")) { "The last text is lost" }
+        listOf(offering, answering).forEach { side ->
+            within("the connection closing") { side.state.first { it == PeerConnectionState.CLOSED } }
+            check(side.failure == null) { "Closing is not a failure: ${side.failure}" }
         }
     }
 }
