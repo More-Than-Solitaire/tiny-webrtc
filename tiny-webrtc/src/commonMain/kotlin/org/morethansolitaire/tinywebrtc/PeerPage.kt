@@ -36,7 +36,7 @@ internal object PeerPage {
           channel.bufferedAmountLowThreshold = Math.floor(waiting / 2);
           post('sent', Math.max(0, taken - waiting));
         }
-        // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, leave it out of theirs; WebRTC assumes 65536 when it isn't there, and 0 is no limit
+        // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
         function described() {
           const size = /^a=max-message-size:(\d+)/m.exec(theirs);
           return size ? Number(size[1]) || Infinity : 65536;

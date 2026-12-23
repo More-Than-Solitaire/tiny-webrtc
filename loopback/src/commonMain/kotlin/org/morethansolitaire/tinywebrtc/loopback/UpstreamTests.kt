@@ -126,10 +126,17 @@ class UpstreamTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun followsTheOtherSidesMaximum() {
-        val attribute = Regex("a=max-message-size:\\d+")
         maximum({ it.replace("a=max-message-size:", "a=something-else:") }) { check(it == 65_536L) { "Without a maximum it's $it" } }
-        maximum({ it.replace(attribute, "a=max-message-size:1000") }) { check(it == 1_000L) { "With 1000 it's $it" } }
-        maximum({ it.replace(attribute, "a=max-message-size:1000000") }) { check(it >= 65_536L) { "With a huge one it's $it" } }
+        maximum({ withMaximum(it, 1_000) }) { check(it == 1_000L) { "With 1000 it's $it" } }
+        maximum({ withMaximum(it, 1_000_000) }) { check(it >= 65_536L) { "With a huge one it's $it" } }
+    }
+
+    /** [offer] with [maximum] as its maximum message size, which the offers of web views from 2019 don't have */
+    private fun withMaximum(offer: String, maximum: Int): String {
+        val attribute = Regex("a=max-message-size:\\d+")
+        val line = "a=max-message-size:$maximum"
+        // the data channel's is the only section, so the end of the offer is in it
+        return if (attribute in offer) offer.replace(attribute, line) else "${offer.trimEnd()}\r\n$line\r\n"
     }
 
     /** Checks the answering side's maximum when the offer is changed by [changeOffer], and that nothing larger is sent */
