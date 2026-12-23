@@ -29,7 +29,7 @@ internal object PeerPage {
           return btoa(text);
         }
         const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-        let pc, channel, theirs = '', taken = 0;
+        let pc, channel, theirs = '', taken = 0, waiting = 0;
         // the event fires once the buffer falls to the threshold, so halving it each time follows a long send down to 0
         function report() {
           const waiting = channel.bufferedAmount;
@@ -41,6 +41,12 @@ internal object PeerPage {
           const size = /^a=max-message-size:(\d+)/m.exec(theirs);
           return size ? Number(size[1]) || Infinity : 65536;
         }
+        // Android throws when the app has no memory left for a message. What comes after it mustn't arrive as if nothing were missing, and
+        // telling the app can take a few tries, as that needs memory too.
+        function full() {
+          channel.onmessage = null;
+          try { fail('The app has no memory left for a message'); } catch (error) { later(100).then(full); }
+        }
         function use(c) {
           channel = c;
           channel.binaryType = 'arraybuffer';
@@ -48,7 +54,9 @@ internal object PeerPage {
           channel.onopen = () => post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()));
           channel.onclose = () => post('closed');
           channel.onbufferedamountlow = report;
-          channel.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data); else post('bytes', encode(e.data)); };
+          channel.onmessage = (e) => {
+            try { if (typeof e.data === 'string') post('text', e.data); else post('bytes', encode(e.data)); } catch (error) { full(); }
+          };
         }
         function connect(configuration) {
           pc = new RTCPeerConnection(configuration);
@@ -94,11 +102,15 @@ internal object PeerPage {
         // the last message in Chrome 159, and up to 2 MB before Chrome 125.
         function drained() {
           if (channel.readyState !== 'open') return Promise.resolve();
-          if (channel.bufferedAmount > 0) return later(50).then(drained);
+          if (channel.bufferedAmount > 0) {
+            if (channel.bufferedAmount !== waiting) post('sending');
+            waiting = channel.bufferedAmount;
+            return later(50).then(drained);
+          }
           return traffic().then((before) => later(250).then(traffic).then((after) => {
             const sent = after.sent - before.sent;
             // answering what the other side sends takes bytes too, but fewer than it sends
-            if (sent > 2000 && sent > after.received - before.received) return drained();
+            if (sent > 2000 && sent > after.received - before.received) { post('sending'); return drained(); }
           }));
         }
         function shut() {

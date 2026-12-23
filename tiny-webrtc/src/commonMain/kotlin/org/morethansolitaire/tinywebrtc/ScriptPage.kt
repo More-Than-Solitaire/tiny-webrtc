@@ -17,6 +17,6 @@ internal interface ScriptPage {
     /** Runs [script] in the page, after those before it */
     fun run(script: String)
 
-    /** Ends the page in [afterMs], which is how long what it runs has to finish; the earliest call counts */
+    /** Ends the page in [afterMs], which is how long what it runs has to finish; a later call replaces the time of one before it */
     fun close(afterMs: Long)
 }

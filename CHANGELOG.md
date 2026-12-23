@@ -1,12 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-23)
 
-- `close()` sends everything given to `send` first, for up to 30 seconds. In 0.1.0, closing right after sending could lose
+- `close()` sends everything given to `send` first, and only gives up when nothing goes out for 30 seconds. In 0.1.0, closing right after sending could lose
   the last message, and most of a large send.
 - `send` returns false when 16 MB is waiting to go out. In 0.1.0, the web view closed the connection.
 - `createOffer` and `acceptOffer` wait for at least one ICE candidate, however long it takes. In 0.1.0, a slow device could return a
   description without any, which the other side can't reach.
+- A message that arrives when the app has no memory left closes the connection with a `failure`. In 0.1.0 it was lost, and later ones could
+  still arrive.
 - `ChannelConfig` refuses a label or a protocol over 65,535 bytes, which WebRTC can't send.
 - `maxMessageSize` follows the other side's SDP in old web views too.
 - Tests from web-platform-tests and WebRTC, written again for this library.

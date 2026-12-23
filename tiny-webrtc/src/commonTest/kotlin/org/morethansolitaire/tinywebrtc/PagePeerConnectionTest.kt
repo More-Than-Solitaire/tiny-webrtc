@@ -338,12 +338,24 @@ class PagePeerConnectionTest {
         page.posts("closed")
         assertEquals(listOf(PeerPage.CLOSE), page.scripts)
         assertEquals(listOf(30_000L), page.closed)
+        // a slow network gets all the time it needs
+        page.posts("sent", "1")
+        page.posts("sending")
+        assertEquals(listOf(30_000L, 30_000L, 30_000L), page.closed)
         // everything that waited is out
         page.posts("shut")
-        assertEquals(listOf(30_000L, 0L), page.closed)
+        assertEquals(0, page.closed.last())
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertNull(peer.failure)
         assertFalse(peer.send("too late"))
+    }
+
+    @Test
+    fun aFailureLeavesNothingToWaitFor() = runTest {
+        offered()
+        page.posts("link", "failed")
+        page.posts("sending")
+        assertEquals(listOf(500L), page.closed)
     }
 
     @Test

@@ -7,7 +7,7 @@ gives you its data channel as a small coroutine API, so your app doesn't have to
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.1.0 | **0.06 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.1.1 | **0.06 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -20,7 +20,7 @@ without a web view, such as tvOS. DitchOoM/webrtc is a good choice for data chan
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.1.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.1.1")
 }
 ```
 
@@ -75,7 +75,8 @@ peer.close()
   network.
 - `send` never waits. When sending a lot, wait for `peer.bufferedAmount` to fall before sending more; with 16 MB waiting, `send` returns false.
 - `close()` lets what you sent go out first, so you can send a last message and close at once.
-- `incoming` keeps messages until you collect them, so none are lost, and gives each to one collector.
+- `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
+  your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
 
 ## Good to know
