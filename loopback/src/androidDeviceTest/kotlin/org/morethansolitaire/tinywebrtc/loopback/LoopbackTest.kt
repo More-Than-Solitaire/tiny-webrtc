@@ -50,4 +50,7 @@ class LoopbackTest {
 
     @Test
     fun closesWithItsLastChannel() = runBlocking { Loopback(webRtc).closesWithItsLastChannel() }
+
+    @Test
+    fun closesItsMainChannelBeforeItOpens() = runBlocking { Loopback(webRtc).closesItsMainChannelBeforeItOpens() }
 }

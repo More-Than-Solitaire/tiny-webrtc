@@ -28,6 +28,8 @@ jobs:
       - run: >-
           ./gradlew spotlessCheck :tiny-webrtc:lint :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest
           :tiny-webrtc:publishToMavenLocal --continue --console=plain
+      - run: node --test tiny-webrtc/src/pageTest/page.test.mjs
+        if: ${{ !cancelled() }}
 
   android:
     name: Android ${{ matrix.api-level }}

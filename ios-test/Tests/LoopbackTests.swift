@@ -49,6 +49,9 @@ final class LoopbackTests: XCTestCase {
     func testClosesWithItsLastChannel() async throws { try await loopback.closesWithItsLastChannel() }
 
     @MainActor
+    func testClosesItsMainChannelBeforeItOpens() async throws { try await loopback.closesItsMainChannelBeforeItOpens() }
+
+    @MainActor
     func testTalksToAWebPage() async throws {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

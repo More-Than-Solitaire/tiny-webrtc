@@ -211,6 +211,28 @@ class Loopback(private val webRtc: TinyWebRtc) {
         check(answering.failure == null) { "Closing is not a failure: ${answering.failure}" }
     }
 
+    /** A main channel that's closed before it opens isn't mistaken for another one, whichever the app does first */
+    @Throws(Exception::class)
+    suspend fun closesItsMainChannelBeforeItOpens() = listOf(true, false).forEach { closesFirst ->
+        var opened: DataChannel? = null
+        webRtc.connected(
+            before = { offering, _ ->
+                if (closesFirst) offering.channel.close()
+                opened = offering.openChannel(ChannelConfig(label = "files"))
+                if (!closesFirst) offering.channel.close()
+            },
+        ) { offering, answering ->
+            val files = checkNotNull(opened)
+            val incoming = answering.nextChannel()
+            check(incoming.config.label == "files") { "Got ${incoming.config.label}" }
+            answering.channel.closed()
+            check(answering.channel.config.label == "loopback") { "The main channel is ${answering.channel.config.label}" }
+            check(files.send("hello") && incoming.nextText() == "hello") { "Not the text that was sent" }
+            check(incoming.send("hi") && files.nextText() == "hi") { "Not the text that was sent back" }
+            check(offering.state.value == PeerConnectionState.OPEN && answering.state.value == PeerConnectionState.OPEN) { "It closed" }
+        }
+    }
+
     /** Fails unless [texts] is what's still to come in this channel; keeps none of it, as some devices give an app little memory */
     private suspend fun DataChannel.checkRest(texts: List<String>) {
         var got = 0
