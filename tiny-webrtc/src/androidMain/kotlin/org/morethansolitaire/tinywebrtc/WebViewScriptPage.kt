@@ -1,0 +1,91 @@
+package org.morethansolitaire.tinywebrtc
+
+import android.annotation.SuppressLint
+import android.annotation.TargetApi
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+
+/** WebRTC with the device's WebView; any [context] does, since only its application is kept */
+public fun TinyWebRtc(context: Context): TinyWebRtc {
+    val app = context.applicationContext
+    return PageWebRtc(app.packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) { WebViewScriptPage(app) }
+}
+
+/** A [ScriptPage] in a WebView that's on no screen. Everything happens on the main thread, which a WebView needs. */
+private class WebViewScriptPage(private val app: Context) : ScriptPage {
+    /** The main thread, which keeps the calls in order */
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The WebView while there's one; only used on the main thread */
+    private var web: WebView? = null
+
+    /** Whether [close] was called; only used on the main thread */
+    private var closed = false
+
+    /** The page's script is this library's own, and nothing else can be loaded */
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun load(html: String, listener: ScriptPageListener) {
+        main.post {
+            if (closed) return@post
+            try {
+                web =
+                    WebView(app).apply {
+                        settings.javaScriptEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.blockNetworkLoads = true
+                        webViewClient = Client(listener)
+                        addJavascriptInterface(Poster(listener), PeerPage.BRIDGE_NAME)
+                        loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                    }
+            } catch (ex: RuntimeException) {
+                // the device has none, or it's switched off or being updated right now
+                listener.onGone("Couldn't make a WebView: $ex")
+            }
+        }
+    }
+
+    override fun run(script: String) {
+        main.post { web?.evaluateJavascript(script, null) }
+    }
+
+    override fun close() {
+        main.post {
+            if (closed) return@post
+            closed = true
+            main.postDelayed({
+                web?.destroy()
+                web = null
+            }, ScriptPage.CLOSE_DELAY_MS)
+        }
+    }
+
+    /** What the page's script posts with; called on the WebView's own thread */
+    private class Poster(private val listener: ScriptPageListener) {
+        /** Hands [text] to the connection */
+        @JavascriptInterface
+        fun post(text: String) = listener.onPosted(text)
+    }
+
+    /** Keeps the page where it is, and the app alive when the system ends the WebView's process */
+    private inner class Client(private val listener: ScriptPageListener) : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+        // unhandled, it ends the app too
+        @TargetApi(Build.VERSION_CODES.O)
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            view.destroy()
+            if (web === view) web = null
+            listener.onGone(if (detail.didCrash()) "The WebView crashed" else "The system ended the WebView")
+            return true
+        }
+    }
+}

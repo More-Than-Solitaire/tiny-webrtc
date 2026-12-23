@@ -1,0 +1,61 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
+    alias(libs.plugins.maven.publish)
+}
+
+kotlin {
+    // so apps on Kotlin 2.2, which the Android Gradle plugin comes with, can read the library
+    coreLibrariesVersion = "2.2.21"
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+        apiVersion.set(KotlinVersion.KOTLIN_2_2)
+        freeCompilerArgs.add("-Xsuppress-version-warnings")
+    }
+
+    explicitApi()
+
+    // checkKotlinAbi fails when the public API differs from api/, which updateKotlinAbi writes
+    @OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
+    abiValidation {}
+
+    android {
+        namespace = "org.morethansolitaire.tinywebrtc"
+        compileSdk = libs.versions.compileSdk.get().toInt()
+        minSdk = libs.versions.minSdk.get().toInt()
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_11)
+        }
+        withHostTest {}
+        optimization {
+            consumerKeepRules.apply {
+                publish = true
+                file("consumer-rules.pro")
+            }
+        }
+    }
+
+    // no tvOS or watchOS, which have no web view
+    iosArm64()
+    iosSimulatorArm64()
+
+    sourceSets {
+        commonMain.dependencies {
+            api(libs.coroutines.core)
+        }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.coroutines.test)
+        }
+    }
+}
+
+mavenPublishing {
+    // uploads only: a release can't be changed or removed, so someone presses Publish on central.sonatype.com
+    publishToMavenCentral(automaticRelease = false)
+    // so publishToMavenLocal works without a key; Maven Central refuses unsigned files anyway
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
+}

@@ -1,0 +1,143 @@
+package org.morethansolitaire.tinywebrtc
+
+import kotlin.io.encoding.Base64
+
+/** The page [PagePeerConnection] runs, and the scripts it takes */
+internal object PeerPage {
+    /** What the page's script calls the app: an object with `post` on Android, a message handler on iOS */
+    const val BRIDGE_NAME = "TinyWebRtcBridge"
+
+    /** The script that closes the channel, then the connection */
+    const val CLOSE = "shut()"
+
+    /** Something the page posted: what happened, and what it's about */
+    class Event(val type: String, val value: String)
+
+    /** What the scripts below call */
+    private val SCRIPT =
+        """
+        function post(type, value) {
+          const text = type + '\n' + (value === undefined ? '' : value);
+          if (window.$BRIDGE_NAME) $BRIDGE_NAME.post(text); else webkit.messageHandlers.$BRIDGE_NAME.postMessage(text);
+        }
+        const fail = (e) => post('failed', e);
+        // spreading all the bytes at once overflows the stack
+        function encode(buffer) {
+          const bytes = new Uint8Array(buffer);
+          let text = '';
+          for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+          return btoa(text);
+        }
+        const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        let pc, channel, taken = 0;
+        // the event fires once the buffer falls to the threshold, so halving it each time follows a long send down to 0
+        function report() {
+          const waiting = channel.bufferedAmount;
+          channel.bufferedAmountLowThreshold = Math.floor(waiting / 2);
+          post('sent', Math.max(0, taken - waiting));
+        }
+        function use(c) {
+          channel = c;
+          channel.binaryType = 'arraybuffer';
+          // 65536 is what WebRTC assumes when it isn't told
+          channel.onopen = () => post('open', (pc.sctp && pc.sctp.maxMessageSize) || 65536);
+          channel.onclose = () => post('closed');
+          channel.onbufferedamountlow = report;
+          channel.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data); else post('bytes', encode(e.data)); };
+        }
+        function connect(configuration) {
+          pc = new RTCPeerConnection(configuration);
+          const describe = () => { if (pc.localDescription) post('sdp', pc.localDescription.sdp); };
+          pc.onicecandidate = describe;
+          pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { describe(); post('gathered'); } };
+          pc.onconnectionstatechange = () => post('link', pc.connectionState);
+          return (description) => pc.setLocalDescription(description).then(() => { describe(); post('described'); });
+        }
+        function offer(configuration, label, options) {
+          try {
+            const describe = connect(configuration);
+            use(pc.createDataChannel(label, options));
+            pc.createOffer().then(describe).catch(fail);
+          } catch (e) { fail(e); }
+        }
+        function answer(configuration, sdp) {
+          try {
+            const describe = connect(configuration);
+            pc.ondatachannel = (e) => { if (channel) e.channel.close(); else use(e.channel); };
+            pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => pc.createAnswer()).then(describe).catch(fail);
+          } catch (e) { fail(e); }
+        }
+        function accept(sdp) {
+          pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => post('accepted'), (e) => post('rejected', e));
+        }
+        function send(data, size) {
+          if (channel.readyState !== 'open') return;
+          try { channel.send(data); taken += size; report(); } catch (e) { fail(e); }
+        }
+        // closing the connection at once can drop the channel's close, and the other side would wait for a timeout
+        function shut() { if (channel) channel.close(); setTimeout(() => pc && pc.close(), 300); }
+        """.trimIndent()
+
+    /** The page that runs [start] as soon as it loads, which is [offer] or [answer] */
+    fun html(start: String): String =
+        """
+        |<!doctype html>
+        |<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
+        |<script>
+        |$SCRIPT
+        |$start
+        |</script>
+        """.trimMargin()
+
+    /** The script that makes the channel and an offer */
+    fun offer(config: PeerConfig): String = "offer(${configuration(config)}, ${quote(config.channel.label)}, ${options(config.channel)})"
+
+    /** The script that answers the other side's offer [sdp] */
+    fun answer(config: PeerConfig, sdp: String): String = "answer(${configuration(config)}, ${quote(sdp)})"
+
+    /** The script that applies the other side's answer [sdp] */
+    fun accept(sdp: String): String = "accept(${quote(sdp)})"
+
+    /** The script that sends [text], [size] bytes long */
+    fun send(text: String, size: Int): String = "send(${quote(text)}, $size)"
+
+    /** The script that sends [bytes] */
+    fun send(bytes: ByteArray): String = "send(decode(${quote(Base64.encode(bytes))}), ${bytes.size})"
+
+    /** The event in [text], as the page's `post` wrote it */
+    fun decode(text: String): Event = Event(text.substringBefore('\n'), text.substringAfter('\n', ""))
+
+    /** The `RTCConfiguration` of [config] */
+    private fun configuration(config: PeerConfig): String =
+        config.iceServers.joinToString(prefix = "{ iceServers: [", postfix = "] }") { server ->
+            listOfNotNull(
+                "urls: [${server.urls.joinToString { quote(it) }}]",
+                server.username?.let { "username: ${quote(it)}" },
+                server.credential?.let { "credential: ${quote(it)}" },
+            ).joinToString(prefix = "{ ", postfix = " }")
+        }
+
+    /** The `RTCDataChannelInit` of [channel] */
+    private fun options(channel: ChannelConfig): String = listOfNotNull(
+        "ordered: ${channel.ordered}",
+        channel.maxRetransmits?.let { "maxRetransmits: $it" },
+        channel.maxPacketLifeTimeMs?.let { "maxPacketLifeTime: $it" },
+        "protocol: ${quote(channel.protocol)}",
+    ).joinToString(prefix = "{ ", postfix = " }")
+
+    /** [text] as a JavaScript string that can't end itself, its line or, with `<`, the page's script element */
+    private fun quote(text: String): String = buildString(text.length + 2) {
+        append('"')
+        for (char in text) {
+            when {
+                char == '"' || char == '\\' -> append('\\').append(char)
+
+                char < ' ' || char == '<' || char == '\u2028' || char == '\u2029' || char.isSurrogate() ->
+                    append("\\u").append(char.code.toString(radix = 16).padStart(4, '0'))
+
+                else -> append(char)
+            }
+        }
+        append('"')
+    }
+}

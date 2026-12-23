@@ -1,0 +1,85 @@
+public final class org/morethansolitaire/tinywebrtc/ChannelConfig {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;ZLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getLabel ()Ljava/lang/String;
+	public final fun getMaxPacketLifeTimeMs ()Ljava/lang/Integer;
+	public final fun getMaxRetransmits ()Ljava/lang/Integer;
+	public final fun getOrdered ()Z
+	public final fun getProtocol ()Ljava/lang/String;
+}
+
+public final class org/morethansolitaire/tinywebrtc/IceServer {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCredential ()Ljava/lang/String;
+	public final fun getUrls ()Ljava/util/List;
+	public final fun getUsername ()Ljava/lang/String;
+}
+
+public abstract interface class org/morethansolitaire/tinywebrtc/Message {
+}
+
+public final class org/morethansolitaire/tinywebrtc/Message$Binary : org/morethansolitaire/tinywebrtc/Message {
+	public fun <init> ([B)V
+	public final fun getBytes ()[B
+}
+
+public final class org/morethansolitaire/tinywebrtc/Message$Text : org/morethansolitaire/tinywebrtc/Message {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun getText ()Ljava/lang/String;
+}
+
+public final class org/morethansolitaire/tinywebrtc/PeerConfig {
+	public fun <init> ()V
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getChannel ()Lorg/morethansolitaire/tinywebrtc/ChannelConfig;
+	public final fun getGatheringTimeout-UwyO8pc ()J
+	public final fun getIceServers ()Ljava/util/List;
+}
+
+public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection {
+	public abstract fun acceptAnswer (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun acceptOffer (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun close ()V
+	public abstract fun createOffer (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getBufferedAmount ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getFailure ()Lorg/morethansolitaire/tinywebrtc/PeerConnectionException;
+	public abstract fun getIncoming ()Lkotlinx/coroutines/flow/Flow;
+	public abstract fun getMaxMessageSize ()J
+	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun send (Ljava/lang/String;)Z
+	public abstract fun send ([B)Z
+}
+
+public final class org/morethansolitaire/tinywebrtc/PeerConnectionException : java/lang/Exception {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class org/morethansolitaire/tinywebrtc/PeerConnectionState : java/lang/Enum {
+	public static final field CLOSED Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
+	public static final field CONNECTING Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
+	public static final field INTERRUPTED Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
+	public static final field OPEN Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
+	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
+}
+
+public abstract interface class org/morethansolitaire/tinywebrtc/TinyWebRtc {
+	public abstract fun connect (Lorg/morethansolitaire/tinywebrtc/PeerConfig;)Lorg/morethansolitaire/tinywebrtc/PeerConnection;
+	public static synthetic fun connect$default (Lorg/morethansolitaire/tinywebrtc/TinyWebRtc;Lorg/morethansolitaire/tinywebrtc/PeerConfig;ILjava/lang/Object;)Lorg/morethansolitaire/tinywebrtc/PeerConnection;
+	public abstract fun isSupported ()Z
+}
+
+public final class org/morethansolitaire/tinywebrtc/TinyWebRtc$DefaultImpls {
+	public static synthetic fun connect$default (Lorg/morethansolitaire/tinywebrtc/TinyWebRtc;Lorg/morethansolitaire/tinywebrtc/PeerConfig;ILjava/lang/Object;)Lorg/morethansolitaire/tinywebrtc/PeerConnection;
+}
+
+public final class org/morethansolitaire/tinywebrtc/WebViewScriptPageKt {
+	public static final fun TinyWebRtc (Landroid/content/Context;)Lorg/morethansolitaire/tinywebrtc/TinyWebRtc;
+}
+

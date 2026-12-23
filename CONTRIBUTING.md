@@ -1,0 +1,40 @@
+# Contributing
+
+Issues and pull requests are welcome. For a new feature, please open an issue first.
+
+## Layout
+
+- `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`) and the page's script (`PeerPage`); `androidMain` and
+  `iosMain` only show how to run a page nobody sees (`ScriptPage`).
+- `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published.
+- `ios-test/`: the app those tests run in on iOS.
+
+## Build and test
+
+You need JDK 21 or later and the Android SDK. Everything but the iOS tests works on Windows, Linux and macOS.
+
+```
+./gradlew spotlessApply                          # format
+./gradlew :tiny-webrtc:testAndroidHostTest       # tests that don't need a web view
+./gradlew :loopback:connectedAndroidDeviceTest   # tests in the web view of a connected Android device
+./gradlew :tiny-webrtc:compileKotlinIosArm64     # compile for iOS
+./gradlew :tiny-webrtc:checkKotlinAbi            # fails if the public API changed; updateKotlinAbi accepts the change
+```
+
+On macOS, with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```
+./gradlew :loopback:linkDebugFrameworkIosSimulatorArm64
+cd ios-test && xcodegen generate
+xcodebuild test -project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "platform=iOS Simulator,name=iPhone 17" ARCHS=arm64
+```
+
+## Release
+
+1. Set `VERSION_NAME` in `tiny-webrtc/gradle.properties`, and the version and date in `CHANGELOG.md` and `README.md`.
+2. Push a tag `v<version>`. `release.yml` signs the library and uploads it to Maven Central, where it waits.
+3. Check it on [central.sonatype.com](https://central.sonatype.com/publishing/deployments), and press **Publish**. A published version can never be
+   changed or removed.
+
+The workflow needs these repository secrets: `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` (a user token from central.sonatype.com, not
+your login), `SIGNING_KEY` (an ASCII-armored GPG secret key) and `SIGNING_KEY_PASSWORD`.

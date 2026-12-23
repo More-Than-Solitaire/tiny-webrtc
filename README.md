@@ -1,0 +1,104 @@
+# tiny-webrtc
+
+WebRTC data channels for Android and iOS in Kotlin, with the WebRTC that's already on the device.
+
+Every Android and iOS device has a full, regularly updated WebRTC implementation in its web view. tiny-webrtc runs a web page nobody sees and
+gives you its data channel as a small coroutine API, so your app doesn't have to include a WebRTC library of its own.
+
+| | Added to an Android release app¹ | Encryption and protocols from | Needs |
+|---|---|---|---|
+| **tiny-webrtc** 0.1.0 | **0.06 MB** | the system's web view | a web view, Android 6+ |
+| [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
+| [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
+
+¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026.
+
+**Use something else** if you need audio or video, several channels on one connection, connections that go on in the background, or a platform
+without a web view, such as tvOS. DitchOoM/webrtc is a good choice for data channels there.
+
+## Install
+
+```kotlin
+dependencies {
+    implementation("org.morethansolitaire:tiny-webrtc:0.1.0")
+}
+```
+
+In a multiplatform project, add it to `commonMain` if you only build for Android, `iosArm64` and `iosSimulatorArm64`. Its only
+dependency is kotlinx-coroutines. Android apps need Kotlin 2.2 or later, and iOS apps the Kotlin version it's built with
+([gradle/libs.versions.toml](gradle/libs.versions.toml)) or later.
+
+## Use
+
+One side makes an offer, the other answers it, and your app carries the two texts between them however it likes: a server, a QR code, a
+Bluetooth message.
+
+```kotlin
+val webRtc = TinyWebRtc(context) // on Android
+val webRtc = TinyWebRtc()        // on iOS
+
+val config = PeerConfig(iceServers = listOf(IceServer("stun:stun.example.com:3478")))
+```
+
+```kotlin
+// the side that starts
+val peer = webRtc.connect(config)
+sendToOtherSide(peer.createOffer())
+peer.acceptAnswer(receiveFromOtherSide())
+```
+
+```kotlin
+// the other side
+val peer = webRtc.connect(config)
+sendToOtherSide(peer.acceptOffer(receiveFromOtherSide()))
+```
+
+```kotlin
+// then, on both
+peer.state.first { it != PeerConnectionState.CONNECTING } // OPEN, or CLOSED with the reason in peer.failure
+peer.send("hello")
+peer.send(byteArrayOf(1, 2, 3))
+peer.incoming.collect { message ->
+    when (message) {
+        is Message.Text -> println(message.text)
+        is Message.Binary -> println(message.bytes.size)
+    }
+}
+peer.close()
+```
+
+- **Always `close()` a connection**, even one that never opened: it holds a web view until then, or until it closes by itself.
+- The other side can be anything with WebRTC, such as a web page: `createOffer()` and `acceptOffer()` return a normal SDP with the ICE candidates in
+  it. Candidates sent separately ("trickled") aren't supported, so a web page has to wait for its `icegatheringstate` to be `complete` before
+  it sends its own.
+- **There's no STUN or TURN server by default.** Without one, only devices that reach each other directly can connect, so usually ones on the same
+  network.
+- `send` never waits. When sending a lot, wait for `peer.bufferedAmount` to fall before sending more.
+- `incoming` keeps messages until you collect them, so none are lost, and gives each to one collector.
+- The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
+
+## Good to know
+
+- **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
+- **On iOS**, the web view has to be in a window, or iOS pauses its script. tiny-webrtc puts it, one point in size, behind everything in your app's
+  window, so make connections while your app is on screen. It doesn't work in app extensions.
+- **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
+- **Devices on the same network** may not find each other without a STUN or TURN server. As in a browser, the web view can hide the device's
+  address behind an mDNS name, which some networks don't pass on.
+- **Android 17**: apps that target it need the `ACCESS_LOCAL_NETWORK` permission to talk to devices on the local network.
+- Android's WebView sends Google anonymous usage statistics. To turn that off for your app, add this to the `<application>` of your manifest:
+  `<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />`
+
+The page has no address, a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
+and what the other side sends, is never run as a script.
+
+## Tested on
+
+CI runs every test on Android emulators and an iPhone simulator, in their real web views. Android is also tested on a phone. **It hasn't been tried
+on a real iPhone yet**; if you do, please [say how it went](https://github.com/More-Than-Solitaire/tiny-webrtc/issues).
+
+It was made for [Tabs Lite](https://github.com/More-Than-Solitaire/Tabs-Lite), to show guitar tabs in a TV's web browser.
+
+## License
+
+[Apache 2.0](LICENSE)

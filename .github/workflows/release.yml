@@ -1,0 +1,32 @@
+name: Release
+
+# Uploads a version to Maven Central, where it waits for someone to press Publish (CONTRIBUTING.md, "Release")
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    # one job for every target, since Maven Central takes a version once
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the tag is the version
+        run: |
+          VERSION=$(sed -n 's/^VERSION_NAME=//p' tiny-webrtc/gradle.properties)
+          [ "$GITHUB_REF_NAME" = "v$VERSION" ] || { echo "::error::The tag is $GITHUB_REF_NAME, but VERSION_NAME is $VERSION"; exit 1; }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      # no cache: what's signed is built from the tag alone
+      - run: ./gradlew :tiny-webrtc:testAndroidHostTest :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:publishToMavenCentral --no-build-cache --no-configuration-cache --console=plain
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}

@@ -1,0 +1,54 @@
+package org.morethansolitaire.tinywebrtc
+
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** How a [PeerConnection] finds the other side, and what its channel is like */
+public class PeerConfig(
+    /** STUN and TURN servers; with none, only devices that reach each other directly can connect */
+    public val iceServers: List<IceServer> = emptyList(),
+    /** The data channel; only the side that makes the offer decides this */
+    public val channel: ChannelConfig = ChannelConfig(),
+    /** How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up */
+    public val gatheringTimeout: Duration = 2.seconds,
+)
+
+/** A STUN or TURN server */
+public class IceServer(
+    /** Its addresses, such as `stun:stun.example.com:3478` or `turn:turn.example.com?transport=tcp` */
+    public val urls: List<String>,
+    /** The TURN user, or null for STUN */
+    public val username: String? = null,
+    /** The TURN password, or null for STUN */
+    public val credential: String? = null,
+) {
+    /** A server with one address */
+    public constructor(url: String, username: String? = null, credential: String? = null) : this(listOf(url), username, credential)
+}
+
+/**
+ * A data channel. It's reliable unless [maxRetransmits] or [maxPacketLifeTimeMs] is set, and only one of them can be.
+ */
+public class ChannelConfig(
+    /** The channel's name, which the other side sees */
+    public val label: String = "data",
+    /** Whether messages arrive in the order they were sent */
+    public val ordered: Boolean = true,
+    /** How often a lost message is sent again before giving up on it, or null for no limit */
+    public val maxRetransmits: Int? = null,
+    /** How long a lost message is sent again before giving up on it, in ms, or null for no limit */
+    public val maxPacketLifeTimeMs: Int? = null,
+    /** The subprotocol, for the other side to read; empty for none */
+    public val protocol: String = "",
+) {
+    init {
+        require(maxRetransmits == null || maxPacketLifeTimeMs == null) { "Set maxRetransmits or maxPacketLifeTimeMs, not both" }
+        require((maxRetransmits ?: 0) in 0..MAX_UNSIGNED_SHORT) { "maxRetransmits must be from 0 to $MAX_UNSIGNED_SHORT" }
+        require((maxPacketLifeTimeMs ?: 0) in 0..MAX_UNSIGNED_SHORT) { "maxPacketLifeTimeMs must be from 0 to $MAX_UNSIGNED_SHORT" }
+    }
+
+    private companion object {
+        /** The most either limit can be: WebRTC takes an unsigned short, and would wrap more around */
+        const val MAX_UNSIGNED_SHORT = 65_535
+    }
+}

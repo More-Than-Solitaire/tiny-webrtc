@@ -1,0 +1,47 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.Message
+import org.morethansolitaire.tinywebrtc.PeerConfig
+import org.morethansolitaire.tinywebrtc.PeerConnectionState
+import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import kotlin.time.Duration.Companion.seconds
+
+/** [Loopback] in iOS's web view, for Swift */
+fun iosLoopback(): Loopback = Loopback(TinyWebRtc())
+
+/** A connection to a web page that uses WebRTC itself, in steps Swift can call. Each throws if it fails or takes a minute. */
+class BrowserPeer {
+    /** The connection to the page */
+    private val peer = TinyWebRtc().connect(PeerConfig(channel = ChannelConfig(label = "browser")))
+
+    /** The offer for the page */
+    @Throws(Exception::class)
+    suspend fun offer(): String = withTimeout(60.seconds) { peer.createOffer() }
+
+    /** Takes the page's [answer], and returns once the channel is open */
+    @Throws(Exception::class)
+    suspend fun open(answer: String) = withTimeout(60.seconds) {
+        peer.acceptAnswer(answer)
+        val state = peer.state.first { it != PeerConnectionState.CONNECTING }
+        check(state == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
+    }
+
+    /** Sends [text], and returns the text the page answers with */
+    @Throws(Exception::class)
+    suspend fun ask(text: String): String = withTimeout(60.seconds) {
+        check(peer.send(text)) { "Not sent" }
+        (peer.incoming.first() as Message.Text).text
+    }
+
+    /** Returns once the page has closed the channel */
+    @Throws(Exception::class)
+    suspend fun waitUntilClosed() {
+        withTimeout(60.seconds) { peer.state.first { it == PeerConnectionState.CLOSED } }
+    }
+
+    /** Closes the connection */
+    fun close() = peer.close()
+}
