@@ -37,11 +37,11 @@ private class WKWebViewScriptPage : ScriptPage {
     /** Follows [web], which only holds it weakly as its delegate; null before [load] and after [close]. Only used on the main queue. */
     private var delegate: Delegate? = null
 
-    /** Whether [close] was called; only used on the main queue */
-    private var closed = false
+    /** How often [close] was called; only used on the main queue */
+    private var closes = 0
 
     override fun load(html: String, listener: ScriptPageListener) = onMain {
-        if (closed) return@onMain
+        if (closes > 0) return@onMain
         val delegate = Delegate(listener) { remove() }
         val configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore()
@@ -70,11 +70,11 @@ private class WKWebViewScriptPage : ScriptPage {
     }
 
     override fun close(afterMs: Long) = onMain {
-        closed = true
+        val number = ++closes
         dispatch_after(
             dispatch_time(DISPATCH_TIME_NOW, afterMs * NSEC_PER_MSEC.toLong()),
             dispatch_get_main_queue(),
-        ) { remove() }
+        ) { if (number == closes) remove() }
     }
 
     /** Ends the web view */

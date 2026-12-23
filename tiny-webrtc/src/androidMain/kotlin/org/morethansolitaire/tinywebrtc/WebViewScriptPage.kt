@@ -27,6 +27,13 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
     /** The WebView while there's one; only used on the main thread */
     private var web: WebView? = null
 
+    /** Ends [web]; one object, so that a new time can replace the one before */
+    private val remove =
+        Runnable {
+            web?.destroy()
+            web = null
+        }
+
     /** Whether [close] was called; only used on the main thread */
     private var closed = false
 
@@ -60,10 +67,8 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
     override fun close(afterMs: Long) {
         main.post {
             closed = true
-            main.postDelayed({
-                web?.destroy()
-                web = null
-            }, afterMs)
+            main.removeCallbacks(remove)
+            main.postDelayed(remove, afterMs)
         }
     }
 

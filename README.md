@@ -75,7 +75,8 @@ peer.close()
   network.
 - `send` never waits. When sending a lot, wait for `peer.bufferedAmount` to fall before sending more; with 16 MB waiting, `send` returns false.
 - `close()` lets what you sent go out first, so you can send a last message and close at once.
-- `incoming` keeps messages until you collect them, so none are lost, and gives each to one collector.
+- `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
+  your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
 
 ## Good to know

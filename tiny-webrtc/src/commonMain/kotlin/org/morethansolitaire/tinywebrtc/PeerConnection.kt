@@ -42,7 +42,8 @@ public interface PeerConnection {
     public val failure: PeerConnectionException?
 
     /**
-     * The messages the other side sends, which wait here until they're collected. Each goes to one collector only. It ends
+     * The messages the other side sends, which wait in memory until they're collected. If the app runs out of it, the connection closes
+     * with a [failure]. Each goes to one collector only. It ends
      * once the connection is closed and every message is collected.
      */
     public val incoming: Flow<Message>
@@ -84,7 +85,7 @@ public interface PeerConnection {
     public fun send(bytes: ByteArray): Boolean
 
     /**
-     * Closes the connection. What was sent still goes out, for up to 30 seconds, before the web view is freed; [state] is
+     * Closes the connection. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is
      * [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
     public fun close()
