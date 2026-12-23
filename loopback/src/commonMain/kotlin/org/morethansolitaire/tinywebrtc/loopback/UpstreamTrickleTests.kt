@@ -74,16 +74,17 @@ class UpstreamTrickleTests(private val webRtc: TinyWebRtc) {
     @Throws(Exception::class)
     suspend fun takesCandidatesThatSayLess() {
         val ways =
-            listOf<(IceCandidate) -> IceCandidate>(
-                { IceCandidate(it.candidate, sdpMid = it.sdpMid) },
-                { IceCandidate(it.candidate, sdpMLineIndex = it.sdpMLineIndex) },
-                { IceCandidate(it.candidate, it.sdpMid, it.sdpMLineIndex) },
-                { IceCandidate(it.candidate, it.sdpMid, sdpMLineIndex = 2) },
+            mapOf<String, (IceCandidate) -> IceCandidate>(
+                "sdpMid" to { IceCandidate(it.candidate, sdpMid = it.sdpMid) },
+                "sdpMLineIndex" to { IceCandidate(it.candidate, sdpMLineIndex = it.sdpMLineIndex) },
+                "both" to { IceCandidate(it.candidate, it.sdpMid, it.sdpMLineIndex) },
+                "a wrong sdpMLineIndex" to { IceCandidate(it.candidate, it.sdpMid, sdpMLineIndex = 2) },
             )
-        ways.forEach { change ->
+        ways.forEach { (name, change) ->
             webRtc.unconnected { offering, answering ->
                 val answer = answering.acceptOffer(offering.createOffer())
-                answering.take(offering.allCandidates().map(change))
+                val taken = runCatching { answering.take(offering.allCandidates().map(change)) }
+                check(taken.isSuccess) { "It refused a candidate with $name: ${taken.exceptionOrNull()}" }
                 offering.acceptAnswer(answer)
                 answering.checkConnected(offering)
             }
