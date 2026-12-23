@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the test app's: tiny-webrtc itself asks for no permission to use the camera -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <application>
+        <activity android:name="org.morethansolitaire.tinywebrtc.loopback.VideoActivity" android:exported="false" />
+    </application>
+</manifest>
