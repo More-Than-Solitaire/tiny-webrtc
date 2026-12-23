@@ -136,6 +136,7 @@ class Loopback(private val webRtc: TinyWebRtc) {
                 "The main channel sent ${sent.channels[offering.channel]?.bytesSent}"
             }
             channel.close()
+            check(channel !in offering.stats().channels) { "A channel that was just closed is still there" }
             check.join()
             asking.cancel()
         }

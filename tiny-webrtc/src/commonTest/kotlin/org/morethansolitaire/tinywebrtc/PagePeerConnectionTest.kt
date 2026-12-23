@@ -638,6 +638,7 @@ class PagePeerConnectionTest {
     fun tellsHowTheConnectionIsDoing() = runTest {
         offered()
         val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("open", "1000", channel = 1)
         val stats = start { peer.stats() }
         assertEquals("stats(1)", page.scripts.last())
         // the last one isn't there any more
@@ -653,6 +654,20 @@ class PagePeerConnectionTest {
             assertEquals(30, channels[other]?.bytesSent)
             assertEquals(0, channels[other]?.bytesReceived)
         }
+    }
+
+    @Test
+    fun statsHaveOnlyTheChannelsThatAreOpenForTheApp() = runTest {
+        offered()
+        val closed = peer.openChannel(ChannelConfig(label = "closed"))
+        page.posts("open", "1000", channel = 1)
+        peer.openChannel(ChannelConfig(label = "not open yet"))
+        val stats = start { peer.stats() }
+        // the page still has it, as what was sent in it has to go out
+        closed.close()
+        page.posts("link", "disconnected")
+        page.posts("stats", "\n\n\n\n\n0 1 1\n1 1 1\n2 1 1", channel = 1)
+        assertEquals(setOf(peer.channel), stats.await().getOrThrow().channels.keys)
     }
 
     @Test

@@ -118,7 +118,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "channel" -> arrive(event)
 
-                    "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, channels.value))
+                    "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
@@ -278,6 +278,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun endWithoutRelay() {
         if (config.iceTransportPolicy != IceTransportPolicy.RELAY || "a=candidate:" in sdp.orEmpty()) return
         end(PeerConnectionException("No TURN server gave a way to the other side, and iceTransportPolicy allows no other"))
+    }
+
+    /** The channels that are open for the app; the page has one longer, until what was sent in it is out and the other side knows */
+    private fun openChannels() = channels.value.filterValues {
+        it.state.value == PeerConnectionState.OPEN || it.state.value == PeerConnectionState.INTERRUPTED
     }
 
     override suspend fun stats(): ConnectionStats {
