@@ -67,7 +67,7 @@ internal object PeerPage {
           post('sent', Math.max(0, it.taken - waiting), it.key);
         }
         function use(c, key) {
-          const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false };
+          const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null };
           it.gone = new Promise((done) => {
             it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
           });
@@ -102,6 +102,25 @@ internal object PeerPage {
           const options = [c.ordered, limit(c.maxRetransmits), limit(old ? c.maxRetransmitTime : c.maxPacketLifeTime), c.label.length];
           post('channel', options.join('\n') + '\n' + c.label + c.protocol, key);
           use(c, key);
+          // Web views like Chrome 124 say that it's open a moment before WebRTC has opened it, and drop what's sent until then without an error
+          const it = channels.get(key);
+          it.early = [];
+          const flush = () => {
+            const early = it.early;
+            it.early = null;
+            early.forEach((message) => put(it, message.data, message.size));
+          };
+          reallyOpen(c.id, 50).then(flush, flush);
+        }
+        // Returns once WebRTC says that the channel [id] isn't connecting any more, or after [tries] if it says nothing about it. That can take a
+        // few, as what it says can be 50 ms old.
+        function reallyOpen(id, tries) {
+          return pc.getStats().then((stats) => {
+            let state;
+            // the second name is Chrome 74's
+            stats.forEach((s) => { if (s.type === 'data-channel' && (s.dataChannelIdentifier === id || s.datachannelid === id)) state = s.state; });
+            if (state === 'connecting' || (!state && tries > 0)) return later(10).then(() => reallyOpen(id, tries - 1));
+          });
         }
         function open(key, label, options) {
           const make = () => { try { use(pc.createDataChannel(label, options), key); } catch (e) { post('refused', e, key); } };
@@ -181,12 +200,16 @@ internal object PeerPage {
         }
         function send(key, data, size) {
           const it = channels.get(key);
-          if (!it || it.c.readyState !== 'open') return;
-          try { it.c.send(data); count(it, size); report(it); } catch (e) { post('refused', e, key); closeChannel(key); }
+          if (!it) return;
+          it.used = true;
+          if (it.early) it.early.push({ data: data, size: size }); else put(it, data, size);
+        }
+        function put(it, data, size) {
+          if (it.c.readyState !== 'open') return;
+          try { it.c.send(data); count(it, size); report(it); } catch (e) { post('refused', e, it.key); closeChannel(it.key); }
         }
         // counts a message, and those among the last 3 MB of its channel at least
         function count(it, size) {
-          it.used = true;
           it.taken += size;
           it.recent += size;
           it.count++;
@@ -207,6 +230,7 @@ internal object PeerPage {
         // was empty. Says `sending` as long as something goes out, however slowly.
         function drained(it, since) {
           if (it.c.readyState !== 'open') return Promise.resolve();
+          if (it.early) return later(10).then(() => drained(it));
           if (it.c.bufferedAmount > 0) {
             if (it.c.bufferedAmount !== it.waiting) post('sending');
             it.waiting = it.c.bufferedAmount;

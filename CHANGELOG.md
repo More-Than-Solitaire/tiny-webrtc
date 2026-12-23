@@ -10,6 +10,8 @@
 - Trickle ICE: with `PeerConfig.trickle`, `createOffer` and `acceptOffer` return at once and `PeerConnection.candidates` has this side's ICE
   candidates as they're found. `addCandidate` takes the other side's one by one, at any time and with or without `trickle`. An `IceCandidate` has the
   fields of a browser's `RTCIceCandidateInit`.
+- What's sent the moment the other side's channel arrives isn't lost any more in web views like Chrome 124, which drop it without an error. In
+  0.1.1, that could happen to the first message of the side that answers.
 
 ## 0.1.1 (2026-12-23)
 
