@@ -7,6 +7,8 @@
   itself. In 0.1, a second channel from the other side was closed.
 - The connection closes with its last channel, which is the main one unless there are others.
 - `close()` right after an empty message sends it too.
+- What's sent the moment the other side's channel arrives isn't lost any more in web views like Chrome 124, which drop it without an error. In
+  0.1.1, that could happen to the first message of the side that answers.
 
 ## 0.1.1 (2026-12-23)
 
