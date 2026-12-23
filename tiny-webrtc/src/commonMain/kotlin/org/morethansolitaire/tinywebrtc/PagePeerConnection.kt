@@ -7,10 +7,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
@@ -51,23 +54,20 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** The scripts that wait for the page to have a connection, in order, or null once it has one */
     private val waiting = MutableStateFlow<List<String>?>(emptyList())
 
-    /** Whether there's an offer or an answer under way, which a connection makes once */
+    /** Whether the page was given the connection's first offer or answer to make */
     private val started = MutableStateFlow(false)
 
-    /** This side's SDP with the ICE candidates found so far, or null before there's one */
-    @Volatile private var sdp: String? = null
+    /** How many steps there were, which the page calls 0, 1 and so on */
+    private val stepped = MutableStateFlow(0)
 
-    /** Completes once there's an SDP */
-    private val described = CompletableDeferred<Unit>()
+    /** The offers and answers under way, by what the page calls them */
+    private val steps = MutableStateFlow(emptyMap<Int, Step>())
 
-    /** Completes once an ICE candidate is in [sdp], or there are none to find */
-    private val found = CompletableDeferred<Unit>()
+    /** Held while this side makes an answer, as an offer that overtakes it would confuse the other side */
+    private val answering = Mutex()
 
-    /** Completes once every ICE candidate is in [sdp] */
-    private val gathered = CompletableDeferred<Unit>()
-
-    /** Completes once the answer given last is applied, or null before there's one */
-    @Volatile private var accepted: CompletableDeferred<Unit>? = null
+    /** What [offers] waits for; it's enough to know once that an offer is needed */
+    private val needed = Channel<Unit>(Channel.CONFLATED)
 
     /** Backs [candidates]; unlimited, as the other side may need any of them */
     private val trickled = Channel<IceCandidate>(Channel.UNLIMITED)
@@ -85,28 +85,20 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             override fun onPosted(text: String) {
                 val event = PeerPage.decode(text)
                 when (event.type) {
-                    "sdp" -> {
-                        sdp = event.value
-                        if ("a=candidate:" in event.value) found.complete(Unit)
-                    }
-
                     "described" -> {
                         runWaiting()
-                        described.complete(Unit)
+                        // whatever an offer was needed for may be in this one, or in the other side's; if not, the page says so again
+                        needed.tryReceive()
+                        steps.value[event.channel]?.onPosted(event)
                     }
 
-                    "gathered" -> {
-                        gathered.complete(Unit)
-                        found.complete(Unit)
-                    }
+                    "sdp", "gathered", "undone", "accepted", "rejected" -> steps.value[event.channel]?.onPosted(event)
+
+                    "needed" -> needed.trySend(Unit)
 
                     "candidate" -> if (config.trickle) trickled.trySend(PeerPage.candidate(event.value))
 
                     "added" -> added(event.value)
-
-                    "accepted" -> accepted?.complete(Unit)
-
-                    "rejected" -> accepted?.completeExceptionally(PeerConnectionException(event.value))
 
                     "failed" -> end(PeerConnectionException(event.value))
 
@@ -240,8 +232,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (end.getAndUpdate { it ?: End(failure, lingerMs) } != null) return
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
-        listOf(described, gathered, found).forEach { it.completeExceptionally(error) }
-        accepted?.completeExceptionally(error)
+        steps.value.values.forEach { it.fail(error) }
+        needed.close()
         channels.value.values.forEach { it.end(failure) }
         arrived.close()
         trickled.close()
@@ -250,32 +242,71 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         page.close(lingerMs)
     }
 
-    override suspend fun createOffer(): String = start(PeerPage.offer(config))
+    override val offers: Flow<String> =
+        flow {
+            for (need in needed) {
+                val offer =
+                    try {
+                        createOffer()
+                    } catch (ex: PeerConnectionException) {
+                        if (end.value == null) throw ex else return@flow
+                    }
+                emit(offer)
+            }
+        }
 
-    override suspend fun acceptOffer(offer: String): String = start(PeerPage.answer(config, offer))
-
-    /** Loads the page with [script], and returns this side's SDP */
-    private suspend fun start(script: String): String {
-        check(started.compareAndSet(expect = false, update = true)) { "A connection makes one offer or answer; use a new one" }
-        page.load(PeerPage.html(script), listener)
-        described.await()
-        if (config.trickle) return description()
-        // the other side can't reach a description without candidates, however long the first one takes
-        withTimeoutOrNull(config.gatheringTimeout) { gathered.await() } ?: found.await()
-        return description()
+    override suspend fun createOffer(): String {
+        if (start()) return step { load(PeerPage.offer(config)) }.description()
+        while (true) {
+            // the other side has to have the answer first
+            answering.withLock { }
+            val step = step { number -> run(PeerPage.offerAgain(number)) }
+            if (!step.undone) return step.description()
+        }
     }
 
-    /** This side's SDP as it is now */
-    private fun description(): String = sdp ?: throw PeerConnectionException("WebRTC has no local description")
+    override suspend fun acceptOffer(offer: String): String = answering.withLock {
+        val first = start()
+        step { number -> if (first) load(PeerPage.answer(config, offer)) else run(PeerPage.answerAgain(number, offer)) }.description()
+    }
+
+    /** Whether this is the first offer or answer, which [load] makes; only the first call gets true */
+    private fun start(): Boolean = started.compareAndSet(expect = false, update = true)
+
+    /** Loads the page, which starts with [script] */
+    private fun load(script: String) = page.load(PeerPage.html(script), listener)
+
+    /** Has the page make an offer or answer with [script], which is given its number, and returns once it's ready to send or [Step.undone] */
+    private suspend fun step(script: (Int) -> Unit): Step = during(Step(), script) { step ->
+        step.described.await()
+        if (config.trickle) return@during
+        // the other side can't reach a description without candidates, however long the first one takes
+        withTimeoutOrNull(config.gatheringTimeout) { step.gathered.await() } ?: step.found.await()
+    }
+
+    /** Lets the page tell [step] about what [script] does, which is given its number, while [block] waits for it; returns [step] */
+    private suspend fun during(step: Step, script: (Int) -> Unit, block: suspend (Step) -> Unit): Step {
+        val number = stepped.updateAndGet { it + 1 } - 1
+        steps.update { it + (number to step) }
+        try {
+            // it may have ended before it could see this step
+            end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
+            script(number)
+            block(step)
+            return step
+        } finally {
+            steps.update { it - number }
+        }
+    }
 
     override suspend fun acceptAnswer(answer: String) {
-        check(described.isCompleted) { "There's no offer to answer yet" }
-        val step = CompletableDeferred<Unit>()
-        accepted = step
-        // it may have ended before it could see this step
-        end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
-        run(PeerPage.accept(answer))
-        step.await()
+        check(waiting.value == null || end.value != null) { "There's no offer to answer yet" }
+        during(Step(), { number -> run(PeerPage.accept(number, answer)) }) { it.described.await() }
+    }
+
+    override fun restartIce() {
+        // before that there are no candidates to replace
+        if (waiting.value == null) page.run(PeerPage.RESTART)
     }
 
     override fun addCandidate(candidate: IceCandidate): Deferred<Unit> {
@@ -323,6 +354,55 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override fun send(bytes: ByteArray): Boolean = main.send(bytes)
 
     override fun close() = end(null, LINGER_MS)
+
+    /** An offer or an answer under way */
+    private class Step {
+        /** This side's SDP with the ICE candidates found so far, or null before there's one */
+        @Volatile private var sdp: String? = null
+
+        /** Whether the other side's offer took the place of this one, which mustn't be sent any more */
+        @Volatile var undone = false
+            private set
+
+        /** Completes once there's an SDP, or the other side's is applied */
+        val described = CompletableDeferred<Unit>()
+
+        /** Completes once an ICE candidate is in [sdp], or there are none to find */
+        val found = CompletableDeferred<Unit>()
+
+        /** Completes once every ICE candidate is in [sdp] */
+        val gathered = CompletableDeferred<Unit>()
+
+        /** Follows the page */
+        fun onPosted(event: PeerPage.Event) {
+            when (event.type) {
+                "sdp" -> {
+                    sdp = event.value
+                    if ("a=candidate:" in event.value) found.complete(Unit)
+                }
+
+                "described", "accepted" -> described.complete(Unit)
+
+                "rejected" -> fail(PeerConnectionException(event.value))
+
+                "gathered" -> {
+                    gathered.complete(Unit)
+                    found.complete(Unit)
+                }
+
+                "undone" -> {
+                    undone = true
+                    listOf(described, gathered, found).forEach { it.complete(Unit) }
+                }
+            }
+        }
+
+        /** Has whoever waits for it get [error] */
+        fun fail(error: PeerConnectionException) = listOf(described, gathered, found).forEach { it.completeExceptionally(error) }
+
+        /** This side's SDP as it is now */
+        fun description(): String = sdp ?: throw PeerConnectionException("WebRTC has no local description")
+    }
 
     /** Why a connection ended, and how long its page had for it; [failure] is null if either side just closed it */
     private class End(val failure: PeerConnectionException?, val lingerMs: Long)
