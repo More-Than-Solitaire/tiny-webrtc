@@ -54,7 +54,7 @@ internal object PeerPage {
         const channels = new Map();
         // what opens the app's channels that can't be made yet
         const held = new Map();
-        let pc, theirs = '', offering = false, main = false, arrived = 0;
+        let pc, theirs = '', offering = false, main = false, ending = false, arrived = 0, largest = 0;
         // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
         function described() {
           const size = /^a=max-message-size:(\d+)/m.exec(theirs);
@@ -67,14 +67,19 @@ internal object PeerPage {
           post('sent', Math.max(0, it.taken - waiting), it.key);
         }
         function use(c, key) {
-          const it = { c: c, key: key, taken: 0, waiting: 0, used: false, closing: false };
+          const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false };
           it.gone = new Promise((done) => {
-            it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); release(key); };
+            it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
           });
           channels.set(key, it);
           c.binaryType = 'arraybuffer';
           // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
-          c.onopen = () => { post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key); release(key); };
+          c.onopen = () => {
+            post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key);
+            if (key === $MAIN) release();
+            // see closeChannel
+            if (it.closing) finishClosing(it);
+          };
           // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
           c.onclose = () => { if (it.closing) later(300).then(it.end); else it.end(); };
           c.onbufferedamountlow = () => report(it);
@@ -104,9 +109,8 @@ internal object PeerPage {
           // a channel that's made between the offer and the connection can take the lowest id before the main one has its own
           if (offering && first && first.c.readyState === 'connecting') held.set(key, make); else make();
         }
-        // makes the channels that waited for the main one, if [key] is that
-        function release(key) {
-          if (key !== $MAIN) return;
+        // makes the channels that waited for the main one
+        function release() {
           const all = Array.from(held.values());
           held.clear();
           all.forEach((make) => make());
@@ -142,7 +146,16 @@ internal object PeerPage {
         function send(key, data, size) {
           const it = channels.get(key);
           if (!it || it.c.readyState !== 'open') return;
-          try { it.c.send(data); it.used = true; it.taken += size; report(it); } catch (e) { post('refused', e, key); closeChannel(key); }
+          try { it.c.send(data); count(it, size); report(it); } catch (e) { post('refused', e, key); closeChannel(key); }
+        }
+        // counts a message, and those among the last 3 MB of its channel at least
+        function count(it, size) {
+          it.used = true;
+          it.taken += size;
+          it.recent += size;
+          it.count++;
+          if (it.recent > 3e6) { it.before = it.count; it.recent = it.count = 0; }
+          largest = Math.max(largest, size);
         }
         const later = (ms) => new Promise((done) => setTimeout(done, ms));
         // how many bytes the connection has sent and received
@@ -166,9 +179,12 @@ internal object PeerPage {
           return traffic().then((before) => later(250).then(traffic).then((after) => {
             const sent = after.sent - before.sent;
             const from = since === undefined ? before.sent : since;
-            // Answering what the other side sends takes bytes too, but far fewer than it sends. Other channels may never be quiet, but they
-            // take turns, so this one's 2 MB is out once each could have sent as much.
-            if (sent > 2000 + (after.received - before.received) / 5 && after.sent - from < 2e6 * channels.size) {
+            // Other channels may never be quiet, but they take turns, a message each. So what this one has left, a little over 2 MB at most, is out
+            // once each of the others could have sent its largest message for every one of this. The rest is room for headers and resends.
+            const others = channels.size - 1;
+            const enough = others > 0 ? 3e6 * channels.size + (it.before + it.count) * largest * others : Infinity;
+            // answering what the other side sends takes bytes too, but far fewer than it sends
+            if (sent > 2000 + (after.received - before.received) / 5 && after.sent - from < enough) {
               post('sending');
               return drained(it, from);
             }
@@ -180,15 +196,32 @@ internal object PeerPage {
           const it = channels.get(key);
           if (!it || it.closing) return it && it.gone;
           it.closing = true;
-          // some web views don't say that a channel which never opened has closed
-          if (it.c.readyState === 'connecting') { it.c.close(); it.c.onclose(); return it.gone; }
-          const close = () => it.c.close();
-          if (it.used) drained(it).then(close, close); else close();
+          if (it.c.readyState !== 'connecting') {
+            if (it.used) finishClosing(it); else it.c.close();
+          } else if (key === $MAIN && offering && !ending) {
+            // The other side would take the next channel for the main one, so this one still opens, and closes then. The app needn't wait for it.
+            post('closed', '', key);
+          } else {
+            drop(it);
+          }
           return it.gone;
+        }
+        // closes a channel once what waits in it is out
+        function finishClosing(it) {
+          const close = () => it.c.close();
+          drained(it).then(close, close);
+        }
+        // closes a channel that hasn't opened, which some web views don't tell
+        function drop(it) {
+          it.c.close();
+          it.c.onclose();
         }
         function shut() {
           const finish = () => { if (pc) pc.close(); post('shut'); };
+          ending = true;
           held.clear();
+          const first = channels.get($MAIN);
+          if (first && first.closing && first.c.readyState === 'connecting') drop(first);
           // again, for channels that arrive meanwhile
           const next = () => (channels.size > 0 ? Promise.all(Array.from(channels.keys(), closeChannel)).then(next) : finish());
           if (pc) pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(); };
