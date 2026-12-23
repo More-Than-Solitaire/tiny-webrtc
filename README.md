@@ -107,6 +107,33 @@ peer.incomingChannels.collect { channel ->
   one if there are no others.
 - `incomingChannels` keeps channels, and what's sent in them, until you collect them. `close()` those you don't want.
 
+### Stats
+
+`peer.stats()` tells how the connection is doing at that moment:
+
+```kotlin
+val stats = peer.stats()
+stats.route                          // DIRECT, THROUGH_NAT or RELAYED (through a TURN server)
+stats.roundTripTime                  // such as 25.milliseconds
+stats.bytesSent                      // with everything WebRTC adds, and bytesReceived
+stats.channels[files]?.bytesSent     // of the messages in one channel, and bytesReceived
+```
+
+- **`null` means not known**: there's no connection yet or any more, or the web view doesn't say. A channel that isn't open isn't in `channels`.
+- It never throws because of the connection, and never waits longer than 10 seconds, so you can ask at any time.
+- `DIRECT` is mostly the same network, but with IPv6 it can be across the internet.
+
+### Only TURN servers
+
+The other side normally sees your device's address. To keep that from it, let the connection use nothing but TURN servers:
+
+```kotlin
+val config = PeerConfig(iceServers = listOf(turnServer), iceTransportPolicy = IceTransportPolicy.RELAY)
+```
+
+If none of the servers works, `createOffer()` or `acceptOffer()` throws once WebRTC has given up on them, and the connection closes with that
+`failure`.
+
 ## Good to know
 
 - **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.

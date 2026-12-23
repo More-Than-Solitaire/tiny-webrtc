@@ -37,6 +37,12 @@ class LoopbackTest {
     fun refusesABadDescription() = runBlocking { Loopback(webRtc).refusesABadDescription() }
 
     @Test
+    fun tellsHowItIsDoing() = runBlocking { Loopback(webRtc).tellsHowItIsDoing() }
+
+    @Test
+    fun usesOnlyTurnServers() = TurnServer().use { runBlocking { Loopback(webRtc).usesOnlyTurnServers(it.iceServer) } }
+
+    @Test
     fun closesAChannelWhileAnotherIsBusy() = runBlocking { Loopback(webRtc).closesAChannelWhileAnotherIsBusy() }
 
     @Test

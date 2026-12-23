@@ -7,6 +7,9 @@
   itself. In 0.1, a second channel from the other side was closed.
 - The connection closes with its last channel, which is the main one unless there are others.
 - `close()` right after an empty message sends it too.
+- `PeerConnection.stats` tells the kind of route in use, the round trip time, and the bytes sent and received, in all and per channel.
+- `PeerConfig.iceTransportPolicy` can be `RELAY`, to use only TURN servers and never show the other side the device's address. The connection
+  fails if none of them works.
 
 ## 0.1.1 (2026-12-23)
 

@@ -107,6 +107,12 @@ public interface PeerConnection {
     public fun openChannel(config: ChannelConfig): DataChannel
 
     /**
+     * How the connection is doing right now. Nothing in it is known before there's an offer or an answer, once the connection is
+     * closed, or if the web view doesn't answer within 10 seconds, as when the system paused it; it never throws for those.
+     */
+    public suspend fun stats(): ConnectionStats
+
+    /**
      * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is
      * [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
