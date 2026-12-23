@@ -356,11 +356,11 @@ internal object PeerPage {
 
         local == "relay" || remote == "relay" -> Route.RELAYED
 
-        // A remote `prflx` is an address the other side didn't tell. That's no sign of NAT when this side has none: web views hide a
-        // device's own address behind an mDNS name, which not every network passes on.
-        local == "host" && (remote == "host" || remote == "prflx") -> Route.DIRECT
+        // an address that a STUN server saw, and that the device doesn't have itself
+        local == "srflx" || remote == "srflx" -> Route.THROUGH_NAT
 
-        else -> Route.THROUGH_NAT
+        // `prflx`, an address neither side told, is no sign of NAT: iOS has it even in a connection within one device
+        else -> Route.DIRECT
     }
 
     /** The `RTCConfiguration` of [config] */

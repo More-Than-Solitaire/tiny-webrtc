@@ -688,7 +688,9 @@ class PagePeerConnectionTest {
                 Triple("host", "prflx", Route.DIRECT),
                 Triple("host", "srflx", Route.THROUGH_NAT),
                 Triple("srflx", "host", Route.THROUGH_NAT),
-                Triple("prflx", "host", Route.THROUGH_NAT),
+                // what iOS says about a connection within one device
+                Triple("prflx", "host", Route.DIRECT),
+                Triple("prflx", "prflx", Route.DIRECT),
                 Triple("srflx", "prflx", Route.THROUGH_NAT),
                 Triple("relay", "prflx", Route.RELAYED),
                 Triple("host", "relay", Route.RELAYED),

@@ -121,7 +121,8 @@ stats.channels[files]?.bytesSent     // of the messages in one channel, and byte
 
 - **`null` means not known**: there's no connection yet or any more, or the web view doesn't say. A channel that isn't open isn't in `channels`.
 - It never throws because of the connection, and never waits longer than 10 seconds, so you can ask at any time.
-- `DIRECT` is mostly the same network, but with IPv6 it can be across the internet.
+- `RELAYED` and `THROUGH_NAT` are certain. `DIRECT` means there's no sign of NAT, so it's mostly the same network; but with IPv6 it can be
+  across the internet, and web views, above all on iOS, don't always notice NAT.
 
 ### Only TURN servers
 
