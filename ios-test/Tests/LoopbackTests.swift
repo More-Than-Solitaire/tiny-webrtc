@@ -37,6 +37,18 @@ final class LoopbackTests: XCTestCase {
     func testRefusesABadDescription() async throws { try await loopback.refusesABadDescription() }
 
     @MainActor
+    func testClosesAChannelWhileAnotherIsBusy() async throws { try await loopback.closesAChannelWhileAnotherIsBusy() }
+
+    @MainActor
+    func testDeliversEveryChannelOnClose() async throws { try await loopback.deliversEveryChannelOnClose() }
+
+    @MainActor
+    func testClosesWithItsLastChannel() async throws { try await loopback.closesWithItsLastChannel() }
+
+    @MainActor
+    func testClosesItsMainChannelBeforeItOpens() async throws { try await loopback.closesItsMainChannelBeforeItOpens() }
+
+    @MainActor
     func testTalksToAWebPage() async throws {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

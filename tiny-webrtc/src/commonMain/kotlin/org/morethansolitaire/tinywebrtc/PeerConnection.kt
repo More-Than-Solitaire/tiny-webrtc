@@ -3,7 +3,7 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Where a [PeerConnection] stands */
+/** Where a [PeerConnection] or a [DataChannel] stands */
 public enum class PeerConnectionState {
     /** Not open yet */
     CONNECTING,
@@ -14,11 +14,11 @@ public enum class PeerConnectionState {
     /** The network dropped, and WebRTC is trying to get the link back by itself */
     INTERRUPTED,
 
-    /** Closed by either side, or failed ([PeerConnection.failure]); it can't open again */
+    /** Closed by either side, or failed ([PeerConnection.failure], [DataChannel.failure]); it can't open again */
     CLOSED,
 }
 
-/** Connecting failed, or the connection was lost */
+/** Connecting failed, or the connection or a channel was lost */
 public class PeerConnectionException(message: String) : Exception(message)
 
 /** A message from the other side */
@@ -31,27 +31,43 @@ public sealed interface Message {
 }
 
 /**
- * A WebRTC peer connection with one data channel. One side calls [createOffer] and the other [acceptOffer]; the app carries
- * the offer and the answer between them, in any way it likes. Every function can be called from any thread.
+ * A WebRTC peer connection. One side calls [createOffer] and the other [acceptOffer]; the app carries the offer and the
+ * answer between them, in any way it likes. Every function can be called from any thread.
+ *
+ * It starts with one data channel, [channel], which [send], [incoming] and [bufferedAmount] are about. Either side can open
+ * more, and each works by itself.
  */
 public interface PeerConnection {
-    /** Where the connection stands */
+    /**
+     * Where the connection stands. It opens with [channel], and closes with the last channel that's left: with [channel],
+     * unless there are others.
+     */
     public val state: StateFlow<PeerConnectionState>
 
     /** Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it */
     public val failure: PeerConnectionException?
 
+    /** The main channel, which is [PeerConfig.channel] of the side that makes the offer; it can be closed before the others */
+    public val channel: DataChannel
+
     /**
-     * The messages the other side sends, which wait in memory until they're collected. If the app runs out of it, the connection closes
-     * with a [failure]. Each goes to one collector only. It ends
-     * once the connection is closed and every message is collected.
+     * The channels the other side opens besides [channel], with what's sent in them, which wait in memory until they're
+     * collected. Each goes to one collector only; close one you don't want. It ends once the connection is closed and every channel is
+     * collected.
+     */
+    public val incomingChannels: Flow<DataChannel>
+
+    /**
+     * The messages the other side sends in [channel], which wait in memory until they're collected. If the app runs out of it, the
+     * connection closes with a [failure]. Each goes to one collector only. It ends once the channel is closed and every message is
+     * collected.
      */
     public val incoming: Flow<Message>
 
-    /** The bytes given to [send] that haven't gone out yet, or 0 once it's closed; wait for it to fall when sending a lot */
+    /** The bytes given to [send] that haven't gone out yet, or 0 once [channel] is closed; wait for it to fall when sending a lot */
     public val bufferedAmount: StateFlow<Long>
 
-    /** The most bytes one message can have; 0 until the connection opens */
+    /** The most bytes one message can have, in any channel; 0 until the connection opens */
     public val maxMessageSize: Long
 
     /**
@@ -73,19 +89,25 @@ public interface PeerConnection {
     public suspend fun acceptAnswer(answer: String)
 
     /**
-     * Sends [text]; false, sending nothing, unless the connection is open and [bufferedAmount] has room for it: 16 MB at most.
+     * Sends [text] in [channel]; false, sending nothing, unless it's open and [bufferedAmount] has room for it: 16 MB at most.
      * @throws IllegalArgumentException if it's over [maxMessageSize] in UTF-8
      */
     public fun send(text: String): Boolean
 
     /**
-     * Sends [bytes]; false, sending nothing, unless the connection is open and [bufferedAmount] has room for them: 16 MB at most.
+     * Sends [bytes] in [channel]; false, sending nothing, unless it's open and [bufferedAmount] has room for them: 16 MB at most.
      * @throws IllegalArgumentException if they're over [maxMessageSize]
      */
     public fun send(bytes: ByteArray): Boolean
 
     /**
-     * Closes the connection. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is
+     * Opens another channel, before or after connecting, which the other side gets from [incomingChannels]. It's the app's
+     * to use once its state is [PeerConnectionState.OPEN]. If the connection is closed, so is the channel.
+     */
+    public fun openChannel(config: ChannelConfig): DataChannel
+
+    /**
+     * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is
      * [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
     public fun close()

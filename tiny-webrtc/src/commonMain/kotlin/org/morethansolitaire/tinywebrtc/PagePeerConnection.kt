@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
@@ -23,19 +24,31 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private val end = MutableStateFlow<End?>(null)
     override val failure: PeerConnectionException? get() = end.value?.failure
 
-    /** Backs [incoming]; unlimited, since the page can't be told to wait and a reliable channel mustn't lose messages */
-    private val messages = Channel<Message>(Channel.UNLIMITED)
-    override val incoming: Flow<Message> = messages.receiveAsFlow()
-
-    /** Counts what's sent; [_bufferedAmount] follows it */
-    private val traffic = MutableStateFlow(Traffic(0, 0))
-
-    /** Backs [bufferedAmount] */
-    private val _bufferedAmount = MutableStateFlow(0L)
-    override val bufferedAmount: StateFlow<Long> = _bufferedAmount.asStateFlow()
-
     @Volatile override var maxMessageSize: Long = 0
         private set
+
+    /** [channel], which the page calls [PeerPage.MAIN] */
+    private val main = channel(PeerPage.MAIN, config.channel)
+    override val channel: DataChannel get() = main
+
+    /** The channels the page still has, by what it calls them; one the app closed stays until everything in it went out */
+    private val channels = MutableStateFlow(mapOf(PeerPage.MAIN to main))
+
+    /** How many channels [openChannel] made, which the page calls 1, 2 and so on; it calls the other side's -1, -2 and so on */
+    private val opened = MutableStateFlow(0)
+
+    /** The other side's channels that aren't in [incomingChannels] yet, as they only just arrived; only used by [listener] */
+    private val arriving = mutableSetOf<PageDataChannel>()
+
+    /** Backs [incomingChannels]; unlimited, as the messages in them mustn't be lost */
+    private val arrived = Channel<DataChannel>(Channel.UNLIMITED)
+    override val incomingChannels: Flow<DataChannel> = arrived.receiveAsFlow()
+
+    /** The state of what's open: [PeerConnectionState.OPEN], or [PeerConnectionState.INTERRUPTED] while the link is down */
+    @Volatile private var link = PeerConnectionState.OPEN
+
+    /** The scripts that wait for the page to have a connection, in order, or null once it has one */
+    private val waiting = MutableStateFlow<List<String>?>(emptyList())
 
     /** Whether there's an offer or an answer under way, which a connection makes once */
     private val started = MutableStateFlow(false)
@@ -66,7 +79,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                         if ("a=candidate:" in event.value) found.complete(Unit)
                     }
 
-                    "described" -> described.complete(Unit)
+                    "described" -> {
+                        runWaiting()
+                        described.complete(Unit)
+                    }
 
                     "gathered" -> {
                         gathered.complete(Unit)
@@ -79,64 +95,129 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "failed" -> end(PeerConnectionException(event.value))
 
-                    "open" -> {
-                        // "Infinity" is an answer too
-                        maxMessageSize = event.value.toLongOrNull() ?: Long.MAX_VALUE
-                        change(from = PeerConnectionState.CONNECTING, to = PeerConnectionState.OPEN)
-                    }
-
-                    "text" -> messages.trySend(Message.Text(event.value))
-
-                    "bytes" -> messages.trySend(Message.Binary(Base64.decode(event.value)))
-
-                    "sent" -> {
-                        keepSending()
-                        event.value.toLongOrNull()?.let { sent -> count { Traffic(it.given, maxOf(it.sent, sent)) } }
-                    }
-
                     "sending" -> keepSending()
-
-                    "closed" -> end(null)
 
                     "shut" -> page.close(afterMs = 0)
 
                     "link" ->
                         when (event.value) {
-                            "disconnected" -> change(from = PeerConnectionState.OPEN, to = PeerConnectionState.INTERRUPTED)
+                            "disconnected" -> linked(from = PeerConnectionState.OPEN, to = PeerConnectionState.INTERRUPTED)
 
                             // the link comes up before the channel opens, which is what CONNECTING waits for
-                            "connected" -> change(from = PeerConnectionState.INTERRUPTED, to = PeerConnectionState.OPEN)
+                            "connected" -> linked(from = PeerConnectionState.INTERRUPTED, to = PeerConnectionState.OPEN)
 
                             "failed" -> end(PeerConnectionException("The other side can't be reached"))
                         }
+
+                    "channel" -> arrive(event)
+
+                    // one that isn't there any more failed, or the connection ended
+                    else -> channels.value[event.channel]?.let { onChannel(it, event) }
                 }
             }
 
             override fun onGone(reason: String) = end(PeerConnectionException(reason))
         }
 
-    /** Gives the page more time after [close], as what waits is still going out */
+    /** Follows what happened in [channel] */
+    private fun onChannel(channel: PageDataChannel, event: PeerPage.Event) {
+        when (event.type) {
+            "open" -> {
+                // "Infinity" is an answer too
+                maxMessageSize = event.value.toLongOrNull() ?: Long.MAX_VALUE
+                channel.change(from = PeerConnectionState.CONNECTING, to = link)
+                open()
+            }
+
+            "text" -> channel.received(Message.Text(event.value))
+
+            "bytes" -> channel.received(Message.Binary(Base64.decode(event.value)))
+
+            "sent" -> {
+                keepSending()
+                event.value.toLongOrNull()?.let(channel::sent)
+            }
+
+            "closed" -> remove(event.channel, channel, failure = null)
+
+            "refused" -> remove(event.channel, channel, PeerConnectionException(event.value))
+        }
+        // it's open by now, so the app can send at once, unless the other side closed it already
+        if (arriving.remove(channel)) arrived.trySend(channel)
+    }
+
+    /** Gives the page more time after [close], as what waits in some channel is still going out */
     private fun keepSending() {
         if (end.value?.lingerMs == LINGER_MS) page.close(LINGER_MS)
+    }
+
+    /** Takes a channel the other side opened */
+    private fun arrive(event: PeerPage.Event) {
+        val config =
+            try {
+                PeerPage.channel(event.value)
+            } catch (ex: IllegalArgumentException) {
+                // browsers can't make one, but the other side can be anything
+                return end(PeerConnectionException("The other side opened a channel that can't be: ${ex.message}"))
+            }
+        if (event.channel == PeerPage.MAIN) {
+            main.config = config
+            // the app closed it before the page had it
+            if (main.state.value == PeerConnectionState.CLOSED) run(PeerPage.close(PeerPage.MAIN))
+        } else {
+            arriving += add(event.channel, config)
+        }
+    }
+
+    /** A channel the page calls [key] */
+    private fun channel(key: Int, config: ChannelConfig) = PageDataChannel(key, config, ::run) { maxMessageSize }
+
+    /** Makes a channel the page calls [key], which has ended if the connection has */
+    private fun add(key: Int, config: ChannelConfig): PageDataChannel {
+        val channel = channel(key, config)
+        channels.update { it + (key to channel) }
+        // it may have ended before it could see this channel
+        end.value?.let { channel.end(it.failure) }
+        return channel
+    }
+
+    /** Ends [channel], which the page calls [key] and has no more, for [failure]; and the connection if it was the last */
+    private fun remove(key: Int, channel: PageDataChannel, failure: PeerConnectionException?) {
+        // the connection's state changes first, so whoever sees the last message sees it closed
+        if (channels.value.keys == setOf(key)) return end(failure)
+        channel.end(failure)
+        channels.update { it - key }
+        open()
+    }
+
+    /** Makes [state] open if [main] opened, or if it closed and another channel is open */
+    private fun open() {
+        if (main.state.value == PeerConnectionState.CONNECTING || channels.value.values.none { it.state.value == link }) return
+        change(from = PeerConnectionState.CONNECTING, to = link)
+    }
+
+    /** Makes everything that's [from] [to], as the link came or went */
+    private fun linked(from: PeerConnectionState, to: PeerConnectionState) {
+        link = to
+        channels.value.values.forEach { it.change(from, to) }
+        change(from, to)
     }
 
     /** Makes [state] [to] if it's [from] */
     private fun change(from: PeerConnectionState, to: PeerConnectionState) = _state.update { if (it == from) to else it }
 
-    /** Changes [traffic] with [change], and [bufferedAmount] with it */
-    private fun count(change: (Traffic) -> Traffic) {
-        traffic.update(change)
-        publishTraffic()
+    /** Runs [script] in the page once it has a connection, after those before it */
+    private fun run(script: String) {
+        if (waiting.updateAndGet { it?.plus(script) } == null) page.run(script)
     }
 
-    /** Makes [bufferedAmount] what [traffic] says */
-    private fun publishTraffic() {
-        do {
-            val now = traffic.value
-            // nothing goes out after the end, and whoever waits for it mustn't wait forever
-            _bufferedAmount.value = if (end.value == null) now.given - now.sent else 0
-            // another thread that changed it meanwhile may have written before this one did
-        } while (traffic.value !== now)
+    /** Runs what waited for the page; whatever comes meanwhile waits its turn */
+    private fun runWaiting() {
+        while (true) {
+            val scripts = waiting.getAndUpdate { if (it.isNullOrEmpty()) null else emptyList() }
+            if (scripts.isNullOrEmpty()) return
+            scripts.forEach(page::run)
+        }
     }
 
     /** Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs] */
@@ -146,9 +227,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         val error = failure ?: PeerConnectionException("The connection was closed")
         listOf(described, gathered, found).forEach { it.completeExceptionally(error) }
         accepted?.completeExceptionally(error)
-        messages.close()
-        count { Traffic(it.sent, it.sent) }
-        page.run(PeerPage.CLOSE)
+        channels.value.values.forEach { it.end(failure) }
+        arrived.close()
+        run(PeerPage.CLOSE)
         page.close(lingerMs)
     }
 
@@ -172,39 +253,31 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         accepted = step
         // it may have ended before it could see this step
         end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
-        page.run(PeerPage.accept(answer))
+        run(PeerPage.accept(answer))
         step.await()
     }
 
-    override fun send(text: String): Boolean = text.encodeToByteArray().size.let { size -> send(size) { PeerPage.send(text, size) } }
-
-    override fun send(bytes: ByteArray): Boolean = send(bytes.size) { PeerPage.send(bytes) }
-
-    /** Runs the script that sends a message of [size] bytes, if it can be sent */
-    private fun send(size: Int, script: () -> String): Boolean {
-        if (_state.value != PeerConnectionState.OPEN) return false
-        require(size <= maxMessageSize) { "The message has $size bytes, and the most the other side takes is $maxMessageSize" }
-        do {
-            val now = traffic.value
-            if (now.given - now.sent + size > MAX_BUFFERED) return false
-        } while (!traffic.compareAndSet(now, Traffic(now.given + size, now.sent)))
-        publishTraffic()
-        page.run(script())
-        return true
+    override fun openChannel(config: ChannelConfig): DataChannel {
+        val key = opened.updateAndGet { it + 1 }
+        val channel = add(key, config)
+        if (channel.state.value != PeerConnectionState.CLOSED) run(PeerPage.open(key, config))
+        return channel
     }
+
+    override val incoming: Flow<Message> get() = main.incoming
+
+    override val bufferedAmount: StateFlow<Long> get() = main.bufferedAmount
+
+    override fun send(text: String): Boolean = main.send(text)
+
+    override fun send(bytes: ByteArray): Boolean = main.send(bytes)
 
     override fun close() = end(null, LINGER_MS)
 
     /** Why a connection ended, and how long its page had for it; [failure] is null if either side just closed it */
     private class End(val failure: PeerConnectionException?, val lingerMs: Long)
 
-    /** How many bytes were given to [send], and how many of them went out, since the connection opened */
-    private class Traffic(val given: Long, val sent: Long)
-
     private companion object {
-        /** The most that can wait to go out, in bytes; WebRTC closes the channel when it's given more */
-        const val MAX_BUFFERED = 16L * 1024 * 1024
-
         /** How long a page goes on after [close] without any of what waits going out, in ms */
         const val LINGER_MS = 30_000L
 

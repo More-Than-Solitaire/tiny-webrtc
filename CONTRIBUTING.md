@@ -2,22 +2,27 @@
 
 Issues and pull requests are welcome. For a new feature, please open an issue first.
 
+[ROADMAP.md](ROADMAP.md) has what's still missing.
+
 ## Layout
 
-- `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`) and the page's script (`PeerPage`); `androidMain` and
+- `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`), its channels (`PageDataChannel`) and the page's script (`PeerPage`); `androidMain` and
   `iosMain` only show how to run a page nobody sees (`ScriptPage`).
 - `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come
   from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
-  add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`.
+  add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`. `UpstreamChannelTests` has
+  those of several channels.
 - `ios-test/`: the app those tests run in on iOS.
 
 ## Build and test
 
-You need JDK 21 or later and the Android SDK. Everything but the iOS tests works on Windows, Linux and macOS.
+You need JDK 21 or later and the Android SDK, and Node.js 20 or later for the tests of the page's script. Everything but the iOS
+tests works on Windows, Linux and macOS.
 
 ```
 ./gradlew spotlessApply                          # format
 ./gradlew :tiny-webrtc:testAndroidHostTest       # tests that don't need a web view
+node --test tiny-webrtc/src/pageTest/page.test.mjs # tests of the page's script on a fake slow network
 ./gradlew :loopback:connectedAndroidDeviceTest   # tests in the web view of a connected Android device
 ./gradlew :tiny-webrtc:compileKotlinIosArm64     # compile for iOS
 ./gradlew :tiny-webrtc:checkKotlinAbi            # fails if the public API changed; updateKotlinAbi accepts the change

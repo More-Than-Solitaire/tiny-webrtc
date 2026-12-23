@@ -1,0 +1,270 @@
+// Tests of the page's script (PeerPage.kt) for what a real web view does too rarely or too fast to test: a slow network under an old web
+// view, packets that overtake each other, and an app without memory. The connection and the clock are fake. Run with
+// `node --test tiny-webrtc/src/pageTest/page.test.mjs`.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const KOTLIN = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
+
+/** The page's script, with Kotlin's constants filled in */
+const SCRIPT = (() => {
+  const start = KOTLIN.indexOf('"""', KOTLIN.indexOf('private val SCRIPT')) + 3;
+  const script = KOTLIN.slice(start, KOTLIN.indexOf('""".trimIndent()', start));
+  return script.replace(/\$([A-Z_]+)/g, (_, name) => {
+    const value = new RegExp(`const val ${name} = (?:"(.*)"|(\\d+))`).exec(KOTLIN);
+    return value[1] ?? value[2];
+  });
+})();
+
+/** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
+const HIDDEN = 2_000_000;
+
+/** A page with the script in it, whose clock only moves in `run` */
+class Page {
+  posts = [];
+  memory = true;
+  now = 0;
+  timers = [];
+  /** What `getStats` counts */
+  sent = 0;
+  channels = [];
+
+  /** `rate` is in bytes a second, `overhead` what the network adds to each byte */
+  constructor({ rate = Infinity, overhead = 0.03 } = {}) {
+    this.rate = rate;
+    this.overhead = overhead;
+    const page = this;
+    const context = {
+      TinyWebRtcBridge: {
+        post(text) {
+          if (!page.memory) throw new Error('Java exception was raised during method invocation');
+          const [head] = text.split('\n', 1);
+          const [type, key] = head.split(' ');
+          page.posts.push({ type, key: Number(key), value: text.slice(head.length + 1) });
+        },
+      },
+      setTimeout: (block, ms) => page.timers.push({ at: page.now + ms, block }),
+      RTCPeerConnection: class {
+        localDescription = null;
+        connectionState = 'new';
+        createDataChannel = (label) => page.channel(label);
+        createOffer = async () => ({ type: 'offer', sdp: 'v=0\r\n' });
+        setLocalDescription = async (description) => { this.localDescription = description; };
+        getStats = async () => new Map([['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }]]);
+        close() {}
+      },
+      Uint8Array,
+      atob,
+      btoa,
+    };
+    context.window = context;
+    this.context = vm.createContext(context);
+    this.js(SCRIPT);
+  }
+
+  js(script) {
+    return vm.runInContext(script, this.context);
+  }
+
+  /** A channel as WebRTC makes it: `inside` are the messages an old web view hides, and `outside` the ones it counts */
+  channel(label, { id = null, readyState = 'connecting' } = {}) {
+    const page = this;
+    const channel = {
+      label, id, readyState, protocol: '', ordered: true, maxPacketLifeTime: null, maxRetransmits: null,
+      inside: [], outside: [], lost: null,
+      get bufferedAmount() { return total(this.outside); },
+      send(data) { this.outside.push(data.length ?? data.byteLength); page.fill(this); },
+      close() {
+        if (this.lost !== null) return;
+        this.lost = total(this.inside) + total(this.outside);
+        this.closedAt = page.now;
+        this.readyState = 'closed';
+        page.timers.push({ at: page.now, block: () => this.onclose?.() });
+      },
+      open() { this.readyState = 'open'; this.onopen(); },
+    };
+    this.channels.push(channel);
+    return channel;
+  }
+
+  fill(channel) {
+    while (channel.outside.length > 0 && total(channel.inside) < HIDDEN) channel.inside.push(channel.outside.shift());
+  }
+
+  /** Sends what fits in `ms`, a message of each channel in turn, as Chrome does without message interleaving */
+  transmit(ms) {
+    let room = (this.rate * ms) / 1000 + (this.credit ?? 0);
+    for (;;) {
+      const busy = this.channels.filter((it) => it.inside.length > 0);
+      if (busy.length === 0) { this.credit = 0; return; }
+      this.turn = (this.turn ?? 0) + 1;
+      const channel = busy.find((it) => (it.turn ?? 0) === Math.min(...busy.map((other) => other.turn ?? 0)));
+      const size = channel.inside[0] * (1 + this.overhead);
+      if (size > room) { this.credit = room; return; }
+      room -= size;
+      this.sent += size;
+      channel.turn = this.turn;
+      channel.inside.shift();
+      this.fill(channel);
+    }
+  }
+
+  /** Moves the clock until `done`, or for `ms` at most; `every` runs each 10 ms */
+  async run(ms, { done = () => false, every = () => {} } = {}) {
+    for (const end = this.now + ms; this.now < end && !done(); this.now += 10) {
+      every();
+      this.transmit(10);
+      const due = this.timers.filter((it) => it.at <= this.now);
+      this.timers = this.timers.filter((it) => it.at > this.now);
+      due.forEach((it) => it.block());
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  /** The types posted about a channel, in order */
+  types(key) {
+    return this.posts.filter((it) => it.key === key).map((it) => it.type);
+  }
+
+  /** Opens a channel as the app does, and gives WebRTC's side of it */
+  open(key, label) {
+    this.js(`open(${key}, '${label}', {})`);
+    const channel = this.channels.find((it) => it.label === label);
+    channel.open();
+    return channel;
+  }
+
+  send(key, size) {
+    this.js(`send(${key}, 'x'.repeat(${size}), ${size})`);
+  }
+}
+
+const total = (sizes) => sizes.reduce((sum, size) => sum + size, 0);
+
+/** A page that made an offer */
+async function offering(options) {
+  const page = new Page(options);
+  page.js("offer({}, 'main', {})");
+  await page.run(20);
+  return page;
+}
+
+/** A page that made an offer, and whose main channel is open */
+async function connected(options) {
+  const page = await offering(options);
+  page.channels[0].open();
+  return page;
+}
+
+for (const rate of [500_000, 1_000_000, 1_100_000, 4_000_000]) {
+  test(`a large send is out before the only channel closes, at ${rate} bytes a second`, async () => {
+    const page = await connected({ rate });
+    for (let i = 0; i < 70; i++) page.send(0, 65_536);
+    page.js('shut()');
+    await page.run(60_000, { done: () => page.types(0).includes('shut') });
+    assert.equal(page.channels[0].lost, 0);
+  });
+}
+
+test('small messages are out before their channel closes, next to one that sends large ones without end', async () => {
+  const page = await connected({ rate: 20_000_000 });
+  const small = page.open(1, 'small');
+  const busy = () => { while (page.channels[0].bufferedAmount < 500_000) page.send(0, 262_144); };
+  busy();
+  for (let i = 0; i < 300; i++) page.send(1, 1_000);
+  page.js('closeChannel(1)');
+  await page.run(60_000, { done: () => small.lost !== null, every: busy });
+  assert.equal(small.lost, 0);
+});
+
+test('a channel closes though another is never quiet', async () => {
+  const page = await connected({ rate: 4_000_000 });
+  const other = page.open(1, 'other');
+  const busy = () => { while (page.channels[0].bufferedAmount < 500_000) page.send(0, 50_000); };
+  busy();
+  for (let i = 0; i < 10; i++) page.send(1, 50_000);
+  const start = page.now;
+  page.js('closeChannel(1)');
+  await page.run(60_000, { done: () => other.lost !== null, every: busy });
+  assert.equal(other.lost, 0);
+  assert.ok(other.closedAt - start < 5_000, `It took ${other.closedAt - start} ms`);
+});
+
+for (const [name, first, second] of [['before', 'closeChannel(0)', "open(1, 'files', {})"], ['after', "open(1, 'files', {})", 'closeChannel(0)']]) {
+  test(`a main channel closed ${name} another is opened still opens first, and then closes`, async () => {
+    const page = await offering();
+    page.js(first);
+    page.js(second);
+    await page.run(1_000);
+    // the app needn't wait for that
+    assert.ok(page.types(0).includes('closed'));
+    const [main, ...others] = page.channels;
+    assert.equal(main.readyState, 'connecting');
+    assert.equal(others.length, 0);
+    main.open();
+    assert.deepEqual(page.channels.map((it) => it.label), ['main', 'files']);
+    page.channels[1].open();
+    await page.run(2_000);
+    assert.equal(main.readyState, 'closed');
+    assert.equal(page.channels[1].readyState, 'open');
+  });
+}
+
+test('closing an only channel, or the connection, before it opens is quick', async () => {
+  const page = await offering();
+  page.js('closeChannel(0)');
+  await page.run(50);
+  assert.ok(page.types(0).includes('closed'));
+  // which ends the connection
+  page.js('shut()');
+  await page.run(450);
+  assert.ok(page.types(0).includes('shut'));
+  assert.equal(page.channels[0].readyState, 'closed');
+});
+
+test("the main channel of this library's offer is known though another overtakes it", () => {
+  const page = new Page();
+  page.js("theirs = 'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'; pc = {}");
+  const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
+  arrive(3, 'files');
+  arrive(1, 'main');
+  assert.deepEqual(page.posts.map((it) => [it.key, it.value.split('\n').at(-1)]), [[-1, 'files'], [0, 'main']]);
+});
+
+test("the main channel of another page's offer is the first to come", () => {
+  const page = new Page();
+  page.js("theirs = 'v=0\\r\\n'; pc = {}");
+  const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
+  arrive(11, 'main');
+  arrive(1, 'files');
+  assert.deepEqual(page.posts.map((it) => [it.key, it.value.split('\n').at(-1)]), [[0, 'main'], [-1, 'files']]);
+});
+
+test('nothing follows a message the app has no memory for but the failure', async () => {
+  const page = await connected();
+  const other = page.open(1, 'other');
+  const [main] = page.channels;
+  main.onmessage({ data: 'one' });
+  page.memory = false;
+  main.onmessage({ data: 'two' });
+  page.memory = true;
+  main.onmessage({ data: 'three' });
+  other.onmessage({ data: 'three' });
+  main.close();
+  await page.run(500);
+  const posts = page.posts.map((it) => it.type);
+  assert.deepEqual(posts.slice(posts.indexOf('text'), posts.indexOf('failed') + 1), ['text', 'failed']);
+});
+
+test('an empty message is waited for', async () => {
+  const page = await connected();
+  page.open(1, 'other');
+  page.send(1, 0);
+  page.js('closeChannel(1)');
+  await page.run(200);
+  assert.equal(page.channels[1].readyState, 'open');
+  await page.run(500);
+  assert.equal(page.channels[1].readyState, 'closed');
+});

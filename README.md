@@ -3,7 +3,7 @@
 WebRTC data channels for Android and iOS in Kotlin, with the WebRTC that's already on the device.
 
 Every Android and iOS device has a full, regularly updated WebRTC implementation in its web view. tiny-webrtc runs a web page nobody sees and
-gives you its data channel as a small coroutine API, so your app doesn't have to include a WebRTC library of its own.
+gives you its data channels as a small coroutine API, so your app doesn't have to include a WebRTC library of its own.
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
@@ -13,8 +13,8 @@ gives you its data channel as a small coroutine API, so your app doesn't have to
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026.
 
-**Use something else** if you need audio or video, several channels on one connection, connections that go on in the background, or a platform
-without a web view, such as tvOS. DitchOoM/webrtc is a good choice for data channels there.
+**Use something else** if you need audio or video, connections that go on in the background, or a platform without a web view, such as tvOS.
+DitchOoM/webrtc is a good choice for data channels there.
 
 ## Install
 
@@ -78,6 +78,34 @@ peer.close()
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
+
+### More channels
+
+A connection starts with one channel, which is what `peer.send` and `peer.incoming` use. Either side can open more at any time, before or after
+connecting, each with its own name, reliability and messages. A large file in one doesn't hold up the messages in another.
+
+```kotlin
+// one side
+val files = peer.openChannel(ChannelConfig(label = "files", protocol = "v1"))
+files.state.first { it != PeerConnectionState.CONNECTING } // OPEN, or CLOSED
+files.send(bytes)
+files.close()
+```
+
+```kotlin
+// the other
+peer.incomingChannels.collect { channel ->
+    launch {
+        println("${channel.config.label} ${channel.config.protocol}")
+        channel.incoming.collect { message -> /* ... */ } // ends when the channel closes
+    }
+}
+```
+
+- A `DataChannel` has the `state`, `incoming`, `bufferedAmount`, `send` and `close` that a connection has. `peer.channel` is the first one.
+- Closing a channel sends what waits in it first, and leaves the others open. **The connection closes with its last channel**, so with the first
+  one if there are no others.
+- `incomingChannels` keeps channels, and what's sent in them, until you collect them. `close()` those you don't want.
 
 ## Good to know
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -50,8 +51,12 @@ class PagePeerConnectionTest {
             closed += afterMs
         }
 
-        /** Posts what the script would */
-        fun posts(type: String, value: String = "") = listener!!.onPosted("$type\n$value")
+        /** Posts what the script would, about [channel] if it's about one */
+        fun posts(type: String, value: String = "", channel: Int = PeerPage.MAIN) = listener!!.onPosted("$type $channel\n$value")
+
+        /** Posts what the script would when the other side opened the channel it calls [channel] */
+        fun arrives(channel: Int, label: String, protocol: String = "", options: String = "true\n\n") =
+            posts("channel", "$options\n${label.length}\n$label$protocol", channel)
     }
 
     /** The page under [peer] */
@@ -236,7 +241,7 @@ class PagePeerConnectionTest {
         page.posts("open", "1000")
         assertTrue(peer.send("\"</script>');alert(1)//\\\n\u2028é😀"))
         assertEquals(
-            """send("\"\u003c/script>');alert(1)//\\\u000a\u2028é\ud83d\ude00", 34)""",
+            """send(0, "\"\u003c/script>');alert(1)//\\\u000a\u2028é\ud83d\ude00", 34)""",
             page.scripts.single(),
         )
     }
@@ -245,7 +250,7 @@ class PagePeerConnectionTest {
     fun sendsBytes() = runTest {
         offered()
         assertTrue(peer.send(byteArrayOf(0, -1, 127)))
-        assertEquals("""send(decode("AP9/"), 3)""", page.scripts.single())
+        assertEquals("""send(0, decode("AP9/"), 3)""", page.scripts.single())
     }
 
     @Test
@@ -351,11 +356,246 @@ class PagePeerConnectionTest {
     }
 
     @Test
+    fun aChannelOpensBeforeOrAfterConnecting() = runTest {
+        val before = peer.openChannel(ChannelConfig(label = "\"</script>", ordered = false, maxPacketLifeTimeMs = 5, protocol = "v1"))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        // the page would lose it before that
+        assertEquals(emptyList(), page.scripts)
+        page.posts("described")
+        val after = peer.openChannel(ChannelConfig(label = "after"))
+        assertEquals(
+            listOf(
+                """open(1, "\"\u003c/script>", { ordered: false, maxPacketLifeTime: 5, protocol: "v1" })""",
+                """open(2, "after", { ordered: true, protocol: "" })""",
+            ),
+            page.scripts,
+        )
+        page.posts("gathered")
+        offer.await().getOrThrow()
+        assertFalse(before.send("too early"))
+        page.posts("open", "1000", channel = 1)
+        assertEquals(PeerConnectionState.OPEN, before.state.value)
+        // the connection waits for its main channel
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        assertEquals(PeerConnectionState.CONNECTING, after.state.value)
+        assertTrue(before.send("hi"))
+        assertEquals("""send(1, "hi", 2)""", page.scripts.last())
+        assertEquals("after", after.config.label)
+    }
+
+    @Test
+    fun aChannelClosedBeforeThePageIsReadyStillClosesThere() = runTest {
+        peer.openChannel(ChannelConfig(label = "early")).close()
+        offered()
+        assertEquals(listOf("""open(1, "early", { ordered: true, protocol: "" })""", "closeChannel(1)"), page.scripts)
+    }
+
+    @Test
+    fun channelsKeepTheirOwnMessagesAndCounts() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("open", "1000", channel = 1)
+        page.posts("text", "main")
+        page.posts("text", "other", channel = 1)
+        assertTrue(other.send(ByteArray(600)))
+        assertEquals(600, other.bufferedAmount.value)
+        assertEquals(0, peer.bufferedAmount.value)
+        page.posts("sent", "500", channel = 1)
+        assertEquals(100, other.bufferedAmount.value)
+        assertFailsWith<IllegalArgumentException> { other.send(ByteArray(1001)) }
+        page.posts("closed", channel = 1)
+        assertEquals(0, other.bufferedAmount.value)
+        assertFalse(other.send("too late"))
+        assertEquals(listOf("other"), other.incoming.toList().map { assertIs<Message.Text>(it).text })
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertEquals("main", assertIs<Message.Text>(peer.incoming.first()).text)
+        assertTrue(page.closed.isEmpty())
+    }
+
+    @Test
+    fun theOtherSidesChannelsWaitWithTheirMessages() = runTest {
+        offered()
+        page.arrives(-1, label = "line 1\nline 2", protocol = "v\n1", options = "false\n3\n")
+        page.arrives(-2, label = "", options = "true\n\n0")
+        page.posts("open", "1000", channel = -1)
+        page.posts("text", "first", channel = -1)
+        page.posts("text", "second", channel = -1)
+        // it closed before the page could say it's open
+        page.posts("text", "bye", channel = -2)
+        page.posts("closed", channel = -2)
+        page.posts("closed")
+        page.posts("closed", channel = -1)
+
+        val (first, second) = peer.incomingChannels.toList()
+        assertEquals("line 1\nline 2", first.config.label)
+        assertEquals("v\n1", first.config.protocol)
+        assertFalse(first.config.ordered)
+        assertEquals(3, first.config.maxRetransmits)
+        assertNull(first.config.maxPacketLifeTimeMs)
+        assertEquals(listOf("first", "second"), first.incoming.toList().map { assertIs<Message.Text>(it).text })
+        assertEquals("", second.config.label)
+        assertTrue(second.config.ordered)
+        assertEquals(0, second.config.maxPacketLifeTimeMs)
+        assertEquals(listOf("bye"), second.incoming.toList().map { assertIs<Message.Text>(it).text })
+    }
+
+    @Test
+    fun theOtherSidesChannelIsOpenWhenItComes() = runTest {
+        offered()
+        val arriving = start { peer.incomingChannels.first() }
+        page.arrives(-1, label = "files")
+        assertFalse(arriving.isCompleted)
+        page.posts("open", "1000", channel = -1)
+        val channel = arriving.await().getOrThrow()
+        assertEquals(PeerConnectionState.OPEN, channel.state.value)
+        assertTrue(channel.send("hi"))
+        assertEquals("""send(-1, "hi", 2)""", page.scripts.last())
+    }
+
+    @Test
+    fun theAnsweringSideLearnsWhatItsMainChannelIs() = runTest {
+        val answer = start { peer.acceptOffer("offer") }
+        page.posts("described")
+        page.arrives(-1, label = "quicker")
+        page.posts("open", "1000", channel = -1)
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.arrives(PeerPage.MAIN, label = "main", protocol = "v1")
+        page.posts("open", "1000")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertEquals("main", peer.channel.config.label)
+        assertEquals("v1", peer.channel.config.protocol)
+        peer.close()
+        assertEquals(listOf("quicker"), peer.incomingChannels.toList().map { it.config.label })
+        answer.cancel()
+    }
+
+    @Test
+    fun aMainChannelClosedBeforeItArrivesIsClosedThen() = runTest {
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        peer.channel.close()
+        val answer = start { peer.acceptOffer("offer") }
+        page.posts("described")
+        page.posts("open", "1000", channel = 1)
+        // the main channel won't open any more, and the other one works
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertTrue(other.send("hi"))
+        page.arrives(PeerPage.MAIN, label = "main")
+        assertEquals("closeChannel(0)", page.scripts.last())
+        page.posts("open", "1000")
+        assertEquals(PeerConnectionState.CLOSED, peer.channel.state.value)
+        page.posts("closed")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        answer.cancel()
+    }
+
+    @Test
+    fun theConnectionClosesWithItsLastChannel() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("open", "1000", channel = 1)
+        page.posts("closed")
+        assertEquals(PeerConnectionState.CLOSED, peer.channel.state.value)
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertFalse(peer.send("too late"))
+        assertTrue(other.send("still works"))
+        other.close()
+        assertEquals(PeerConnectionState.CLOSED, other.state.value)
+        assertEquals("closeChannel(1)", page.scripts.last())
+        // what was sent still has to go out
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertTrue(page.closed.isEmpty())
+        page.posts("closed", channel = 1)
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertNull(peer.failure)
+        assertEquals(listOf(500L), page.closed)
+    }
+
+    @Test
+    fun closingAChannelTwiceDoesNothing() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("open", "1000", channel = 1)
+        other.close()
+        other.close()
+        page.posts("closed", channel = 1)
+        assertEquals(1, page.scripts.count { it == "closeChannel(1)" })
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+    }
+
+    @Test
+    fun aChannelThatFailsLeavesTheOthers() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("refused", "no more ids", channel = 1)
+        assertEquals(PeerConnectionState.CLOSED, other.state.value)
+        assertEquals("no more ids", other.failure?.message)
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertNull(peer.failure)
+        // as the only one, it takes the connection with it
+        page.posts("refused", "can't send")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertEquals("can't send", peer.failure?.message)
+    }
+
+    @Test
+    fun channelsFollowTheLink() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        val late = peer.openChannel(ChannelConfig(label = "late"))
+        page.posts("open", "1000", channel = 1)
+        page.posts("link", "disconnected")
+        assertEquals(PeerConnectionState.INTERRUPTED, other.state.value)
+        assertFalse(other.send("lost"))
+        page.posts("open", "1000", channel = 2)
+        assertEquals(PeerConnectionState.INTERRUPTED, late.state.value)
+        page.posts("link", "connected")
+        assertEquals(PeerConnectionState.OPEN, other.state.value)
+        assertEquals(PeerConnectionState.OPEN, late.state.value)
+    }
+
+    @Test
+    fun theEndOfTheConnectionEndsEveryChannel() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("link", "failed")
+        for (channel in listOf(peer.channel, other, peer.openChannel(ChannelConfig(label = "too late")))) {
+            assertEquals(PeerConnectionState.CLOSED, channel.state.value)
+            assertEquals(peer.failure, assertNotNull(channel.failure))
+            assertTrue(channel.incoming.toList().isEmpty())
+        }
+        assertTrue(peer.incomingChannels.toList().isEmpty())
+        assertEquals(listOf("""open(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
+    }
+
+    @Test
+    fun aChannelThatCannotBeEndsTheConnection() = runTest {
+        offered()
+        page.arrives(-1, label = "\uFFFD".repeat(30_000))
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertNotNull(peer.failure)
+    }
+
+    @Test
     fun aFailureLeavesNothingToWaitFor() = runTest {
         offered()
         page.posts("link", "failed")
         page.posts("sending")
         assertEquals(listOf(500L), page.closed)
+    }
+
+    @Test
+    fun anyChannelThatStillSendsKeepsThePage() = runTest {
+        offered()
+        peer.openChannel(ChannelConfig(label = "slow"))
+        page.posts("open", "1000", channel = 1)
+        // before the end, there's no time to extend
+        page.posts("sent", "1", channel = 1)
+        assertTrue(page.closed.isEmpty())
+        peer.close()
+        page.posts("closed")
+        page.posts("sent", "2", channel = 1)
+        assertEquals(listOf(30_000L, 30_000L), page.closed)
     }
 
     @Test

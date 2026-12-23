@@ -35,4 +35,16 @@ class LoopbackTest {
 
     @Test
     fun refusesABadDescription() = runBlocking { Loopback(webRtc).refusesABadDescription() }
+
+    @Test
+    fun closesAChannelWhileAnotherIsBusy() = runBlocking { Loopback(webRtc).closesAChannelWhileAnotherIsBusy() }
+
+    @Test
+    fun deliversEveryChannelOnClose() = runBlocking { Loopback(webRtc).deliversEveryChannelOnClose() }
+
+    @Test
+    fun closesWithItsLastChannel() = runBlocking { Loopback(webRtc).closesWithItsLastChannel() }
+
+    @Test
+    fun closesItsMainChannelBeforeItOpens() = runBlocking { Loopback(webRtc).closesItsMainChannelBeforeItOpens() }
 }

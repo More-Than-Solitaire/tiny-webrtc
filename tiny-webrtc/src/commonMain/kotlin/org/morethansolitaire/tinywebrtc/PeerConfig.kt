@@ -3,11 +3,11 @@ package org.morethansolitaire.tinywebrtc
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** How a [PeerConnection] finds the other side, and what its channel is like */
+/** How a [PeerConnection] finds the other side, and what its main channel is like */
 public class PeerConfig(
     /** STUN and TURN servers; with none, only devices that reach each other directly can connect */
     public val iceServers: List<IceServer> = emptyList(),
-    /** The data channel; only the side that makes the offer decides this */
+    /** [PeerConnection.channel]; only the side that makes the offer decides this */
     public val channel: ChannelConfig = ChannelConfig(),
     /**
      * How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up. Finding the
@@ -33,7 +33,7 @@ public class IceServer(
  * A data channel. It's reliable unless [maxRetransmits] or [maxPacketLifeTimeMs] is set, and only one of them can be.
  */
 public class ChannelConfig(
-    /** The channel's name, which the other side sees */
+    /** The channel's name, which the other side sees; several channels can have the same */
     public val label: String = "data",
     /** Whether messages arrive in the order they were sent */
     public val ordered: Boolean = true,

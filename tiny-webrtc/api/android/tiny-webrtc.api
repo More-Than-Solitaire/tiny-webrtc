@@ -9,6 +9,17 @@ public final class org/morethansolitaire/tinywebrtc/ChannelConfig {
 	public final fun getProtocol ()Ljava/lang/String;
 }
 
+public abstract interface class org/morethansolitaire/tinywebrtc/DataChannel {
+	public abstract fun close ()V
+	public abstract fun getBufferedAmount ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getConfig ()Lorg/morethansolitaire/tinywebrtc/ChannelConfig;
+	public abstract fun getFailure ()Lorg/morethansolitaire/tinywebrtc/PeerConnectionException;
+	public abstract fun getIncoming ()Lkotlinx/coroutines/flow/Flow;
+	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun send (Ljava/lang/String;)Z
+	public abstract fun send ([B)Z
+}
+
 public final class org/morethansolitaire/tinywebrtc/IceServer {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -47,10 +58,13 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun close ()V
 	public abstract fun createOffer (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getBufferedAmount ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getChannel ()Lorg/morethansolitaire/tinywebrtc/DataChannel;
 	public abstract fun getFailure ()Lorg/morethansolitaire/tinywebrtc/PeerConnectionException;
 	public abstract fun getIncoming ()Lkotlinx/coroutines/flow/Flow;
+	public abstract fun getIncomingChannels ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getMaxMessageSize ()J
 	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun openChannel (Lorg/morethansolitaire/tinywebrtc/ChannelConfig;)Lorg/morethansolitaire/tinywebrtc/DataChannel;
 	public abstract fun send (Ljava/lang/String;)Z
 	public abstract fun send ([B)Z
 }
