@@ -9,7 +9,10 @@ public class PeerConfig(
     public val iceServers: List<IceServer> = emptyList(),
     /** The data channel; only the side that makes the offer decides this */
     public val channel: ChannelConfig = ChannelConfig(),
-    /** How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up */
+    /**
+     * How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up. Finding the
+     * first one can take longer.
+     */
     public val gatheringTimeout: Duration = 2.seconds,
 )
 
