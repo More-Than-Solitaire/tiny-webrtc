@@ -7,7 +7,7 @@ internal object PeerPage {
     /** What the page's script calls the app: an object with `post` on Android, a message handler on iOS */
     const val BRIDGE_NAME = "TinyWebRtcBridge"
 
-    /** The script that closes the channel, then the connection */
+    /** The script that sends what waits, closes the channel and then the connection, and posts `shut` */
     const val CLOSE = "shut()"
 
     /** Something the page posted: what happened, and what it's about */
@@ -29,18 +29,23 @@ internal object PeerPage {
           return btoa(text);
         }
         const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-        let pc, channel, taken = 0;
+        let pc, channel, theirs = '', taken = 0;
         // the event fires once the buffer falls to the threshold, so halving it each time follows a long send down to 0
         function report() {
           const waiting = channel.bufferedAmount;
           channel.bufferedAmountLowThreshold = Math.floor(waiting / 2);
           post('sent', Math.max(0, taken - waiting));
         }
+        // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
+        function described() {
+          const size = /^a=max-message-size:(\d+)/m.exec(theirs);
+          return size ? Number(size[1]) || Infinity : 65536;
+        }
         function use(c) {
           channel = c;
           channel.binaryType = 'arraybuffer';
-          // 65536 is what WebRTC assumes when it isn't told
-          channel.onopen = () => post('open', (pc.sctp && pc.sctp.maxMessageSize) || 65536);
+          // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
+          channel.onopen = () => post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()));
           channel.onclose = () => post('closed');
           channel.onbufferedamountlow = report;
           channel.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data); else post('bytes', encode(e.data)); };
@@ -61,6 +66,7 @@ internal object PeerPage {
           } catch (e) { fail(e); }
         }
         function answer(configuration, sdp) {
+          theirs = sdp;
           try {
             const describe = connect(configuration);
             pc.ondatachannel = (e) => { if (channel) e.channel.close(); else use(e.channel); };
@@ -68,14 +74,42 @@ internal object PeerPage {
           } catch (e) { fail(e); }
         }
         function accept(sdp) {
+          theirs = sdp;
           pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => post('accepted'), (e) => post('rejected', e));
         }
         function send(data, size) {
           if (channel.readyState !== 'open') return;
           try { channel.send(data); taken += size; report(); } catch (e) { fail(e); }
         }
-        // closing the connection at once can drop the channel's close, and the other side would wait for a timeout
-        function shut() { if (channel) channel.close(); setTimeout(() => pc && pc.close(), 300); }
+        const later = (ms) => new Promise((done) => setTimeout(done, ms));
+        // how many bytes the connection has sent and received
+        function traffic() {
+          return pc.getStats().then((stats) => {
+            const bytes = { sent: 0, received: 0 };
+            stats.forEach((s) => { if (s.type === 'candidate-pair') { bytes.sent += s.bytesSent || 0; bytes.received += s.bytesReceived || 0; } });
+            return bytes;
+          });
+        }
+        // Waits until nothing more goes out. A channel that's closed before loses what was sent last, even with nothing buffered any more:
+        // the last message in Chrome 159, and up to 2 MB before Chrome 125.
+        function drained() {
+          if (channel.readyState !== 'open') return Promise.resolve();
+          if (channel.bufferedAmount > 0) return later(50).then(drained);
+          return traffic().then((before) => later(250).then(traffic).then((after) => {
+            const sent = after.sent - before.sent;
+            // answering what the other side sends takes bytes too, but fewer than it sends
+            if (sent > 2000 && sent > after.received - before.received) return drained();
+          }));
+        }
+        function shut() {
+          const finish = () => { if (pc) pc.close(); post('shut'); };
+          if (!channel || channel.readyState !== 'open') return finish();
+          // closing the connection at once can drop the channel's close, and the other side would wait for a timeout
+          channel.onclose = () => later(300).then(finish);
+          pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(); };
+          const close = () => channel.close();
+          if (taken > 0) drained().then(close, close); else close();
+        }
         """.trimIndent()
 
     /** The page that runs [start] as soon as it loads, which is [offer] or [answer] */

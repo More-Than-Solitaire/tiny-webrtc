@@ -57,14 +57,13 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
         main.post { web?.evaluateJavascript(script, null) }
     }
 
-    override fun close() {
+    override fun close(afterMs: Long) {
         main.post {
-            if (closed) return@post
             closed = true
             main.postDelayed({
                 web?.destroy()
                 web = null
-            }, ScriptPage.CLOSE_DELAY_MS)
+            }, afterMs)
         }
     }
 

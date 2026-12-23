@@ -9,7 +9,10 @@ public class PeerConfig(
     public val iceServers: List<IceServer> = emptyList(),
     /** The data channel; only the side that makes the offer decides this */
     public val channel: ChannelConfig = ChannelConfig(),
-    /** How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up */
+    /**
+     * How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up. Finding the
+     * first one can take longer.
+     */
     public val gatheringTimeout: Duration = 2.seconds,
 )
 
@@ -44,11 +47,13 @@ public class ChannelConfig(
     init {
         require(maxRetransmits == null || maxPacketLifeTimeMs == null) { "Set maxRetransmits or maxPacketLifeTimeMs, not both" }
         require((maxRetransmits ?: 0) in 0..MAX_UNSIGNED_SHORT) { "maxRetransmits must be from 0 to $MAX_UNSIGNED_SHORT" }
+        require(label.encodeToByteArray().size <= MAX_UNSIGNED_SHORT) { "label must have at most $MAX_UNSIGNED_SHORT bytes" }
+        require(protocol.encodeToByteArray().size <= MAX_UNSIGNED_SHORT) { "protocol must have at most $MAX_UNSIGNED_SHORT bytes" }
         require((maxPacketLifeTimeMs ?: 0) in 0..MAX_UNSIGNED_SHORT) { "maxPacketLifeTimeMs must be from 0 to $MAX_UNSIGNED_SHORT" }
     }
 
     private companion object {
-        /** The most either limit can be: WebRTC takes an unsigned short, and would wrap more around */
+        /** The most either limit, and the bytes of either text, can be: each is an unsigned short, which would wrap around */
         const val MAX_UNSIGNED_SHORT = 65_535
     }
 }

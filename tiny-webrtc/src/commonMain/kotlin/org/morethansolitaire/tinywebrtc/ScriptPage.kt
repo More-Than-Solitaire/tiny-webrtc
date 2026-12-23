@@ -17,11 +17,6 @@ internal interface ScriptPage {
     /** Runs [script] in the page, after those before it */
     fun run(script: String)
 
-    /** Ends the page, a moment later so what was run last can finish; does nothing the second time */
-    fun close()
-
-    companion object {
-        /** How long a page has to say goodbye to the other side before it ends, in ms; longer than `shut` in [PeerPage] waits */
-        const val CLOSE_DELAY_MS = 500L
-    }
+    /** Ends the page in [afterMs], which is how long what it runs has to finish; the earliest call counts */
+    fun close(afterMs: Long)
 }

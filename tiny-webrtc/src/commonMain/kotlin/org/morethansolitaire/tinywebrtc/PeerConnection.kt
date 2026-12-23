@@ -47,7 +47,7 @@ public interface PeerConnection {
      */
     public val incoming: Flow<Message>
 
-    /** The bytes given to [send] that haven't gone out yet, and 0 once it's closed; wait for it to fall when sending a lot */
+    /** The bytes given to [send] that haven't gone out yet, or 0 once it's closed; wait for it to fall when sending a lot */
     public val bufferedAmount: StateFlow<Long>
 
     /** The most bytes one message can have; 0 until the connection opens */
@@ -72,17 +72,20 @@ public interface PeerConnection {
     public suspend fun acceptAnswer(answer: String)
 
     /**
-     * Sends [text]; false, sending nothing, unless the connection is open.
+     * Sends [text]; false, sending nothing, unless the connection is open and [bufferedAmount] has room for it: 16 MB at most.
      * @throws IllegalArgumentException if it's over [maxMessageSize] in UTF-8
      */
     public fun send(text: String): Boolean
 
     /**
-     * Sends [bytes]; false, sending nothing, unless the connection is open.
+     * Sends [bytes]; false, sending nothing, unless the connection is open and [bufferedAmount] has room for them: 16 MB at most.
      * @throws IllegalArgumentException if they're over [maxMessageSize]
      */
     public fun send(bytes: ByteArray): Boolean
 
-    /** Closes the connection and frees the web view; does nothing the second time */
+    /**
+     * Closes the connection. What was sent still goes out, for up to 30 seconds, before the web view is freed; [state] is
+     * [PeerConnectionState.CLOSED] at once. Does nothing the second time.
+     */
     public fun close()
 }
