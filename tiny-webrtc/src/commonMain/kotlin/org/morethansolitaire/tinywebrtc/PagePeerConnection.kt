@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +69,16 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** Completes once the answer given last is applied, or null before there's one */
     @Volatile private var accepted: CompletableDeferred<Unit>? = null
 
+    /** Backs [candidates]; unlimited, as the other side may need any of them */
+    private val trickled = Channel<IceCandidate>(Channel.UNLIMITED)
+    override val candidates: Flow<IceCandidate> = trickled.receiveAsFlow()
+
+    /** How many candidates [addCandidate] was given, which the page calls 1, 2 and so on */
+    private val given = MutableStateFlow(0)
+
+    /** What [addCandidate] returned for the candidates that aren't in use yet, by what the page calls them */
+    private val adding = MutableStateFlow(emptyMap<Int, CompletableDeferred<Unit>>())
+
     /** Follows the page */
     private val listener =
         object : ScriptPageListener {
@@ -88,6 +99,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                         gathered.complete(Unit)
                         found.complete(Unit)
                     }
+
+                    "candidate" -> if (config.trickle) trickled.trySend(PeerPage.candidate(event.value))
+
+                    "added" -> added(event.value)
 
                     "accepted" -> accepted?.complete(Unit)
 
@@ -229,6 +244,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         accepted?.completeExceptionally(error)
         channels.value.values.forEach { it.end(failure) }
         arrived.close()
+        trickled.close()
+        adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         run(PeerPage.CLOSE)
         page.close(lingerMs)
     }
@@ -242,10 +259,14 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         check(started.compareAndSet(expect = false, update = true)) { "A connection makes one offer or answer; use a new one" }
         page.load(PeerPage.html(script), listener)
         described.await()
+        if (config.trickle) return description()
         // the other side can't reach a description without candidates, however long the first one takes
         withTimeoutOrNull(config.gatheringTimeout) { gathered.await() } ?: found.await()
-        return sdp ?: throw PeerConnectionException("WebRTC has no local description")
+        return description()
     }
+
+    /** This side's SDP as it is now */
+    private fun description(): String = sdp ?: throw PeerConnectionException("WebRTC has no local description")
 
     override suspend fun acceptAnswer(answer: String) {
         check(described.isCompleted) { "There's no offer to answer yet" }
@@ -255,6 +276,35 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
         run(PeerPage.accept(answer))
         step.await()
+    }
+
+    override fun addCandidate(candidate: IceCandidate): Deferred<Unit> {
+        val step = CompletableDeferred<Unit>()
+        val index = candidate.sdpMLineIndex
+        // the page would wrap it around to another one
+        if (index != null && index !in 0..MAX_LINE_INDEX) {
+            step.completeExceptionally(PeerConnectionException("sdpMLineIndex must be from 0 to $MAX_LINE_INDEX, and it's $index"))
+            return step
+        }
+        val number = given.updateAndGet { it + 1 }
+        adding.update { it + (number to step) }
+        // it may have ended before it could see this step
+        val ended = end.value
+        if (ended == null) {
+            run(PeerPage.add(number, candidate))
+        } else {
+            adding.update { it - number }
+            step.completeExceptionally(ended.failure ?: PeerConnectionException("The connection was closed"))
+        }
+        return step
+    }
+
+    /** Completes what [addCandidate] returned, from the [value] of an `added` event: the candidate's number, and why it was refused if it was */
+    private fun added(value: String) {
+        val number = value.substringBefore('\n').toInt()
+        val refusal = value.substringAfter('\n')
+        val step = adding.getAndUpdate { it - number }[number] ?: return
+        if (refusal.isEmpty()) step.complete(Unit) else step.completeExceptionally(PeerConnectionException(refusal))
     }
 
     override fun openChannel(config: ChannelConfig): DataChannel {
@@ -283,5 +333,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
         /** How long a page has to end when there's nothing left to send, in ms */
         const val GOODBYE_MS = 500L
+
+        /** The highest [IceCandidate.sdpMLineIndex] there can be, as it's an unsigned short */
+        const val MAX_LINE_INDEX = 65_535
     }
 }
