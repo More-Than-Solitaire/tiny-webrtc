@@ -1,0 +1,46 @@
+name: Publish
+
+# Publishes a version release.yml uploaded, or only says how the upload is doing. It can't be undone: Maven Central never changes or removes a
+# version.
+on:
+  workflow_dispatch:
+    inputs:
+      deployment:
+        description: The deployment id, from the end of the Release run's log
+        required: true
+      publish:
+        description: Publish it, rather than only check it
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ID: ${{ inputs.deployment }}
+      USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+      PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+      API: https://central.sonatype.com/api/v1/publisher
+    steps:
+      - name: Check Maven Central found it valid
+        run: |
+          [[ "$ID" =~ ^[0-9a-f-]{36}$ ]] || { echo "::error::That isn't a deployment id"; exit 1; }
+          TOKEN=$(printf '%s:%s' "$USERNAME" "$PASSWORD" | base64 -w0)
+          echo "::add-mask::$TOKEN"
+          for i in $(seq 1 20); do
+            curl -sS --fail-with-body -X POST -H "Authorization: Bearer $TOKEN" "$API/status?id=$ID" > status.json || { cat status.json; exit 1; }
+            STATE=$(jq -r .deploymentState status.json)
+            case "$STATE" in PENDING|VALIDATING) sleep 15 ;; *) break ;; esac
+          done
+          jq '{deploymentName, deploymentState, purls, errors}' status.json
+          [ "$STATE" = VALIDATED ] || { echo "::error::The upload is $STATE, not VALIDATED"; exit 1; }
+      - name: Publish
+        if: inputs.publish
+        run: |
+          TOKEN=$(printf '%s:%s' "$USERNAME" "$PASSWORD" | base64 -w0)
+          echo "::add-mask::$TOKEN"
+          curl -sS --fail-with-body -X POST -H "Authorization: Bearer $TOKEN" "$API/deployment/$ID"
+          echo "Publishing; it can be downloaded in a while"

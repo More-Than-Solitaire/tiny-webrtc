@@ -33,8 +33,8 @@ xcodebuild test -project LoopbackTest.xcodeproj -scheme LoopbackTests -destinati
 
 1. Set `VERSION_NAME` in `tiny-webrtc/gradle.properties`, and the version and date in `CHANGELOG.md` and `README.md`.
 2. Push a tag `v<version>`. `release.yml` signs the library and uploads it to Maven Central, where it waits.
-3. Check it on [central.sonatype.com](https://central.sonatype.com/publishing/deployments), and press **Publish**. A published version can never be
-   changed or removed.
+3. Check it on [central.sonatype.com](https://central.sonatype.com/publishing/deployments) and press **Publish**, or run `publish.yml` with the
+   deployment id from the end of the release's log. A published version can never be changed or removed.
 
-The workflow needs these repository secrets: `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` (a user token from central.sonatype.com, not
+The workflows need these repository secrets: `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` (a user token from central.sonatype.com, not
 your login), `SIGNING_KEY` (an ASCII-armored GPG secret key) and `SIGNING_KEY_PASSWORD`.
