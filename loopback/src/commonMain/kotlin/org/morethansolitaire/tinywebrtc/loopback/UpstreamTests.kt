@@ -148,7 +148,8 @@ class UpstreamTests(private val webRtc: TinyWebRtc) {
             val refused = runCatching { answering.send(ByteArray(size.toInt() + 1)) }.exceptionOrNull()
             check(refused is IllegalArgumentException) { "A message over $size bytes gave $refused" }
             check(answering.send(ByteArray(size.toInt()))) { "Not sent" }
-            check((offering.next() as Message.Binary).bytes.size.toLong() == size) { "The largest message is wrong" }
+            val received = (offering.next() as Message.Binary).bytes.size
+            check(received.toLong() == size) { "Sent the largest message, $size bytes, and got $received" }
         }
 
     /** WebRTC StressTestUnorderedSctpDataChannel, without its delays */

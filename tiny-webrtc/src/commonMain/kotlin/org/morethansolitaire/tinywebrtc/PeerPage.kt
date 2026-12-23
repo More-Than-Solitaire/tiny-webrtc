@@ -44,7 +44,8 @@ internal object PeerPage {
         function use(c) {
           channel = c;
           channel.binaryType = 'arraybuffer';
-          channel.onopen = () => post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || Infinity, described()));
+          // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
+          channel.onopen = () => post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()));
           channel.onclose = () => post('closed');
           channel.onbufferedamountlow = report;
           channel.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data); else post('bytes', encode(e.data)); };
