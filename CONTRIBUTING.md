@@ -6,7 +6,9 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 
 - `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`) and the page's script (`PeerPage`); `androidMain` and
   `iosMain` only show how to run a page nobody sees (`ScriptPage`).
-- `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published.
+- `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come
+  from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
+  add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`.
 - `ios-test/`: the app those tests run in on iOS.
 
 ## Build and test

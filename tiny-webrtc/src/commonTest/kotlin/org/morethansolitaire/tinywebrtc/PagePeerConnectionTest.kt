@@ -33,8 +33,8 @@ class PagePeerConnectionTest {
         /** Each script run, in order */
         val scripts = mutableListOf<String>()
 
-        /** How often [close] was called */
-        var closed = 0
+        /** The delay of each [close], in ms */
+        val closed = mutableListOf<Long>()
 
         override fun load(html: String, listener: ScriptPageListener) {
             this.html = html
@@ -45,8 +45,8 @@ class PagePeerConnectionTest {
             scripts += script
         }
 
-        override fun close() {
-            closed++
+        override fun close(afterMs: Long) {
+            closed += afterMs
         }
 
         /** Posts what the script would */
@@ -145,7 +145,7 @@ class PagePeerConnectionTest {
         assertEquals("no network", assertIs<PeerConnectionException>(offer.await().exceptionOrNull()).message)
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertEquals("no network", peer.failure?.message)
-        assertEquals(1, page.closed)
+        assertEquals(listOf(500L), page.closed)
         assertFailsWith<PeerConnectionException> { peer.acceptAnswer("answer") }
     }
 
@@ -260,13 +260,56 @@ class PagePeerConnectionTest {
     }
 
     @Test
+    fun refusesToSendMoreThanCanWait() = runTest {
+        offered(open = false)
+        page.posts("open", "Infinity")
+        assertEquals(Long.MAX_VALUE, peer.maxMessageSize)
+        repeat(16) { assertTrue(peer.send(ByteArray(1024 * 1024))) }
+        assertFalse(peer.send("x"))
+        assertEquals(16, page.scripts.size)
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        page.posts("sent", "1")
+        assertTrue(peer.send("x"))
+    }
+
+    // the next two are from web-platform-tests (loopback/licenses/web-platform-tests.md), as UpstreamTests in :loopback is
+
+    /** RTCDataChannel-bufferedAmount.html: "bufferedAmount should increase by byte length for each message sent" */
+    @Test
+    fun bufferedAmountCountsTheBytesOfText() = runTest {
+        offered()
+        assertEquals(0, peer.bufferedAmount.value)
+        peer.send("")
+        assertEquals(0, peer.bufferedAmount.value)
+        peer.send("hello".encodeToByteArray())
+        assertEquals(5, peer.bufferedAmount.value)
+        peer.send("世界你好")
+        assertEquals(5 + 12, peer.bufferedAmount.value)
+        peer.send("hello")
+        assertEquals(5 + 12 + 5, peer.bufferedAmount.value)
+    }
+
+    /** RTCPeerConnection-createDataChannel.html: "createDataChannel with too long label should throw TypeError", and protocol */
+    @Test
+    fun aLabelAndAProtocolHaveAMaximum() {
+        ChannelConfig(label = "l".repeat(65_535), protocol = "p".repeat(65_535))
+        assertFailsWith<IllegalArgumentException> { ChannelConfig(label = "l".repeat(65_536)) }
+        assertFailsWith<IllegalArgumentException> { ChannelConfig(label = "\u00b5".repeat(32_768)) }
+        assertFailsWith<IllegalArgumentException> { ChannelConfig(protocol = "p".repeat(65_536)) }
+        assertFailsWith<IllegalArgumentException> { ChannelConfig(protocol = "\u00b6".repeat(32_768)) }
+    }
+
+    @Test
     fun closingFreesThePageOnce() = runTest {
         offered()
         peer.close()
         peer.close()
         page.posts("closed")
         assertEquals(listOf(PeerPage.CLOSE), page.scripts)
-        assertEquals(1, page.closed)
+        assertEquals(listOf(30_000L), page.closed)
+        // everything that waited is out
+        page.posts("shut")
+        assertEquals(listOf(30_000L, 0L), page.closed)
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertNull(peer.failure)
         assertFalse(peer.send("too late"))
@@ -276,7 +319,7 @@ class PagePeerConnectionTest {
     fun theOtherSideClosingFreesThePage() = runTest {
         offered()
         page.posts("closed")
-        assertEquals(1, page.closed)
+        assertEquals(listOf(500L), page.closed)
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertNull(peer.failure)
     }

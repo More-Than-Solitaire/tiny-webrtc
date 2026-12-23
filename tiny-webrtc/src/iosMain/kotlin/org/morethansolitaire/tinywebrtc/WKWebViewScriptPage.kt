@@ -69,11 +69,10 @@ private class WKWebViewScriptPage : ScriptPage {
         web?.evaluateJavaScript(script, completionHandler = null)
     }
 
-    override fun close() = onMain {
-        if (closed) return@onMain
+    override fun close(afterMs: Long) = onMain {
         closed = true
         dispatch_after(
-            dispatch_time(DISPATCH_TIME_NOW, ScriptPage.CLOSE_DELAY_MS * NSEC_PER_MSEC.toLong()),
+            dispatch_time(DISPATCH_TIME_NOW, afterMs * NSEC_PER_MSEC.toLong()),
             dispatch_get_main_queue(),
         ) { remove() }
     }

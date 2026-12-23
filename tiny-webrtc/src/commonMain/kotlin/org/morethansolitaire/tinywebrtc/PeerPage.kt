@@ -7,7 +7,7 @@ internal object PeerPage {
     /** What the page's script calls the app: an object with `post` on Android, a message handler on iOS */
     const val BRIDGE_NAME = "TinyWebRtcBridge"
 
-    /** The script that closes the channel, then the connection */
+    /** The script that sends what waits, closes the channel and then the connection, and posts `shut` */
     const val CLOSE = "shut()"
 
     /** Something the page posted: what happened, and what it's about */
@@ -36,11 +36,15 @@ internal object PeerPage {
           channel.bufferedAmountLowThreshold = Math.floor(waiting / 2);
           post('sent', Math.max(0, taken - waiting));
         }
+        // the largest message in the other side's SDP, for web views that don't say; WebRTC assumes 65536 when it isn't there, and 0 is no limit
+        function described() {
+          const size = /^a=max-message-size:(\d+)/m.exec(pc.remoteDescription.sdp);
+          return Math.min(size ? Number(size[1]) || 262144 : 65536, 262144);
+        }
         function use(c) {
           channel = c;
           channel.binaryType = 'arraybuffer';
-          // 65536 is what WebRTC assumes when it isn't told
-          channel.onopen = () => post('open', (pc.sctp && pc.sctp.maxMessageSize) || 65536);
+          channel.onopen = () => post('open', (pc.sctp && pc.sctp.maxMessageSize) || described());
           channel.onclose = () => post('closed');
           channel.onbufferedamountlow = report;
           channel.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data); else post('bytes', encode(e.data)); };
@@ -74,8 +78,14 @@ internal object PeerPage {
           if (channel.readyState !== 'open') return;
           try { channel.send(data); taken += size; report(); } catch (e) { fail(e); }
         }
-        // closing the connection at once can drop the channel's close, and the other side would wait for a timeout
-        function shut() { if (channel) channel.close(); setTimeout(() => pc && pc.close(), 300); }
+        // the channel only closes once everything is sent and the other side knows; closing the connection before loses both
+        function shut() {
+          const finish = () => { if (pc) pc.close(); post('shut'); };
+          if (!channel || channel.readyState === 'closed') return finish();
+          channel.onclose = finish;
+          pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(); };
+          channel.close();
+        }
         """.trimIndent()
 
     /** The page that runs [start] as soon as it loads, which is [offer] or [answer] */

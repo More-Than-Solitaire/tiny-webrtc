@@ -12,6 +12,9 @@ import kotlin.time.Duration.Companion.seconds
 /** [Loopback] in iOS's web view, for Swift */
 fun iosLoopback(): Loopback = Loopback(TinyWebRtc())
 
+/** [UpstreamTests] in iOS's web view, for Swift */
+fun iosUpstreamTests(): UpstreamTests = UpstreamTests(TinyWebRtc())
+
 /** A connection to a web page that uses WebRTC itself, in steps Swift can call. Each throws if it fails or takes a minute. */
 class BrowserPeer {
     /** The connection to the page */

@@ -84,6 +84,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "closed" -> end(null)
 
+                    "shut" -> page.close(afterMs = 0)
+
                     "link" ->
                         when (event.value) {
                             "disconnected" -> change(from = PeerConnectionState.OPEN, to = PeerConnectionState.INTERRUPTED)
@@ -105,6 +107,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** Changes [traffic] with [change], and [bufferedAmount] with it */
     private fun count(change: (Traffic) -> Traffic) {
         traffic.update(change)
+        publishTraffic()
+    }
+
+    /** Makes [bufferedAmount] what [traffic] says */
+    private fun publishTraffic() {
         do {
             val now = traffic.value
             // nothing goes out after the end, and whoever waits for it mustn't wait forever
@@ -113,8 +120,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         } while (traffic.value !== now)
     }
 
-    /** Ends the connection for [failure], or because either side closed it if null, and frees the page */
-    private fun end(failure: PeerConnectionException?) {
+    /** Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs] */
+    private fun end(failure: PeerConnectionException?, lingerMs: Long = GOODBYE_MS) {
         if (end.getAndUpdate { it ?: End(failure) } != null) return
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
@@ -123,7 +130,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         messages.close()
         count { Traffic(it.sent, it.sent) }
         page.run(PeerPage.CLOSE)
-        page.close()
+        page.close(lingerMs)
     }
 
     override suspend fun createOffer(): String = start(PeerPage.offer(config))
@@ -157,16 +164,31 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun send(size: Int, script: () -> String): Boolean {
         if (_state.value != PeerConnectionState.OPEN) return false
         require(size <= maxMessageSize) { "The message has $size bytes, and the most the other side takes is $maxMessageSize" }
-        count { Traffic(it.given + size, it.sent) }
+        do {
+            val now = traffic.value
+            if (now.given - now.sent + size > MAX_BUFFERED) return false
+        } while (!traffic.compareAndSet(now, Traffic(now.given + size, now.sent)))
+        publishTraffic()
         page.run(script())
         return true
     }
 
-    override fun close() = end(null)
+    override fun close() = end(null, LINGER_MS)
 
     /** Why a connection ended; [failure] is null if either side just closed it */
     private class End(val failure: PeerConnectionException?)
 
     /** How many bytes were given to [send], and how many of them went out, since the connection opened */
     private class Traffic(val given: Long, val sent: Long)
+
+    private companion object {
+        /** The most that can wait to go out, in bytes; WebRTC closes the channel when it's given more */
+        const val MAX_BUFFERED = 16L * 1024 * 1024
+
+        /** How long a page has after [close] to send what waits, in ms */
+        const val LINGER_MS = 30_000L
+
+        /** How long a page has to end when there's nothing left to send, in ms */
+        const val GOODBYE_MS = 500L
+    }
 }
