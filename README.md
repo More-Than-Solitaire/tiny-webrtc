@@ -107,6 +107,42 @@ launch {
   sending the offer or answer, as above; they wait until then.
 - Either side can trickle without the other: `addCandidate` always works.
 
+### When the network changes
+
+A phone that leaves its Wi-Fi loses the connection. An ICE restart gets it back on the new network, with everything that waits in the channels:
+one side makes a new offer, and the other answers it. The library knows when, so your app only has to go on carrying offers and answers, on
+both sides.
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(iceServers = servers, restartTimeout = 60.seconds))
+```
+
+```kotlin
+// on both sides, for as long as the connection is there
+launch { peer.offers.collect { send(Offer(it)) } }
+for (message in receivedFromOtherSide) {
+    try {
+        when (message) {
+            is Offer -> send(Answer(peer.acceptOffer(message.sdp)))
+            is Answer -> peer.acceptAnswer(message.sdp)
+        }
+    } catch (ex: PeerConnectionException) {
+        println("Not used: ${ex.message}") // there's nothing to send; the connection goes on as it was
+    }
+}
+```
+
+- `state` is `INTERRUPTED` until the link is back, and `send` returns false. `offers` has an offer some seconds after the link went down, and
+  again if that didn't help. If your app sees the network change before WebRTC does, call `peer.restartIce()` to have one at once.
+- WebRTC gives up a link after 15 to 30 seconds. An ICE restart can still get it back within the `restartTimeout`, and then the
+  connection closes with a `failure`. It's 0 by default, for apps that don't restart ICE. Set it on both sides.
+- **Both sides can make an offer at once.** The one from the side that made the connection's first offer counts. That side refuses the other's,
+  and the other takes its own back and makes a new one if it still needs to. Your app does nothing for it but catch the exception. A web page
+  on the other side has to do the same: with "perfect negotiation", it's the polite one unless it made the first offer.
+- Send offers and answers in the order you get them, and with `trickle`, candidates after their offer or answer. What gets there late or twice
+  is refused. An offer that isn't answered comes again after 15 seconds.
+- `createOffer()` makes a new offer too, whenever you like.
+
 ### More channels
 
 A connection starts with one channel, which is what `peer.send` and `peer.incoming` use. Either side can open more at any time, before or after

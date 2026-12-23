@@ -30,6 +30,12 @@ fun iosTrickleTests(): TrickleTests = TrickleTests(TinyWebRtc())
 /** [UpstreamTrickleTests] in iOS's web view, for Swift */
 fun iosUpstreamTrickleTests(): UpstreamTrickleTests = UpstreamTrickleTests(TinyWebRtc())
 
+/** [RenegotiationTests] in iOS's web view, for Swift */
+fun iosRenegotiationTests(): RenegotiationTests = RenegotiationTests(TinyWebRtc(), ::PosixNetwork)
+
+/** [UpstreamRenegotiationTests] in iOS's web view, for Swift */
+fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenegotiationTests(TinyWebRtc(), ::PosixNetwork)
+
 /** The page in [web], which has to be in a window, for Swift */
 fun iosWebPage(web: WKWebView): WebPage = object : WebPage {
     override suspend fun run(script: String): String = withContext(Dispatchers.Main) {
