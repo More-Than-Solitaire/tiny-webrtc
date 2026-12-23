@@ -163,7 +163,7 @@ internal object PeerPage {
           const say = (index, ufrag, mid, text) => post('candidate', [index, ufrag, mid, text].join('\n'));
           if (candidate && candidate.candidate) say(candidate.sdpMLineIndex, candidate.usernameFragment, candidate.sdpMid, candidate.candidate);
           if (candidate) return;
-          // web pages from 2019 refuse one that doesn't say where it belongs
+          // says whose candidates end, as a later description of this side has its own
           const line = (name) => (new RegExp('^a=' + name + ':(.*)$', 'm').exec(pc.localDescription.sdp) || [])[1];
           say(0, line('ice-ufrag'), line('mid'), '');
         }
@@ -175,17 +175,22 @@ internal object PeerPage {
         // Adds a candidate of the other side, which the app calls [number], now or once there's a description it can belong to
         function addCandidate(number, candidate) {
           const added = (e) => post('added', number + '\n' + (e || ''));
-          // not every web view can take the news that there are no more, and none needs it
+          // Chrome 74 refuses the news that there are no more, and no web view needs it
           const refused = (e) => added(candidate.candidate ? e : '');
           const add = () => {
             if (!pc.remoteDescription) return early.push(add);
+            const sdp = pc.remoteDescription.sdp;
+            const has = (text, line) => text.split(/\r?\n/).indexOf(line) >= 0;
             // Chrome takes one of another description without a word, and never uses it. It's only in the text for a page that leaves it out.
             const ufrag = candidate.usernameFragment || (/ ufrag (\S+)/.exec(candidate.candidate) || [])[1];
             const line = 'a=ice-ufrag:' + ufrag;
-            if (ufrag && ufrags(pc.remoteDescription.sdp).indexOf(line) < 0) {
+            if (ufrag && !has(sdp, line)) {
               if (past.indexOf(line) < 0) return early.push(add);
               return refused('It belongs to an earlier description, or to one that was refused');
             }
+            // the mid decides where it belongs, but Chrome 74 goes by the index, and by 0 if there's none
+            const index = sdp.split(/^m=/m).slice(1).findIndex((part) => has(part, 'a=mid:' + candidate.sdpMid));
+            if (index >= 0) candidate.sdpMLineIndex = index;
             new Promise((done) => done(pc.addIceCandidate(candidate))).then(() => added(), refused);
           };
           // one that doesn't say which description it belongs to means the one that's on its way in

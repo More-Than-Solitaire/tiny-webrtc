@@ -145,7 +145,12 @@ class TrickleTests(private val webRtc: TinyWebRtc) {
               pc.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => pc.createAnswer())
                 .then((it) => pc.setLocalDescription(it)).then(() => { answer = pc.localDescription.sdp; }, failed);
             }
-            function add(candidate) { pc.addIceCandidate(candidate).then(() => { added++; }, failed); }
+            // Chrome 74 can't read the news that there are no more, and goes on without it
+            const old = /Chrome\/7\d\./.test(navigator.userAgent);
+            function add(candidate) {
+              const done = () => { added++; };
+              pc.addIceCandidate(candidate).then(done, old && !candidate.candidate ? done : failed);
+            }
             ''
             """.trimIndent(),
         )

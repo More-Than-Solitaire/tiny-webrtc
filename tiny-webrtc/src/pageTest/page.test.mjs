@@ -560,3 +560,16 @@ test('the app gets each candidate, and once that there are no more', async () =>
   const candidates = page.posts.filter((it) => it.type === 'candidate').map((it) => it.value);
   assert.deepEqual(candidates, ['0\nabcd\ndata\ncandidate:1', '0\n\n\ncandidate:2', '0\nabcd\ndata\n']);
 });
+
+test("a candidate's mid decides where it belongs, whatever its index", async () => {
+  const page = takeCandidates(await offering());
+  page.js("pc.addIceCandidate = (it) => { given[given.length] = it.sdpMLineIndex; return Promise.resolve(); }");
+  page.js("accept(1, 'v=0\\r\\nm=audio\\r\\na=mid:0\\r\\nm=application\\r\\na=mid:data\\r\\n')");
+  await page.run(50);
+  page.js("addCandidate(1, { candidate: 'a', sdpMid: 'data' })");
+  page.js("addCandidate(2, { candidate: 'a', sdpMid: 'data', sdpMLineIndex: 7 })");
+  page.js("addCandidate(3, { candidate: 'a', sdpMid: 'none', sdpMLineIndex: 7 })");
+  page.js("addCandidate(4, { candidate: 'a', sdpMLineIndex: 1 })");
+  await page.run(50);
+  assert.deepEqual([...page.context.given], [1, 1, 7, 1]);
+});
