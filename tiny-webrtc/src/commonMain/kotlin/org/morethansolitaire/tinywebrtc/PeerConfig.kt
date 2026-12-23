@@ -25,7 +25,21 @@ public class PeerConfig(
      * [PeerConnectionState.CONNECTING], and then it closes, as it does at once with 0.
      */
     public val restartTimeout: Duration = Duration.ZERO,
+    /** Which ways to the other side may be used */
+    public val iceTransportPolicy: IceTransportPolicy = IceTransportPolicy.ALL,
 )
+
+/** Which ways to the other side a [PeerConnection] may use */
+public enum class IceTransportPolicy {
+    /** Any that works, straight to the other side if possible */
+    ALL,
+
+    /**
+     * Only TURN servers, so the other side never sees this device's address. If none of [PeerConfig.iceServers] gives a way, the
+     * connection closes with a [PeerConnection.failure].
+     */
+    RELAY,
+}
 
 /** A STUN or TURN server */
 public class IceServer(

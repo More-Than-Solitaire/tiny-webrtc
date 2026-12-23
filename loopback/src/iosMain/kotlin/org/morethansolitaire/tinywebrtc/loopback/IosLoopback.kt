@@ -47,6 +47,9 @@ fun iosWebPage(web: WKWebView): WebPage = object : WebPage {
     }
 }
 
+/** [UpstreamStatsTests] in iOS's web view, for Swift */
+fun iosUpstreamStatsTests(): UpstreamStatsTests = UpstreamStatsTests(TinyWebRtc())
+
 /** A connection to a web page that uses WebRTC itself, in steps Swift can call. Each throws if it fails or takes a minute. */
 class BrowserPeer {
     /** The connection to the page */
