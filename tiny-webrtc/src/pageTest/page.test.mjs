@@ -98,7 +98,10 @@ class Page {
       setTimeout: (block, ms) => page.timers.push({ at: page.now + ms, block }),
       RTCPeerConnection: class extends Signaling {
         createDataChannel = (label) => page.channel(label);
-        getStats = async () => new Map([['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }]]);
+        getStats = async () => new Map([
+          ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
+          ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
+        ]);
         close() {}
       },
       Uint8Array,
@@ -119,9 +122,15 @@ class Page {
     const page = this;
     const channel = {
       label, id, readyState, protocol: '', ordered: true, maxPacketLifeTime: null, maxRetransmits: null,
-      inside: [], outside: [], lost: null,
+      inside: [], outside: [], lost: null, taken: [],
+      /** WebRTC's own state, if it isn't what it tells the page */
+      really: null,
       get bufferedAmount() { return total(this.outside); },
-      send(data) { this.outside.push(data.length ?? data.byteLength); page.fill(this); },
+      send(data) {
+        if (this.really === 'connecting') return;
+        this.taken.push(data);
+        this.outside.push(data.length ?? data.byteLength); page.fill(this);
+      },
       close() {
         if (this.lost !== null) return;
         this.lost = total(this.inside) + total(this.outside);
@@ -272,7 +281,7 @@ test('closing an only channel, or the connection, before it opens is quick', asy
 
 test("the main channel of this library's offer is known though another overtakes it", () => {
   const page = new Page();
-  page.js("theirs = 'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'; pc = {}");
+  page.js("theirs = 'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'; pc = new RTCPeerConnection()");
   const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
   arrive(3, 'files');
   arrive(1, 'main');
@@ -281,7 +290,7 @@ test("the main channel of this library's offer is known though another overtakes
 
 test("the main channel of another page's offer is the first to come", () => {
   const page = new Page();
-  page.js("theirs = 'v=0\\r\\n'; pc = {}");
+  page.js("theirs = 'v=0\\r\\n'; pc = new RTCPeerConnection()");
   const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
   arrive(11, 'main');
   arrive(1, 'files');
@@ -582,4 +591,25 @@ test("a candidate's mid decides where it belongs, whatever its index", async () 
   page.js("addCandidate(4, { candidate: 'a', sdpMLineIndex: 1 })");
   await page.run(50);
   assert.deepEqual([...page.context.given], [1, 1, 7, 1]);
+});
+
+test("what's sent in the other side's channel before WebRTC has really opened it isn't lost, even when closing at once", async () => {
+  const page = new Page();
+  page.js('pc = new RTCPeerConnection()');
+  const channel = page.channel('fire-me!', { id: 1, readyState: 'open' });
+  channel.really = 'connecting';
+  page.context.arriving = channel;
+  page.js('arrive(arriving)');
+  channel.onopen();
+  page.js("send(0, 'first', 5)");
+  // a busy connection can take long
+  await page.run(5_000);
+  page.js("send(0, 'second', 6)");
+  page.js('closeChannel(0)');
+  await page.run(30);
+  channel.really = 'open';
+  await page.run(1_000);
+  assert.deepEqual(channel.taken, ['first', 'second']);
+  assert.equal(channel.readyState, 'closed');
+  assert.equal(channel.lost, 0);
 });

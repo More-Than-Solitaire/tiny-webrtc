@@ -17,6 +17,8 @@
   `restartIce` asks for one at once, and `PeerConfig.restartTimeout` is how long it can take once the link has failed.
 - `acceptOffer` and `acceptAnswer` refuse what is out of date, is for another offer or comes from another connection, and leave the
   connection as it is.
+- What's sent the moment the other side's channel arrives isn't lost any more in web views like Chrome 124, which drop it without an error. In
+  0.1.1, that could happen to the first message of the side that answers.
 
 ## 0.1.1 (2026-12-23)
 
