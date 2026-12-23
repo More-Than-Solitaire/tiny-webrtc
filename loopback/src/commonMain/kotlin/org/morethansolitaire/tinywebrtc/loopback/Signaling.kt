@@ -48,8 +48,8 @@ internal sealed interface Signal {
     class Candidate(val candidate: IceCandidate) : Signal
 }
 
-/** One of two sides, and the app that has it, which does what README.md says */
-internal class Side(val peer: PeerConnection) {
+/** One of two sides, and the app that has it, which does what README.md says; it [trickles] if [peer] does */
+internal class Side(val peer: PeerConnection, private val trickles: Boolean = false) {
     /** What the other side sends this one, in order */
     val inbox = Channel<Signal>(Channel.UNLIMITED)
 
@@ -59,17 +59,38 @@ internal class Side(val peer: PeerConnection) {
     /** Why an offer or an answer was refused, for each */
     val refused = MutableStateFlow(emptyList<String>())
 
-    /** What this side's offers and answers look like when they arrive */
-    var change: (String) -> String = { it }
+    /** The address and port the other side reaches this one at, or null for the real ones */
+    var route: Pair<String, Int>? = null
+
+    /** Whether this side's offers and answers don't arrive as they are */
+    var garbles = false
+
+    /** What this side's offer or answer [sdp] is when it arrives */
+    fun arriving(sdp: String): String {
+        if (garbles) return "garbled"
+        val (address, port) = route ?: return sdp
+        val lines = sdp.trimEnd().lines().filterNot { it.startsWith("a=candidate:") }
+        return (if (trickles) lines else lines + "a=${candidate(address, port)}").joinToString("\r\n", postfix = "\r\n")
+    }
+
+    /** What this side's [candidate] is when it arrives */
+    private fun arriving(candidate: IceCandidate): IceCandidate {
+        val (address, port) = route ?: return candidate
+        if (candidate.isLast) return candidate
+        return IceCandidate(candidate(address, port), candidate.sdpMid, candidate.sdpMLineIndex, candidate.usernameFragment)
+    }
+
+    /** The text of a candidate that's [port] of [address] */
+    private fun candidate(address: String, port: Int) = "candidate:1 1 udp 2122260223 $address $port typ host"
 
     /** Tells the other side about new offers and candidates in its [other] inbox, and takes what it sends, until it's cancelled */
     suspend fun run(other: Channel<Signal>): Unit = coroutineScope {
-        launch { peer.offers.collect { other.send(Signal.Offer(change(it))) } }
-        launch { peer.candidates.collect { other.send(Signal.Candidate(it)) } }
+        launch { peer.offers.collect { other.send(Signal.Offer(arriving(it))) } }
+        launch { peer.candidates.collect { other.send(Signal.Candidate(arriving(it))) } }
         for (signal in inbox) {
             try {
                 when (signal) {
-                    is Signal.Offer -> other.send(Signal.Answer(change(peer.acceptOffer(signal.sdp))))
+                    is Signal.Offer -> other.send(Signal.Answer(arriving(peer.acceptOffer(signal.sdp))))
 
                     is Signal.Answer -> {
                         peer.acceptAnswer(signal.sdp)
@@ -87,7 +108,7 @@ internal class Side(val peer: PeerConnection) {
     /** Has the [other] side answer a new offer, and returns once this one has the answer */
     suspend fun offer(other: Side) {
         val before = answered.value
-        other.inbox.send(Signal.Offer(change(within("an offer") { peer.createOffer() })))
+        other.inbox.send(Signal.Offer(arriving(within("an offer") { peer.createOffer() })))
         within("the answer") { answered.first { it > before } }
     }
 }
@@ -100,8 +121,8 @@ internal suspend fun TinyWebRtc.signaling(
     block: suspend CoroutineScope.(offering: Side, answering: Side) -> Unit,
 ) {
     val config = PeerConfig(trickle = trickle, restartTimeout = restartTimeout)
-    val offering = Side(connect(config))
-    val answering = Side(connect(config))
+    val offering = Side(connect(config), trickle)
+    val answering = Side(connect(config), trickle)
     if (network != null) use(network, offering, answering)
     try {
         coroutineScope {
@@ -120,11 +141,6 @@ internal suspend fun TinyWebRtc.signaling(
 
 /** Lets the two sides reach each other through [network] only, from their next offer or answer on */
 internal fun use(network: Network, offering: Side, answering: Side) {
-    offering.change = { through(it, network.address, network.offeringPort) }
-    answering.change = { through(it, network.address, network.answeringPort) }
+    offering.route = network.address to network.offeringPort
+    answering.route = network.address to network.answeringPort
 }
-
-/** [sdp] with one candidate, which is [port] of [address], and nothing that lets others follow */
-private fun through(sdp: String, address: String, port: Int): String =
-    sdp.trimEnd().lines().filterNot { it.startsWith("a=candidate:") }.joinToString("\r\n") +
-        "\r\na=candidate:1 1 udp 2122260223 $address $port typ host\r\n"

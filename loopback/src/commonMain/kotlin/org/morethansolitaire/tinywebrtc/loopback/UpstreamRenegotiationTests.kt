@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.ChannelConfig
@@ -27,7 +28,7 @@ class UpstreamRenegotiationTests(private val webRtc: TinyWebRtc, private val new
 
     /** Fails if this side needs an offer */
     private suspend fun PeerConnection.checkNoOffer() {
-        val offer = withTimeoutOrNull(300.milliseconds) { offers.first() }
+        val offer = withTimeoutOrNull(300.milliseconds) { offers.firstOrNull() }
         check(offer == null) { "It makes an offer that isn't needed" }
     }
 
@@ -191,7 +192,7 @@ class UpstreamRenegotiationTests(private val webRtc: TinyWebRtc, private val new
                 val offering = Side(first)
                 val answering = Side(second)
                 use(network, offering, answering)
-                first.acceptAnswer(answering.change(second.acceptOffer(offering.change(first.createOffer()))))
+                first.acceptAnswer(answering.arriving(second.acceptOffer(offering.arriving(first.createOffer()))))
                 second.checkConnected(first)
                 val other = first.openChannel(ChannelConfig(label = "other")).opened()
                 val incoming = second.nextChannel()
@@ -200,7 +201,7 @@ class UpstreamRenegotiationTests(private val webRtc: TinyWebRtc, private val new
                 check(first.send("hello second") && other.send("hello third")) { "Not sent" }
                 within("the link to go") { first.state.first { it == PeerConnectionState.INTERRUPTED } }
                 first.restartIce()
-                first.acceptAnswer(answering.change(second.acceptOffer(offering.change(first.createOffer()))))
+                first.acceptAnswer(answering.arriving(second.acceptOffer(offering.arriving(first.createOffer()))))
                 network.isDown = false
                 check(second.nextText() == "hello second" && incoming.nextText() == "hello third") { "Not what was sent" }
                 within("the link") { first.state.first { it == PeerConnectionState.OPEN } }

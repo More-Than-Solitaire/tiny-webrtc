@@ -76,7 +76,7 @@ internal object PeerPage {
         const held = new Map();
         let pc, theirs = '', offering = false, main = false, ending = false, arrived = 0, largest = 0;
         // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
-        function limit() {
+        function described() {
           const size = /^a=max-message-size:(\d+)/m.exec(theirs);
           return size ? Number(size[1]) || Infinity : 65536;
         }
@@ -95,7 +95,7 @@ internal object PeerPage {
           c.binaryType = 'arraybuffer';
           // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
           c.onopen = () => {
-            post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, limit()), key);
+            post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key);
             if (key === $MAIN) release();
             // see closeChannel
             if (it.closing) finishClosing(it);
@@ -118,8 +118,8 @@ internal object PeerPage {
           if (key === $MAIN) main = true;
           // Chrome 74 has another name for the lifetime, and 65535 for no limit
           const old = c.maxPacketLifeTime === undefined;
-          const most = (n) => (n === null || n === undefined || (old && n === 65535) ? '' : n);
-          const options = [c.ordered, most(c.maxRetransmits), most(old ? c.maxRetransmitTime : c.maxPacketLifeTime), c.label.length];
+          const limit = (n) => (n === null || n === undefined || (old && n === 65535) ? '' : n);
+          const options = [c.ordered, limit(c.maxRetransmits), limit(old ? c.maxRetransmitTime : c.maxPacketLifeTime), c.label.length];
           post('channel', options.join('\n') + '\n' + c.label + c.protocol, key);
           use(c, key);
         }
@@ -151,7 +151,7 @@ internal object PeerPage {
           if (complete.indexOf(ufrags(own.sdp)[0]) >= 0) say('gathered');
         }
         // takes note that the step [number] made this side's description, or that it's about the one [others] made
-        function described(number, others) {
+        function made(number, others) {
           current = (others || []).concat(number);
           describe();
           say('described');
@@ -212,7 +212,7 @@ internal object PeerPage {
           };
           pc.onconnectionstatechange = linked;
           pc.ondatachannel = (e) => arrive(e.channel);
-          return (description) => pc.setLocalDescription(description).then(() => described($MAIN));
+          return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
         }
         function offer(configuration, label, options) {
           offering = main = true;
@@ -240,12 +240,12 @@ internal object PeerPage {
         // Makes a new offer. One that waits for its answer goes out again as it is, as it may not have got there.
         function offerAgain(number) {
           step(number, () => {
-            if (pc.signalingState === 'have-local-offer') return described(number, current);
+            if (pc.signalingState === 'have-local-offer') return made(number, current);
             const restarts = restart;
             restart = false;
             return pc.createOffer({ iceRestart: restarts }).then((it) => pc.setLocalDescription(it)).then(() => {
               asked = { restarts: restarts };
-              described(number);
+              made(number);
               remind($REMIND_S);
             }, (e) => { restart = restart || restarts; throw e; });
           });
@@ -266,7 +266,7 @@ internal object PeerPage {
             }).then(() => pc.createAnswer()).then((it) => pc.setLocalDescription(it)).then(() => {
               // new candidates are what this side wanted too
               if (ufrags(sdp)[0] !== ufrags(before)[0]) restart = false;
-              described(number);
+              made(number);
               taken(before);
             }, (e) => {
               theirs = before;

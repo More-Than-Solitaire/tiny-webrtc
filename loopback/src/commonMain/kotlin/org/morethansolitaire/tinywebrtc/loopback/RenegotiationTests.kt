@@ -127,12 +127,13 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
         webRtc.signaling(restartTimeout = 120.seconds, network = old) { offering, answering ->
             // what's sent now reaches nobody
             val sides = listOf(offering, answering)
-            sides.forEach { it.change = { "lost" } }
+            sides.forEach { it.garbles = true }
             loseTheLink(old, offering, answering)
             // Chrome gives up after 16 s, and iOS after 30 s at most
             delay(35.seconds)
             check(sides.all { it.peer.state.value == PeerConnectionState.INTERRUPTED }) { "It closed: ${sides.map { it.peer.failure }}" }
             use(new, offering, answering)
+            sides.forEach { it.garbles = false }
             checkMeanwhile(offering, answering)
         }
     }
@@ -144,7 +145,7 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
             val offering = Side(first)
             val answering = Side(second)
             use(old, offering, answering)
-            first.acceptAnswer(answering.change(second.acceptOffer(offering.change(first.createOffer()))))
+            first.acceptAnswer(answering.arriving(second.acceptOffer(offering.arriving(first.createOffer()))))
             second.checkConnected(first)
             old.isDown = true
             listOf(first, second).forEach { side ->
