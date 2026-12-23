@@ -7,6 +7,9 @@
   itself. In 0.1, a second channel from the other side was closed.
 - The connection closes with its last channel, which is the main one unless there are others.
 - `close()` right after an empty message sends it too.
+- Trickle ICE: with `PeerConfig.trickle`, `createOffer` and `acceptOffer` return at once and `PeerConnection.candidates` has this side's ICE
+  candidates as they're found. `addCandidate` takes the other side's one by one, at any time and with or without `trickle`. An `IceCandidate` has the
+  fields of a browser's `RTCIceCandidateInit`.
 
 ## 0.1.1 (2026-12-23)
 
