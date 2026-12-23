@@ -1,8 +1,11 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import android.os.Build
+import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 
@@ -16,6 +19,13 @@ class LoopbackTest {
 
     @Test
     fun carriesMessages() = runBlocking { Loopback(webRtc).carriesMessages() }
+
+    @Test
+    fun carriesEmptyMessages() {
+        val version = if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.versionName else null
+        assumeTrue("The WebView is $version", (version?.substringBefore('.')?.toIntOrNull() ?: 0) >= 100)
+        runBlocking { Loopback(webRtc).carriesEmptyMessages() }
+    }
 
     @Test
     fun sendsALot() = runBlocking { Loopback(webRtc).sendsALot() }

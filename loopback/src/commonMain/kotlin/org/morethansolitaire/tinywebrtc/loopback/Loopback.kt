@@ -20,9 +20,12 @@ class Loopback(private val webRtc: TinyWebRtc) {
     /** Text and bytes arrive whole and in order, both ways, and closing one side closes the other */
     @Throws(Exception::class)
     suspend fun carriesMessages() = connected { offering, answering ->
-        val texts = listOf("héllo \"peer\" 😀", "", "</script>\u2028\n\\", "x".repeat(60_000))
+        val texts = listOf("héllo \"peer\" 😀", "</script>\u2028\n\\", "x".repeat(60_000))
         texts.forEach { check(offering.send(it)) { "Not sent" } }
-        texts.forEach { check((answering.next() as Message.Text).text == it) { "Not the text that was sent" } }
+        texts.forEach {
+            val text = (answering.next() as Message.Text).text
+            check(text == it) { "Sent ${it.length} characters, ${it.take(20)}, and got ${text.length}, ${text.take(20)}" }
+        }
 
         val bytes = Random(1).nextBytes(60_000)
         check(answering.send(bytes)) { "Not sent" }
@@ -38,6 +41,15 @@ class Loopback(private val webRtc: TinyWebRtc) {
                 offering.incoming.toList()
             }.map { (it as Message.Text).text } == listOf("bye"),
         ) { "The last text is lost" }
+    }
+
+    /** Messages with nothing in them arrive too, which web views from 2019 can't do */
+    @Throws(Exception::class)
+    suspend fun carriesEmptyMessages() = connected { offering, answering ->
+        check(offering.send("") && offering.send(ByteArray(0)) && offering.send("end")) { "Not sent" }
+        check((answering.next() as Message.Text).text.isEmpty()) { "The empty text is lost" }
+        check((answering.next() as Message.Binary).bytes.isEmpty()) { "The empty bytes are lost" }
+        check((answering.next() as Message.Text).text == "end") { "The last text is lost" }
     }
 
     /** A long send goes out completely, and [PeerConnection.bufferedAmount] follows it back to 0 */
