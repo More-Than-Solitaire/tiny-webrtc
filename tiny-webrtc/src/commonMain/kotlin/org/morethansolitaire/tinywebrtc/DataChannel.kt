@@ -18,8 +18,9 @@ public interface DataChannel {
     public val failure: PeerConnectionException?
 
     /**
-     * The messages the other side sends in this channel, which wait here until they're collected. Each goes to one collector
-     * only. It ends once the channel is closed and every message is collected.
+     * The messages the other side sends in this channel, which wait in memory until they're collected. If the app runs out of it, the
+     * connection closes with a [failure]. Each goes to one collector only. It ends once the channel is closed and every message is
+     * collected.
      */
     public val incoming: Flow<Message>
 

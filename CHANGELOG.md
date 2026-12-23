@@ -4,13 +4,21 @@
 
 - Several channels on one connection: `PeerConnection.openChannel` opens one, `incomingChannels` has those the other side opens, and `channel` is
   the main one, which `send`, `incoming` and `bufferedAmount` are still about. Each `DataChannel` has its own state and messages, and closes by
-  itself. In 0.1.0, a second channel from the other side was closed.
+  itself. In 0.1, a second channel from the other side was closed.
 - The connection closes with its last channel, which is the main one unless there are others.
-- `close()` sends everything given to `send` first, for up to 30 seconds. In 0.1.0, closing right after sending could lose
+- When the app has no memory left for a message, nothing after it arrives any more, not even that the channel closed. In 0.1.1, a channel that
+  closed right then could look complete.
+- `close()` right after an empty message sends it too.
+
+## 0.1.1 (2026-12-23)
+
+- `close()` sends everything given to `send` first, and only gives up when nothing goes out for 30 seconds. In 0.1.0, closing right after sending could lose
   the last message, and most of a large send.
 - `send` returns false when 16 MB is waiting to go out. In 0.1.0, the web view closed the connection.
 - `createOffer` and `acceptOffer` wait for at least one ICE candidate, however long it takes. In 0.1.0, a slow device could return a
   description without any, which the other side can't reach.
+- A message that arrives when the app has no memory left closes the connection with a `failure`. In 0.1.0 it was lost, and later ones could
+  still arrive.
 - `ChannelConfig` refuses a label or a protocol over 65,535 bytes, which WebRTC can't send.
 - `maxMessageSize` follows the other side's SDP in old web views too.
 - Tests from web-platform-tests and WebRTC, written again for this library.

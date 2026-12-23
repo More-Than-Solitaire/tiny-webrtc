@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.DataChannel
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
@@ -125,8 +126,7 @@ class Loopback(private val webRtc: TinyWebRtc) {
                 val texts = if (number % 2 == 0) listOf("bye") else List(40) { "$it ".padEnd(50_000, 'x') }
                 texts.forEach { check(channel.send(it)) { "Not sent" } }
                 channel.close()
-                val got = answering.nextChannel().rest()
-                check(got == texts) { "Channel $number: sent ${texts.size} texts and got ${got.size}" }
+                answering.nextChannel().checkRest(texts)
             }
             busy.cancel()
             receiving.cancel()
@@ -136,20 +136,38 @@ class Loopback(private val webRtc: TinyWebRtc) {
     /** Closing the connection loses nothing that waits in any channel, nor what's in one that was closed just before */
     @Throws(Exception::class)
     suspend fun deliversEveryChannelOnClose() = webRtc.connected { offering, answering ->
-        val texts = List(50) { "$it ".padEnd(50_000, 'x') }
-        val channels = List(3) { offering.openChannel(ChannelConfig(label = "$it")).opened() }
-        (channels + offering.channel).forEach { channel -> texts.forEach { check(channel.send(it)) { "Not sent" } } }
-        channels.first().close()
-        offering.close()
-        // it's all there though nobody looked at a channel before the end
-        within("the other side closing") { answering.state.first { it == PeerConnectionState.CLOSED } }
-        val incoming = within("the channels") { answering.incomingChannels.toList() }
-        check(incoming.map { it.config.label }.sorted() == listOf("0", "1", "2")) { "Got ${incoming.map { it.config.label }}" }
-        (incoming + answering.channel).forEach { channel ->
-            val got = channel.rest()
-            check(got == texts) { "${channel.config.label}: sent ${texts.size} texts and got ${got.size}" }
+        val texts = List(25) { "$it ".padEnd(50_000, 'x') }
+        val channels = List(3) { offering.openChannel(ChannelConfig(label = "$it")).opened() } + offering.channel
+        val incoming = List(3) { answering.nextChannel() } + answering.channel
+        // looked at only after it closed, so its few messages have to wait
+        val unseen = offering.openChannel(ChannelConfig(label = "unseen")).opened()
+        coroutineScope {
+            val checks = incoming.map { launch { it.checkRest(texts) } }
+            texts.forEach { text -> channels.forEach { check(it.send(text)) { "Not sent" } } }
+            check(unseen.send("bye")) { "Not sent" }
+            channels.first().close()
+            offering.close()
+            checks.forEach { it.join() }
         }
+        within("the other side closing") { answering.state.first { it == PeerConnectionState.CLOSED } }
+        val rest = within("the channels") { answering.incomingChannels.toList() }
+        check(rest.map { it.config.label } == listOf("unseen")) { "Got ${rest.map { it.config.label }}" }
+        check(rest.single().rest() == listOf("bye")) { "What nobody looked at is lost" }
         check(answering.failure == null) { "Closing is not a failure: ${answering.failure}" }
+    }
+
+    /** Fails unless [texts] is what's still to come in this channel; keeps none of it, as some devices give an app little memory */
+    private suspend fun DataChannel.checkRest(texts: List<String>) {
+        var got = 0
+        within("the end of ${config.label}") {
+            incoming.collect { message ->
+                check((message as Message.Text).text == texts.getOrNull(got)) {
+                    "${config.label}: message $got isn't the one that was sent"
+                }
+                got++
+            }
+        }
+        check(got == texts.size) { "${config.label}: sent ${texts.size} texts and got $got" }
     }
 
     /** The connection goes on without its main channel, and closes with the last one */

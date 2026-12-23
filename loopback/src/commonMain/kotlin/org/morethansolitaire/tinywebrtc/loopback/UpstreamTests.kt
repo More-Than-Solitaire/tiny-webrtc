@@ -3,7 +3,6 @@ package org.morethansolitaire.tinywebrtc.loopback
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.toList
 import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConnection
@@ -81,9 +80,11 @@ class UpstreamTests(private val webRtc: TinyWebRtc) {
             check(offering.state.value == PeerConnectionState.OPEN) { "A full buffer closed it: ${offering.failure}" }
             check(sent >= 16L * 1024 * 1024) { "The buffer was full after $sent bytes" }
             offering.close()
-            val received = within("the other side to get everything and close") { answering.incoming.toList() }.sumOf { size(it).toLong() }
-            check(received == sent) { "Sent $sent bytes, and $received arrived" }
+            var received = 0L
+            // not kept, since some devices give an app less memory than all of it takes
+            within("the other side to get everything and close") { answering.incoming.collect { received += size(it) } }
             check(answering.failure == null) { "Closing is not a failure: ${answering.failure}" }
+            check(received == sent) { "Sent $sent bytes, and $received arrived" }
         }
 
     /** WPT RTCDataChannel-close.html: "Repeated open/send/echo/close works" */

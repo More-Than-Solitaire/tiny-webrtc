@@ -25,9 +25,21 @@ internal object PeerPage {
     /** What the scripts below call */
     private val SCRIPT =
         """
-        function post(type, value, key) {
+        function tell(type, value, key) {
           const text = type + ' ' + (key || $MAIN) + '\n' + (value === undefined ? '' : value);
           if (window.$BRIDGE_NAME) $BRIDGE_NAME.post(text); else webkit.messageHandlers.$BRIDGE_NAME.postMessage(text);
+        }
+        let full = false;
+        // Android throws when the app has no memory left for a message
+        function post(type, value, key) {
+          if (full) return;
+          try { tell(type, value, key); } catch (e) { overflow(); }
+        }
+        // Fails the connection for a message the app has no room for. What comes after it, from any channel, mustn't arrive as if
+        // nothing were missing, not even that a channel closed; and telling the app can take a few tries, as that needs memory too.
+        function overflow() {
+          full = true;
+          try { tell('failed', 'The app has no memory left for a message'); full = false; } catch (e) { later(100).then(overflow); }
         }
         const fail = (e) => post('failed', e);
         // spreading all the bytes at once overflows the stack
@@ -55,7 +67,7 @@ internal object PeerPage {
           post('sent', Math.max(0, it.taken - waiting), it.key);
         }
         function use(c, key) {
-          const it = { c: c, key: key, taken: 0, used: false, closing: false };
+          const it = { c: c, key: key, taken: 0, waiting: 0, used: false, closing: false };
           it.gone = new Promise((done) => {
             it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); release(key); };
           });
@@ -66,7 +78,12 @@ internal object PeerPage {
           // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
           c.onclose = () => { if (it.closing) later(300).then(it.end); else it.end(); };
           c.onbufferedamountlow = () => report(it);
-          c.onmessage = (e) => { if (typeof e.data === 'string') post('text', e.data, key); else post('bytes', encode(e.data), key); };
+          c.onmessage = (e) => {
+            if (typeof e.data === 'string') return post('text', e.data, key);
+            let text;
+            try { text = encode(e.data); } catch (error) { return overflow(); }
+            post('bytes', text, key);
+          };
         }
         // Takes a channel the other side opened. Its main one comes first, unless the network lost it and was quicker with another; ids start
         // at 0 or 1 and go up.
@@ -138,16 +155,23 @@ internal object PeerPage {
         }
         // Waits until nothing more of a channel goes out. One that's closed before loses what was sent last, even with nothing buffered any
         // more: the last message in Chrome 159, and up to 2 MB before Chrome 125. [since] is what the connection had sent when the buffer
-        // was empty.
-        function drained(c, since) {
-          if (c.readyState !== 'open') return Promise.resolve();
-          if (c.bufferedAmount > 0) return later(50).then(() => drained(c));
+        // was empty. Says `sending` as long as something goes out, however slowly.
+        function drained(it, since) {
+          if (it.c.readyState !== 'open') return Promise.resolve();
+          if (it.c.bufferedAmount > 0) {
+            if (it.c.bufferedAmount !== it.waiting) post('sending');
+            it.waiting = it.c.bufferedAmount;
+            return later(50).then(() => drained(it));
+          }
           return traffic().then((before) => later(250).then(traffic).then((after) => {
             const sent = after.sent - before.sent;
             const from = since === undefined ? before.sent : since;
             // Answering what the other side sends takes bytes too, but far fewer than it sends. Other channels may never be quiet, but they
             // take turns, so this one's 2 MB is out once each could have sent as much.
-            if (sent > 2000 + (after.received - before.received) / 5 && after.sent - from < 2e6 * channels.size) return drained(c, from);
+            if (sent > 2000 + (after.received - before.received) / 5 && after.sent - from < 2e6 * channels.size) {
+              post('sending');
+              return drained(it, from);
+            }
           }));
         }
         // closes a channel once what waits in it is out, and returns when it's gone
@@ -159,7 +183,7 @@ internal object PeerPage {
           // some web views don't say that a channel which never opened has closed
           if (it.c.readyState === 'connecting') { it.c.close(); it.c.onclose(); return it.gone; }
           const close = () => it.c.close();
-          if (it.used) drained(it.c).then(close, close); else close();
+          if (it.used) drained(it).then(close, close); else close();
           return it.gone;
         }
         function shut() {

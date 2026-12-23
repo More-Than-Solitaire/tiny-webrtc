@@ -95,6 +95,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "failed" -> end(PeerConnectionException(event.value))
 
+                    "sending" -> keepSending()
+
                     "shut" -> page.close(afterMs = 0)
 
                     "link" ->
@@ -131,7 +133,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
             "bytes" -> channel.received(Message.Binary(Base64.decode(event.value)))
 
-            "sent" -> event.value.toLongOrNull()?.let(channel::sent)
+            "sent" -> {
+                keepSending()
+                event.value.toLongOrNull()?.let(channel::sent)
+            }
 
             "closed" -> remove(event.channel, channel, failure = null)
 
@@ -139,6 +144,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         }
         // it's open by now, so the app can send at once, unless the other side closed it already
         if (arriving.remove(channel)) arrived.trySend(channel)
+    }
+
+    /** Gives the page more time after [close], as what waits in some channel is still going out */
+    private fun keepSending() {
+        if (end.value?.lingerMs == LINGER_MS) page.close(LINGER_MS)
     }
 
     /** Takes a channel the other side opened */
@@ -212,7 +222,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     /** Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs] */
     private fun end(failure: PeerConnectionException?, lingerMs: Long = GOODBYE_MS) {
-        if (end.getAndUpdate { it ?: End(failure) } != null) return
+        if (end.getAndUpdate { it ?: End(failure, lingerMs) } != null) return
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
         listOf(described, gathered, found).forEach { it.completeExceptionally(error) }
@@ -264,11 +274,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     override fun close() = end(null, LINGER_MS)
 
-    /** Why a connection ended; [failure] is null if either side just closed it */
-    private class End(val failure: PeerConnectionException?)
+    /** Why a connection ended, and how long its page had for it; [failure] is null if either side just closed it */
+    private class End(val failure: PeerConnectionException?, val lingerMs: Long)
 
     private companion object {
-        /** How long a page has after [close] to send what waits, in ms */
+        /** How long a page goes on after [close] without any of what waits going out, in ms */
         const val LINGER_MS = 30_000L
 
         /** How long a page has to end when there's nothing left to send, in ms */

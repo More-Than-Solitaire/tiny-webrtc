@@ -51,15 +51,16 @@ public interface PeerConnection {
     public val channel: DataChannel
 
     /**
-     * The channels the other side opens besides [channel], with what's sent in them, which wait here until they're collected.
-     * Each goes to one collector only; close one you don't want. It ends once the connection is closed and every channel is
+     * The channels the other side opens besides [channel], with what's sent in them, which wait in memory until they're
+     * collected. Each goes to one collector only; close one you don't want. It ends once the connection is closed and every channel is
      * collected.
      */
     public val incomingChannels: Flow<DataChannel>
 
     /**
-     * The messages the other side sends in [channel], which wait here until they're collected. Each goes to one collector
-     * only. It ends once the channel is closed and every message is collected.
+     * The messages the other side sends in [channel], which wait in memory until they're collected. If the app runs out of it, the
+     * connection closes with a [failure]. Each goes to one collector only. It ends once the channel is closed and every message is
+     * collected.
      */
     public val incoming: Flow<Message>
 
@@ -106,7 +107,7 @@ public interface PeerConnection {
     public fun openChannel(config: ChannelConfig): DataChannel
 
     /**
-     * Closes the connection and every channel. What was sent still goes out, for up to 30 seconds, before the web view is freed; [state] is
+     * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is
      * [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
     public fun close()
