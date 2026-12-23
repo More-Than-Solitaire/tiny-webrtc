@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-23)
 
 - `close()` sends everything given to `send` first, for up to 30 seconds. In 0.1.0, closing right after sending could lose
   the last message, and most of a large send.
