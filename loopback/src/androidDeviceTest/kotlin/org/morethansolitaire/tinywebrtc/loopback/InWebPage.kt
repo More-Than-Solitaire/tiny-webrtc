@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONTokener
+import org.junit.Assume.assumeTrue
 import kotlin.coroutines.resume
 
 /** Runs [block] with an empty page in a WebView, which can make sound without a tap */
@@ -43,3 +44,6 @@ internal fun webViewVersion(): Int {
     val name = if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.versionName else null
     return name?.substringBefore('.')?.toIntOrNull() ?: 0
 }
+
+/** Skips the test in web views before Chrome [version], as on Android 9 without updates, because one like that [does] something else */
+internal fun assumeWebView(version: Int, does: String) = assumeTrue("Chrome ${webViewVersion()} $does", webViewVersion() >= version)

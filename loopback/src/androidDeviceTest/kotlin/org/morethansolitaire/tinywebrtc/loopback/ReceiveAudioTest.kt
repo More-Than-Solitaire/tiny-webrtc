@@ -21,7 +21,10 @@ class ReceiveAudioTest {
     fun playsAsLoudAsTheAppSays() = inWebPage { tests.playsAsLoudAsTheAppSays(it, onlyMutes = false) }
 
     @Test
-    fun turnsDownAudioNobodyWants() = inWebPage { tests.turnsDownAudioNobodyWants(it) }
+    fun turnsDownAudioNobodyWants() {
+        assumeWebView(72, "takes audio nobody asked for, though it doesn't play it")
+        inWebPage { tests.turnsDownAudioNobodyWants(it) }
+    }
 
     @Test
     fun bothSidesCanListen() = runBlocking { tests.bothSidesCanListen() }

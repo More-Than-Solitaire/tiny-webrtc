@@ -32,7 +32,10 @@ class UpstreamTest {
     fun sendsVariousSizes() = runBlocking { upstream.sendsVariousSizes() }
 
     @Test
-    fun followsTheOtherSidesMaximum() = runBlocking { upstream.followsTheOtherSidesMaximum() }
+    fun followsTheOtherSidesMaximum() {
+        assumeWebView(72, "cuts off messages over 64 KB if the other side takes more than 256 KB")
+        runBlocking { upstream.followsTheOtherSidesMaximum() }
+    }
 
     @Test
     fun sendsUnordered() = runBlocking { upstream.sendsUnordered() }
