@@ -18,7 +18,7 @@ import kotlin.time.TimeSource
 
 /**
  * Checks of [webRtc] with audio and no data channel, as calls on some servers are. Audio [canBeSilent] in web views from 2019, which also
- * [noticeLate] that the other side closed, only once nothing comes from it.
+ * [noticeLate] that the other side closed, only once nothing comes from it, as iOS does now and then.
  */
 class NoChannelTests(
     private val webRtc: TinyWebRtc,
