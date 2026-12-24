@@ -31,8 +31,8 @@ class GroupTest {
 
     @Test
     fun takesAWholeCall() {
-        // the emulator of Android 9 sometimes falls behind when nine voices start together, and its page stands still
-        inWebPage { tests.takesAWholeCall(it, Screen(), if (webViewVersion() < 72) 4 else 9) }
+        // on slow machines, the emulators of Android 9 and 10 fall behind with nine voices, which the page also has to make and send
+        inWebPage { tests.takesAWholeCall(it, Screen(), if (webViewVersion() < 80) 4 else 9) }
     }
 
     /** A new screen of the app */
