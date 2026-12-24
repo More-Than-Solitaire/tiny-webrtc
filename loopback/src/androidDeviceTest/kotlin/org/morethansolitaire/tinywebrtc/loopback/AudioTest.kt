@@ -8,6 +8,8 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 
@@ -18,6 +20,12 @@ class AudioTest {
 
     /** The pages to close after the test */
     private val pages = mutableListOf<AudioWeb>()
+
+    @Before
+    fun skipOldWebViews() = assumeTrue(
+        "Chrome ${webViewVersion()} knows no unified plan by itself, or can stay silent",
+        webViewVersion() >= 80,
+    )
 
     @After
     fun closePages() = pages.forEach { it.close() }

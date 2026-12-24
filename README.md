@@ -136,6 +136,7 @@ for (message in receivedFromOtherSide) {
   again if that didn't help. If your app sees the network change before WebRTC does, call `peer.restartIce()` to have one at once.
 - WebRTC gives up a link after 15 to 30 seconds. An ICE restart can still get it back within the `restartTimeout`, and then the
   connection closes with a `failure`. It's 0 by default, for apps that don't restart ICE. Set it on both sides.
+- The tests only simulate a network change. It hasn't been tried yet on a phone that really switches between Wi-Fi and mobile data.
 - **Both sides can make an offer at once.** The one from the side that made the connection's first offer counts. That side refuses the other's,
   and the other takes its own back and makes a new one if it still needs to. Your app does nothing for it but catch the exception. A web page
   on the other side has to do the same: with "perfect negotiation", it's the polite one unless it made the first offer.
@@ -190,6 +191,8 @@ peer.volume = 0.5 // at any time, from 0 to 1
   should pause meanwhile, and set `volume` to 0 when another app gets it: the web view does neither.
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
 - **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
+- In web views from 2019, such as Chrome 74 on an emulator, audio can stay silent though it arrives, as it does in any web page there. Then
+  `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
 ### Stats
