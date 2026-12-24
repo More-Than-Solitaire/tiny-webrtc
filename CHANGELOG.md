@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-24)
+
+Group calls. Like all audio and video, they **haven't been tried on a real iPhone**, only in the simulator.
 
 Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
 
