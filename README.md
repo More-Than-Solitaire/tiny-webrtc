@@ -207,6 +207,9 @@ If none of the servers works, `createOffer()` or `acceptOffer()` throws once Web
   window, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
+- **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find
+  the device's addresses. That's so with Chrome 83, which Android 11 emulators have, and not with Chrome 91. `createOffer()` and `acceptOffer()` then
+  throw after about a minute. Phones update their web view, but a device without Google Play may not.
 - **Devices on the same network** may not find each other without a STUN or TURN server. As in a browser, the web view can hide the device's
   address behind an mDNS name, which some networks don't pass on.
 - **Android 17**: apps that target it need the `ACCESS_LOCAL_NETWORK` permission to talk to devices on the local network.
