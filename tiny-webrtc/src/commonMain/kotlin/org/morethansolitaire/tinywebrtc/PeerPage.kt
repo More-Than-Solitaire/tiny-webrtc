@@ -143,7 +143,8 @@ internal object PeerPage {
             if (state === 'connecting' || (!state && tries > 0)) return later(10).then(() => reallyOpen(id, tries - 1));
           });
         }
-        function open(key, label, options) {
+        // not `open`, which would replace the browser's own
+        function openChannel(key, label, options) {
           const make = () => { try { use(pc.createDataChannel(label, options), key); } catch (e) { post('refused', e, key); } };
           const first = channels.get($MAIN);
           // a channel that's made between the offer and the connection can take the lowest id before the main one has its own
@@ -606,7 +607,7 @@ internal object PeerPage {
     }
 
     /** The script that opens the channel [key] */
-    fun open(key: Int, channel: ChannelConfig): String = "open($key, ${quote(channel.label)}, ${options(channel)})"
+    fun open(key: Int, channel: ChannelConfig): String = "openChannel($key, ${quote(channel.label)}, ${options(channel)})"
 
     /** The script that sends [text], [size] bytes long, in the channel [key] */
     fun send(key: Int, text: String, size: Int): String = "send($key, ${quote(text)}, $size)"

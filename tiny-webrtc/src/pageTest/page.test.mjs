@@ -212,7 +212,7 @@ class Page {
 
   /** Opens a channel as the app does, and gives WebRTC's side of it */
   open(key, label) {
-    this.js(`open(${key}, '${label}', {})`);
+    this.js(`openChannel(${key}, '${label}', {})`);
     const channel = this.channels.find((it) => it.label === label);
     channel.open();
     return channel;
@@ -274,7 +274,7 @@ test('a channel closes though another is never quiet', async () => {
   assert.ok(other.closedAt - start < 5_000, `It took ${other.closedAt - start} ms`);
 });
 
-for (const [name, first, second] of [['before', 'closeChannel(0)', "open(1, 'files', {})"], ['after', "open(1, 'files', {})", 'closeChannel(0)']]) {
+for (const [name, first, second] of [['before', 'closeChannel(0)', "openChannel(1, 'files', {})"], ['after', "openChannel(1, 'files', {})", 'closeChannel(0)']]) {
   test(`a main channel closed ${name} another is opened still opens first, and then closes`, async () => {
     const page = await offering();
     page.js(first);
@@ -779,4 +779,10 @@ test('stats that fail are answered too', async () => {
   page.js('pc.getStats = report; stats(7)');
   await page.run(20);
   assert.deepEqual(page.posts.at(-1), { type: 'stats', key: 7, value: '' });
+});
+
+test("no function of the page takes the name of one of the browser's that it uses", () => {
+  const names = Array.from(SCRIPT.matchAll(/^ {8}(?:function|const|let) (\w+)/gm), ([, name]) => name);
+  assert.ok(names.length > 50);
+  assert.deepEqual(names.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
 });

@@ -409,8 +409,8 @@ class PagePeerConnectionTest {
         val after = peer.openChannel(ChannelConfig(label = "after"))
         assertEquals(
             listOf(
-                """open(1, "\"\u003c/script>", { ordered: false, maxPacketLifeTime: 5, protocol: "v1" })""",
-                """open(2, "after", { ordered: true, protocol: "" })""",
+                """openChannel(1, "\"\u003c/script>", { ordered: false, maxPacketLifeTime: 5, protocol: "v1" })""",
+                """openChannel(2, "after", { ordered: true, protocol: "" })""",
             ),
             page.scripts,
         )
@@ -431,7 +431,7 @@ class PagePeerConnectionTest {
     fun aChannelClosedBeforeThePageIsReadyStillClosesThere() = runTest {
         peer.openChannel(ChannelConfig(label = "early")).close()
         offered()
-        assertEquals(listOf("""open(1, "early", { ordered: true, protocol: "" })""", "closeChannel(1)"), page.scripts)
+        assertEquals(listOf("""openChannel(1, "early", { ordered: true, protocol: "" })""", "closeChannel(1)"), page.scripts)
     }
 
     @Test
@@ -608,7 +608,7 @@ class PagePeerConnectionTest {
             assertTrue(channel.incoming.toList().isEmpty())
         }
         assertTrue(peer.incomingChannels.toList().isEmpty())
-        assertEquals(listOf("""open(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
+        assertEquals(listOf("""openChannel(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
     }
 
     @Test
