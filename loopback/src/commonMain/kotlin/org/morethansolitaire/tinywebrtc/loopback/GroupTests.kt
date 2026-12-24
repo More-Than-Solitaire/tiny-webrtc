@@ -169,8 +169,10 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
     }
 
     /** Fails unless [corners] get to be seen in the place [index] */
-    private suspend fun Stage.shows(corners: String, index: Int) = within("$corners in the place $index") {
-        while (seen(index) != corners) delay(100.milliseconds)
+    private suspend fun Stage.shows(corners: String, index: Int) = try {
+        within("$corners in the place $index") { while (seen(index) != corners) delay(100.milliseconds) }
+    } catch (ex: IllegalStateException) {
+        throw IllegalStateException("${ex.message}; the places show ${List(9, ::seen)}", ex)
     }
 
     /** How large the pictures of the person [number] are, which is different for each */
