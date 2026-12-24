@@ -82,7 +82,8 @@ object VideoPage {
         const heard = () => Object.assign({ links: links.join(), channel: channel.readyState }, heardAll);
         const say = (number) => { channel.send(String(number)); return number; };
         function connect() {
-          pc = new RTCPeerConnection();
+          // web views from 2018 have transceivers only if they're asked to
+          pc = new RTCPeerConnection({ sdpSemantics: 'unified-plan' });
           pc.ondatachannel = (e) => use(e.channel);
           pc.onconnectionstatechange = () => links.push(pc.connectionState);
           pc.ontrack = (e) => streams.set('remote' + arrived++, new MediaStream([e.track]));
@@ -111,7 +112,7 @@ object VideoPage {
           return until('all candidates', () => pc.iceGatheringState === 'complete', 30).catch(() => until('a candidate', found))
             .then(() => pc.localDescription.sdp);
         }
-        // Makes VP8 the first choice. The H.264 of the iOS simulator sometimes never sends a key frame, and nothing can be shown without one.
+        // Makes VP8 the first choice, as the iOS simulator sometimes changes from H.264 to H.265, and then never sends a whole picture
         function preferVp8() {
           const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
           if (!all) return;

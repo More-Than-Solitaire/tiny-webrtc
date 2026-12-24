@@ -42,6 +42,7 @@ class Page {
     };
     this.context = vm.createContext({
       players: {},
+      setups: {},
       ending: false,
       media: { video: { sender: { replaceTrack: async (track) => { page.sent = track; } } } },
       navigator: {
@@ -265,4 +266,20 @@ test('a page that shows the camera goes on with it after a pause', async () => {
   page.asked.shift()();
   await settle();
   assert.ok(page.js("shown.length === 1 && shown[0].element.srcObject === videos.get('local')"));
+});
+
+test('H.265 is left out, where a web view has it and lets a page choose', () => {
+  const page = new Page();
+  const codecs = ['H264', 'rtx', 'H265', 'VP8'].map((name) => ({ mimeType: 'video/' + name }));
+  page.context.window = { RTCRtpReceiver: { getCapabilities: () => ({ codecs }) } };
+  page.context.RTCRtpReceiver = page.context.window.RTCRtpReceiver;
+  let chosen;
+  page.context.line = { setCodecPreferences: (it) => { chosen = it.map((codec) => codec.mimeType); } };
+  page.js('setups.video(line)');
+  assert.deepEqual([...chosen], ['video/H264', 'video/rtx', 'video/VP8']);
+  // Chrome 74 can't choose
+  page.context.line = {};
+  page.js('setups.video(line)');
+  page.context.window = {};
+  page.js('setups.video(line)');
 });

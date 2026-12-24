@@ -9,6 +9,15 @@ final class SendAudioWebRtcTests: XCTestCase {
     func testOpensTheMicrophone() async throws { try await tests.opensTheMicrophone() }
 
     @MainActor
+    func testIsRefusedIfNobodyListens() async throws { try await tests.isRefusedIfNobodyListens() }
+
+    @MainActor
+    func testStopsIfNobodyListens() async throws {
+        try skipOnADevice()
+        try await tests.stopsIfNobodyListens()
+    }
+
+    @MainActor
     func testSendsTheMicrophone() async throws {
         try skipOnADevice()
         try await inWebPage { try await tests.sendsTheMicrophone(page: $0) }

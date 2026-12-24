@@ -738,8 +738,8 @@ test("a kind without a player yet doesn't stop the others", async () => {
   assert.equal(page.plays.srcObject.tracks.length, 1);
 });
 
-test('the level on iOS follows the volume, and is 0 while nothing plays', async () => {
-  for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.25], [0, false, 0], [1, true, 0]]) {
+test('the level on iOS is what arrives, and 0 while nothing plays', async () => {
+  for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.5], [0, false, 0], [1, true, 0]]) {
     const page = await connected();
     page.context.webkit = { messageHandlers: { TinyWebRtcBridge: { postMessage: page.context.TinyWebRtcBridge.post } } };
     page.js(`TinyWebRtcBridge = undefined; playAudio({}); setVolume(${volume}); audio.paused = ${paused}`);
@@ -754,6 +754,14 @@ test('a web view that knows no lines still answers', async () => {
   page.js(`answer({}, ${JSON.stringify(description())})`);
   await page.run(20);
   assert.ok(page.types(0).includes('described'));
+});
+
+test('old web views are asked for lines only if there is media', async () => {
+  for (const [wants, semantics] of [['{}', undefined], ["{ audio: 'recvonly' }", 'unified-plan']]) {
+    const page = new Page();
+    page.js(`wants = ${wants}; var made = { iceServers: [] }; offer(made, 'main', {})`);
+    assert.equal(page.js('made.sdpSemantics'), semantics);
+  }
 });
 
 test("the volume set before there's any audio counts, and what the system paused plays again when the app is back", async () => {
@@ -822,6 +830,36 @@ test('a microphone that is refused, or that nobody could hear, leaves what there
   without.js('startMicrophone(5, true)');
   await without.run(20);
   assert.deepEqual([without.types(5), without.asked.length], [['rejected'], 0]);
+});
+
+test("the microphone isn't opened for a side that takes no audio", async () => {
+  for (const [agreed, isHeard] of [[null, true], ['sendrecv', true], ['sendonly', true], ['recvonly', false], ['inactive', false], ['stopped', false]]) {
+    const { page, states } = await talking();
+    page.js(`media.audio.currentDirection = ${JSON.stringify(agreed)}; startMicrophone(5, true)`);
+    page.asked[0]?.();
+    await page.run(20);
+    assert.deepEqual([page.asked.length, page.types(5), states()], isHeard ? [1, ['accepted'], ['ON']] : [0, ['rejected'], []], agreed);
+  }
+});
+
+test('an answer that turns the audio down stops the microphone, also one that is just being opened', async () => {
+  for (const isOpen of [true, false]) {
+    for (const [agreed, isHeard] of [['inactive', false], ['sendonly', true]]) {
+      const { page, states, sent } = await talking();
+      page.js('offerAgain(1)');
+      await page.run(20);
+      page.js('startMicrophone(5, true)');
+      let track = isOpen && page.asked[0]();
+      await page.run(20);
+      page.js(`media.audio.currentDirection = '${agreed}'; accept(2, ${JSON.stringify(description())})`);
+      await page.run(20);
+      assert.ok(page.types(2).includes('accepted'));
+      track = track || page.asked[0]();
+      await page.run(20);
+      assert.deepEqual([track.live, sent()], isHeard ? [true, track] : [false, null], `${agreed} ${isOpen}`);
+      assert.deepEqual(states(), isHeard ? ['ON'] : isOpen ? ['ON', 'OFF'] : []);
+    }
+  }
 });
 
 test('the app hears when the system silences the microphone or takes it', async () => {

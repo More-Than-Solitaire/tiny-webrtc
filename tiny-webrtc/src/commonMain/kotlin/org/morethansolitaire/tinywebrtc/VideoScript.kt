@@ -20,6 +20,12 @@ internal object VideoScript {
         // the videos there are, by name
         const videos = new Map();
         players.video = (track) => follow('$REMOTE', track, pictures);
+        // Leaves out H.265, for both sides. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a whole
+        // picture, without which the others can't be shown. Web views from before 2020 can't leave out a codec, and don't have this one.
+        setups.video = (line) => {
+          const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
+          if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => !/h265/i.test(codec.mimeType)));
+        };
         // how many pictures of the other side there were; Chrome 74 has the same number twice
         function pictures() {
           return pc.getStats().then((stats) => {
