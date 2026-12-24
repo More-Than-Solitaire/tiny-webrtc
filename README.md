@@ -286,6 +286,7 @@ peer.stopCamera()
   `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
+- **Video hasn't been tried on a real iPhone**, only in the simulator, whose camera is made up.
 - **Sharing the screen isn't possible**, as neither system's web view can capture it.
 
 ## Good to know
