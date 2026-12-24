@@ -59,6 +59,12 @@ fun iosWebPage(web: WKWebView): WebPage = object : WebPage {
     }
 }
 
+/** [NegotiatedTests] in iOS's web view, for Swift */
+fun iosNegotiatedTests(): NegotiatedTests = NegotiatedTests(TinyWebRtc())
+
+/** [UpstreamNegotiatedTests] in iOS's web view, for Swift */
+fun iosUpstreamNegotiatedTests(): UpstreamNegotiatedTests = UpstreamNegotiatedTests(TinyWebRtc())
+
 /** [UpstreamStatsTests] in iOS's web view, for Swift */
 fun iosUpstreamStatsTests(): UpstreamStatsTests = UpstreamStatsTests(TinyWebRtc())
 
