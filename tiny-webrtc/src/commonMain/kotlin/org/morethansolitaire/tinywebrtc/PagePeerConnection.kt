@@ -302,7 +302,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun start(): Boolean = started.compareAndSet(expect = false, update = true)
 
     /** Loads the page, which starts with [script] */
-    private fun load(script: String) = page.load(PeerPage.html(script), listener)
+    private fun load(script: String) = page.load(PeerPage.html(script), PageSetup(plays = config.audio != Media.NONE), listener)
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
     private suspend fun Step.ready() {
@@ -390,6 +390,13 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun openChannels() = channels.value.filterValues {
         it.state.value == PeerConnectionState.OPEN || it.state.value == PeerConnectionState.INTERRUPTED
     }
+
+    @Volatile override var volume: Double = 1.0
+        set(value) {
+            require(value in 0.0..1.0) { "volume must be from 0 to 1, and it's $value" }
+            field = value
+            run(PeerPage.volume(value))
+        }
 
     override suspend fun stats(): ConnectionStats {
         // the page has no connection to ask about yet

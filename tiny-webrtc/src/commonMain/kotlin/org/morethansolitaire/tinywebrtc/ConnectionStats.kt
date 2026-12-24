@@ -14,6 +14,16 @@ public class ConnectionStats(
     public val bytesReceived: Long? = null,
     /** What went through each open channel; one that isn't in here isn't open, or the web view doesn't say */
     public val channels: Map<DataChannel, ChannelStats> = emptyMap(),
+    /** The other side's audio, or null if [PeerConfig.audio] doesn't ask for it or the other side has none */
+    public val audio: AudioStats? = null,
+)
+
+/** The other side's audio at one moment */
+public class AudioStats(
+    /** How loud it's played, from 0 to 1, which [PeerConnection.volume] is part of */
+    public val level: Double,
+    /** Whether it's playing; the system can pause it, as iOS does while another connection plays */
+    public val isPlaying: Boolean,
 )
 
 /** What went through a [DataChannel] since it opened */

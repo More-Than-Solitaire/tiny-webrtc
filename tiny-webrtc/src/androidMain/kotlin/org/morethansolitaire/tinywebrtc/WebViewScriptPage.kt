@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.Context
@@ -8,7 +9,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -39,7 +42,7 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
 
     /** The page's script is this library's own, and nothing else can be loaded */
     @SuppressLint("SetJavaScriptEnabled")
-    override fun load(html: String, listener: ScriptPageListener) {
+    override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
         main.post {
             if (closed) return@post
             try {
@@ -49,15 +52,29 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         settings.blockNetworkLoads = true
+                        settings.mediaPlaybackRequiresUserGesture = !setup.plays
                         webViewClient = Client(listener)
                         addJavascriptInterface(Poster(listener), PeerPage.BRIDGE_NAME)
-                        loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                        if (setup.devices.isNotEmpty()) webChromeClient = Doorkeeper(setup.devices)
+                        loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
                     }
             } catch (ex: RuntimeException) {
                 // the device has none, or it's switched off or being updated right now
                 listener.onGone("Couldn't make a WebView: $ex")
             }
         }
+    }
+
+    override fun refusal(device: Device): String? {
+        val permissions =
+            when (device) {
+                // without the second, the WebView finds no microphone
+                Device.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.MODIFY_AUDIO_SETTINGS)
+
+                Device.CAMERA -> listOf(Manifest.permission.CAMERA)
+            }
+        val missing = permissions.firstOrNull { app.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        return missing?.let { "The app doesn't have the permission $it" }
     }
 
     override fun run(script: String) {
@@ -77,6 +94,20 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
         /** Hands [text] to the connection */
         @JavascriptInterface
         fun post(text: String) = listener.onPosted(text)
+    }
+
+    /** Lets the page open [devices], and nothing else, if the app itself may right now; a camera it may not would never open again */
+    private inner class Doorkeeper(private val devices: Set<Device>) : WebChromeClient() {
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val allowed =
+                devices.filter { refusal(it) == null }.map {
+                    when (it) {
+                        Device.MICROPHONE -> PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                        Device.CAMERA -> PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                    }
+                }
+            if (allowed.containsAll(request.resources.asList())) request.grant(request.resources) else request.deny()
+        }
     }
 
     /** Keeps the page where it is, and the app alive when the system ends the WebView's process */

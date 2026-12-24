@@ -14,16 +14,28 @@ class RenegotiationTest {
     fun channelsGoOnThroughNewOffers() = runBlocking { tests.channelsGoOnThroughNewOffers() }
 
     @Test(timeout = 180_000)
-    fun bothSidesOfferAtOnce() = runBlocking { tests.bothSidesOfferAtOnce() }
+    fun bothSidesOfferAtOnce() {
+        assumeWebView(72, "can't take back its own offer for the other side's")
+        runBlocking { tests.bothSidesOfferAtOnce() }
+    }
 
     @Test(timeout = 180_000)
-    fun anIceRestartGetsTheLinkBack() = runBlocking { tests.anIceRestartGetsTheLinkBack() }
+    fun anIceRestartGetsTheLinkBack() {
+        assumeWebView(72, "doesn't tell when the link is gone")
+        runBlocking { tests.anIceRestartGetsTheLinkBack() }
+    }
 
     @Test(timeout = 180_000)
-    fun aFailedLinkCanComeBack() = runBlocking { tests.aFailedLinkCanComeBack() }
+    fun aFailedLinkCanComeBack() {
+        assumeWebView(72, "doesn't tell when the link is gone")
+        runBlocking { tests.aFailedLinkCanComeBack() }
+    }
 
     @Test(timeout = 180_000)
-    fun aLinkThatIsGoneClosesTheConnection() = runBlocking { tests.aLinkThatIsGoneClosesTheConnection() }
+    fun aLinkThatIsGoneClosesTheConnection() {
+        assumeWebView(72, "doesn't tell when the link is gone")
+        runBlocking { tests.aLinkThatIsGoneClosesTheConnection() }
+    }
 
     @Test(timeout = 180_000)
     fun refusesWhatIsOutOfDate() = runBlocking { tests.refusesWhatIsOutOfDate() }
@@ -32,8 +44,14 @@ class RenegotiationTest {
     fun candidatesOfTwoDescriptionsCanMix() = runBlocking { tests.candidatesOfTwoDescriptionsCanMix() }
 
     @Test(timeout = 180_000)
-    fun aWebPageThatOffersFirstCanRenegotiate() = inWebPage { tests.aWebPageCanRenegotiate(it, isFirst = true) }
+    fun aWebPageThatOffersFirstCanRenegotiate() {
+        assumeWebView(72, "can't take back an offer in the test's page")
+        inWebPage { tests.aWebPageCanRenegotiate(it, isFirst = true) }
+    }
 
     @Test(timeout = 180_000)
-    fun aWebPageThatAnswersFirstCanRenegotiate() = inWebPage { tests.aWebPageCanRenegotiate(it, isFirst = false) }
+    fun aWebPageThatAnswersFirstCanRenegotiate() {
+        assumeWebView(72, "can't take back an offer in the test's page")
+        inWebPage { tests.aWebPageCanRenegotiate(it, isFirst = false) }
+    }
 }

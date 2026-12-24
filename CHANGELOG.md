@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
+  `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
+- Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
+
 ## 0.2.0 (2026-12-23)
 
 Apps and libraries that use it have to be compiled again. Only what implements `PeerConnection` itself, such as a fake in a test, has to change.

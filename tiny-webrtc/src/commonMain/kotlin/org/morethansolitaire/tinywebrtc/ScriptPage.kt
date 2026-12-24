@@ -9,10 +9,32 @@ internal interface ScriptPageListener {
     fun onGone(reason: String)
 }
 
+/** What a [ScriptPage] may do; without any of it, it's a page without an address that can only run its script */
+internal class PageSetup(
+    /** Whether it can play sound without a tap by the user */
+    val plays: Boolean = false,
+    /** What it may open, and nothing else; web views only let a page with an address do that */
+    val devices: Set<Device> = emptySet(),
+) {
+    /** The page's address, or null for none */
+    val address: String? get() = if (devices.isEmpty()) null else ADDRESS
+
+    companion object {
+        /** An address nobody can own, as names in `.invalid` never lead anywhere */
+        const val ADDRESS = "https://tiny-webrtc.invalid/"
+    }
+}
+
+/** What records sound or pictures */
+internal enum class Device { MICROPHONE, CAMERA }
+
 /** A web page nobody sees, in the system's web view, whose script this library talks to. Any thread may call it. */
 internal interface ScriptPage {
-    /** Loads [html], which can't load anything else, and reports to [listener] until [close] */
-    fun load(html: String, listener: ScriptPageListener)
+    /** Loads [html], which can't load anything else and may do what [setup] says, and reports to [listener] until [close] */
+    fun load(html: String, setup: PageSetup, listener: ScriptPageListener)
+
+    /** Why the app can't let a page use [device], or null if it can; Android has to be asked before the page is */
+    fun refusal(device: Device): String?
 
     /** Runs [script] in the page, after those before it */
     fun run(script: String)
