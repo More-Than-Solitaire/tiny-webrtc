@@ -551,7 +551,7 @@ function shut() {
   channels.forEach((it) => { if (it.closing && it.c.readyState === 'connecting') drop(it); });
   // again, for channels that arrive meanwhile
   const next = () => (channels.size > 0 ? Promise.all(Array.from(channels.keys(), closeChannel)).then(next) : finish());
-  if (pc) onLink(() => { if (linkState() === 'failed') finish(); });
+  if (pc) onLink(() => { if (linkState() === 'failed') finish(); else if (lost() && !resending) recover(); });
   next();
 }
 // Posts how the connection is doing as the answer to [question]: both ends of the route, the round trip in seconds, bytes sent and

@@ -760,6 +760,21 @@ for (const [onlyIce, where] of views) {
     await page.run(55_000);
     assert.ok(!await waits(40_000));
   });
+
+  test(`closing waits after an outage that starts later too${where}`, async () => {
+    const page = await linked({ offers: true, onlyIce });
+    page.channels[0].open();
+    page.channels[0].close = () => { page.channels[0].readyState = 'closing'; };
+    page.js('shut()');
+    await page.run(1_000);
+    link(page, 'disconnected');
+    await page.run(10_000);
+    const before = page.posts.length;
+    link(page, 'connected');
+    await page.run(20_000);
+    // WebRTC tries again after 15 and 31 s, and the app only waits 30
+    assert.ok(page.posts.slice(before).some((it) => it.type === 'sending'));
+  });
 }
 
 test('the app gets each candidate, and once that there are no more', async () => {
