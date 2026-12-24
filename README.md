@@ -7,7 +7,7 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.1.1 | **0.06 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.2.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -20,7 +20,7 @@ DitchOoM/webrtc is a good choice for data channels there.
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.1.1")
+    implementation("org.morethansolitaire:tiny-webrtc:0.2.0")
 }
 ```
 
@@ -136,6 +136,7 @@ for (message in receivedFromOtherSide) {
   again if that didn't help. If your app sees the network change before WebRTC does, call `peer.restartIce()` to have one at once.
 - WebRTC gives up a link after 15 to 30 seconds. An ICE restart can still get it back within the `restartTimeout`, and then the
   connection closes with a `failure`. It's 0 by default, for apps that don't restart ICE. Set it on both sides.
+- The tests only simulate a network change. It hasn't been tried yet on a phone that really switches between Wi-Fi and mobile data.
 - **Both sides can make an offer at once.** The one from the side that made the connection's first offer counts. That side refuses the other's,
   and the other takes its own back and makes a new one if it still needs to. Your app does nothing for it but catch the exception. A web page
   on the other side has to do the same: with "perfect negotiation", it's the polite one unless it made the first offer.
