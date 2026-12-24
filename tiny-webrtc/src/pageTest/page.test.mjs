@@ -365,3 +365,46 @@ test("what's sent in the other side's channel before WebRTC has really opened it
   assert.equal(channel.readyState, 'closed');
   assert.equal(channel.lost, 0);
 });
+
+/** Has the page's `getStats` give `stats`, by their ids, and returns the lines it posts as the answer to question 7 */
+async function answered(page, stats) {
+  page.context.report = async () => new Map(Object.entries(stats));
+  page.js('pc.getStats = report; stats(7)');
+  await page.run(20);
+  const answers = page.posts.filter((it) => it.type === 'stats');
+  assert.deepEqual(answers.map((it) => it.key), [7]);
+  return answers[0].value.split('\n');
+}
+
+for (const [name, id] of [['an old', 'datachannelid'], ['a new', 'dataChannelIdentifier']]) {
+  test(`stats are about the route in use and the open channels, in ${name} web view`, async () => {
+    const page = await connected();
+    page.channels[0].id = 1;
+    page.open(1, 'other').id = 3;
+    assert.deepEqual(await answered(page, {
+      unused: { type: 'candidate-pair', localCandidateId: 'relay', remoteCandidateId: 'relay', currentRoundTripTime: 9, bytesSent: 9 },
+      pair: { type: 'candidate-pair', localCandidateId: 'local', remoteCandidateId: 'remote', currentRoundTripTime: 0.025 },
+      transport: { type: 'transport', selectedCandidatePairId: 'pair', bytesSent: 500, bytesReceived: 0 },
+      relay: { type: 'local-candidate', candidateType: 'relay' },
+      local: { type: 'local-candidate', candidateType: 'host' },
+      remote: { type: 'remote-candidate', candidateType: 'srflx' },
+      // its id is the main channel's now
+      closed: { type: 'data-channel', state: 'closed', [id]: 1, bytesSent: 9, bytesReceived: 9 },
+      main: { type: 'data-channel', state: 'open', [id]: 1, bytesSent: 10, bytesReceived: 20 },
+      // the web view says it's open before WebRTC does
+      other: { type: 'data-channel', state: 'connecting', [id]: 3, bytesSent: 30, bytesReceived: 40 },
+    }), ['host', 'srflx', '0.025', '500', '0', '0 10 20', '1 30 40']);
+  });
+}
+
+test('stats a web view leaves out are empty', async () => {
+  assert.deepEqual(await answered(await connected(), {}), ['', '', '', '', '']);
+});
+
+test('stats that fail are answered too', async () => {
+  const page = await connected();
+  page.context.report = () => Promise.reject(new Error('no stats'));
+  page.js('pc.getStats = report; stats(7)');
+  await page.run(20);
+  assert.deepEqual(page.posts.at(-1), { type: 'stats', key: 7, value: '' });
+});

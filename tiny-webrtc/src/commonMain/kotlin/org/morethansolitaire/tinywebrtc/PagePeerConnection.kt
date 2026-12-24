@@ -79,6 +79,12 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** What [addCandidate] returned for the candidates that aren't in use yet, by what the page calls them */
     private val adding = MutableStateFlow(emptyMap<Int, CompletableDeferred<Unit>>())
 
+    /** How often [stats] asked the page, which numbers the questions */
+    private val questions = MutableStateFlow(0)
+
+    /** What [stats] waits for, by the number of its question */
+    private val asked = MutableStateFlow(mapOf<Int, CompletableDeferred<ConnectionStats>>())
+
     /** Follows the page */
     private val listener =
         object : ScriptPageListener {
@@ -96,6 +102,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                     }
 
                     "gathered" -> {
+                        endWithoutRelay()
                         gathered.complete(Unit)
                         found.complete(Unit)
                     }
@@ -125,6 +132,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                         }
 
                     "channel" -> arrive(event)
+
+                    "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
@@ -246,6 +255,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         arrived.close()
         trickled.close()
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
+        asked.value.values.forEach { it.complete(ConnectionStats()) }
         run(PeerPage.CLOSE)
         page.close(lingerMs)
     }
@@ -314,6 +324,33 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         return channel
     }
 
+    /** Ends a connection that may only use TURN servers if none gave it a candidate, as it can't reach the other side, nor be reached */
+    private fun endWithoutRelay() {
+        if (config.iceTransportPolicy != IceTransportPolicy.RELAY || "a=candidate:" in sdp.orEmpty()) return
+        end(PeerConnectionException("No TURN server gave a way to the other side, and iceTransportPolicy allows no other"))
+    }
+
+    /** The channels that are open for the app; the page has one longer, until what was sent in it is out and the other side knows */
+    private fun openChannels() = channels.value.filterValues {
+        it.state.value == PeerConnectionState.OPEN || it.state.value == PeerConnectionState.INTERRUPTED
+    }
+
+    override suspend fun stats(): ConnectionStats {
+        // the page has no connection to ask about yet
+        if (!described.isCompleted) return ConnectionStats()
+        val number = questions.updateAndGet { it + 1 }
+        val answer = CompletableDeferred<ConnectionStats>()
+        asked.update { it + (number to answer) }
+        try {
+            // it may have ended before it could see this question
+            if (end.value != null) return ConnectionStats()
+            run(PeerPage.stats(number))
+            return withTimeoutOrNull(STATS_MS) { answer.await() } ?: ConnectionStats()
+        } finally {
+            asked.update { it - number }
+        }
+    }
+
     override val incoming: Flow<Message> get() = main.incoming
 
     override val bufferedAmount: StateFlow<Long> get() = main.bufferedAmount
@@ -336,5 +373,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
         /** The highest [IceCandidate.sdpMLineIndex] there can be, as it's an unsigned short */
         const val MAX_LINE_INDEX = 65_535
+
+        /** How long the page has to answer [stats], in ms */
+        const val STATS_MS = 10_000L
     }
 }

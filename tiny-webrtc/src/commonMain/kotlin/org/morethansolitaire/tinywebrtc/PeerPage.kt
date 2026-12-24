@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.seconds
 
 /** The page [PagePeerConnection] runs, and the scripts it takes */
 internal object PeerPage {
@@ -287,6 +288,28 @@ internal object PeerPage {
           if (pc) pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(); };
           next();
         }
+        // Posts how the connection is doing as the answer to [question]: both ends of the route, the round trip in seconds, bytes sent and
+        // received, and a line with those of each channel; empty for what isn't known. Goes past post, as running out of memory for this
+        // loses no message.
+        function stats(question) {
+          const known = (n) => (typeof n === 'number' ? n : '');
+          pc.getStats().then((all) => {
+            let transport = {};
+            const lines = [];
+            all.forEach((s) => {
+              if (s.type === 'transport') transport = s;
+              // one that's closed can have the id of another, and one that's open for the app can still be connecting here
+              if (s.type !== 'data-channel' || s.state === 'closing' || s.state === 'closed') return;
+              // Chrome 74 has another name for the id
+              const id = s.dataChannelIdentifier === undefined ? s.datachannelid : s.dataChannelIdentifier;
+              channels.forEach((it) => { if (it.c.id === id) lines.push([it.key, known(s.bytesSent), known(s.bytesReceived)].join(' ')); });
+            });
+            const pair = all.get(transport.selectedCandidatePairId) || {};
+            const kind = (id) => (all.get(id) || {}).candidateType || '';
+            const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
+            return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
+          }).catch(() => '').then((text) => tell('stats', text, question));
+        }
         """.trimIndent()
 
     /** The page that runs [start] as soon as it loads, which is [offer] or [answer] */
@@ -333,6 +356,9 @@ internal object PeerPage {
     /** The script that closes the channel [key] once what waits in it is out */
     fun close(key: Int): String = "closeChannel($key)"
 
+    /** The script that posts a `stats` event as the answer to [question], a number from 1 */
+    fun stats(question: Int): String = "stats($question)"
+
     /** The event in [text], as the page's `post` wrote it */
     fun decode(text: String): Event {
         val head = text.substringBefore('\n')
@@ -364,15 +390,47 @@ internal object PeerPage {
         return IceCandidate(candidate, mid.ifEmpty { null }, index.toIntOrNull(), ufrag.ifEmpty { null })
     }
 
+    /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them */
+    fun stats(value: String, channels: Map<Int, DataChannel>): ConnectionStats {
+        val lines = value.split('\n')
+        return ConnectionStats(
+            route = route(lines[0], lines.getOrElse(1) { "" }),
+            roundTripTime = lines.getOrNull(2)?.toDoubleOrNull()?.seconds,
+            bytesSent = lines.getOrNull(3)?.toLongOrNull(),
+            bytesReceived = lines.getOrNull(4)?.toLongOrNull(),
+            channels =
+            lines.drop(5).mapNotNull { line ->
+                val (key, sent, received) = line.split(' ').map { it.toLongOrNull() }
+                val channel = channels[key?.toInt()]
+                if (channel == null || sent == null || received == null) null else channel to ChannelStats(sent, received)
+            }.toMap(),
+        )
+    }
+
+    /** The route between a [local] and a [remote] ICE candidate of these types, or null if there's none */
+    private fun route(local: String, remote: String): Route? = when {
+        local.isEmpty() || remote.isEmpty() -> null
+
+        local == "relay" || remote == "relay" -> Route.RELAYED
+
+        // an address that a STUN server saw, and that the device doesn't have itself
+        local == "srflx" || remote == "srflx" -> Route.THROUGH_NAT
+
+        // `prflx`, an address neither side told, is no sign of NAT: iOS has it even in a connection within one device
+        else -> Route.DIRECT
+    }
+
     /** The `RTCConfiguration` of [config] */
-    private fun configuration(config: PeerConfig): String =
-        config.iceServers.joinToString(prefix = "{ iceServers: [", postfix = "] }") { server ->
+    private fun configuration(config: PeerConfig): String {
+        val policy = if (config.iceTransportPolicy == IceTransportPolicy.RELAY) ", iceTransportPolicy: \"relay\"" else ""
+        return config.iceServers.joinToString(prefix = "{ iceServers: [", postfix = "]$policy }") { server ->
             listOfNotNull(
                 "urls: [${server.urls.joinToString { quote(it) }}]",
                 server.username?.let { "username: ${quote(it)}" },
                 server.credential?.let { "credential: ${quote(it)}" },
             ).joinToString(prefix = "{ ", postfix = " }")
         }
+    }
 
     /** The `RTCDataChannelInit` of [channel] */
     private fun options(channel: ChannelConfig): String = listOfNotNull(

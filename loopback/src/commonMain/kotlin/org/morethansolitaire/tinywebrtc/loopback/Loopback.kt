@@ -6,9 +6,13 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.DataChannel
+import org.morethansolitaire.tinywebrtc.IceServer
+import org.morethansolitaire.tinywebrtc.IceTransportPolicy
 import org.morethansolitaire.tinywebrtc.Message
+import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
+import org.morethansolitaire.tinywebrtc.Route
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.random.Random
 
@@ -107,6 +111,80 @@ class Loopback(private val webRtc: TinyWebRtc) {
             offering.close()
             answering.close()
         }
+    }
+
+    /** Stats tell the route and count each channel by itself, and asking all the time loses nothing that waits when a channel closes */
+    @Throws(Exception::class)
+    suspend fun tellsHowItIsDoing() = webRtc.connected { offering, answering ->
+        listOf(offering, answering).forEach { side ->
+            val route = side.stats().route
+            check(route == Route.DIRECT) { "In one device, the route is $route" }
+        }
+        val channel = offering.openChannel(ChannelConfig(label = "counted")).opened()
+        val incoming = answering.nextChannel()
+        val texts = List(40) { "$it ".padEnd(50_000, 'x') }
+        coroutineScope {
+            val asking =
+                launch {
+                    while (true) offering.stats()
+                }
+            val check = launch { incoming.checkRest(texts) }
+            texts.forEach { check(channel.send(it)) { "Not sent" } }
+            val sent = offering.statsWhen("everything to be counted") { (it.channels[channel]?.bytesSent ?: 0) >= 2_000_000 }
+            check(sent.channels[channel]?.bytesSent == 2_000_000L) { "Counted ${sent.channels[channel]?.bytesSent} bytes" }
+            check(sent.channels[offering.channel]?.bytesSent == 0L) {
+                "The main channel sent ${sent.channels[offering.channel]?.bytesSent}"
+            }
+            channel.close()
+            check(channel !in offering.stats().channels) { "A channel that was just closed is still there" }
+            check.join()
+            asking.cancel()
+        }
+        val sent = offering.statsWhen("the bytes sent") { (it.bytesSent ?: 0) >= 2_000_000 }
+        check(channel !in sent.channels) { "A closed channel is still there" }
+        val received = answering.statsWhen("the bytes received") { (it.bytesReceived ?: 0) >= 2_000_000 }
+        check((received.bytesSent ?: 0) in 1 until 2_000_000) { "The side that only received sent ${received.bytesSent}" }
+    }
+
+    /** With [server], a TURN server, connections that may only use those work, and don't tell this device's address */
+    @Throws(Exception::class)
+    suspend fun usesOnlyTurnServers(server: IceServer) {
+        val relayed = PeerConfig(iceServers = listOf(server), iceTransportPolicy = IceTransportPolicy.RELAY)
+        for (other in listOf(relayed, PeerConfig())) {
+            val candidates = mutableListOf<String>()
+            val seen = { offer: String -> offer.also { candidates += it.lines().filter { line -> line.startsWith("a=candidate:") } } }
+            webRtc.connected(changeOffer = seen, offeringConfig = relayed, answeringConfig = other) { offering, answering ->
+                check(candidates.isNotEmpty() && candidates.all { " typ relay raddr 0.0.0.0 " in it }) { "It offers $candidates" }
+                check(offering.send("hello")) { "Not sent" }
+                check(answering.nextText() == "hello") { "Not the text that was sent" }
+                checkRelayed(offering, answering)
+            }
+        }
+        val trickling = PeerConfig(iceServers = listOf(server), iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true)
+        val offering = webRtc.connect(trickling)
+        val answering = webRtc.connect(trickling)
+        try {
+            val answer = within("the answer") { answering.acceptOffer(offering.createOffer()) }
+            within("the answer to be taken") { offering.acceptAnswer(answer) }
+            for ((from, to) in listOf(offering to answering, answering to offering)) {
+                val candidates = from.allCandidates()
+                check(candidates.size > 1 && candidates.all { it.isLast || " typ relay raddr 0.0.0.0 " in it.candidate }) {
+                    "It hands over ${candidates.map { it.candidate }}"
+                }
+                to.take(candidates)
+            }
+            answering.checkConnected(offering)
+            checkRelayed(offering, answering)
+        } finally {
+            offering.close()
+            answering.close()
+        }
+    }
+
+    /** Fails unless each of [sides] says that its connection goes through a TURN server */
+    private suspend fun checkRelayed(vararg sides: PeerConnection) = sides.forEach { side ->
+        val route = side.stats().route
+        check(route == Route.RELAYED) { "Through a TURN server, the route is $route" }
     }
 
     /** Closing a channel loses nothing that was sent in it, though another channel is never quiet */

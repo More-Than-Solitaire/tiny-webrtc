@@ -23,10 +23,12 @@ internal suspend fun TinyWebRtc.connected(
     channel: ChannelConfig = ChannelConfig(label = "loopback"),
     changeOffer: (String) -> String = { it },
     before: (offering: PeerConnection, answering: PeerConnection) -> Unit = { _, _ -> },
+    offeringConfig: PeerConfig = PeerConfig(channel = channel),
+    answeringConfig: PeerConfig = PeerConfig(),
     block: suspend (offering: PeerConnection, answering: PeerConnection) -> Unit,
 ) {
-    val offering = connect(PeerConfig(channel = channel))
-    val answering = connect()
+    val offering = connect(offeringConfig)
+    val answering = connect(answeringConfig)
     try {
         before(offering, answering)
         val offer = within("the offer") { offering.createOffer() }

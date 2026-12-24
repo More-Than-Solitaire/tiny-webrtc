@@ -12,6 +12,9 @@
   fields of a browser's `RTCIceCandidateInit`.
 - What's sent the moment the other side's channel arrives isn't lost any more in web views like Chrome 124, which drop it without an error. In
   0.1.1, that could happen to the first message of the side that answers.
+- `PeerConnection.stats` tells the kind of route in use, the round trip time, and the bytes sent and received, in all and per channel.
+- `PeerConfig.iceTransportPolicy` can be `RELAY`, to use only TURN servers and never show the other side the device's address. The connection
+  fails if none of them works.
 
 ## 0.1.1 (2026-12-23)
 

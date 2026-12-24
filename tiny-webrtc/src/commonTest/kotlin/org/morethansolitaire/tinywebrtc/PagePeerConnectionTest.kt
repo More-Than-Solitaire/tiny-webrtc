@@ -20,6 +20,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Tests of [PagePeerConnection], with the test posting as the page's script does */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -164,6 +165,35 @@ class PagePeerConnectionTest {
             )
             page.listener!!.onGone("done")
             it.await()
+        }
+    }
+
+    @Test
+    fun onlyTurnServersAreUsedIfTheAppSaysSo() = runTest {
+        val config = PeerConfig(iceServers = listOf(IceServer("turn:a")), iceTransportPolicy = IceTransportPolicy.RELAY)
+        val offer = start { PagePeerConnection(page, config).createOffer() }
+        assertContains(page.html, """offer({ iceServers: [{ urls: ["turn:a"] }], iceTransportPolicy: "relay" }, "data", """)
+        page.posts("sdp", "offer")
+        page.posts("described")
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("gathered")
+        assertEquals("offer a=candidate:1", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun withoutATurnServerThatWorksItFails() = runTest {
+        for (offers in listOf(true, false)) {
+            val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY))
+            val step = start { if (offers) peer.createOffer() else peer.acceptOffer("offer") }
+            page.posts("sdp", "sdp")
+            page.posts("described")
+            // a server can take long to answer
+            delay(10_000)
+            assertFalse(step.isCompleted)
+            page.posts("gathered")
+            assertContains(assertIs<PeerConnectionException>(step.await().exceptionOrNull()).message!!, "TURN")
+            assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+            assertNotNull(peer.failure)
         }
     }
 
@@ -596,6 +626,149 @@ class PagePeerConnectionTest {
         page.posts("closed")
         page.posts("sent", "2", channel = 1)
         assertEquals(listOf(30_000L, 30_000L), page.closed)
+    }
+
+    @Test
+    fun withoutATurnServerThatWorksATricklingSideFailsToo() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        assertEquals("offer", offer.await().getOrThrow())
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("candidate", "0\nufrag\n0\n")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertContains(assertNotNull(peer.failure).message!!, "TURN")
+        // it ends, with only the news that there are no more
+        assertEquals(listOf(""), peer.candidates.toList().map { it.candidate })
+    }
+
+    @Test
+    fun aTricklingSideWithATurnServerGoesOn() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        offer.await().getOrThrow()
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("candidate", "0\nufrag\n0\ncandidate:1")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        assertNull(peer.failure)
+    }
+
+    /** Fails unless nothing is known in [stats] */
+    private fun assertUnknown(stats: ConnectionStats) {
+        assertEquals(listOf(null, null, null, null), listOf(stats.route, stats.roundTripTime, stats.bytesSent, stats.bytesReceived))
+        assertTrue(stats.channels.isEmpty())
+    }
+
+    @Test
+    fun tellsHowTheConnectionIsDoing() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("open", "1000", channel = 1)
+        val stats = start { peer.stats() }
+        assertEquals("stats(1)", page.scripts.last())
+        // the last one isn't there any more
+        page.posts("stats", "host\nhost\n0.025\n5000000000\n600\n0 10 20\n1 30 0\n-1 1 1", channel = 1)
+        with(stats.await().getOrThrow()) {
+            assertEquals(Route.DIRECT, route)
+            assertEquals(25.milliseconds, roundTripTime)
+            assertEquals(5_000_000_000, bytesSent)
+            assertEquals(600, bytesReceived)
+            assertEquals(setOf(peer.channel, other), channels.keys)
+            assertEquals(10, channels[peer.channel]?.bytesSent)
+            assertEquals(20, channels[peer.channel]?.bytesReceived)
+            assertEquals(30, channels[other]?.bytesSent)
+            assertEquals(0, channels[other]?.bytesReceived)
+        }
+    }
+
+    @Test
+    fun statsHaveOnlyTheChannelsThatAreOpenForTheApp() = runTest {
+        offered()
+        val closed = peer.openChannel(ChannelConfig(label = "closed"))
+        page.posts("open", "1000", channel = 1)
+        peer.openChannel(ChannelConfig(label = "not open yet"))
+        val stats = start { peer.stats() }
+        // the page still has it, as what was sent in it has to go out
+        closed.close()
+        page.posts("link", "disconnected")
+        page.posts("stats", "\n\n\n\n\n0 1 1\n1 1 1\n2 1 1", channel = 1)
+        assertEquals(setOf(peer.channel), stats.await().getOrThrow().channels.keys)
+    }
+
+    @Test
+    fun whatTheWebViewLeavesOutIsUnknown() = runTest {
+        offered()
+        for ((number, answer) in listOf("", "\n\n\n\n", "host\n\n\n\n\n0  5").withIndex()) {
+            val stats = start { peer.stats() }
+            page.posts("stats", answer, channel = number + 1)
+            assertUnknown(stats.await().getOrThrow())
+        }
+    }
+
+    @Test
+    fun tellsTheKindOfRoute() {
+        val routes =
+            listOf(
+                Triple("host", "host", Route.DIRECT),
+                Triple("host", "prflx", Route.DIRECT),
+                Triple("host", "srflx", Route.THROUGH_NAT),
+                Triple("srflx", "host", Route.THROUGH_NAT),
+                // what iOS says about a connection within one device
+                Triple("prflx", "host", Route.DIRECT),
+                Triple("prflx", "prflx", Route.DIRECT),
+                Triple("srflx", "prflx", Route.THROUGH_NAT),
+                Triple("relay", "prflx", Route.RELAYED),
+                Triple("host", "relay", Route.RELAYED),
+            )
+        for ((local, remote, route) in routes) {
+            assertEquals(route, PeerPage.stats("$local\n$remote\n\n\n", emptyMap()).route, "$local to $remote")
+        }
+    }
+
+    @Test
+    fun eachQuestionGetsItsOwnAnswer() = runTest {
+        offered()
+        val first = start { peer.stats() }
+        val second = start { peer.stats() }
+        page.posts("stats", "\n\n\n2\n", channel = 2)
+        page.posts("stats", "\n\n\n1\n", channel = 1)
+        assertEquals(1, first.await().getOrThrow().bytesSent)
+        assertEquals(2, second.await().getOrThrow().bytesSent)
+    }
+
+    @Test
+    fun nothingIsKnownBeforeConnectingOrAfterClosing() = runTest {
+        assertUnknown(peer.stats())
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        assertUnknown(peer.stats())
+        page.posts("described")
+        page.posts("gathered")
+        offer.await().getOrThrow()
+        peer.close()
+        assertUnknown(peer.stats())
+        assertEquals(listOf(PeerPage.CLOSE), page.scripts)
+        assertEquals(0, currentTime)
+    }
+
+    @Test
+    fun statsNeverHang() = runTest {
+        offered()
+        // as when the system paused the page
+        assertUnknown(peer.stats())
+        assertEquals(10_000, currentTime)
+        // an answer that comes too late, or to nothing, changes nothing
+        page.posts("stats", "host\nhost\n\n\n", channel = 1)
+
+        val stats = List(2) { start { peer.stats() } }
+        page.listener!!.onGone("crashed")
+        stats.forEach { assertUnknown(it.await().getOrThrow()) }
+        assertEquals(10_000, currentTime)
     }
 
     @Test

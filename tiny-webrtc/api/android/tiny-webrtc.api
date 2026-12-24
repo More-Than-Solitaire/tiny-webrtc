@@ -9,6 +9,23 @@ public final class org/morethansolitaire/tinywebrtc/ChannelConfig {
 	public final fun getProtocol ()Ljava/lang/String;
 }
 
+public final class org/morethansolitaire/tinywebrtc/ChannelStats {
+	public fun <init> (JJ)V
+	public final fun getBytesReceived ()J
+	public final fun getBytesSent ()J
+}
+
+public final class org/morethansolitaire/tinywebrtc/ConnectionStats {
+	public fun <init> ()V
+	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBytesReceived ()Ljava/lang/Long;
+	public final fun getBytesSent ()Ljava/lang/Long;
+	public final fun getChannels ()Ljava/util/Map;
+	public final fun getRoundTripTime-FghU774 ()Lkotlin/time/Duration;
+	public final fun getRoute ()Lorg/morethansolitaire/tinywebrtc/Route;
+}
+
 public abstract interface class org/morethansolitaire/tinywebrtc/DataChannel {
 	public abstract fun close ()V
 	public abstract fun getBufferedAmount ()Lkotlinx/coroutines/flow/StateFlow;
@@ -39,6 +56,14 @@ public final class org/morethansolitaire/tinywebrtc/IceServer {
 	public final fun getUsername ()Ljava/lang/String;
 }
 
+public final class org/morethansolitaire/tinywebrtc/IceTransportPolicy : java/lang/Enum {
+	public static final field ALL Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
+	public static final field RELAY Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
+	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
+}
+
 public abstract interface class org/morethansolitaire/tinywebrtc/Message {
 }
 
@@ -54,11 +79,12 @@ public final class org/morethansolitaire/tinywebrtc/Message$Text : org/morethans
 
 public final class org/morethansolitaire/tinywebrtc/PeerConfig {
 	public fun <init> ()V
-	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getChannel ()Lorg/morethansolitaire/tinywebrtc/ChannelConfig;
 	public final fun getGatheringTimeout-UwyO8pc ()J
 	public final fun getIceServers ()Ljava/util/List;
+	public final fun getIceTransportPolicy ()Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
 	public final fun getTrickle ()Z
 }
 
@@ -79,6 +105,7 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun openChannel (Lorg/morethansolitaire/tinywebrtc/ChannelConfig;)Lorg/morethansolitaire/tinywebrtc/DataChannel;
 	public abstract fun send (Ljava/lang/String;)Z
 	public abstract fun send ([B)Z
+	public abstract fun stats (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class org/morethansolitaire/tinywebrtc/PeerConnectionException : java/lang/Exception {
@@ -93,6 +120,15 @@ public final class org/morethansolitaire/tinywebrtc/PeerConnectionState : java/l
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
 	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/PeerConnectionState;
+}
+
+public final class org/morethansolitaire/tinywebrtc/Route : java/lang/Enum {
+	public static final field DIRECT Lorg/morethansolitaire/tinywebrtc/Route;
+	public static final field RELAYED Lorg/morethansolitaire/tinywebrtc/Route;
+	public static final field THROUGH_NAT Lorg/morethansolitaire/tinywebrtc/Route;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/morethansolitaire/tinywebrtc/Route;
+	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/Route;
 }
 
 public abstract interface class org/morethansolitaire/tinywebrtc/TinyWebRtc {
