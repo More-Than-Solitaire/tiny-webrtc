@@ -93,12 +93,14 @@ object VideoPage {
           connect();
           use(pc.createDataChannel('data'));
           pc.addTransceiver('video', { direction: 'sendrecv' });
+          preferVp8();
           return pc.createOffer().then((it) => pc.setLocalDescription(it)).then(described);
         }
         function answerLater(sdp) {
           connect();
           return pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => {
             pc.getTransceivers()[0].direction = 'sendrecv';
+            preferVp8();
             return pc.createAnswer();
           }).then((it) => pc.setLocalDescription(it)).then(described);
         }
@@ -109,15 +111,24 @@ object VideoPage {
           return until('all candidates', () => pc.iceGatheringState === 'complete', 30).catch(() => until('a candidate', found))
             .then(() => pc.localDescription.sdp);
         }
+        // Makes VP8 the first choice. The H.264 of the iOS simulator sometimes never sends a key frame, and nothing can be shown without one.
+        function preferVp8() {
+          const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
+          if (!all) return;
+          const isVp8 = (codec) => codec.mimeType === 'video/VP8';
+          const codecs = all.codecs.filter(isVp8).concat(all.codecs.filter((codec) => !isVp8(codec)));
+          pc.getTransceivers().forEach((it) => { if (it.setCodecPreferences) it.setCodecPreferences(codecs); });
+        }
         function offer(names) {
           connect();
           use(pc.createDataChannel('data'));
           add(names);
+          preferVp8();
           return pc.createOffer().then((it) => pc.setLocalDescription(it)).then(described);
         }
         function answer(sdp, names) {
           connect();
-          return pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => { add(names); return pc.createAnswer(); })
+          return pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => { add(names); preferVp8(); return pc.createAnswer(); })
             .then((it) => pc.setLocalDescription(it)).then(described);
         }
         const accept = (sdp) => pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => 'accepted');
