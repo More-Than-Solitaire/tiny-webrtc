@@ -225,6 +225,8 @@ internal object PeerPage {
           all.forEach((add) => add());
         }
         function connect(configuration) {
+          // web views from before 2019 only have a line for each kind of media if they're asked to, and newer ones don't know this
+          if (Object.keys(wants).length > 0) configuration.sdpSemantics = 'unified-plan';
           pc = new RTCPeerConnection(configuration);
           pc.onicecandidate = (e) => { describe(); found(e.candidate); };
           pc.onicegatheringstatechange = () => {

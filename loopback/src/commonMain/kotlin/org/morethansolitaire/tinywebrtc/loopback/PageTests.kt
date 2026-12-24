@@ -13,7 +13,7 @@ class PageTests(private val webRtc: TinyWebRtc) {
     /** The page can't load anything or go anywhere, and the address it needs for the microphone changes nothing about that */
     @Throws(Exception::class)
     suspend fun anAddressBlocksAsMuch() {
-        val rules = listOf("connect-src", "frame-src", "img-src", "script-src-elem")
+        val rules = listOf("connect-src", "frame-src", "img-src", "script-src")
         for ((setup, origin) in listOf(
             PageSetup() to "null",
             PageSetup(devices = setOf(Device.MICROPHONE)) to "https://tiny-webrtc.invalid",
@@ -50,7 +50,10 @@ class PageTests(private val webRtc: TinyWebRtc) {
         val ATTEMPTS =
             """
             const url = 'https://example.com/', kept = new Set();
-            document.addEventListener('securitypolicyviolation', (e) => kept.add(e.effectiveDirective || e.violatedDirective));
+            document.addEventListener('securitypolicyviolation', (e) => {
+              // Chrome 69 has only the short name of the one for scripts
+              kept.add((e.effectiveDirective || e.violatedDirective).replace('-elem', ''));
+            });
             fetch(url, { mode: 'no-cors' }).catch(() => {});
             ['img', 'script', 'iframe'].forEach((name) => {
               const element = document.createElement(name);

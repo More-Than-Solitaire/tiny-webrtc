@@ -195,9 +195,9 @@ peer.stopMicrophone()
 ```
 
 - **Both sides need audio in the first offer and answer.** With this library on the other side, that side has to ask for it as well. Audio you don't
-  ask for is turned down, so it isn't sent for nothing. The microphone can then start and stop at any time without a new offer; if the other side takes no
-  audio, `startMicrophone()` throws, or the microphone stops when that side answers. The offer grows by
-  1 to 2 KB.
+  ask for is turned down, so it isn't sent for nothing. The offer grows by 1 to 2 KB.
+- **The microphone starts and stops at any time**, without a new offer. If the other side takes no audio, `startMicrophone()` throws, or the
+  microphone stops when that side answers.
 - **Permissions are up to your app**, and only the microphone needs any. On Android, add `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to the manifest, and
   ask the user for the first before `startMicrophone()`. On iOS, add `NSMicrophoneUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** In the background, Android gives silence instead of the microphone after some seconds, and `microphone` is `SILENCED`
@@ -211,6 +211,8 @@ peer.stopMicrophone()
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
 - **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
 - `peer.stats().audio` tells how loud the other side is, and whether it's playing.
+- In web views from 2019, such as Chrome 74 on an emulator, audio can stay silent though it arrives, as it does in any web page there. Then
+  `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
 ### Stats

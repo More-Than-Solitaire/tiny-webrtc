@@ -9,9 +9,13 @@ import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import kotlin.time.Duration.Companion.seconds
 
-/** Checks of audio with [webRtc], from a web page that sends a quiet tone. A page has to be allowed to make one without a tap. */
-class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
+/**
+ * Checks of audio with [webRtc], from a web page that sends a quiet tone. A page has to be allowed to make one without a tap. In web views from
+ * 2019, audio [canBeSilent] though it arrives and plays, in a plain web page too, so there that's enough.
+ */
+class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolean = false) {
     /** Plays the audio of a page that answers, also after an ICE restart, and closes a channel while it goes on */
     @Throws(Exception::class)
     suspend fun playsWhatAPageAnswersWith(page: WebPage) = listening(Media.RECEIVE) { peer ->
@@ -49,9 +53,9 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         page.runSoon("make(); ''")
         page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
         checkEcho(peer)
-        peer.audio("silence") { it.isPlaying && it.level == 0.0 }
+        peer.audio("silence", canBeSilent) { it.isPlaying && it.level == 0.0 }
         peer.volume = 0.5
-        peer.audio("half the tone") { it.level in if (onlyMutes) 0.008..0.012 else 0.004..0.006 }
+        peer.audio("half the tone", canBeSilent) { it.level in if (onlyMutes) 0.008..0.012 else 0.004..0.006 }
         peer.volume = 1.0
         checkPlays(peer, page)
     }
@@ -93,7 +97,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     private suspend fun checkPlays(peer: PeerConnection, page: WebPage) {
         checkEcho(peer)
         check(page.next("context.state") == "running") { "The page may not make a tone" }
-        peer.audio("the tone") { it.isPlaying && it.level in 0.008..0.012 }
+        peer.audio("the tone", canBeSilent) { it.isPlaying && it.level in 0.008..0.012 }
     }
 
     /** Fails unless the page answers a message */
@@ -103,11 +107,14 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     }
 }
 
-/** Returns once there's audio that [fits], which [what] describes */
-internal suspend fun PeerConnection.audio(what: String, fits: (AudioStats) -> Boolean) {
+/**
+ * Returns once there's audio that [fits], which [what] describes, or if it [canBeSilent], as in web views from 2019, once it plays and arrives
+ * without a sound
+ */
+internal suspend fun PeerConnection.audio(what: String, canBeSilent: Boolean, fits: (AudioStats) -> Boolean) {
     var last: AudioStats? = null
     try {
-        within(what) {
+        within(what, limit = if (canBeSilent) 10.seconds else 60.seconds) {
             while (true) {
                 last = stats().audio
                 if (last?.let(fits) == true) break
@@ -115,8 +122,16 @@ internal suspend fun PeerConnection.audio(what: String, fits: (AudioStats) -> Bo
             }
         }
     } catch (ex: IllegalStateException) {
+        if (canBeSilent && last?.let { it.isPlaying && it.level == 0.0 } == true && arrives()) return
         throw IllegalStateException("${ex.message}; it was ${last?.let { "at ${it.level}, playing: ${it.isPlaying}" }}", ex)
     }
+}
+
+/** Whether as much arrives in a second as audio takes */
+private suspend fun PeerConnection.arrives(): Boolean {
+    val before = stats().bytesReceived ?: return false
+    delay(1.seconds)
+    return (stats().bytesReceived ?: 0) - before > 2_000
 }
 
 /**

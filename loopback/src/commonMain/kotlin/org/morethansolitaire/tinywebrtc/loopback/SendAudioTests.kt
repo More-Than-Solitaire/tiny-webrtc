@@ -12,8 +12,8 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration.Companion.seconds
 
-/** Checks of the microphone with [webRtc], in an app that may use it. All but [opensTheMicrophone] and [isRefusedIfNobodyListens] are only for devices whose microphone is made up. */
-class SendAudioTests(private val webRtc: TinyWebRtc) {
+/** Checks of the microphone with [webRtc], in an app that may use it. All but [opensTheMicrophone] and [isRefusedIfNobodyListens] are only for devices whose microphone is made up. Audio [canBeSilent] in web views from 2019. */
+class SendAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolean = false) {
     /** Opens the microphone and lets go of it at once, before there's anyone who could hear it */
     @Throws(Exception::class)
     suspend fun opensTheMicrophone() = talking { peer ->
@@ -35,7 +35,7 @@ class SendAudioTests(private val webRtc: TinyWebRtc) {
         within("the microphone") { peer.startMicrophone() }
         check(peer.microphone.value == MicrophoneState.ON) { "It's ${peer.microphone.value}" }
         page.hears()
-        peer.audio("the page's tone") { it.isPlaying && it.level > 0.005 }
+        peer.audio("the page's tone", canBeSilent) { it.isPlaying && it.level > 0.005 }
 
         peer.stopMicrophone()
         within("the microphone to stop") { peer.microphone.first { it == MicrophoneState.OFF } }

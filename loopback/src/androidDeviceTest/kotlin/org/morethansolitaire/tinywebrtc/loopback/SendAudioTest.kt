@@ -12,7 +12,8 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 /** [SendAudioTests] in the device's WebView. A phone's microphone is only opened, as there can be people around it. */
 class SendAudioTest {
     /** The tests, with the library under test */
-    private val tests = SendAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
+    private val tests =
+        SendAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), canBeSilent = webViewVersion() < 80)
 
     @Before
     fun allowTheMicrophone() = with(InstrumentationRegistry.getInstrumentation()) {
