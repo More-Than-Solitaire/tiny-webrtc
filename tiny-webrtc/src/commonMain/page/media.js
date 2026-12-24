@@ -34,10 +34,10 @@ function addMedia() {
   });
 }
 // the lines in use before the other side's description that's being taken
-let kept = [];
+let linesBefore = [];
 // refuses an SDP with ids no real one has, as the app gets them
 function checkIds(sdp) {
-  kept = [Object.assign({}, media), Object.assign({}, incoming)];
+  linesBefore = [Object.assign({}, media), Object.assign({}, incoming)];
   if (/^a=(mid:|(ssrc:\d+ )?msid:)[^\r\n]{257}/m.test(sdp)) return 'The id of one of its lines or streams is too long';
 }
 // What the other side says about a line in its last description: what it does there, and the id of the stream it sends, or an empty one.
@@ -83,7 +83,7 @@ function takeMedia(lines) {
 }
 // goes back to the lines there were, as those of an offer that was refused after all were never agreed on
 function keepLines() {
-  [media, incoming].forEach((it, i) => Object.assign(it, kept[i]));
+  [media, incoming].forEach((it, i) => Object.assign(it, linesBefore[i]));
   pickLines();
   moveTracks();
 }

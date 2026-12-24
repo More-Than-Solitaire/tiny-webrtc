@@ -80,7 +80,12 @@ class Screens : ExternalResource() {
         val from = Rect(at[0] + box.leftMargin, at[1] + box.topMargin, 0, 0)
         from.right = from.left + box.width
         from.bottom = from.top + box.height
-        PixelCopy.request(activity.window, from, bitmap, { copied.complete(it) }, Handler(thread.looper))
+        try {
+            PixelCopy.request(activity.window, from, bitmap, { copied.complete(it) }, Handler(thread.looper))
+        } catch (ex: IllegalArgumentException) {
+            // right after the app is back, its window has no picture yet
+            copied.complete(PixelCopy.ERROR_SOURCE_NO_DATA)
+        }
         val result = copied.await()
         thread.quit()
         if (result != PixelCopy.SUCCESS) return "nothing ($result)"
