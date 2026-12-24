@@ -16,6 +16,7 @@ import org.morethansolitaire.tinywebrtc.VideoSize
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** A screen with room for nine videos, in three rows; only used by [GroupTests] */
 interface Stage {
@@ -151,6 +152,10 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         }
         // where audio can be silent, on emulators from 2019, a slow one can't play this many in time to say so; the test above has a few
         if (!canBeSilent) peer.playsEvery(people)
+        // the videos can be there before the channel is, on a slow emulator
+        val from = TimeSource.Monotonic.markNow()
+        within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+        println("Open ${from.elapsedNow()} after the videos")
         check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
     }
 

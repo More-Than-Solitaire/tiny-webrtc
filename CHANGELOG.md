@@ -12,6 +12,10 @@ Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what
   where it was `CONNECTING` for good. With `PeerConfig.channel`, which can be null now, this side needs none either.
   A connection that has only channels fails at once if the other side takes none, and so does any other if that turns everything down.
 - An offer with over 100 lines for channels, audio and video is refused, as it could keep a device busy for many seconds.
+- A channel that the other side closes before this side is ready has a `failure`, as WebRTC then loses what was sent in it. That can happen right after
+  connecting if a packet gets lost, in today's web views too, and nobody was told. It's also much rarer now, as a channel with something in it closes
+  1.5 seconds after it opened at the earliest. The app that closes it doesn't wait for that.
+- `close()` stops the other side's audio at once. Until now it went on playing while messages were still going out.
 
 ## 0.3.1 (2026-12-24)
 

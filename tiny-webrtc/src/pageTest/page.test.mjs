@@ -150,6 +150,8 @@ class Page {
       Uint8Array,
       atob,
       btoa,
+      EventTarget,
+      Event,
     };
     context.window = context;
     this.context = vm.createContext(context);
@@ -399,7 +401,7 @@ for (const [side, start] of [['offering', "offer({}, 'main', {}, '', AGREED)"], 
     const [agreed] = page.channels;
     assert.equal(agreed.readyState, 'connecting');
     agreed.open();
-    await page.run(1_000);
+    await page.run(2_000);
     assert.equal(agreed.readyState, 'closed');
   });
 }
@@ -449,6 +451,54 @@ test('a channel with an id that closes while the link is down waits for it, as i
   assert.deepEqual(page.types(1).filter((it) => it === 'closed'), ['closed']);
 });
 
+/** A page that answered, with a channel of the other side that's open; `sctp` is the state of this side's SCTP, or null in an old web view */
+async function arrived(sctp) {
+  const page = new Page();
+  page.js(`answer({}, ${OFFER})`);
+  await page.run(20);
+  if (sctp) page.js(`pc.sctp = Object.assign(new EventTarget(), { state: '${sctp}' })`);
+  arrive(page, 0, 'main');
+  const [channel] = page.channels;
+  channel.open();
+  return { page, channel, connects: () => page.js("pc.sctp.state = 'connected'; pc.sctp.dispatchEvent(new Event('statechange'))") };
+}
+
+/** How the page said that its first channel closed, after `rest` more ms */
+async function ending(page, rest = 0) {
+  await page.run(rest + 20);
+  return page.posts.filter((it) => it.key === 0 && ['closed', 'refused'].includes(it.type)).map((it) => it.type);
+}
+
+test('a channel that closes before this side is ready says that something may be lost', async () => {
+  const { page, channel } = await arrived('connecting');
+  channel.onclose();
+  assert.deepEqual(await ending(page), ['refused']);
+  assert.match(page.posts.find((it) => it.type === 'refused').value, /may be lost/);
+});
+
+test('it says so too if this side only gets ready while the channel closes', async () => {
+  const { page, channel, connects } = await arrived('connecting');
+  channel.readyState = 'closing';
+  connects();
+  channel.onclose();
+  assert.deepEqual(await ending(page), ['refused']);
+});
+
+for (const [what, sctp, happen] of [
+  ['once this side is ready', 'connecting', ({ connects }) => connects()],
+  ['once a message came', 'connecting', ({ channel }) => channel.onmessage({ data: 'hi' })],
+  ['if this side was ready before it', 'connected', () => {}],
+  ['if the web view does not tell', null, () => {}],
+  ['if this side closes it', 'connecting', ({ page }) => page.js('closeChannel(0)')],
+]) {
+  test(`a channel closes without a failure ${what}`, async () => {
+    const it = await arrived(sctp);
+    happen(it);
+    if (what !== 'if this side closes it') it.channel.onclose();
+    assert.deepEqual(await ending(it.page, 1_000), ['closed']);
+  });
+}
+
 test('nothing follows a message the app has no memory for but the failure', async () => {
   const page = await connected();
   const other = page.open(1, 'other');
@@ -468,11 +518,27 @@ test('nothing follows a message the app has no memory for but the failure', asyn
 test('an empty message is waited for', async () => {
   const page = await connected();
   page.open(1, 'other');
+  await page.run(2_000);
   page.send(1, 0);
   page.js('closeChannel(1)');
   await page.run(200);
   assert.equal(page.channels[1].readyState, 'open');
   await page.run(500);
+  assert.equal(page.channels[1].readyState, 'closed');
+});
+
+test('a channel with a message closes only once the other side is most likely ready for it', async () => {
+  const page = await connected();
+  // however long the connection has been there
+  await page.run(5_000);
+  page.open(1, 'used');
+  page.open(2, 'unused');
+  await page.run(500);
+  page.send(1, 3);
+  page.js('closeChannel(1); closeChannel(2)');
+  await page.run(900);
+  assert.deepEqual(page.channels.map((it) => it.readyState), ['open', 'open', 'closed']);
+  await page.run(200);
   assert.equal(page.channels[1].readyState, 'closed');
 });
 
@@ -1183,6 +1249,23 @@ test('closing turns the microphone off at once, though messages still go out', a
   page.send(0, 10);
   page.js('shut()');
   assert.deepEqual([track.live, states().at(-1), page.types(0).includes('shut')], [false, 'OFF', false]);
+});
+
+test("closing stops the other side's audio at once, though messages still go out, and it doesn't start again", async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ audio: RECEIVES })}; answer({}, ${JSON.stringify(description({ media: ['audio'] }))})`);
+  await page.run(20);
+  page.context.arriving = page.channel('main', { id: 0, readyState: 'open' });
+  page.js('arrive(arriving)');
+  page.context.arriving.open();
+  await page.run(100);
+  assert.equal(page.plays.paused, false);
+  page.send(0, 10);
+  page.js('shut()');
+  assert.deepEqual([page.plays.paused, page.types(0).includes('shut')], [true, false]);
+  // the app comes back on screen meanwhile
+  page.shown();
+  assert.equal(page.plays.paused, true);
 });
 
 test('a channel is drained though media goes on', async () => {

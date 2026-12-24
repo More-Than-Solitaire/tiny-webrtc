@@ -43,6 +43,13 @@ internal object PeerPage {
      */
     const val GIVE_UP_S = 10
 
+    /**
+     * How long after a channel opened it can be closed, in ms, if something was sent in it. Chromium loses that if the other side hears of the
+     * channel, the message and the close at once, or before it's connected. Both happen when a packet gets lost, and WebRTC sends it again after
+     * 0.4 s, or 1 s at the connection's start.
+     */
+    const val SETTLES_MS = 1500
+
     /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back; old web views wait up to 60 s before they send something again */
     const val GIVE_UP_LATE_S = 70
 

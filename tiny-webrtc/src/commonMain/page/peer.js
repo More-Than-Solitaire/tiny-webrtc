@@ -40,7 +40,7 @@ function report(it) {
   post('sent', Math.max(0, it.taken - waiting), it.key);
 }
 function use(c, key) {
-  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null };
+  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null };
   it.gone = new Promise((done) => {
     it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
   });
@@ -48,15 +48,28 @@ function use(c, key) {
   c.binaryType = 'arraybuffer';
   // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
   c.onopen = () => {
+    // The other side can be connected a second or more before this one, if a packet gets lost. WebRTC says that a channel is open all the same, but
+    // only keeps what comes for it until then, and throws that away if the other side closes it first.
+    it.settled = later($SETTLES_MS);
+    const sctp = pc.sctp;
+    if (sctp && sctp.state === 'connecting') sctp.addEventListener('statechange', () => { it.ready = it.ready || c.readyState === 'open'; });
+    else it.ready = true;
     post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key);
     if (key === $MAIN) release();
     // see closeChannel
     if (it.closing) finishClosing(it);
   };
   // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
-  c.onclose = () => { if (it.closing) later(300).then(it.end); else it.end(); };
+  c.onclose = () => {
+    if (it.closing) return later(300).then(it.end);
+    // without SCTP, one of the sides takes no channels, and nothing was sent
+    const sctp = pc.sctp;
+    if (!it.ready && sctp && sctp.state !== 'closed' && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
+    it.end();
+  };
   c.onbufferedamountlow = () => report(it);
   c.onmessage = (e) => {
+    it.ready = true;
     if (typeof e.data === 'string') return post('text', e.data, key);
     let text;
     try { text = encode(e.data); } catch (error) { return overflow(); }
@@ -526,7 +539,7 @@ function closeChannel(key) {
 // closes a channel once what waits in it is out
 function finishClosing(it) {
   const done = () => closeOpen(it);
-  drained(it).then(done, done);
+  drained(it).then(() => it.settled).then(done, done);
 }
 // Closes a channel that's open. If its id was agreed on, the other side may never have opened it, and then WebRTC waits forever for
 // that side to close it too.
