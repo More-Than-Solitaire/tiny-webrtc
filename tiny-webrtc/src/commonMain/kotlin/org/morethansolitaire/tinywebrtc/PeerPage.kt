@@ -40,8 +40,8 @@ internal object PeerPage {
      */
     private const val GIVE_UP_S = 10
 
-    /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back */
-    private const val GIVE_UP_LATE_S = 30
+    /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back; old web views wait up to 60 s before they send something again */
+    private const val GIVE_UP_LATE_S = 70
 
     /** How long after the link went down the side that made the first offer is asked for an ICE restart, in s; WebRTC may get it back before */
     private const val FIRST_ASKS_S = 2

@@ -437,7 +437,8 @@ test('a channel with an id that closes while the link is down waits for it, as i
   page.js("pc.connectionState = 'disconnected'");
   await page.run(60_000);
   page.js("pc.connectionState = 'connected'");
-  await page.run(25_000);
+  // WebRTC can wait 60 s before it tries again
+  await page.run(62_000);
   assert.ok(!page.types(1).includes('closed'));
   // the other side closes it too
   agreed.onclose();
