@@ -5,10 +5,8 @@ import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.app.Activity
 import android.app.Application
-import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
 import android.os.Build
@@ -184,42 +182,48 @@ private class WebViewScriptPage(private val app: Context) :
         }
     }
 
-    /** Has the page close its camera while the app isn't on screen, as Android takes it away then */
-    private inner class Presence :
-        ComponentCallbacks2,
-        Application.ActivityLifecycleCallbacks {
+    /**
+     * Has the page close its camera while the app isn't on screen, as Android takes it away then. It goes by the app's activities: Android's
+     * own news that the app is hidden doesn't come to one with a foreground service.
+     */
+    private inner class Presence : Application.ActivityLifecycleCallbacks {
+        /** The app's activities on screen, as far as they told since this was made */
+        private val visible = mutableSetOf<Activity>()
+
+        /** Closes the camera; one object, so that it can be taken back */
+        private val leave = Runnable { web?.evaluateJavascript(VideoScript.PAUSE_CAMERA, null) }
+
         init {
-            app.registerComponentCallbacks(this)
             (app as? Application)?.registerActivityLifecycleCallbacks(this)
         }
 
         /** Tells the page nothing more */
         fun stop() {
-            app.unregisterComponentCallbacks(this)
             (app as? Application)?.unregisterActivityLifecycleCallbacks(this)
+            main.removeCallbacks(leave)
         }
 
-        override fun onTrimMemory(level: Int) {
-            // the last screen of the app is gone
-            if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) web?.evaluateJavascript(VideoScript.PAUSE_CAMERA, null)
-        }
-
-        override fun onActivityStarted(activity: Activity) {
+        /** Takes note that [activity] is on screen */
+        private fun shows(activity: Activity) {
+            visible += activity
+            main.removeCallbacks(leave)
             web?.evaluateJavascript(VideoScript.RESUME_CAMERA, null)
         }
 
-        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+        override fun onActivityStarted(activity: Activity) = shows(activity)
 
-        @Deprecated("Android calls onTrimMemory instead")
-        override fun onLowMemory() = Unit
+        // one that was there before this
+        override fun onActivityResumed(activity: Activity) = shows(activity)
+
+        override fun onActivityStopped(activity: Activity) {
+            visible -= activity
+            // one that's made again as the screen was turned starts a moment later
+            if (visible.isEmpty()) main.postDelayed(leave, LEAVE_MS)
+        }
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
 
-        override fun onActivityResumed(activity: Activity) = Unit
-
         override fun onActivityPaused(activity: Activity) = Unit
-
-        override fun onActivityStopped(activity: Activity) = Unit
 
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
 
@@ -286,5 +290,10 @@ private class WebViewScriptPage(private val app: Context) :
             window.close()
             return true
         }
+    }
+
+    private companion object {
+        /** How long none of the app's activities is on screen before the app counts as gone, in ms; Android takes the camera after seconds */
+        const val LEAVE_MS = 700L
     }
 }
