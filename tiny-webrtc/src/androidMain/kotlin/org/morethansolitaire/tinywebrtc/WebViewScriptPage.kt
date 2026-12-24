@@ -10,6 +10,7 @@ import android.media.AudioRecordingConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -115,26 +116,19 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
                 }
             if (!allowed.containsAll(request.resources.asList())) return request.deny()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
-                val before = recordings
-                before?.stop()
-                recordings = Recordings(app.getSystemService(AudioManager::class.java), before?.own.orEmpty())
+                val following = recordings ?: Recordings(app.getSystemService(AudioManager::class.java))
+                following.opens()
+                recordings = following
             }
             request.grant(request.resources)
         }
     }
 
-    /**
-     * Tells the page whether Android silences its microphone. It has to be made just before the page opens that, with the ids of what it
-     * records already, if anything.
-     */
+    /** Tells the page whether Android silences its microphone, from Android 10 on, which is the first that says */
     @TargetApi(Build.VERSION_CODES.Q)
-    private inner class Recordings(private val audio: AudioManager, before: Set<Int>) : AudioManager.AudioRecordingCallback() {
-        /** The recordings of other apps, which are those there were before; Android doesn't say whose they are */
-        private val others = audio.activeRecordingConfigurations.map { it.clientAudioSessionId }.toSet() - before
-
-        /** The ids of the page's own recordings, as of the last change */
-        var own = before
-            private set
+    private inner class Recordings(private val audio: AudioManager) : AudioManager.AudioRecordingCallback() {
+        /** Which of them is the page's */
+        private val own = OwnRecording()
 
         /** What the page was told last */
         private var silenced = false
@@ -143,19 +137,17 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
             audio.registerAudioRecordingCallback(this, main)
         }
 
+        /** The page is about to open the microphone */
+        fun opens() = own.opens(SystemClock.elapsedRealtime(), audio.activeRecordingConfigurations.map { it.clientAudioSessionId }.toSet())
+
         override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
-            val page = configs.filter { it.clientAudioSessionId !in others }
-            own = page.map { it.clientAudioSessionId }.toSet()
-            val now = page.isNotEmpty() && page.all { it.isClientSilenced }
+            val now = own.isSilenced(SystemClock.elapsedRealtime(), configs.associate { it.clientAudioSessionId to it.isClientSilenced })
             if (now != silenced) web?.evaluateJavascript(PeerPage.silence(now), null)
             silenced = now
         }
 
         /** Tells the page nothing more */
-        fun stop() {
-            audio.unregisterAudioRecordingCallback(this)
-            if (silenced) web?.evaluateJavascript(PeerPage.silence(false), null)
-        }
+        fun stop() = audio.unregisterAudioRecordingCallback(this)
     }
 
     /** Keeps the page where it is, and the app alive when the system ends the WebView's process */

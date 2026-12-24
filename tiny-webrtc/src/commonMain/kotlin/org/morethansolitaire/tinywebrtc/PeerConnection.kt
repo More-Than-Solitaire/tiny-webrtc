@@ -21,7 +21,7 @@ public enum class PeerConnectionState {
 
 /** Whether a [PeerConnection] sends the microphone */
 public enum class MicrophoneState {
-    /** It isn't in use: it wasn't started, or was stopped, by the app or by the system */
+    /** It isn't in use: it wasn't started, or was stopped, by the app, by the system or as the other side takes no audio */
     OFF,
 
     /** It's sent */
@@ -168,8 +168,9 @@ public interface PeerConnection {
      * Sends the microphone, if [PeerConfig.audio] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time
      * after the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here.
      * [echoCancellation] keeps the other side from hearing itself, and puts an Android phone in call mode, which can change its volume
-     * and speaker. If the microphone is on already, it starts again with that.
-     * @throws PeerConnectionException if the app or the page may not use the microphone, there's none, the other side has no audio, or it's
+     * and speaker. If the microphone is on already, it starts again with that. If the other side then answers that it takes no audio, the
+     * microphone stops, and [microphone] is [MicrophoneState.OFF].
+     * @throws PeerConnectionException if the app or the page may not use the microphone, there's none, the other side takes no audio, or it's
      * stopped or the connection closes meanwhile; none of that changes the connection
      * @throws IllegalStateException if [PeerConfig.audio] is something else, or there's no offer or answer yet
      */

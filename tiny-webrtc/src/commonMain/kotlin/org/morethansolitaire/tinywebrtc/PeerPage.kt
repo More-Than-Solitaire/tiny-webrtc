@@ -306,23 +306,30 @@ internal object PeerPage {
           silenced = is;
           if (microphone) tellMicrophone();
         }
-        // Sends the microphone, as the step [number]. If it's turned off or on again while the user is asked, that counts.
+        // Whether the other side takes this side's audio, or may still, as it hasn't answered. The side that offers has a line for it even if the
+        // other one turned that down.
+        function isHeard() {
+          const agreed = media.audio && media.audio.currentDirection;
+          return !!media.audio && (!agreed || agreed.indexOf('send') === 0);
+        }
+        // Sends the microphone, as the step [number]. If it's turned off or on again while the user is asked, that counts, and so does an answer
+        // that comes meanwhile.
         function startMicrophone(number, echoCancellation) {
           const turn = ++turns;
           const line = media.audio;
-          const late = (track) => {
-            if (turn === turns) return;
-            track.stop();
-            throw 'It was turned off, or on again, meanwhile';
+          const check = () => {
+            if (turn !== turns) throw 'It was turned off, or on again, meanwhile';
+            if (!isHeard()) throw 'The other side takes no audio';
           };
+          const checked = (track) => { try { check(); } catch (e) { track.stop(); throw e; } };
           new Promise((done) => {
-            if (!line) throw 'The other side has no audio';
+            check();
             done(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: echoCancellation } }));
           }).then((stream) => {
             const track = stream.getAudioTracks()[0];
-            late(track);
+            checked(track);
             return line.sender.replaceTrack(track).then(() => {
-              late(track);
+              checked(track);
               if (microphone) microphone.stop();
               microphone = track;
               track.onmute = track.onunmute = tellMicrophone;
@@ -424,6 +431,7 @@ internal object PeerPage {
         // goes on after the other side's description replaced [before]
         function taken(before) {
           forget(before, theirs);
+          if (microphone && !isHeard()) stopMicrophone();
           remind($REMIND_S);
           settle();
         }

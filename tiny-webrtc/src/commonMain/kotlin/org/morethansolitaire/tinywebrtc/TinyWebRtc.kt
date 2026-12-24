@@ -13,6 +13,6 @@ public interface TinyWebRtc {
 }
 
 /** [TinyWebRtc] over the pages [newPage] makes */
-internal class PageWebRtc(override val isSupported: Boolean, private val newPage: () -> ScriptPage) : TinyWebRtc {
+internal class PageWebRtc(override val isSupported: Boolean, internal val newPage: () -> ScriptPage) : TinyWebRtc {
     override fun connect(config: PeerConfig): PeerConnection = PagePeerConnection(newPage(), config)
 }

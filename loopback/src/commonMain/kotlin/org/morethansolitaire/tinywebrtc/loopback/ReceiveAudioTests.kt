@@ -101,21 +101,21 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
         check(peer.send("hello") && peer.nextText() == "HELLO") { "Not what the page answers" }
     }
+}
 
-    /** Returns once there's audio that [fits], which [what] describes */
-    private suspend fun PeerConnection.audio(what: String, fits: (AudioStats) -> Boolean) {
-        var last: AudioStats? = null
-        try {
-            within(what) {
-                while (true) {
-                    last = stats().audio
-                    if (last?.let(fits) == true) break
-                    delay(100)
-                }
+/** Returns once there's audio that [fits], which [what] describes */
+internal suspend fun PeerConnection.audio(what: String, fits: (AudioStats) -> Boolean) {
+    var last: AudioStats? = null
+    try {
+        within(what) {
+            while (true) {
+                last = stats().audio
+                if (last?.let(fits) == true) break
+                delay(100)
             }
-        } catch (ex: IllegalStateException) {
-            throw IllegalStateException("${ex.message}; it was ${last?.let { "at ${it.level}, playing: ${it.isPlaying}" }}", ex)
         }
+    } catch (ex: IllegalStateException) {
+        throw IllegalStateException("${ex.message}; it was ${last?.let { "at ${it.level}, playing: ${it.isPlaying}" }}", ex)
     }
 }
 

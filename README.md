@@ -195,7 +195,8 @@ peer.stopMicrophone()
 ```
 
 - **Both sides need audio in the first offer and answer.** With this library on the other side, that side has to ask for it as well. Audio you don't
-  ask for is turned down, so it isn't sent for nothing. The microphone can then start and stop at any time without a new offer. The offer grows by
+  ask for is turned down, so it isn't sent for nothing. The microphone can then start and stop at any time without a new offer; if the other side takes no
+  audio, `startMicrophone()` throws, or the microphone stops when that side answers. The offer grows by
   1 to 2 KB.
 - **Permissions are up to your app**, and only the microphone needs any. On Android, add `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to the manifest, and
   ask the user for the first before `startMicrophone()`. On iOS, add `NSMicrophoneUsageDescription` to the `Info.plist`; iOS asks the user itself.

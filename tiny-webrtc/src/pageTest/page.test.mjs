@@ -824,6 +824,36 @@ test('a microphone that is refused, or that nobody could hear, leaves what there
   assert.deepEqual([without.types(5), without.asked.length], [['rejected'], 0]);
 });
 
+test("the microphone isn't opened for a side that takes no audio", async () => {
+  for (const [agreed, isHeard] of [[null, true], ['sendrecv', true], ['sendonly', true], ['recvonly', false], ['inactive', false], ['stopped', false]]) {
+    const { page, states } = await talking();
+    page.js(`media.audio.currentDirection = ${JSON.stringify(agreed)}; startMicrophone(5, true)`);
+    page.asked[0]?.();
+    await page.run(20);
+    assert.deepEqual([page.asked.length, page.types(5), states()], isHeard ? [1, ['accepted'], ['ON']] : [0, ['rejected'], []], agreed);
+  }
+});
+
+test('an answer that turns the audio down stops the microphone, also one that is just being opened', async () => {
+  for (const isOpen of [true, false]) {
+    for (const [agreed, isHeard] of [['inactive', false], ['sendonly', true]]) {
+      const { page, states, sent } = await talking();
+      page.js('offerAgain(1)');
+      await page.run(20);
+      page.js('startMicrophone(5, true)');
+      let track = isOpen && page.asked[0]();
+      await page.run(20);
+      page.js(`media.audio.currentDirection = '${agreed}'; accept(2, ${JSON.stringify(description())})`);
+      await page.run(20);
+      assert.ok(page.types(2).includes('accepted'));
+      track = track || page.asked[0]();
+      await page.run(20);
+      assert.deepEqual([track.live, sent()], isHeard ? [true, track] : [false, null], `${agreed} ${isOpen}`);
+      assert.deepEqual(states(), isHeard ? ['ON'] : isOpen ? ['ON', 'OFF'] : []);
+    }
+  }
+});
+
 test('the app hears when the system silences the microphone or takes it', async () => {
   const { page, states, sent } = await talking();
   page.js('silence(true); silence(false); startMicrophone(5, true)');
