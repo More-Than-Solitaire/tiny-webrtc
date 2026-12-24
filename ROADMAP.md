@@ -102,6 +102,9 @@ tenth packet lost on purpose, is 9 of 8,615 channels, 2 of them without a word; 
 until nothing has gone out for 3 seconds, as WebRTC can be silent that long when packets get lost. Closing right after sending
 5 MB on a congested line lost some of it in 97 of 171 tries in Chrome 124, and now in none of 127. It does the same on iOS, whose web view doesn't say
 which WebRTC it has. Whether it loses anything there hasn't been measured, nor whether the wait helps.
+After an outage, WebRTC takes that for the time an answer takes, and can be silent for longer, so the page waits 3 times as long as the outage was. That
+kept everything after 8 seconds (160 tries), but **an outage of about 4 seconds is too short for the web view to tell**, and 10 of 272 closings then
+still lost something without a word. It was 132 of 215 before. Waiting for that would make every closing some 18 seconds late.
 
 **Closing can get stuck in Chrome 69 and 74** when packets get lost: no channel ever hears that it closed. All messages arrive, but the other side only
 notices after some 47 seconds, with the `failure` "The other side can't be reached". With 5 MB sent right before closing, that was 13 of 2,722 closings
