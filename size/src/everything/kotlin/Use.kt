@@ -14,13 +14,13 @@ import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoView
 
-/** What the app with data channels only does, and audio, video, the microphone, the camera and stats */
+/** What the app with data channels only does, and audio and video, also of several people, the microphone, the camera and stats */
 suspend fun use(activity: Activity): String {
     val config =
         PeerConfig(
             iceServers = listOf(IceServer("stun:stun.example.com:3478")),
-            audio = AudioConfig(microphone = true),
-            video = VideoConfig(camera = true),
+            audio = AudioConfig(microphone = true, maxIncoming = 16),
+            video = VideoConfig(camera = true, maxIncoming = 9),
         )
     val peer = TinyWebRtc(activity).connect(config)
     peer.acceptAnswer(peer.createOffer())
@@ -28,6 +28,8 @@ suspend fun use(activity: Activity): String {
     peer.startMicrophone()
     peer.startCamera(CameraConfig(facing = CameraFacing.BACK))
     val video = peer.remoteVideo.first { it != null }
+    val others = peer.remoteVideos.value.map { it.mid + it.streamId }
+    peer.remoteAudios.value.forEach { it.volume = 0.5 }
     activity.setContentView(
         VideoView(activity).apply {
             track = video
@@ -39,7 +41,8 @@ suspend fun use(activity: Activity): String {
     peer.state.first { it == PeerConnectionState.OPEN }
     peer.send("hello")
     peer.send(ByteArray(3))
-    val level = peer.stats().audio?.level
+    val stats = peer.stats()
+    val level = stats.audio?.level.toString() + stats.audioTracks.size + others
     return when (val message = peer.incoming.first()) {
         is Message.Text -> message.text
         is Message.Binary -> "${message.bytes.size}"

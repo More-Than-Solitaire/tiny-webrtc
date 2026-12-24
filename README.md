@@ -12,7 +12,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026. Audio, video, the
-microphone and the camera add 0.02 MB, and only to apps that use them.
+microphone and the camera add 0.03 MB, and only to apps that use them.
 
 **It hasn't been tried on a real iPhone yet**, only in the simulator. That matters most for audio and video: calls, the silent switch, the background
 and the real camera may behave differently there. On Android, it's tested on a phone too.
