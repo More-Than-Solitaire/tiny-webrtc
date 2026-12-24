@@ -84,6 +84,7 @@ class VideoTest {
         }
         val heard = viewer.askObject("heard()")
         assertTrue("$heard", heard.getInt("count") > 50 && heard.getInt("missing") == 0)
+        assumeWebView(72, "doesn't tell how the connection is")
         assertEquals("connecting,connected", heard.getString("links"))
     }
 
@@ -116,6 +117,7 @@ class VideoTest {
         }
         assertDecodes(viewer)
         screens.assertShows(shown[1], "gbwr", boxes[1])
+        assumeWebView(72, "doesn't tell how the connection is")
         assertEquals("connecting,connected", viewer.askObject("heard()").getString("links"))
     }
 
@@ -136,7 +138,8 @@ class VideoTest {
     @Test
     fun opensTheCameraInNoWindow() = runBlocking<Unit> {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
-        assertEquals("no mediaDevices", page(maySee = true).ask("camera('c')"))
+        // Chrome 69 has them, but they don't work
+        assertTrue(page(maySee = true).ask("camera('c')") in setOf("no mediaDevices", "NotSupportedError"))
         assertEquals("NotAllowedError", page(VideoPage.ADDRESS, maySee = false).ask("camera('c')"))
         val page = page(VideoPage.ADDRESS, maySee = true)
         // stopped at once, as this also runs on real phones, in someone's room
