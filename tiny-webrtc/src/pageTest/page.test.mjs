@@ -377,10 +377,10 @@ for (const closes of ['before', 'after']) {
     await page.run(5_000);
     assert.equal(page.channels[0].readyState, 'open');
     link(page, 'connected');
-    // until WebRTC tries again
-    await page.run(2_500);
+    // WebRTC took the outage for the time an answer takes, and waits as long until it tries again
+    await page.run(12_000);
     page.rate = 1_000_000;
-    await page.run(20_000, { done: () => page.channels[0].closedAt });
+    await page.run(80_000, { done: () => page.channels[0].closedAt });
     assert.equal(page.channels[0].lost, 0);
   });
 }

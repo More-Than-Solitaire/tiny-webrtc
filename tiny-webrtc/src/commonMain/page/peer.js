@@ -510,7 +510,7 @@ const again = (then, now) => !now.media && now.handed === then.handed && now.sen
 // what `handed` was when all of it was known to be out, and whether the page is finding that out
 let cleared = 0, clearing = false;
 // Looks whether everything is out once the app has sent nothing for a second, so that a channel that closes later needn't wait. [quiet] is the
-// traffic at the first look, and the second is 4 s after it. Shortly after an outage, that's too early to tell.
+// traffic at the first look, and the second is 4 s after it. Shortly after an outage, silence says nothing, as in drained.
 function clear(quiet) {
   const last = handed;
   later(quiet ? 4000 : 1000).then(() => (handed === last && !resending ? traffic() : null)).then((now) => {
@@ -537,14 +537,16 @@ function drained(it, since, quiet, quarters) {
     const others = channels.size - 1;
     const enough = others > 0 ? 3e6 * channels.size + (it.before + it.count) * largest * others : Infinity;
     // answering what the other side sends takes bytes too, but far fewer than it sends
-    if (sent > 2000 + (after.received - before.received) / 5 && after.sent - from < enough) {
+    if (sent > 2000 + (after.received - before.received) / 5) {
+      if (after.sent - from >= enough) return;
       post('sending');
       return drained(it, from);
     }
     if (lull === 1 || !it.used || cleared === handed) return;
-    // Without a link, silence says nothing. A packet that's sent again isn't worth a `sending`, which would go on forever if the other side hangs.
+    // Without a link, silence says nothing, nor for a while after an outage, as WebRTC then takes that for the time an answer takes, and waits as long
+    // before it sends something again. A packet that's sent again isn't worth a `sending`, which would go on forever if the other side hangs.
     const start = quiet || before;
-    if (lost() || again(start, after)) return drained(it, from);
+    if (resending || again(start, after)) return drained(it, from);
     const silent = (quarters || 0) + 1;
     if (silent < lull) return drained(it, from, start, silent);
   }));
