@@ -1,6 +1,13 @@
 import LoopbackKit
 import XCTest
 
+/// A view that's gone once nothing else holds it
+private final class Weak {
+    weak var view: UIView?
+
+    init(_ view: UIView) { self.view = view }
+}
+
 /// The other side's video, which a web page sends, in the views of an app
 @MainActor
 final class VideoViewTests: XCTestCase {
@@ -99,6 +106,17 @@ final class VideoViewTests: XCTestCase {
         try await peer.waitUntilGone()
     }
 
+    func testLetsGoOfAViewThatIsGone() async throws {
+        let peer = try await answering()
+        let gone = try await shownAndRemoved(peer)
+        for _ in 0..<100 where gone.view != nil {
+            peer.collectGarbage()
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertNil(gone.view)
+        XCTAssertTrue(peer.isOpen && peer.hasVideo)
+    }
+
     func testTakesNoVideoItDidNotAskFor() async throws {
         let peer = try await answering(wants: false)
         try await page.ask("say(0)")
@@ -118,6 +136,15 @@ final class VideoViewTests: XCTestCase {
         try await page.ask("accept(sdp)", ["sdp": answer])
         try await page.ask("opened()")
         return peer
+    }
+
+    /// A view that showed the video of `peer`, once it's gone; nothing here holds it any more
+    private func shownAndRemoved(_ peer: VideoPeer) async throws -> Weak {
+        let view = try await shown(peer, at: place)
+        try await assertShows(window(), place, "rgbw")
+        view.removeFromSuperview()
+        views.removeAll()
+        return Weak(view)
     }
 
     /// A view with the video of `peer` in the app's window
