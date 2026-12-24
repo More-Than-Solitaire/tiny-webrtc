@@ -596,6 +596,8 @@ let unsure = false;
 function giveUp(it, seconds) {
   later(1000).then(() => {
     if (channels.get(it.key) !== it) return;
+    // the app would end the page 30 s after the last one, and timers can run late
+    if (!lost()) post('sending');
     if (seconds > 1) return giveUp(it, lost() ? $GIVE_UP_LATE_S : seconds - 1);
     unsure = unsure || it.used;
     it.end();

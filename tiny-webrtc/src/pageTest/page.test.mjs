@@ -90,6 +90,8 @@ class Page {
   posts = [];
   /** When it asked for an offer, in ms */
   asks = [];
+  /** When it said that something still goes out, in ms, which gives a closing page another 30 s */
+  signs = [];
   memory = true;
   now = 0;
   timers = [];
@@ -101,8 +103,9 @@ class Page {
   asked = [];
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
-   * the version, and before 125 the buffered amount leaves out what `HIDDEN` says */
-  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 74 } = {}) {
+   * the version, and before 125 the buffered amount leaves out what `HIDDEN` says; a timer takes
+   * `late` times as long as it should */
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 74, late = 1 } = {}) {
     this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
@@ -115,9 +118,10 @@ class Page {
           const [type, key] = head.split(' ');
           page.posts.push({ type, key: Number(key), value: text.slice(head.length + 1) });
           if (type === 'needed') page.asks.push(page.now);
+          if (type === 'sending' || type === 'sent') page.signs.push(page.now);
         },
       },
-      setTimeout: (block, ms) => page.timers.push({ at: page.now + ms, block }),
+      setTimeout: (block, ms) => page.timers.push({ at: page.now + ms * late, block }),
       RTCPeerConnection: class extends Signaling {
         constructor() {
           super();
@@ -588,6 +592,23 @@ for (const used of [true, false]) {
     await page.run(30_000, { done: () => page.types(0).includes('shut') });
     assert.ok(page.types(0).includes('shut'));
     assert.equal(closed, used ? 0 : 1);
+  });
+}
+
+for (const [late, used] of [[1.05, true], [1.05, false], [2, true], [2, false]]) {
+  const name = `a page whose timers take ${late} times as long closes before the app ends it, though a channel${used ? ' that was used' : ''} never does`;
+  test(name, async () => {
+    const page = await connected({ late });
+    page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+    const agreed = page.channels[1];
+    agreed.open();
+    agreed.close = () => { agreed.readyState = 'closing'; };
+    if (used) page.send(1, 10);
+    await page.run(100);
+    page.signs.push(page.now);
+    page.js('shut()');
+    await page.run(100_000, { done: () => page.types(0).includes('shut') || page.now - page.signs.at(-1) > 28_000 });
+    assert.ok(page.types(0).includes('shut'));
   });
 }
 

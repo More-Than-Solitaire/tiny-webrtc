@@ -39,8 +39,7 @@ internal object PeerPage {
 
     /**
      * How long the other side has to close a channel whose id was agreed on too, in s, before this side takes it that it never opened it. What was
-     * sent last may still be on its way, as old web views try again after 15 s, and then after 31. The app ends a closing page once nothing went out
-     * for 30 s (`LINGER_MS`), and this has to be over before.
+     * sent last may still be on its way, as old web views try again after 15 s, and then after 31.
      */
     const val GIVE_UP_S = 25
 
