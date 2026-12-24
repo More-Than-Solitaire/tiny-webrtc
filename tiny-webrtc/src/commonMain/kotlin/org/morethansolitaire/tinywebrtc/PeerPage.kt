@@ -234,7 +234,10 @@ internal object PeerPage {
           };
           pc.onconnectionstatechange = linked;
           pc.ondatachannel = (e) => arrive(e.channel);
-          pc.ontrack = (e) => { if (inUse(e.transceiver)) players[e.track.kind](e.track); };
+          pc.ontrack = (e) => {
+            const play = players[e.track.kind];
+            if (inUse(e.transceiver) && play) play(e.track);
+          };
           return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
         }
         function offer(configuration, label, options) {
@@ -288,10 +291,12 @@ internal object PeerPage {
           if (audio && audio.paused) audio.play().catch(() => {});
         }
         document.addEventListener('visibilitychange', resume);
-        // plays the other side's audio at [level], from 0 to 1
+        // plays the other side's audio at [level], from 0 to 1; an older iOS only lets the user do that, but it can be muted
         function setVolume(level) {
           volume = level;
-          if (audio) audio.volume = level;
+          if (!audio) return;
+          audio.volume = level;
+          audio.muted = level === 0;
         }
         // what's after the first offer and answer, one step after another
         let steps = Promise.resolve();
@@ -552,7 +557,7 @@ internal object PeerPage {
             const kind = (id) => (all.get(id) || {}).candidateType || '';
             const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
             // iOS says how loud it arrives, and others how loud it's played
-            if (audio && !window.$BRIDGE_NAME) level = audio.paused ? 0 : level * volume;
+            if (audio && !window.$BRIDGE_NAME) level = audio.paused || audio.muted ? 0 : level * audio.volume;
             if (audio) lines.push(['audio', known(level), !audio.paused].join(' '));
             return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
           }).catch(() => '').then((text) => tell('stats', text, question));

@@ -718,6 +718,22 @@ test('the first line of a kind that is wanted is taken, and it plays', async () 
   assert.equal(page.plays.srcObject.tracks[0], page.js('media.audio.receiver.track'));
 });
 
+test("a kind without a player yet doesn't stop the others", async () => {
+  const page = await answers({ video: 'recvonly', audio: 'recvonly' }, 'video', 'audio');
+  assert.equal(lines(page), 'video recvonly, audio recvonly');
+  assert.equal(page.plays.srcObject.tracks.length, 1);
+});
+
+test('the level on iOS follows the volume, and is 0 while nothing plays', async () => {
+  for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.25], [0, false, 0], [1, true, 0]]) {
+    const page = await connected();
+    page.context.webkit = { messageHandlers: { TinyWebRtcBridge: { postMessage: page.context.TinyWebRtcBridge.post } } };
+    page.js(`TinyWebRtcBridge = undefined; playAudio({}); setVolume(${volume}); audio.paused = ${paused}`);
+    const answer = await answered(page, { in: { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5 } });
+    assert.equal(answer.at(-1), `audio ${level} ${!paused}`);
+  }
+});
+
 test('a web view that knows no lines still answers', async () => {
   const page = new Page();
   page.js('RTCPeerConnection.prototype.getTransceivers = undefined');

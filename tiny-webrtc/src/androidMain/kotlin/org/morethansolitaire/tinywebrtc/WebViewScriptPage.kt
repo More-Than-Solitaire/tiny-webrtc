@@ -96,11 +96,11 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
         fun post(text: String) = listener.onPosted(text)
     }
 
-    /** Lets the page open [devices], and nothing else */
-    private class Doorkeeper(private val devices: Set<Device>) : WebChromeClient() {
+    /** Lets the page open [devices], and nothing else, if the app itself may right now; a camera it may not would never open again */
+    private inner class Doorkeeper(private val devices: Set<Device>) : WebChromeClient() {
         override fun onPermissionRequest(request: PermissionRequest) {
             val allowed =
-                devices.map {
+                devices.filter { refusal(it) == null }.map {
                     when (it) {
                         Device.MICROPHONE -> PermissionRequest.RESOURCE_AUDIO_CAPTURE
                         Device.CAMERA -> PermissionRequest.RESOURCE_VIDEO_CAPTURE
