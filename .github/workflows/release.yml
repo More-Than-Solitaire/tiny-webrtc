@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       # no cache: what's signed is built from the tag alone
-      - run: ./gradlew :tiny-webrtc:testAndroidHostTest :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:publishToMavenCentral --no-build-cache --no-configuration-cache --console=plain
+      - run: ./gradlew :tiny-webrtc:testAndroidHostTest :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:publishToMavenCentral :tiny-webrtc-compose:publishToMavenCentral --no-build-cache --no-configuration-cache --console=plain
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
