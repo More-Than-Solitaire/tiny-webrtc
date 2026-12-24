@@ -7,11 +7,13 @@ import org.morethansolitaire.tinywebrtc.CameraState
 import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
+import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoTrack
 
-/** Checks of the camera with [webRtc], in an app that may use it. All but [opensTheCamera] are only for devices whose camera is made up. */
+/** Checks of the camera with [webRtc], in an app that may use it. All but [opensTheCamera] and
+ * [refusesACameraNobodyTakes] are only for devices whose camera is made up. */
 class SendVideoTests(private val webRtc: TinyWebRtc) {
     /** Opens the camera and lets go of it at once, before there's anyone who could see it, and without showing it */
     @Throws(Exception::class)
@@ -50,6 +52,32 @@ class SendVideoTests(private val webRtc: TinyWebRtc) {
         within("its video") { sender.remoteVideo.first { it != null }!! }.hasPictures()
     }
 
+    /** Doesn't even open the camera for another side that takes no video, and goes on with the channel */
+    @Throws(Exception::class)
+    suspend fun refusesACameraNobodyTakes() = filming(Media.NONE) { sender, viewer ->
+        val refusal = runCatching { within("the refusal") { sender.startCamera() } }.exceptionOrNull()
+        check(refusal is PeerConnectionException && "takes no video" in refusal.message.orEmpty()) { "It ended with $refusal" }
+        check(sender.camera.value == CameraState.OFF && sender.localVideo.value == null) { "The camera is ${sender.camera.value}" }
+        check(sender.send("hello") && viewer.nextText() == "hello") { "The channel doesn't work" }
+    }
+
+    /** Stops a camera that started before the other side answered that it takes no video */
+    @Throws(Exception::class)
+    suspend fun stopsACameraNobodyTakes() {
+        val sender = webRtc.connect(PeerConfig(video = Media.SEND_AND_RECEIVE))
+        val viewer = webRtc.connect()
+        try {
+            val offer = within("the offer") { sender.createOffer() }
+            within("the camera") { sender.startCamera(CameraConfig(width = 640, height = 480)) }
+            sender.acceptAnswer(within("the answer") { viewer.acceptOffer(offer) })
+            within("the camera to stop") { sender.camera.first { it == CameraState.OFF } }
+            within("the connection") { sender.state.first { it == PeerConnectionState.OPEN } }
+        } finally {
+            sender.close()
+            viewer.close()
+        }
+    }
+
     /** Has the app [leave] the screen while it sends its camera, and [comeBack] */
     @Throws(Exception::class)
     suspend fun pausesTheCamera(leave: suspend () -> Unit, comeBack: suspend () -> Unit) = filming { sender, viewer ->
@@ -70,11 +98,13 @@ class SendVideoTests(private val webRtc: TinyWebRtc) {
         within("pictures") { size.first { it != null } }
     }
 
-    /** Runs [block] with two connected sides that can both send their camera, and closes both */
-    private suspend fun filming(block: suspend (sender: PeerConnection, viewer: PeerConnection) -> Unit) {
-        val config = PeerConfig(video = Media.SEND_AND_RECEIVE)
-        val sender = webRtc.connect(config)
-        val viewer = webRtc.connect(config)
+    /** Runs [block] with two connected sides, the first of which can send its camera while the other does this with [video], and closes both */
+    private suspend fun filming(
+        video: Media = Media.SEND_AND_RECEIVE,
+        block: suspend (sender: PeerConnection, viewer: PeerConnection) -> Unit,
+    ) {
+        val sender = webRtc.connect(PeerConfig(video = Media.SEND_AND_RECEIVE))
+        val viewer = webRtc.connect(PeerConfig(video = video))
         try {
             val answer = within("the answer") { viewer.acceptOffer(sender.createOffer()) }
             sender.acceptAnswer(answer)

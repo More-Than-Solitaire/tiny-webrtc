@@ -7,6 +7,12 @@ import vm from 'node:vm';
 
 const KOTLIN = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/VideoScript.kt', import.meta.url), 'utf8');
 
+/** The main script's function that says whether the other side takes what this one sends, which the camera uses too */
+const RECEIVED = (() => {
+  const main = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
+  return /^ {8}function isReceived[\s\S]*?^ {8}\}/m.exec(main)[0];
+})();
+
 /** The script, with Kotlin's constants filled in */
 const SCRIPT = (() => {
   const start = KOTLIN.indexOf('"""', KOTLIN.indexOf('val SCRIPT')) + 3;
@@ -63,7 +69,7 @@ class Page {
       MediaStream: class {},
       pc: { getStats: async () => new Map([['video', { type: 'inbound-rtp', kind: 'video', framesDecoded: page.pictures }], ['audio', { type: 'inbound-rtp', kind: 'audio' }]]) },
     });
-    vm.runInContext(SCRIPT, this.context);
+    vm.runInContext(RECEIVED + SCRIPT, this.context);
   }
 
   js(script) {
@@ -198,7 +204,7 @@ test('a camera that is refused, or that nobody could see, is off', async () => {
   assert.deepEqual(page.told, ['camera OFF', 'rejected NotAllowedError 1']);
   page.js('delete media.video; startCamera(2, {})');
   await settle();
-  assert.equal(page.told.at(-1), 'rejected The other side has no video 2');
+  assert.equal(page.told.at(-1), 'rejected The other side takes no video 2');
   assert.equal(page.asked.length, 0);
 });
 
@@ -282,4 +288,89 @@ test('H.265 is left out, where a web view has it and lets a page choose', () => 
   page.js('setups.video(line)');
   page.context.window = {};
   page.js('setups.video(line)');
+});
+
+test('the camera only opens if the other side takes it, or may still', async () => {
+  for (const [agreed, isSeen] of [[null, true], ['sendrecv', true], ['sendonly', true], ['recvonly', false], ['inactive', false], ['stopped', false]]) {
+    const page = new Page();
+    page.js(`media.video.currentDirection = ${JSON.stringify(agreed)}; startCamera(1, {})`);
+    await settle();
+    assert.equal(page.asked.length, isSeen ? 1 : 0, `${agreed}`);
+    if (!isSeen) assert.deepEqual(page.told, ['camera OFF', 'rejected The other side takes no video 1']);
+  }
+});
+
+test('an answer without video stops a camera that opens, is on or waits for the app', async () => {
+  const opening = new Page();
+  opening.js('startCamera(1, {})');
+  await settle();
+  opening.js("media.video.currentDirection = 'inactive'; checkCamera()");
+  const late = opening.asked.shift()();
+  await settle();
+  assert.ok(late.stopped);
+  assert.deepEqual(opening.told, ['camera OFF', 'rejected The other side takes no video 1']);
+
+  const sending = new Page();
+  sending.js('startCamera(1, {})');
+  await settle();
+  sending.js("media.video.sender.replaceTrack = (track) => { media.video.currentDirection = 'inactive'; return Promise.resolve(); }");
+  const sent = sending.asked.shift()();
+  await settle();
+  assert.ok(sent.stopped);
+  assert.equal(sending.told.at(-1), 'rejected The other side takes no video 1');
+
+  for (const before of ['', 'pauseCamera();']) {
+    const { page, track } = await filming();
+    page.js(`${before} media.video.currentDirection = 'sendonly'; checkCamera()`);
+    assert.notEqual(page.told.at(-1), 'camera OFF');
+    page.js("media.video.currentDirection = 'inactive'; checkCamera(); resumeCamera()");
+    await settle();
+    assert.ok(track.stopped);
+    assert.equal(page.told.at(-1), 'camera OFF');
+    assert.equal(page.asked.length, 0);
+  }
+});
+
+test('the news that the app is back opens the camera once, however often it comes', async () => {
+  const { page } = await filming();
+  page.js('pauseCamera(); resumeCamera(); resumeCamera()');
+  await settle();
+  assert.equal(page.asked.length, 1);
+  page.js('resumeCamera()');
+  const track = page.asked.shift()();
+  await settle();
+  assert.equal(page.sent, track);
+  assert.equal(page.asked.length, 0);
+  assert.equal(page.told.at(-1), 'camera ON');
+});
+
+test('coming back never takes over a camera the app is changing to', async () => {
+  for (const news of ['resumeCamera()', 'pauseCamera(); resumeCamera()', 'pauseCamera(); resumeCamera(); resumeCamera()']) {
+    const { page } = await filming();
+    page.js("startCamera(2, { facingMode: 'environment' })");
+    await settle();
+    page.js(news);
+    await settle();
+    assert.equal(page.asked.length, 1, news);
+    const back = page.asked.shift()();
+    await settle();
+    assert.equal(page.sent, back);
+    assert.deepEqual(page.told.slice(2), ['camera ON', 'accepted 2']);
+  }
+});
+
+test('a camera the app is changing to when it leaves is the one that opens when it is back', async () => {
+  const { page } = await filming();
+  page.js("startCamera(2, { facingMode: 'environment' }); pauseCamera()");
+  await settle();
+  const back = page.asked.shift()();
+  await settle();
+  assert.ok(back.stopped);
+  assert.deepEqual(page.told.slice(2), ['camera ON', 'camera PAUSED', 'accepted 2']);
+  page.js('resumeCamera()');
+  await settle();
+  const again = page.asked.shift()();
+  await settle();
+  assert.equal(again.facing, 'environment');
+  assert.equal(page.sent, again);
 });

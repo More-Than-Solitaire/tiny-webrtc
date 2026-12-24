@@ -96,9 +96,9 @@ internal object VideoScript {
           };
           put(100);
         }
-        // The camera's track while it's open, how the app wants it while it's on, how often it was turned on or off, and whether the app isn't
-        // on screen
-        let camera = null, wanted = null, takes = 0, away = false;
+        // The camera's track while it's open, how the app wants it while it's on, how often it was turned on or off, which of these times is still
+        // opening it, if any, and whether the app isn't on screen
+        let camera = null, wanted = null, takes = 0, busy = null, away = false;
         const tellCamera = () => post('camera', !wanted ? 'OFF' : camera && !camera.muted ? 'ON' : 'PAUSED');
         // lets go of the camera, which leaves what the app wants as it is
         function closeCamera() {
@@ -106,25 +106,27 @@ internal object VideoScript {
           camera = null;
           videos.delete('$LOCAL');
         }
-        // sends the camera, unless it's turned off or on again while the user is asked or it opens
+        // Sends the camera. If it's turned off or on again while the user is asked or it opens, that counts, and so does an answer that comes
+        // meanwhile.
         function openCamera(constraints) {
-          const take = ++takes;
+          const take = busy = ++takes;
           const line = media.video;
-          const late = (track) => {
-            if (take === takes) return;
-            track.stop();
-            throw 'It was turned off, or on again, meanwhile';
+          const check = () => {
+            if (take !== takes) throw 'It was turned off, or on again, meanwhile';
+            if (!isReceived('video')) throw 'The other side takes no video';
           };
+          const checked = (track) => { try { check(); } catch (e) { track.stop(); throw e; } };
           return new Promise((done) => {
-            if (!line) throw 'The other side has no video';
+            check();
             // a phone may have only one open at a time
             closeCamera();
             done(navigator.mediaDevices.getUserMedia({ video: constraints }));
           }).then((stream) => {
             const track = stream.getVideoTracks()[0];
-            late(track);
+            checked(track);
             return line.sender.replaceTrack(track).then(() => {
-              late(track);
+              checked(track);
+              busy = null;
               camera = track;
               wanted = constraints;
               // iOS does that while the app isn't on screen
@@ -151,25 +153,30 @@ internal object VideoScript {
         }
         function stopCamera() {
           takes++;
-          wanted = null;
+          busy = wanted = null;
           if (media.video) media.video.sender.replaceTrack(null).catch(() => {});
           closeCamera();
           tellCamera();
         }
-        // Closes the camera until resumeCamera(). Android takes it from an app that isn't on screen, and web views of 2019 can crash then.
+        // stops a camera that nobody sees any more, after an answer
+        function checkCamera() {
+          if (wanted && !isReceived('video')) stopCamera();
+        }
+        // Closes the camera until resumeCamera(). Android takes it from an app that isn't on screen, and web views of 2019 can crash then. One
+        // that's still opening closes as soon as it's there.
         function pauseCamera() {
           away = true;
-          // one that's being opened for the first time closes when it's there
-          if (!wanted) return;
-          takes++;
+          if (!wanted || busy) return;
           closeCamera();
           post('video', '$LOCAL\n');
           tellCamera();
         }
+        // Opens the camera again if it was on when the app left. Android says twice that the app is back, and also when it never left.
         function resumeCamera() {
+          if (!away) return;
           away = false;
           // one that can't be opened any more is off, which openCamera tells
-          if (wanted && !camera) openCamera(wanted).catch(() => {});
+          if (wanted && !camera && !busy) openCamera(wanted).catch(() => {});
         }
         """.trimIndent()
 

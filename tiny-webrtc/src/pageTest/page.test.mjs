@@ -862,6 +862,18 @@ test('an answer that turns the audio down stops the microphone, also one that is
   }
 });
 
+test('an answer, and the answer this side gives, has the camera look whether anyone still sees it', async () => {
+  const { page } = await talking();
+  page.js("var looks = 0; var checkCamera = () => { looks++; }; offerAgain(1)");
+  await page.run(20);
+  page.js(`accept(2, ${JSON.stringify(description())})`);
+  await page.run(20);
+  assert.equal(page.js('looks'), 1);
+  page.js(`answerAgain(3, ${JSON.stringify(description({ version: 3 }))})`);
+  await page.run(20);
+  assert.equal(page.js('looks'), 2);
+});
+
 test('the app hears when the system silences the microphone or takes it', async () => {
   const { page, states, sent } = await talking();
   page.js('silence(true); silence(false); startMicrophone(5, true)');
