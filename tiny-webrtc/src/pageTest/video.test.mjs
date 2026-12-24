@@ -1,30 +1,15 @@
-// Tests of the script for video (VideoScript.kt) for what takes long or is hard to time in a real web view: pictures that stop and come
+// Tests of the script for video (page/video.js) for what takes long or is hard to time in a real web view: pictures that stop and come
 // back, and a camera that's stopped or taken while it opens. The clock and the camera are fake. Run with `node --test tiny-webrtc/src/pageTest/video.test.mjs`.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { functionOf, names, script } from './script.mjs';
 
-const KOTLIN = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/VideoScript.kt', import.meta.url), 'utf8');
+/** The main script's function that says whether the other side takes what this one sends, which the camera uses too */
+const RECEIVED = functionOf('peer', 'isReceived');
 
-/** The main script, which is in the same page */
-const MAIN = (() => {
-  const main = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
-  const start = main.indexOf('"""', main.indexOf('private val SCRIPT')) + 3;
-  return main.slice(start, main.indexOf('""".trimIndent()', start));
-})();
-
-/** Its function that says whether the other side takes what this one sends, which the camera uses too */
-const RECEIVED = /^ {8}function isReceived[\s\S]*?^ {8}\}/m.exec(MAIN)[0];
-
-/** The script, with Kotlin's constants filled in */
-const SCRIPT = (() => {
-  const start = KOTLIN.indexOf('"""', KOTLIN.indexOf('val SCRIPT')) + 3;
-  return KOTLIN.slice(start, KOTLIN.indexOf('""".trimIndent()', start)).replace(/\$([A-Z_]+)/g, (_, name) => {
-    const value = new RegExp(`const val ${name} = (?:"(.*)"|(\\d+))`).exec(KOTLIN);
-    return value[1] ?? value[2];
-  });
-})();
+/** The script, as it ships */
+const SCRIPT = script('video', 'VideoScript');
 
 /** A page with video, whose other side sent so many `pictures` so far */
 class Page {
@@ -53,6 +38,7 @@ class Page {
     this.context = vm.createContext({
       players: {},
       setups: {},
+      extras: { answered: [], closing: [], stats: [] },
       ending: false,
       media: { video: { sender: { replaceTrack: async (track) => { page.sent = track; } } } },
       navigator: {
@@ -379,8 +365,8 @@ test('a camera the app is changing to when it leaves is the one that opens when 
   assert.equal(page.sent, again);
 });
 
-test('no function of this script has the name of one of the main script, which it would replace', () => {
-  const names = (script) => Array.from(script.matchAll(/^ {8}(?:function|const|let) (\w+)/gm), ([, name]) => name);
-  assert.ok(names(MAIN).length > 50 && names(SCRIPT).length > 10);
-  assert.deepEqual(names(SCRIPT).filter((name) => names(MAIN).includes(name)), []);
+test('no two scripts, which can be in one page, have a function or variable of the same name', () => {
+  const all = ['peer', 'audio', 'video'].flatMap(names);
+  assert.ok(all.length > 80);
+  assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
 });

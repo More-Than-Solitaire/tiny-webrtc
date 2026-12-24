@@ -27,23 +27,30 @@ public class PeerConfig(
     public val restartTimeout: Duration = Duration.ZERO,
     /** Which ways to the other side may be used */
     public val iceTransportPolicy: IceTransportPolicy = IceTransportPolicy.ALL,
-    /** What to do with audio; there's none unless the side that makes the first offer asks for it too */
-    public val audio: Media = Media.NONE,
-    /** What to do with video, as [audio] says it; [PeerConnection.remoteVideo] has what's received */
-    public val video: Media = Media.NONE,
+    /** Plays the other side's audio, and can send the microphone, if it isn't null; there's none unless the side that makes the first offer has it too */
+    public val audio: AudioConfig? = null,
+    /** The same for video: receives it in [PeerConnection.remoteVideo], and can send the camera */
+    public val video: VideoConfig? = null,
+) {
+    init {
+        channel.checkAnnounced()
+    }
+}
+
+/**
+ * Has a [PeerConnection] play the other side's audio. This and [VideoConfig] are classes that only the app makes, so that one that never does
+ * gets none of the code for it: R8 leaves out what nothing can use.
+ */
+public class AudioConfig(
+    /** Whether it can also send the microphone, once the app starts it with [PeerConnection.startMicrophone] */
+    public val microphone: Boolean = false,
 )
 
-/** What a [PeerConnection] does with a kind of media, which is decided before it connects */
-public enum class Media {
-    /** Nothing; what the other side has is turned down */
-    NONE,
-
-    /** Takes what the other side sends: audio is played, and video is for the app to show */
-    RECEIVE,
-
-    /** Takes what the other side sends, and can send this side's microphone or camera, once the app starts it */
-    SEND_AND_RECEIVE,
-}
+/** Has a [PeerConnection] receive the other side's video, for the app to show */
+public class VideoConfig(
+    /** Whether it can also send the camera, once the app starts it with [PeerConnection.startCamera] */
+    public val camera: Boolean = false,
+)
 
 /** Which ways to the other side a [PeerConnection] may use */
 public enum class IceTransportPolicy {
@@ -74,7 +81,10 @@ public class IceServer(
  * A data channel. It's reliable unless [maxRetransmits] or [maxPacketLifeTimeMs] is set, and only one of them can be.
  */
 public class ChannelConfig(
-    /** The channel's name, which the other side sees; several channels can have the same */
+    /**
+     * The channel's name, which the other side sees; several channels can have the same. It can have 65,524 bytes in UTF-8 together with
+     * [protocol], or 65,535 each if the channel has an [id], as neither is sent then.
+     */
     public val label: String = "data",
     /** Whether messages arrive in the order they were sent */
     public val ordered: Boolean = true,
@@ -101,7 +111,19 @@ public class ChannelConfig(
         require((maxPacketLifeTimeMs ?: 0) in 0..MAX_UNSIGNED_SHORT) { "maxPacketLifeTimeMs must be from 0 to $MAX_UNSIGNED_SHORT" }
     }
 
+    /** Throws an [IllegalArgumentException] if the other side has to be told of this channel, and may not take its label and protocol */
+    internal fun checkAnnounced() =
+        require(id != null || label.encodeToByteArray().size + protocol.encodeToByteArray().size <= MAX_ANNOUNCED) {
+            "label and protocol must have at most $MAX_ANNOUNCED bytes together"
+        }
+
     private companion object {
+        /**
+         * The most bytes a label and a protocol can have together to be sent, with 12 more, in a message that every web view takes. Chrome 69
+         * loses a longer one, and newer ones close the channel if the other side takes no more.
+         */
+        const val MAX_ANNOUNCED = 65_524
+
         /** The most either limit, and the bytes of either text, can be: each is an unsigned short, which would wrap around */
         const val MAX_UNSIGNED_SHORT = 65_535
 

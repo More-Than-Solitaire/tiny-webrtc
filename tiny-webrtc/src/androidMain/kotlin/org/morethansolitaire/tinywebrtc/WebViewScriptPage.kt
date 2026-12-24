@@ -76,8 +76,8 @@ private class WebViewScriptPage(private val app: Context) :
                         settings.javaScriptCanOpenWindowsAutomatically = setup.opens
                         webViewClient = Client(listener)
                         addJavascriptInterface(Poster(listener), PeerPage.BRIDGE_NAME)
-                        if (setup.devices.isNotEmpty() || setup.opens) webChromeClient = Doorkeeper(setup.devices)
-                        if (Device.CAMERA in setup.devices) presence = Presence()
+                        if (setup.microphone || setup.camera || setup.opens) webChromeClient = Doorkeeper(setup)
+                        if (setup.camera) presence = Presence()
                         loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
                     }
             } catch (ex: RuntimeException) {
@@ -144,10 +144,10 @@ private class WebViewScriptPage(private val app: Context) :
     }
 
     /**
-     * Lets the page open [devices] and the pages of [opening], and nothing else; a device only if the app itself may right now, as a camera it
+     * Lets the page open what [setup] has and the pages of [opening], and nothing else; a device only if the app itself may right now, as a camera it
      * may not would never open again
      */
-    private inner class Doorkeeper(private val devices: Set<Device>) : WebChromeClient() {
+    private inner class Doorkeeper(private val setup: PageSetup) : WebChromeClient() {
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             // its view may be gone already
             val window = opening.removeFirstOrNull()?.takeUnless { it.isClosed }
@@ -167,12 +167,10 @@ private class WebViewScriptPage(private val app: Context) :
 
         override fun onPermissionRequest(request: PermissionRequest) {
             val allowed =
-                devices.filter { refusal(it) == null }.map {
-                    when (it) {
-                        Device.MICROPHONE -> PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                        Device.CAMERA -> PermissionRequest.RESOURCE_VIDEO_CAPTURE
-                    }
-                }
+                listOfNotNull(
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE.takeIf { setup.microphone && refusal(Device.MICROPHONE) == null },
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE.takeIf { setup.camera && refusal(Device.CAMERA) == null },
+                )
             if (!allowed.containsAll(request.resources.asList())) return request.deny()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
                 val following = recordings ?: Recordings(app.getSystemService(AudioManager::class.java))

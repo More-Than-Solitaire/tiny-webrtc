@@ -95,6 +95,24 @@ class PagePeerConnectionTest {
     }
 
     @Test
+    fun thePageShipsWithoutComments() {
+        val page = PeerPage.html(PeerConfig(audio = AudioConfig(), video = VideoConfig()), "start()")
+        val scripts =
+            listOf("function tell(type, value, key) {", "function playAudio(track) {", "function openCamera(constraints) {", "start()")
+        assertEquals(scripts, page.lines().filter { it in scripts })
+        assertEquals(emptyList(), page.lines().filter { it.trim().startsWith("//") || it.startsWith(" ") })
+        assertFalse(Regex("[$][A-Z]") in page, "A constant isn't filled in")
+    }
+
+    @Test
+    fun aPageOnlyHasTheScriptsItNeeds() {
+        fun has(config: PeerConfig) = PeerPage.html(config, "").let { ("playAudio" in it) to ("openCamera" in it) }
+        assertEquals(false to false, has(PeerConfig()))
+        assertEquals(true to false, has(PeerConfig(audio = AudioConfig(microphone = true))))
+        assertEquals(false to true, has(PeerConfig(video = VideoConfig(camera = true))))
+    }
+
+    @Test
     fun theOfferHasTheCandidatesFoundMeanwhile() = runTest {
         val offer = start { peer.createOffer() }
         page.posts("sdp", "offer")
@@ -825,6 +843,33 @@ class PagePeerConnectionTest {
         assertEquals("", page.html)
     }
 
+    @Test
+    fun anAnnouncedChannelHasALimitForBothTexts() = runTest {
+        offered()
+        val longest = ChannelConfig(label = "l".repeat(65_000), protocol = "p".repeat(524))
+        peer.openChannel(longest)
+        PeerConfig(channel = longest)
+        val before = page.scripts.size
+        // the second has two bytes in each letter
+        for (long in listOf(
+            ChannelConfig(label = "l".repeat(65_000), protocol = "p".repeat(525)),
+            ChannelConfig(label = "é".repeat(32_763)),
+        )) {
+            assertFailsWith<IllegalArgumentException> { peer.openChannel(long) }
+            assertFailsWith<IllegalArgumentException> { PeerConfig(channel = long) }
+        }
+        assertEquals(before, page.scripts.size)
+        // those the other side doesn't hear of can have more, and so can its own
+        val agreed = ChannelConfig(label = "l".repeat(65_535), protocol = "p".repeat(65_535), id = 1)
+        PagePeerConnection(
+            page,
+            PeerConfig(channel = agreed),
+        ).openChannel(ChannelConfig(label = "l".repeat(65_535), protocol = "p", id = 2))
+        page.arrives(-1, label = "l".repeat(65_535), protocol = "p".repeat(65_535))
+        page.posts("open", "1000", channel = -1)
+        assertEquals(65_535, peer.incomingChannels.first().config.protocol.length)
+    }
+
     // the next two are from web-platform-tests too
 
     /** RTCPeerConnection-createDataChannel.html: "createDataChannel with id -1 should throw TypeError", 65535 and 65536 */
@@ -916,7 +961,7 @@ class PagePeerConnectionTest {
         assertFalse("wants = {" in page.html.substringAfterLast("function "))
 
         val listening = FakePage()
-        val listener = PagePeerConnection(listening, PeerConfig(audio = Media.RECEIVE))
+        val listener = PagePeerConnection(listening, PeerConfig(audio = AudioConfig()))
         val offer = start { listener.createOffer() }
         assertTrue(listening.setup!!.plays)
         // it opens nothing, so it needs no address
@@ -928,20 +973,28 @@ class PagePeerConnectionTest {
 
     @Test
     fun theVolumeCanBeSetAtAnyTime() = runTest {
-        peer.volume = 0.5
-        assertTrue(page.scripts.isEmpty())
-        offered()
-        assertTrue("setVolume(0.5)" in page.scripts)
-        peer.volume = 0.0
-        assertEquals("setVolume(0.0)", page.scripts.last())
-        for (wrong in listOf(-0.1, 1.1, Double.NaN)) assertFailsWith<IllegalArgumentException> { peer.volume = wrong }
-        assertEquals(0.0, peer.volume)
+        for (audio in listOf(AudioConfig(), null)) {
+            val page = FakePage()
+            val peer = PagePeerConnection(page, PeerConfig(audio = audio))
+            peer.volume = 0.5
+            assertTrue(page.scripts.isEmpty())
+            val offer = start { peer.createOffer() }
+            page.posts("sdp", "v=0 a=candidate:1")
+            page.posts("described")
+            page.posts("gathered")
+            offer.await().getOrThrow()
+            peer.volume = 0.0
+            // a page without audio has nothing to set it for
+            assertEquals(if (audio == null) emptyList() else listOf("setVolume(0.5)", "setVolume(0.0)"), page.scripts)
+            for (wrong in listOf(-0.1, 1.1, Double.NaN)) assertFailsWith<IllegalArgumentException> { peer.volume = wrong }
+            assertEquals(0.0, peer.volume)
+        }
     }
 
     /** Runs [block] with a connection that can send the microphone and has made its offer */
     private fun talking(block: suspend TestScope.(FakePage, PagePeerConnection) -> Unit) = runTest {
         val page = FakePage()
-        val peer = PagePeerConnection(page, PeerConfig(audio = Media.SEND_AND_RECEIVE))
+        val peer = PagePeerConnection(page, PeerConfig(audio = AudioConfig(microphone = true)))
         val offer = start { peer.createOffer() }
         page.posts("sdp", "v=0 a=candidate:1")
         page.posts("described")
@@ -953,7 +1006,7 @@ class PagePeerConnectionTest {
 
     @Test
     fun theMicrophoneIsOnOnceThePageSendsIt() = talking { page, peer ->
-        assertEquals(setOf(Device.MICROPHONE), page.setup!!.devices)
+        assertTrue(page.setup!!.microphone && !page.setup!!.camera)
         assertEquals("https://tiny-webrtc.invalid/", page.setup!!.address)
         assertTrue("wants = { audio: 'sendrecv' }; offer(" in page.html)
 
@@ -1010,7 +1063,7 @@ class PagePeerConnectionTest {
         assertTrue(page.scripts.isEmpty())
         offered()
         assertFailsWith<IllegalStateException> { peer.startMicrophone() }
-        val early = PagePeerConnection(FakePage(), PeerConfig(audio = Media.SEND_AND_RECEIVE))
+        val early = PagePeerConnection(FakePage(), PeerConfig(audio = AudioConfig(microphone = true)))
         assertFailsWith<IllegalStateException> { early.startMicrophone() }
     }
 

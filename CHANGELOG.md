@@ -7,19 +7,26 @@ Apps and libraries that use it have to be compiled again.
 - Channels with an id both sides agreed on, as other WebRTC libraries may need ("negotiated" channels): `ChannelConfig.id`, for `openChannel`
   and `PeerConfig.channel`. Both sides open them before the first offer or answer.
 - When `createOffer`, `acceptOffer` or `acceptAnswer` throws because the connection failed, the state of every channel is `CLOSED` by then.
-- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
+- Audio from the other side plays with `PeerConfig(audio = AudioConfig())`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
   `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
-- `PeerConfig(audio = Media.SEND_AND_RECEIVE)` can send the microphone too: `startMicrophone` and `stopMicrophone` work at any time without a new
+- `PeerConfig(audio = AudioConfig(microphone = true))` can send the microphone too: `startMicrophone` and `stopMicrophone` work at any time without a new
   offer, and `microphone` tells whether it's on, off, or silenced by the system. Only an app that uses this needs permissions.
-- Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
+- Video from the other side: with `PeerConfig(video = VideoConfig())`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
   or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
-- `PeerConfig(video = Media.SEND_AND_RECEIVE)` can send the camera too: `startCamera` and `stopCamera` work at any time without a new offer,
+- `PeerConfig(video = VideoConfig(camera = true))` can send the camera too: `startCamera` and `stopCamera` work at any time without a new offer,
   `localVideo` is for showing it in the app, and `camera` tells whether it's on, off, or paused while the app isn't on screen. Only an app that
   uses this needs the permission.
+- `tiny-webrtc-compose`, a second artifact, shows a video in Compose with `Video`.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
 - In web views from before Chrome 72, such as the one Android 9 came with, the app is told when the link is lost. Until now such a connection never
   closed, and never asked for an ICE restart.
 - When both sides make a new offer at once, that works in web views from before Chrome 70 too.
+- `close()` soon after an outage of over half a minute loses nothing that was sent in it any more, in web views like Chrome 74, which can wait up to a
+  minute before they send it again. Until now it only gave them 30 seconds.
+- The library is smaller, though it can do more: an app that only uses data channels gets 103 KB of it (106 KB in 0.2.1), and one with audio, video,
+  the microphone and the camera 125 KB. R8 leaves out what an app doesn't ask for in its `PeerConfig`.
+- `openChannel` and `PeerConfig` refuse a channel whose label and protocol have over 65,524 bytes together, unless it has an `id`. Until now the
+  other side never heard of it if it had an old web view.
 
 ## 0.2.1 (2026-12-23)
 

@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -7,6 +8,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.PixelCopy
+import android.view.View
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -22,17 +24,20 @@ class Screens : ExternalResource() {
     private val context = instrumentation.targetContext
 
     /** The screens there are */
-    private val activities = mutableListOf<VideoActivity>()
+    private val activities = mutableListOf<Activity>()
 
     override fun after() = activities.forEach { it.finish() }
 
     /** A new screen, which closes after the test */
-    fun activity(): VideoActivity {
-        val intent = Intent(
-            context,
-            VideoActivity::class.java,
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-        return (instrumentation.startActivitySync(intent) as VideoActivity).also { activities += it }
+    fun activity(): VideoActivity = open(VideoActivity::class.java)
+
+    /** A new screen for Compose, which closes after the test */
+    fun composeActivity(): ComposeActivity = open(ComposeActivity::class.java)
+
+    /** A new screen of this [type], which closes after the test */
+    private fun <T : Activity> open(type: Class<T>): T {
+        val intent = Intent(context, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        return type.cast(instrumentation.startActivitySync(intent))!!.also { activities += it }
     }
 
     /** What [block] returns on the main thread */
@@ -43,7 +48,7 @@ class Screens : ExternalResource() {
     }
 
     /** Fails unless the screen gets to show a picture with these [corners] in [box] */
-    suspend fun assertShows(activity: VideoActivity, corners: String, box: FrameLayout.LayoutParams = BOX) {
+    suspend fun assertShows(activity: Activity, corners: String, box: FrameLayout.LayoutParams = BOX) {
         var seen = ""
         repeat(100) {
             seen = seen(activity, box)
@@ -54,12 +59,12 @@ class Screens : ExternalResource() {
     }
 
     /** The colors on the screen at the corners of [box], as in [VideoPage.CORNERS] */
-    private suspend fun seen(activity: VideoActivity, box: FrameLayout.LayoutParams): String {
+    private suspend fun seen(activity: Activity, box: FrameLayout.LayoutParams): String {
         val at = IntArray(2)
         val bitmap = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
         val thread = HandlerThread("copy").apply { start() }
         val copied = CompletableDeferred<Int>()
-        onMain { activity.root.getLocationInWindow(at) }
+        onMain { activity.findViewById<View>(android.R.id.content).getLocationInWindow(at) }
         val from = Rect(at[0] + box.leftMargin, at[1] + box.topMargin, 0, 0)
         from.right = from.left + box.width
         from.bottom = from.top + box.height

@@ -1,22 +1,13 @@
-// Tests of the page's script (PeerPage.kt) for what a real web view does too rarely or too fast to test: a slow network under an old web
+// Tests of the page's script (page/peer.js) for what a real web view does too rarely or too fast to test: a slow network under an old web
 // view, packets that overtake each other, and an app without memory. The connection and the clock are fake. Run with
 // `node --test tiny-webrtc/src/pageTest/page.test.mjs`.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { names, script } from './script.mjs';
 
-const KOTLIN = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
-
-/** The page's script, with Kotlin's constants filled in */
-const SCRIPT = (() => {
-  const start = KOTLIN.indexOf('"""', KOTLIN.indexOf('private val SCRIPT')) + 3;
-  const script = KOTLIN.slice(start, KOTLIN.indexOf('""".trimIndent()', start));
-  return script.replace(/\$([A-Z_]+)/g, (_, name) => {
-    const value = new RegExp(`const val ${name} = (?:"(.*)"|(\\d+))`).exec(KOTLIN);
-    return value[1] ?? value[2];
-  });
-})();
+/** The page's script, as it ships, with that for audio */
+const SCRIPT = script('peer', 'PeerPage') + '\n' + script('audio', 'PeerPage');
 
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
@@ -102,7 +93,7 @@ class Page {
   asked = [];
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE */
-  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false } = {}) {
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT } = {}) {
     this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
@@ -155,7 +146,7 @@ class Page {
     };
     context.window = context;
     this.context = vm.createContext(context);
-    this.js(SCRIPT);
+    this.js(code);
   }
 
   js(script) {
@@ -741,6 +732,49 @@ for (const [onlyIce, where] of views) {
     link(page, 'failed');
     assert.ok(page.types(0).includes('shut'));
   });
+
+  test(`closing after an outage waits for WebRTC to send again, but only with a link${where}`, async () => {
+    const page = await linked({ offers: true, patience: 200, onlyIce });
+    page.channels[0].open();
+    // it closes once what was sent is out
+    page.channels[0].close = () => { page.channels[0].readyState = 'closing'; };
+    link(page, 'disconnected');
+    await page.run(60_000);
+    link(page, 'connected');
+    await page.run(500);
+    page.js('shut()');
+    // whether the app was told to wait in that time, which it does for 30 s
+    const waits = async (ms) => {
+      const before = page.posts.length;
+      await page.run(ms);
+      return page.posts.slice(before).some((it) => it.type === 'sending');
+    };
+    // WebRTC can wait 60 s before it tries again
+    assert.ok(await waits(20_000) && await waits(20_000) && await waits(20_000));
+    link(page, 'disconnected');
+    await page.run(1_000);
+    assert.ok(!await waits(40_000));
+    link(page, 'connected');
+    assert.ok(await waits(20_000));
+    // and it ends
+    await page.run(55_000);
+    assert.ok(!await waits(40_000));
+  });
+
+  test(`closing waits after an outage that starts later too${where}`, async () => {
+    const page = await linked({ offers: true, onlyIce });
+    page.channels[0].open();
+    page.channels[0].close = () => { page.channels[0].readyState = 'closing'; };
+    page.js('shut()');
+    await page.run(1_000);
+    link(page, 'disconnected');
+    await page.run(10_000);
+    const before = page.posts.length;
+    link(page, 'connected');
+    await page.run(20_000);
+    // WebRTC tries again after 15 and 31 s, and the app only waits 30
+    assert.ok(page.posts.slice(before).some((it) => it.type === 'sending'));
+  });
 }
 
 test('the app gets each candidate, and once that there are no more', async () => {
@@ -1000,7 +1034,7 @@ test('an answer that turns the audio down stops the microphone, also one that is
 
 test('an answer, and the answer this side gives, has the camera look whether anyone still sees it', async () => {
   const { page } = await talking();
-  page.js("var looks = 0; var checkCamera = () => { looks++; }; offerAgain(1)");
+  page.js("var looks = 0; extras.answered.push(() => { looks++; }); offerAgain(1)");
   await page.run(20);
   page.js(`accept(2, ${JSON.stringify(description())})`);
   await page.run(20);
@@ -1063,7 +1097,23 @@ test('stats that fail are answered too', async () => {
 });
 
 test("no function of the page takes the name of one of the browser's that it uses", () => {
-  const names = Array.from(SCRIPT.matchAll(/^ {8}(?:function|const|let) (\w+)/gm), ([, name]) => name);
-  assert.ok(names.length > 50);
-  assert.deepEqual(names.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
+  const all = ['peer', 'audio', 'video'].flatMap(names);
+  assert.ok(all.length > 80);
+  assert.deepEqual(all.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
+});
+
+test('a page without the scripts for audio and video connects, tells its stats and closes', async () => {
+  const page = new Page({ code: script('peer', 'PeerPage') });
+  page.js("offer({}, 'main', {})");
+  await page.run(20);
+  page.js(`accept(1, ${JSON.stringify(description())})`);
+  await page.run(20);
+  page.channels[0].open();
+  page.js('stats(2)');
+  await page.run(20);
+  assert.ok(page.types(1).includes('accepted') && page.types(2).includes('stats'));
+  page.js('shut()');
+  await page.run(1_000);
+  assert.ok(page.types(0).includes('shut'));
+  assert.ok(!page.types(0).includes('failed'));
 });

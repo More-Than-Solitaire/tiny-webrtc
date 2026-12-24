@@ -11,7 +11,8 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
-¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026.
+¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026. Audio, video, the
+microphone and the camera add 0.02 MB, and only to apps that use them.
 
 **Use something else** if you need to share the screen, connections that go on in the background, or a platform without a web view, such as tvOS.
 DitchOoM/webrtc is a good choice for data channels there.
@@ -200,7 +201,7 @@ sendToOtherSide(peer.createOffer()) // or acceptOffer
 Data channels are all there is by default. For audio too, say so before connecting:
 
 ```kotlin
-val peer = webRtc.connect(PeerConfig(audio = Media.SEND_AND_RECEIVE)) // or RECEIVE, only to listen
+val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true))) // or AudioConfig(), only to listen
 peer.volume = 0.5 // of what the other side sends, at any time, from 0 to 1
 ```
 
@@ -270,7 +271,7 @@ If none of the servers works, `createOffer()` or `acceptOffer()` throws once Web
 A connection can take one video from the other side, which can be a web page or another WebRTC app. Say so before connecting:
 
 ```kotlin
-val peer = webRtc.connect(PeerConfig(video = Media.RECEIVE))
+val peer = webRtc.connect(PeerConfig(video = VideoConfig()))
 ```
 
 `peer.remoteVideo` has the video once the other side has said that it sends one. `VideoView` shows it, on Android and in UIKit:
@@ -278,6 +279,13 @@ val peer = webRtc.connect(PeerConfig(video = Media.RECEIVE))
 ```kotlin
 val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
+```
+
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose`, which needs Compose 1.12 or later:
+
+```kotlin
+val track by peer.remoteVideo.collectAsState()
+Video(track, Modifier.aspectRatio(16f / 9))
 ```
 
 In SwiftUI, put it in a view of your own. `TinyVideo` is only a name:
@@ -295,10 +303,10 @@ struct TinyVideo: UIViewRepresentable {
 - `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
 - The video is still received while no view shows it.
 
-To send the camera too, use `Media.SEND_AND_RECEIVE`, on both sides if both send:
+To send the camera too, say so in the `VideoConfig`, on both sides if both send:
 
 ```kotlin
-val peer = webRtc.connect(PeerConfig(video = Media.SEND_AND_RECEIVE))
+val peer = webRtc.connect(PeerConfig(video = VideoConfig(camera = true)))
 // once there's an offer or answer, and the user has let the app use the camera
 peer.startCamera(CameraConfig(facing = CameraFacing.BACK)) // returns once it's sent
 peer.localVideo.collect { ownView.track = it } // the camera itself, to show in a small view
@@ -320,9 +328,8 @@ peer.stopCamera()
   window, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
-- **Web views from 2018**, such as the Chrome 69 that Android 9 came with, have a few limits more. Messages over 64 KB can arrive in pieces if the
-  other side has a newer web view, so send smaller ones. A channel whose label and protocol have more than 64 KB together never gets to the other
-  side. Audio or video you didn't ask for is still received, though not played or shown.
+- **Web views from 2018**, such as the Chrome 69 that Android 9 came with, still receive audio or video you didn't ask for, though it isn't played or
+  shown.
 - **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find
   the device's addresses. That's so with Chrome 83, which Android 11 emulators have, and not with Chrome 91. `createOffer()` and `acceptOffer()` then
   throw after about a minute. Phones update their web view, but a device without Google Play may not.

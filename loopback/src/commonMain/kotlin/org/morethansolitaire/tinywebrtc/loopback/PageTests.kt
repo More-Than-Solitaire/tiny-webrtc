@@ -1,14 +1,13 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.CompletableDeferred
-import org.morethansolitaire.tinywebrtc.Device
-import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PageSetup
 import org.morethansolitaire.tinywebrtc.PageWebRtc
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerPage
 import org.morethansolitaire.tinywebrtc.ScriptPageListener
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoConfig
 
 /** Checks of the page [webRtc] runs, as it is in the library */
 class PageTests(private val webRtc: TinyWebRtc) {
@@ -18,7 +17,7 @@ class PageTests(private val webRtc: TinyWebRtc) {
         val rules = listOf("connect-src", "frame-src", "img-src", "script-src")
         for ((setup, origin) in listOf(
             PageSetup() to "null",
-            PageSetup(devices = setOf(Device.MICROPHONE)) to "https://tiny-webrtc.invalid",
+            PageSetup(microphone = true) to "https://tiny-webrtc.invalid",
             PageSetup(plays = true, opens = true) to "null",
         )) {
             val tried = tryToLoad(setup)
@@ -41,7 +40,7 @@ class PageTests(private val webRtc: TinyWebRtc) {
                         posted.completeExceptionally(IllegalStateException(reason))
                     }
                 }
-            val config = PeerConfig(video = if (setup.opens) Media.RECEIVE else Media.NONE)
+            val config = PeerConfig(video = VideoConfig().takeIf { setup.opens })
             page.load(PeerPage.html(config, ATTEMPTS), setup, listener)
             return within("the page") { posted.await() }.split('\n')
         } finally {

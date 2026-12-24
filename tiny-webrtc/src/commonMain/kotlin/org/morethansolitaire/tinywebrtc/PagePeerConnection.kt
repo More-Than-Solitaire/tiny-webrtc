@@ -387,13 +387,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     /** What the page may do for [config] */
     private fun setup() = PageSetup(
-        plays = config.audio != Media.NONE || config.video != Media.NONE,
-        devices =
-        setOfNotNull(
-            Device.MICROPHONE.takeIf { config.audio == Media.SEND_AND_RECEIVE },
-            Device.CAMERA.takeIf { config.video == Media.SEND_AND_RECEIVE },
-        ),
-        opens = config.video != Media.NONE,
+        plays = config.audio != null || config.video != null,
+        microphone = config.audio?.microphone == true,
+        camera = config.video?.camera == true,
+        opens = config.video != null,
     )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
@@ -475,6 +472,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     }
 
     override fun openChannel(config: ChannelConfig): DataChannel {
+        config.checkAnnounced()
         val key = opened.updateAndGet { it + 1 }
         val channel = add(key, config)
         if (config.id != null && end.value == null) {
@@ -510,7 +508,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         set(value) {
             require(value in 0.0..1.0) { "volume must be from 0 to 1, and it's $value" }
             field = value
-            run(PeerPage.volume(value))
+            // without audio, the page has nothing to set it for
+            if (config.audio != null) run(PeerPage.volume(value))
         }
 
     /** Backs [camera] */
@@ -522,7 +521,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
 
     override suspend fun startCamera(config: CameraConfig) {
-        check(this.config.video == Media.SEND_AND_RECEIVE) { "The camera needs PeerConfig.video to be SEND_AND_RECEIVE" }
+        check(this.config.video?.camera == true) { "The camera needs PeerConfig(video = VideoConfig(camera = true))" }
         check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
         page.refusal(Device.CAMERA)?.let { throw PeerConnectionException(it) }
         during { number, step ->
@@ -539,7 +538,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     // before there's a page, there's no camera to stop
     override fun stopCamera() {
-        if (waiting.value == null) page.run(VideoScript.STOP_CAMERA)
+        if (config.video != null && waiting.value == null) page.run(VideoScript.STOP_CAMERA)
     }
 
     /** Backs [microphone] */
@@ -547,7 +546,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override val microphone: StateFlow<MicrophoneState> = _microphone.asStateFlow()
 
     override suspend fun startMicrophone(echoCancellation: Boolean) {
-        check(config.audio == Media.SEND_AND_RECEIVE) { "The microphone needs PeerConfig.audio to be SEND_AND_RECEIVE" }
+        check(config.audio?.microphone == true) { "The microphone needs PeerConfig(audio = AudioConfig(microphone = true))" }
         check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
         page.refusal(Device.MICROPHONE)?.let { throw PeerConnectionException(it) }
         during { number, step ->
@@ -564,7 +563,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     // before there's a page, there's no microphone to stop
     override fun stopMicrophone() {
-        if (waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
+        if (config.audio != null && waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
     }
 
     override suspend fun stats(): ConnectionStats {
@@ -649,7 +648,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         /** What the page calls the first offer or answer */
         const val FIRST_STEP = 0
 
-        /** How long a page goes on after [close] without any of what waits going out, in ms */
+        /** How long a page goes on after [close] without any of what waits going out, in ms; right after an outage, the page asks for more */
         const val LINGER_MS = 30_000L
 
         /** How long the web view has for the first offer or answer besides [PeerConfig.gatheringTimeout]; slow devices can take over 20 seconds */

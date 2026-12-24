@@ -1,3 +1,10 @@
+public final class org/morethansolitaire/tinywebrtc/AudioConfig {
+	public fun <init> ()V
+	public fun <init> (Z)V
+	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMicrophone ()Z
+}
+
 public final class org/morethansolitaire/tinywebrtc/AudioStats {
 	public fun <init> (DZ)V
 	public final fun getLevel ()D
@@ -99,15 +106,6 @@ public final class org/morethansolitaire/tinywebrtc/IceTransportPolicy : java/la
 	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
 }
 
-public final class org/morethansolitaire/tinywebrtc/Media : java/lang/Enum {
-	public static final field NONE Lorg/morethansolitaire/tinywebrtc/Media;
-	public static final field RECEIVE Lorg/morethansolitaire/tinywebrtc/Media;
-	public static final field SEND_AND_RECEIVE Lorg/morethansolitaire/tinywebrtc/Media;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lorg/morethansolitaire/tinywebrtc/Media;
-	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/Media;
-}
-
 public abstract interface class org/morethansolitaire/tinywebrtc/Message {
 }
 
@@ -132,16 +130,16 @@ public final class org/morethansolitaire/tinywebrtc/MicrophoneState : java/lang/
 
 public final class org/morethansolitaire/tinywebrtc/PeerConfig {
 	public fun <init> ()V
-	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZJLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lorg/morethansolitaire/tinywebrtc/Media;Lorg/morethansolitaire/tinywebrtc/Media;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZJLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lorg/morethansolitaire/tinywebrtc/Media;Lorg/morethansolitaire/tinywebrtc/Media;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getAudio ()Lorg/morethansolitaire/tinywebrtc/Media;
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZJLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lorg/morethansolitaire/tinywebrtc/AudioConfig;Lorg/morethansolitaire/tinywebrtc/VideoConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZJLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lorg/morethansolitaire/tinywebrtc/AudioConfig;Lorg/morethansolitaire/tinywebrtc/VideoConfig;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAudio ()Lorg/morethansolitaire/tinywebrtc/AudioConfig;
 	public final fun getChannel ()Lorg/morethansolitaire/tinywebrtc/ChannelConfig;
 	public final fun getGatheringTimeout-UwyO8pc ()J
 	public final fun getIceServers ()Ljava/util/List;
 	public final fun getIceTransportPolicy ()Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
 	public final fun getRestartTimeout-UwyO8pc ()J
 	public final fun getTrickle ()Z
-	public final fun getVideo ()Lorg/morethansolitaire/tinywebrtc/Media;
+	public final fun getVideo ()Lorg/morethansolitaire/tinywebrtc/VideoConfig;
 }
 
 public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection {
@@ -214,6 +212,13 @@ public abstract interface class org/morethansolitaire/tinywebrtc/TinyWebRtc {
 
 public final class org/morethansolitaire/tinywebrtc/TinyWebRtc$DefaultImpls {
 	public static synthetic fun connect$default (Lorg/morethansolitaire/tinywebrtc/TinyWebRtc;Lorg/morethansolitaire/tinywebrtc/PeerConfig;ILjava/lang/Object;)Lorg/morethansolitaire/tinywebrtc/PeerConnection;
+}
+
+public final class org/morethansolitaire/tinywebrtc/VideoConfig {
+	public fun <init> ()V
+	public fun <init> (Z)V
+	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCamera ()Z
 }
 
 public final class org/morethansolitaire/tinywebrtc/VideoScale : java/lang/Enum {

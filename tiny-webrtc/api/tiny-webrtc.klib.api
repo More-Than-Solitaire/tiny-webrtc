@@ -40,18 +40,6 @@ final enum class org.morethansolitaire.tinywebrtc/IceTransportPolicy : kotlin/En
     final fun values(): kotlin/Array<org.morethansolitaire.tinywebrtc/IceTransportPolicy> // org.morethansolitaire.tinywebrtc/IceTransportPolicy.values|values#static(){}[0]
 }
 
-final enum class org.morethansolitaire.tinywebrtc/Media : kotlin/Enum<org.morethansolitaire.tinywebrtc/Media> { // org.morethansolitaire.tinywebrtc/Media|null[0]
-    enum entry NONE // org.morethansolitaire.tinywebrtc/Media.NONE|null[0]
-    enum entry RECEIVE // org.morethansolitaire.tinywebrtc/Media.RECEIVE|null[0]
-    enum entry SEND_AND_RECEIVE // org.morethansolitaire.tinywebrtc/Media.SEND_AND_RECEIVE|null[0]
-
-    final val entries // org.morethansolitaire.tinywebrtc/Media.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<org.morethansolitaire.tinywebrtc/Media> // org.morethansolitaire.tinywebrtc/Media.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): org.morethansolitaire.tinywebrtc/Media // org.morethansolitaire.tinywebrtc/Media.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<org.morethansolitaire.tinywebrtc/Media> // org.morethansolitaire.tinywebrtc/Media.values|values#static(){}[0]
-}
-
 final enum class org.morethansolitaire.tinywebrtc/MicrophoneState : kotlin/Enum<org.morethansolitaire.tinywebrtc/MicrophoneState> { // org.morethansolitaire.tinywebrtc/MicrophoneState|null[0]
     enum entry OFF // org.morethansolitaire.tinywebrtc/MicrophoneState.OFF|null[0]
     enum entry ON // org.morethansolitaire.tinywebrtc/MicrophoneState.ON|null[0]
@@ -188,6 +176,13 @@ sealed interface org.morethansolitaire.tinywebrtc/Message { // org.morethansolit
     }
 }
 
+final class org.morethansolitaire.tinywebrtc/AudioConfig { // org.morethansolitaire.tinywebrtc/AudioConfig|null[0]
+    constructor <init>(kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc/AudioConfig.<init>|<init>(kotlin.Boolean){}[0]
+
+    final val microphone // org.morethansolitaire.tinywebrtc/AudioConfig.microphone|{}microphone[0]
+        final fun <get-microphone>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/AudioConfig.microphone.<get-microphone>|<get-microphone>(){}[0]
+}
+
 final class org.morethansolitaire.tinywebrtc/AudioStats { // org.morethansolitaire.tinywebrtc/AudioStats|null[0]
     constructor <init>(kotlin/Double, kotlin/Boolean) // org.morethansolitaire.tinywebrtc/AudioStats.<init>|<init>(kotlin.Double;kotlin.Boolean){}[0]
 
@@ -279,10 +274,10 @@ final class org.morethansolitaire.tinywebrtc/IceServer { // org.morethansolitair
 }
 
 final class org.morethansolitaire.tinywebrtc/PeerConfig { // org.morethansolitaire.tinywebrtc/PeerConfig|null[0]
-    constructor <init>(kotlin.collections/List<org.morethansolitaire.tinywebrtc/IceServer> = ..., org.morethansolitaire.tinywebrtc/ChannelConfig = ..., kotlin.time/Duration = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., org.morethansolitaire.tinywebrtc/IceTransportPolicy = ..., org.morethansolitaire.tinywebrtc/Media = ..., org.morethansolitaire.tinywebrtc/Media = ...) // org.morethansolitaire.tinywebrtc/PeerConfig.<init>|<init>(kotlin.collections.List<org.morethansolitaire.tinywebrtc.IceServer>;org.morethansolitaire.tinywebrtc.ChannelConfig;kotlin.time.Duration;kotlin.Boolean;kotlin.time.Duration;org.morethansolitaire.tinywebrtc.IceTransportPolicy;org.morethansolitaire.tinywebrtc.Media;org.morethansolitaire.tinywebrtc.Media){}[0]
+    constructor <init>(kotlin.collections/List<org.morethansolitaire.tinywebrtc/IceServer> = ..., org.morethansolitaire.tinywebrtc/ChannelConfig = ..., kotlin.time/Duration = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., org.morethansolitaire.tinywebrtc/IceTransportPolicy = ..., org.morethansolitaire.tinywebrtc/AudioConfig? = ..., org.morethansolitaire.tinywebrtc/VideoConfig? = ...) // org.morethansolitaire.tinywebrtc/PeerConfig.<init>|<init>(kotlin.collections.List<org.morethansolitaire.tinywebrtc.IceServer>;org.morethansolitaire.tinywebrtc.ChannelConfig;kotlin.time.Duration;kotlin.Boolean;kotlin.time.Duration;org.morethansolitaire.tinywebrtc.IceTransportPolicy;org.morethansolitaire.tinywebrtc.AudioConfig?;org.morethansolitaire.tinywebrtc.VideoConfig?){}[0]
 
     final val audio // org.morethansolitaire.tinywebrtc/PeerConfig.audio|{}audio[0]
-        final fun <get-audio>(): org.morethansolitaire.tinywebrtc/Media // org.morethansolitaire.tinywebrtc/PeerConfig.audio.<get-audio>|<get-audio>(){}[0]
+        final fun <get-audio>(): org.morethansolitaire.tinywebrtc/AudioConfig? // org.morethansolitaire.tinywebrtc/PeerConfig.audio.<get-audio>|<get-audio>(){}[0]
     final val channel // org.morethansolitaire.tinywebrtc/PeerConfig.channel|{}channel[0]
         final fun <get-channel>(): org.morethansolitaire.tinywebrtc/ChannelConfig // org.morethansolitaire.tinywebrtc/PeerConfig.channel.<get-channel>|<get-channel>(){}[0]
     final val gatheringTimeout // org.morethansolitaire.tinywebrtc/PeerConfig.gatheringTimeout|{}gatheringTimeout[0]
@@ -296,11 +291,18 @@ final class org.morethansolitaire.tinywebrtc/PeerConfig { // org.morethansolitai
     final val trickle // org.morethansolitaire.tinywebrtc/PeerConfig.trickle|{}trickle[0]
         final fun <get-trickle>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/PeerConfig.trickle.<get-trickle>|<get-trickle>(){}[0]
     final val video // org.morethansolitaire.tinywebrtc/PeerConfig.video|{}video[0]
-        final fun <get-video>(): org.morethansolitaire.tinywebrtc/Media // org.morethansolitaire.tinywebrtc/PeerConfig.video.<get-video>|<get-video>(){}[0]
+        final fun <get-video>(): org.morethansolitaire.tinywebrtc/VideoConfig? // org.morethansolitaire.tinywebrtc/PeerConfig.video.<get-video>|<get-video>(){}[0]
 }
 
 final class org.morethansolitaire.tinywebrtc/PeerConnectionException : kotlin/Exception { // org.morethansolitaire.tinywebrtc/PeerConnectionException|null[0]
     constructor <init>(kotlin/String) // org.morethansolitaire.tinywebrtc/PeerConnectionException.<init>|<init>(kotlin.String){}[0]
+}
+
+final class org.morethansolitaire.tinywebrtc/VideoConfig { // org.morethansolitaire.tinywebrtc/VideoConfig|null[0]
+    constructor <init>(kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc/VideoConfig.<init>|<init>(kotlin.Boolean){}[0]
+
+    final val camera // org.morethansolitaire.tinywebrtc/VideoConfig.camera|{}camera[0]
+        final fun <get-camera>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/VideoConfig.camera.<get-camera>|<get-camera>(){}[0]
 }
 
 final class org.morethansolitaire.tinywebrtc/VideoSize { // org.morethansolitaire.tinywebrtc/VideoSize|null[0]

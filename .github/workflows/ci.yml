@@ -27,7 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: >-
           ./gradlew spotlessCheck :tiny-webrtc:lint :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest
-          :tiny-webrtc:publishToMavenLocal --continue --console=plain
+          :tiny-webrtc:publishToMavenLocal :tiny-webrtc-compose:checkKotlinAbi
+          :tiny-webrtc-compose:publishToMavenLocal --continue --console=plain
       - run: node --test tiny-webrtc/src/pageTest/*.test.mjs
         if: ${{ !cancelled() }}
 

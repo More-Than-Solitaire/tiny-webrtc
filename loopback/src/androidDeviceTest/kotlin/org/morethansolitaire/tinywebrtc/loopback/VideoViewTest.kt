@@ -15,11 +15,11 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
-import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoSize
 import org.morethansolitaire.tinywebrtc.VideoTrack
@@ -99,7 +99,7 @@ class VideoViewTest {
     @Test
     fun getsVideoAsTheSideThatOffers() = runBlocking<Unit> {
         page.ask(PICTURE)
-        val peer = connect(PeerConfig(video = Media.RECEIVE))
+        val peer = connect(PeerConfig(video = VideoConfig()))
         val answer = page.askText("answer(${JSONObject.quote(peer.createOffer())}, ['p'])")
         peer.acceptAnswer(answer)
         assertEquals(VideoSize(160, 120), within("pictures") { track(peer).size.first { it != null } })
@@ -143,15 +143,15 @@ class VideoViewTest {
     @Test
     fun leavesOutH265() = runBlocking<Unit> {
         page.ask(PICTURE)
-        val offer = connect(PeerConfig(video = Media.RECEIVE)).createOffer()
-        val answer = connect(PeerConfig(video = Media.RECEIVE)).acceptOffer(page.askText("offer(['p'])"))
+        val offer = connect(PeerConfig(video = VideoConfig())).createOffer()
+        val answer = connect(PeerConfig(video = VideoConfig())).acceptOffer(page.askText("offer(['p'])"))
         listOf(offer, answer).forEach { assertTrue(it, "VP8/90000" in it && "H265/90000" !in it) }
     }
 
     @Test
     fun takesNoVideoItDidNotAskFor() = runBlocking<Unit> {
         assumeWebView(72, "takes video nobody asked for, though nobody sees it")
-        val peer = answering(Media.NONE)
+        val peer = answering(null)
         page.ask("say(0)")
         assertEquals("0", peer.nextText())
         assertNull(peer.remoteVideo.value)
@@ -172,7 +172,7 @@ class VideoViewTest {
     private fun connect(config: PeerConfig): PeerConnection = TinyWebRtc(context).connect(config).also { peers += it }
 
     /** An open connection that answered the page, which sends its picture */
-    private suspend fun answering(video: Media = Media.RECEIVE): PeerConnection {
+    private suspend fun answering(video: VideoConfig? = VideoConfig()): PeerConnection {
         page.ask(PICTURE)
         val peer = connect(PeerConfig(video = video))
         val answer = peer.acceptOffer(page.askText("offer(['p'])"))

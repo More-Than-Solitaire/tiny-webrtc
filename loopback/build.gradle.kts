@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.tasks.BaseKotlinCompile
 
 // Two connections in one app that talk to each other, for the tests that need a real web view. Not published.
 plugins {
+    alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
 }
@@ -37,8 +38,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":tiny-webrtc"))
+            implementation(project(":tiny-webrtc-compose"))
+            implementation(libs.compose.foundation)
         }
         getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.test.runner)
             implementation(libs.junit)
         }

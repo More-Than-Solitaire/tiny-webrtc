@@ -94,7 +94,7 @@ public interface PeerConnection {
     public val candidates: Flow<IceCandidate>
 
     /**
-     * The video of the other side, or null if it hasn't said that it sends any, if [PeerConfig.video] is [Media.NONE] or once the
+     * The video of the other side, or null if it hasn't said that it sends any, if [PeerConfig.video] is null or once the
      * connection is closed. It can send later, or stop for a while: [VideoTrack.size] says whether there are pictures.
      */
     public val remoteVideo: StateFlow<VideoTrack?>
@@ -106,12 +106,12 @@ public interface PeerConnection {
     public val localVideo: StateFlow<VideoTrack?>
 
     /**
-     * Sends the camera, if [PeerConfig.video] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time after
+     * Sends the camera, if [PeerConfig.video] has [camera][VideoConfig.camera], and returns once it does. It can start and stop at any time after
      * the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here. If the camera
      * is on already, it's closed and this one opened. While the app isn't on screen the camera is [CameraState.PAUSED].
      * @throws PeerConnectionException if the app or the page may not use the camera, there's none, the other side has no video, or it's
      * stopped or the connection closes meanwhile; the camera is off then, and the connection goes on
-     * @throws IllegalStateException if [PeerConfig.video] is something else, or there's no offer or answer yet
+     * @throws IllegalStateException if [PeerConfig.video] doesn't have that, or there's no offer or answer yet
      */
     public suspend fun startCamera(config: CameraConfig = CameraConfig())
 
@@ -184,7 +184,7 @@ public interface PeerConnection {
      *
      * One with an [id][ChannelConfig.id] isn't announced: both sides open it, before the first [createOffer] or [acceptOffer].
      * @throws IllegalStateException if it has an id and there was an offer or answer already
-     * @throws IllegalArgumentException if another channel has its id
+     * @throws IllegalArgumentException if another channel has its id, or if it has none and its [label][ChannelConfig.label] and protocol are too long
      */
     public fun openChannel(config: ChannelConfig): DataChannel
 
@@ -199,14 +199,14 @@ public interface PeerConnection {
     public val microphone: StateFlow<MicrophoneState>
 
     /**
-     * Sends the microphone, if [PeerConfig.audio] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time
+     * Sends the microphone, if [PeerConfig.audio] has [microphone][AudioConfig.microphone], and returns once it does. It can start and stop at any time
      * after the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here.
      * [echoCancellation] keeps the other side from hearing itself, and puts an Android phone in call mode, which can change its volume
      * and speaker. If the microphone is on already, it starts again with that. If the other side then answers that it takes no audio, the
      * microphone stops, and [microphone] is [MicrophoneState.OFF].
      * @throws PeerConnectionException if the app or the page may not use the microphone, there's none, the other side takes no audio, or it's
      * stopped or the connection closes meanwhile; none of that changes the connection
-     * @throws IllegalStateException if [PeerConfig.audio] is something else, or there's no offer or answer yet
+     * @throws IllegalStateException if [PeerConfig.audio] doesn't have that, or there's no offer or answer yet
      */
     public suspend fun startMicrophone(echoCancellation: Boolean = true)
 
@@ -220,8 +220,8 @@ public interface PeerConnection {
     public suspend fun stats(): ConnectionStats
 
     /**
-     * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is
-     * [PeerConnectionState.CLOSED] at once. Does nothing the second time.
+     * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds,
+     * or for up to 100 right after an outage. [state] is [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
     public fun close()
 }

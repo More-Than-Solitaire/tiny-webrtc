@@ -17,10 +17,7 @@ class UpstreamChannelTest {
     fun anIncomingChannelCanSendAndClose() = runBlocking { upstream.anIncomingChannelCanSendAndClose() }
 
     @Test
-    fun theOtherSideGetsTheConfiguration() {
-        assumeWebView(72, "loses one of these channels")
-        runBlocking { upstream.theOtherSideGetsTheConfiguration() }
-    }
+    fun theOtherSideGetsTheConfiguration() = runBlocking { upstream.theOtherSideGetsTheConfiguration() }
 
     @Test
     fun channelsCanHaveTheSameLabel() = runBlocking { upstream.channelsCanHaveTheSameLabel() }

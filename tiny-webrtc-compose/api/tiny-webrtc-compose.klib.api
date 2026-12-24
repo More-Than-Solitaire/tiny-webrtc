@@ -1,0 +1,9 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <tiny-webrtc-root:tiny-webrtc-compose>
+final fun org.morethansolitaire.tinywebrtc.compose/Video(org.morethansolitaire.tinywebrtc/VideoTrack?, androidx.compose.ui/Modifier?, org.morethansolitaire.tinywebrtc/VideoScale?, androidx.compose.runtime/Composer?, kotlin/Int, kotlin/Int) // org.morethansolitaire.tinywebrtc.compose/Video|Video(org.morethansolitaire.tinywebrtc.VideoTrack?;androidx.compose.ui.Modifier?;org.morethansolitaire.tinywebrtc.VideoScale?;androidx.compose.runtime.Composer?;kotlin.Int;kotlin.Int){}[0]
