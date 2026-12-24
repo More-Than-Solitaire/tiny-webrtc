@@ -5,8 +5,9 @@
 Two fixes for messages that got lost without a word when something closed on a bad line.
 
 - Closing right after sending a lot could lose up to 2 MB per channel, on Android before Chrome 125 and most likely on iOS, when packets got lost or
-  the link was down for a while. There, what was busy a moment ago now closes only once nothing has gone out for 3 seconds, so the other side hears
-  that much later that it closed. The app that closes it doesn't wait for that, and what was idle closes as fast as before.
+  the link was down for a while. There, what was busy a moment ago now closes only once nothing has gone out for 3 seconds, and after an outage
+  only once 3 times as long as that has passed, from 18 to 70 seconds. The other side hears that much later that it closed. The app that closes it
+  doesn't wait for that, and what was idle closes as fast as before.
 - A channel with an agreed id could lose its last messages when the line let nothing through for 9 seconds. It now has 25 seconds to close instead of
   10. If it doesn't manage that, and it was the last one, the other side has a `failure`.
 

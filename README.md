@@ -80,7 +80,8 @@ peer.close()
   `bufferedAmount.first { it < 500_000 }` returns at once while that's so, so call `yield()` in such a loop too, or nothing else gets the thread.
 - `close()` lets what you sent go out first, so you can send a last message and close at once. **Right after connecting, wait for an answer before
   you close** if a message matters: WebRTC can lose it if a packet of the connection's start got lost. The other side then has a `failure`.
-  On iOS, and on Android before Chrome 125, the other side hears that you closed 3 seconds after the last message is out, or later.
+  On iOS, and on Android before Chrome 125, the other side hears that you closed 3 seconds after the last message is out, and up to a
+  minute later than that if the link was just down.
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
