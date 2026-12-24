@@ -732,6 +732,34 @@ for (const [onlyIce, where] of views) {
     link(page, 'failed');
     assert.ok(page.types(0).includes('shut'));
   });
+
+  test(`closing after an outage waits for WebRTC to send again, but only with a link${where}`, async () => {
+    const page = await linked({ offers: true, patience: 200, onlyIce });
+    page.channels[0].open();
+    // it closes once what was sent is out
+    page.channels[0].close = () => { page.channels[0].readyState = 'closing'; };
+    link(page, 'disconnected');
+    await page.run(60_000);
+    link(page, 'connected');
+    await page.run(500);
+    page.js('shut()');
+    // whether the app was told to wait in that time, which it does for 30 s
+    const waits = async (ms) => {
+      const before = page.posts.length;
+      await page.run(ms);
+      return page.posts.slice(before).some((it) => it.type === 'sending');
+    };
+    // WebRTC can wait 60 s before it tries again
+    assert.ok(await waits(20_000) && await waits(20_000) && await waits(20_000));
+    link(page, 'disconnected');
+    await page.run(1_000);
+    assert.ok(!await waits(40_000));
+    link(page, 'connected');
+    assert.ok(await waits(20_000));
+    // and it ends
+    await page.run(55_000);
+    assert.ok(!await waits(40_000));
+  });
 }
 
 test('the app gets each candidate, and once that there are no more', async () => {

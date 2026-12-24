@@ -21,6 +21,8 @@ Apps and libraries that use it have to be compiled again.
 - In web views from before Chrome 72, such as the one Android 9 came with, the app is told when the link is lost. Until now such a connection never
   closed, and never asked for an ICE restart.
 - When both sides make a new offer at once, that works in web views from before Chrome 70 too.
+- `close()` soon after an outage of over half a minute loses nothing that was sent in it any more, in web views like Chrome 74, which can wait up to a
+  minute before they send it again. Until now it only gave them 30 seconds.
 - The library is smaller, though it can do more: an app that only uses data channels gets 103 KB of it (106 KB in 0.2.1), and one with audio, video,
   the microphone and the camera 125 KB. R8 leaves out what an app doesn't ask for in its `PeerConfig`.
 

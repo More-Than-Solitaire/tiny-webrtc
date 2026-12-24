@@ -647,7 +647,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         /** What the page calls the first offer or answer */
         const val FIRST_STEP = 0
 
-        /** How long a page goes on after [close] without any of what waits going out, in ms */
+        /** How long a page goes on after [close] without any of what waits going out, in ms; right after an outage, the page asks for more */
         const val LINGER_MS = 30_000L
 
         /** How long the web view has for the first offer or answer besides [PeerConfig.gatheringTimeout]; slow devices can take over 20 seconds */

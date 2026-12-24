@@ -409,8 +409,22 @@ function linked() {
   post('link', failed && state === 'failed' ? 'disconnected' : state);
   // the side that offered first goes first, so that they needn't both
   if (lost() && !asked) remind(offering ? $FIRST_ASKS_S : $OTHER_ASKS_S);
+  if (lost() && !resending) recover();
 }
 const lost = () => linkState() === 'disconnected' || linkState() === 'failed';
+// for how many more seconds with a link something that was sent in an outage may still be waiting, as old web views can take long to try it again
+let resending = 0;
+// Counts those down once the link is back. Closing waits for them, though nothing goes out meanwhile; without a link, it doesn't.
+function recover() {
+  resending = $GIVE_UP_LATE_S;
+  const tick = () => later(1000).then(() => {
+    if (linkState() === 'closed') return;
+    if (lost()) resending = $GIVE_UP_LATE_S; else resending--;
+    if (ending && !lost()) post('sending');
+    if (resending > 0) tick();
+  });
+  tick();
+}
 // Asks the app for an offer in [seconds], and again and again, for as long as the link is down or an offer isn't answered. Counts the
 // seconds the page runs, as the system may have paused it.
 function remind(seconds) {

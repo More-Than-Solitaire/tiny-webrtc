@@ -220,8 +220,8 @@ public interface PeerConnection {
     public suspend fun stats(): ConnectionStats
 
     /**
-     * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is
-     * [PeerConnectionState.CLOSED] at once. Does nothing the second time.
+     * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds,
+     * or for up to 100 right after an outage. [state] is [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
     public fun close()
 }
