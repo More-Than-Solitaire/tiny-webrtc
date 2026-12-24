@@ -98,6 +98,15 @@ can hear of the channel, its message and the close at once, or before it's conne
 a channel with something in it 1.5 seconds after it opened at the earliest, and says so where this side wasn't connected yet. What's left, with every
 tenth packet lost on purpose, is 9 of 8,615 channels, 2 of them without a word; with 2% lost it was none of 10,800.
 
+**A channel that closes loses what WebRTC hasn't sent yet**, and before Chrome 125 up to 2 MB of that aren't in the buffered amount. So the page waits there
+until nothing has gone out for 3 seconds, as WebRTC can be silent that long when packets get lost. It does the same on iOS, whose web view doesn't say
+which WebRTC it has. Whether it loses anything there hasn't been measured, nor whether the wait helps.
+
+**Closing can get stuck in Chrome 69 and 74** when packets get lost: no channel ever hears that it closed. All messages arrive, but the other side only
+notices after some 47 seconds, with the `failure` "The other side can't be reached". With 5 MB sent right before closing, that was 13 of 2,722 closings
+in Chrome 69 and 2 of 951 in Chrome 74, but none of 1,226 in Chrome 124. Closing the connection anyway doesn't help, as those two don't notice that
+either (42 of 42 tries). So `deliversEveryChannelOnClose` accepts it before Chrome 80, and prints "closing got stuck".
+
 **Chrome 124's data channels can stall**, in Android 15's emulator: when a side sends as fast as it can and packets are lost, now and then only one
 message gets through every 8 seconds or so, for a minute or more, though the link is fine. A plain web page did the same without this library, in 2 of
 254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.

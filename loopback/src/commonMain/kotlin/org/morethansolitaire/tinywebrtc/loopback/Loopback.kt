@@ -18,7 +18,7 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
-/** What has to work in a real web view, with both sides in one app. Each throws if it doesn't. */
+/** What has to work in a real web view, with both sides in one app. Each throws if it doesn't. Closing [canGetStuck] in web views before Chrome 80. */
 class Loopback(private val webRtc: TinyWebRtc, private val canGetStuck: Boolean = false) {
     /** Text and bytes arrive whole and in order, both ways, and closing one side closes the other */
     @Throws(Exception::class)
@@ -236,8 +236,9 @@ class Loopback(private val webRtc: TinyWebRtc, private val canGetStuck: Boolean 
         check(rest.map { it.config.label } == listOf("unseen")) { "Got ${rest.map { it.config.label }}" }
         check(rest.single().rest() == listOf("bye")) { "What nobody looked at is lost" }
         val failure = answering.failure
-        if (canGetStuck && failure?.message == "The other side can't be reached") return@connected println("Everything arrived, but closing got stuck")
-        check(failure == null) { "Closing is not a failure: $failure" }
+        val gotStuck = canGetStuck && failure?.message == "The other side can't be reached"
+        if (gotStuck) println("Everything arrived, but closing got stuck")
+        check(gotStuck || failure == null) { "Closing is not a failure: $failure" }
     }
 
     /** A main channel that's closed before it opens isn't mistaken for another one, whichever the app does first */
