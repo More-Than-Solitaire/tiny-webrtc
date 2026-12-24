@@ -136,6 +136,7 @@ for (message in receivedFromOtherSide) {
   again if that didn't help. If your app sees the network change before WebRTC does, call `peer.restartIce()` to have one at once.
 - WebRTC gives up a link after 15 to 30 seconds. An ICE restart can still get it back within the `restartTimeout`, and then the
   connection closes with a `failure`. It's 0 by default, for apps that don't restart ICE. Set it on both sides.
+- The tests only simulate a network change. It hasn't been tried yet on a phone that really switches between Wi-Fi and mobile data.
 - **Both sides can make an offer at once.** The one from the side that made the connection's first offer counts. That side refuses the other's,
   and the other takes its own back and makes a new one if it still needs to. Your app does nothing for it but catch the exception. A web page
   on the other side has to do the same: with "perfect negotiation", it's the polite one unless it made the first offer.
