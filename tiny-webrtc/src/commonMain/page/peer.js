@@ -432,12 +432,23 @@ function linked() {
 const lost = () => linkState() === 'disconnected' || linkState() === 'failed';
 // for how many more seconds with a link something that was sent in an outage may still be waiting, as old web views can take long to try it again
 let resending = 0;
+// For how many seconds after an outage nothing going out says nothing. WebRTC takes the outage for the time an answer takes, and waits up to 3 times
+// as long before it sends something again. A web view needs up to 6 s until it says that the link is down.
+let deaf = 0;
+const isDeaf = () => resending > $GIVE_UP_LATE_S - deaf;
 // Counts those down once the link is back. Closing waits for them, though nothing goes out meanwhile; without a link, it doesn't.
 function recover() {
+  let down = 6;
   resending = $GIVE_UP_LATE_S;
+  deaf = 3 * down;
   const tick = () => later(1000).then(() => {
     if (linkState() === 'closed') return;
-    if (lost()) resending = $GIVE_UP_LATE_S; else resending--;
+    if (lost()) {
+      resending = $GIVE_UP_LATE_S;
+      deaf = Math.min(resending, 3 * ++down);
+    } else {
+      resending--;
+    }
     if (ending && !lost()) post('sending');
     if (resending > 0) tick();
   });
@@ -510,10 +521,10 @@ const again = (then, now) => !now.media && now.handed === then.handed && now.sen
 // what `handed` was when all of it was known to be out, and whether the page is finding that out
 let cleared = 0, clearing = false;
 // Looks whether everything is out once the app has sent nothing for a second, so that a channel that closes later needn't wait. [quiet] is the
-// traffic at the first look, and the second is 4 s after it. Shortly after an outage, silence says nothing, as in drained.
+// traffic at the first look, and the second is 4 s after it. Shortly after an outage, that says nothing.
 function clear(quiet) {
   const last = handed;
-  later(quiet ? 4000 : 1000).then(() => (handed === last && !resending ? traffic() : null)).then((now) => {
+  later(quiet ? 4000 : 1000).then(() => (handed === last && !isDeaf() ? traffic() : null)).then((now) => {
     if (!now || !quiet || again(quiet, now) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
     cleared = now.handed;
     clearing = false;
@@ -543,10 +554,9 @@ function drained(it, since, quiet, quarters) {
       return drained(it, from);
     }
     if (lull === 1 || !it.used || cleared === handed) return;
-    // Without a link, silence says nothing, nor for a while after an outage, as WebRTC then takes that for the time an answer takes, and waits as long
-    // before it sends something again. A packet that's sent again isn't worth a `sending`, which would go on forever if the other side hangs.
+    // a packet that's sent again isn't worth a `sending`, which would go on forever if the other side hangs.
     const start = quiet || before;
-    if (resending || again(start, after)) return drained(it, from);
+    if (isDeaf() || again(start, after)) return drained(it, from);
     const silent = (quarters || 0) + 1;
     if (silent < lull) return drained(it, from, start, silent);
   }));

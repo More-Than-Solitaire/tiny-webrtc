@@ -385,6 +385,22 @@ for (const closes of ['before', 'after']) {
   });
 }
 
+for (const [down, least, most] of [[1, 18, 27], [8, 38, 48], [60, 68, 76]]) {
+  test(`a channel closes ${least} to ${most} s after an outage of ${down} s that the web view told`, async () => {
+    const page = await connected();
+    link(page, 'connected');
+    page.send(0, 10);
+    link(page, 'disconnected');
+    await page.run(down * 1_000);
+    link(page, 'connected');
+    const start = page.now;
+    page.js('closeChannel(0)');
+    await page.run(100_000, { done: () => page.channels[0].closedAt });
+    const took = (page.channels[0].closedAt - start) / 1_000;
+    assert.ok(took >= least && took <= most, `It took ${took} s`);
+  });
+}
+
 test('a channel closes though another sends a little all the time', async () => {
   const page = await connected();
   const other = page.open(1, 'other');
