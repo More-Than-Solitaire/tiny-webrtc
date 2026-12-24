@@ -11,7 +11,7 @@ class RenegotiationTest {
     private val tests = RenegotiationTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), ::UdpNetwork)
 
     @Test(timeout = 180_000)
-    fun newOffersLeaveTheChannels() = runBlocking { tests.newOffersLeaveTheChannels() }
+    fun channelsGoOnThroughNewOffers() = runBlocking { tests.channelsGoOnThroughNewOffers() }
 
     @Test(timeout = 180_000)
     fun bothSidesOfferAtOnce() = runBlocking { tests.bothSidesOfferAtOnce() }
