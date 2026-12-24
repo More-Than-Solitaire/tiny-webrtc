@@ -38,10 +38,11 @@ internal object PeerPage {
     const val ANSWERS = "a=tiny-webrtc-answers:"
 
     /**
-     * How long the other side has to close a channel whose id was agreed on too, in s, before this side takes it that it never opened it;
-     * longer than it takes to notice that the link is down
+     * How long the other side has to close a channel whose id was agreed on too, in s, before this side takes it that it never opened it. What was
+     * sent last may still be on its way, as old web views try again after 15 s, and then after 31. The app ends a closing page once nothing went out
+     * for 30 s (`LINGER_MS`), and this has to be over before.
      */
-    const val GIVE_UP_S = 10
+    const val GIVE_UP_S = 25
 
     /**
      * How long after a channel opened it can be closed, in ms, if something was sent in it. Chromium loses that if the other side hears of the

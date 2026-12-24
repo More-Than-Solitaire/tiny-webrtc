@@ -424,9 +424,10 @@ test('a channel with an id closes though the other side never opened it', async 
   // WebRTC waits for the other side to close it too
   agreed.close = () => { agreed.readyState = 'closing'; };
   page.js('closeChannel(1)');
-  await page.run(9_000);
+  // what was sent last may be on its way: old web views try again after 15 s
+  await page.run(20_000);
   assert.ok(!page.types(1).includes('closed'));
-  await page.run(2_000);
+  await page.run(7_000);
   assert.ok(page.types(1).includes('closed'));
 });
 
