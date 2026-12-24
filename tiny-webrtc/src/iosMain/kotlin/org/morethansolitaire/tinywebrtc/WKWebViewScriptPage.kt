@@ -2,17 +2,24 @@ package org.morethansolitaire.tinywebrtc
 
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSBundle
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 import platform.UIKit.accessibilityElementsHidden
+import platform.WebKit.WKAudiovisualMediaTypeNone
+import platform.WebKit.WKFrameInfo
+import platform.WebKit.WKMediaCaptureType
 import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationActionPolicy
 import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKPermissionDecision
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerProtocol
+import platform.WebKit.WKSecurityOrigin
+import platform.WebKit.WKUIDelegateProtocol
 import platform.WebKit.WKUserContentController
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
@@ -40,21 +47,23 @@ private class WKWebViewScriptPage : ScriptPage {
     /** How often [close] was called; only used on the main queue */
     private var closes = 0
 
-    override fun load(html: String, listener: ScriptPageListener) = onMain {
+    override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = onMain {
         if (closes > 0) return@onMain
-        val delegate = Delegate(listener) { remove() }
+        val delegate = Delegate(listener, setup) { remove() }
         val configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore()
         configuration.userContentController.addScriptMessageHandler(delegate, name = PeerPage.BRIDGE_NAME)
+        if (setup.plays) configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone
         val web = WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration)
         web.navigationDelegate = delegate
+        web.UIDelegate = delegate
         web.userInteractionEnabled = false
         web.accessibilityElementsHidden = true
         // iOS suspends the scripts of a web view that's in no window, so it goes behind everything
         window()?.insertSubview(web, atIndex = 0)
         this.delegate = delegate
         this.web = web
-        web.loadHTMLString(html, baseURL = null)
+        web.loadHTMLString(html, baseURL = setup.address?.let { NSURL(string = it) })
     }
 
     /** The window on screen, or null if the app has none */
@@ -63,6 +72,16 @@ private class WKWebViewScriptPage : ScriptPage {
         val scene = scenes.firstOrNull { it.activationState == UISceneActivationStateForegroundActive } ?: scenes.firstOrNull()
         val windows = scene?.windows.orEmpty().filterIsInstance<UIWindow>()
         return windows.firstOrNull { it.isKeyWindow() } ?: windows.firstOrNull()
+    }
+
+    // The App Store would ask every app for a reason to use the camera if this looked for the user's consent. The page is told of that anyway.
+    override fun refusal(device: Device): String? {
+        val key =
+            when (device) {
+                Device.MICROPHONE -> "NSMicrophoneUsageDescription"
+                Device.CAMERA -> "NSCameraUsageDescription"
+            }
+        return if (NSBundle.mainBundle.objectForInfoDictionaryKey(key) == null) "The app's Info.plist has no $key" else null
     }
 
     override fun run(script: String) = onMain {
@@ -82,6 +101,7 @@ private class WKWebViewScriptPage : ScriptPage {
         // its configuration holds the delegate until then, a cycle that neither Kotlin's nor Objective-C's memory management sees
         web?.configuration?.userContentController?.removeAllScriptMessageHandlers()
         web?.navigationDelegate = null
+        web?.UIDelegate = null
         web?.removeFromSuperview()
         web = null
         delegate = null
@@ -91,15 +111,16 @@ private class WKWebViewScriptPage : ScriptPage {
     private fun onMain(block: () -> Unit) = dispatch_async(dispatch_get_main_queue(), block)
 
     /** Hands what the page posts to [listener], keeps it where it is, and calls [onEnded] when the system ends its process */
-    private class Delegate(private val listener: ScriptPageListener, private val onEnded: () -> Unit) :
+    private class Delegate(private val listener: ScriptPageListener, private val setup: PageSetup, private val onEnded: () -> Unit) :
         NSObject(),
         WKScriptMessageHandlerProtocol,
-        WKNavigationDelegateProtocol {
+        WKNavigationDelegateProtocol,
+        WKUIDelegateProtocol {
         override fun userContentController(userContentController: WKUserContentController, didReceiveScriptMessage: WKScriptMessage) {
             (didReceiveScriptMessage.body as? String)?.let(listener::onPosted)
         }
 
-        /** Only the page itself loads, which has no address of its own */
+        /** Only the page itself loads */
         override fun webView(
             webView: WKWebView,
             decidePolicyForNavigationAction: WKNavigationAction,
@@ -107,10 +128,33 @@ private class WKWebViewScriptPage : ScriptPage {
         ) {
             val url: NSURL? = decidePolicyForNavigationAction.request.URL
             decisionHandler(
-                if (url?.absoluteString == "about:blank") {
+                if (url?.absoluteString == (setup.address ?: "about:blank")) {
                     WKNavigationActionPolicy.WKNavigationActionPolicyAllow
                 } else {
                     WKNavigationActionPolicy.WKNavigationActionPolicyCancel
+                },
+            )
+        }
+
+        /** The page may open the devices it was made for, and nothing else */
+        override fun webView(
+            webView: WKWebView,
+            requestMediaCapturePermissionForOrigin: WKSecurityOrigin,
+            initiatedByFrame: WKFrameInfo,
+            type: WKMediaCaptureType,
+            decisionHandler: (WKPermissionDecision) -> Unit,
+        ) {
+            val wanted =
+                when (type) {
+                    WKMediaCaptureType.WKMediaCaptureTypeMicrophone -> setOf(Device.MICROPHONE)
+                    WKMediaCaptureType.WKMediaCaptureTypeCamera -> setOf(Device.CAMERA)
+                    else -> setOf(Device.MICROPHONE, Device.CAMERA)
+                }
+            decisionHandler(
+                if (setup.devices.containsAll(wanted)) {
+                    WKPermissionDecision.WKPermissionDecisionGrant
+                } else {
+                    WKPermissionDecision.WKPermissionDecisionDeny
                 },
             )
         }
