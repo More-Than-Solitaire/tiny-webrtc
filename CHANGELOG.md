@@ -1,8 +1,6 @@
 # Changelog
 
-## 0.3.1 (2026-12-24)
-
-Two fixes for audio and video. Apps that only use data channels don't need this version.
+## Unreleased
 
 Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
 
@@ -11,10 +9,15 @@ Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what
   `AudioTrack` its own `volume`; `stats().audioTracks` tells how loud each is.
 - When the other side's video goes to another stream in a new offer, `remoteVideo` is a new `VideoTrack`, and the views of the old one are empty.
 - An offer with over 100 lines for channels, audio and video is refused, as it could keep a device busy for many seconds.
-- The microphone and the camera also reach another side that has a line for each direction in its offer, as many servers do. Until now they were
-  refused, as this side only looked at the first line of each kind, which such a side only sends in.
+
+## 0.3.1 (2026-12-24)
+
+Two fixes for audio and video. Apps that only use data channels don't need this version.
+
 - On Android, views that come at the same time, such as those for the other side's video and the own camera, always show their own video. Until now
   one could stay empty, and later ones could then show each other's.
+- The microphone and the camera also reach another side that has a line for each direction in its offer, as many servers do. Until now they were
+  refused, as this side only looked at the first line of each kind, which such a side only sends in.
 
 ## 0.3.0 (2026-12-24)
 
