@@ -25,7 +25,7 @@ internal fun ufrag(sdp: String): String = sdp.lines().first { it.startsWith("a=i
 class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork: () -> Network) {
     /** New offers of either side, with and without an ICE restart, don't disturb what goes through the channels */
     @Throws(Exception::class)
-    suspend fun newOffersLeaveTheChannels() = listOf(false, true).forEach { trickle ->
+    suspend fun channelsGoOnThroughNewOffers() = listOf(false, true).forEach { trickle ->
         webRtc.signaling(trickle) { offering, answering ->
             val files = offering.peer.openChannel(ChannelConfig(label = "files")).opened()
             val incoming = answering.peer.nextChannel()

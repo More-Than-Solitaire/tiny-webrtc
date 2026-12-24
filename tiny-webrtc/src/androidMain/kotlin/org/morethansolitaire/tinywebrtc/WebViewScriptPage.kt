@@ -126,7 +126,10 @@ private class WebViewScriptPage(private val app: Context) :
         fun post(text: String) = listener.onPosted(text)
     }
 
-    /** Lets the page open [devices], and nothing else but the pages of [opening] */
+    /**
+     * Lets the page open [devices] and the pages of [opening], and nothing else; a device only if the app itself may right now, as a camera it
+     * may not would never open again
+     */
     private inner class Doorkeeper(private val devices: Set<Device>) : WebChromeClient() {
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             // its view may be gone already
@@ -147,7 +150,7 @@ private class WebViewScriptPage(private val app: Context) :
 
         override fun onPermissionRequest(request: PermissionRequest) {
             val allowed =
-                devices.map {
+                devices.filter { refusal(it) == null }.map {
                     when (it) {
                         Device.MICROPHONE -> PermissionRequest.RESOURCE_AUDIO_CAPTURE
                         Device.CAMERA -> PermissionRequest.RESOURCE_VIDEO_CAPTURE

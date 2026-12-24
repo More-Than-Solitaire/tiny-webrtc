@@ -6,7 +6,7 @@ final class RenegotiationWebRtcTests: XCTestCase {
     private let tests = IosLoopbackKt.iosRenegotiationTests()
 
     @MainActor
-    func testNewOffersLeaveTheChannels() async throws { try await tests.newOffersLeaveTheChannels() }
+    func testChannelsGoOnThroughNewOffers() async throws { try await tests.channelsGoOnThroughNewOffers() }
 
     @MainActor
     func testBothSidesOfferAtOnce() async throws { try await tests.bothSidesOfferAtOnce() }
