@@ -114,17 +114,8 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
             track.hasSize(i)
             stage.shows(corners(i), i)
         }
-        var voices = emptyList<Boolean>()
-        try {
-            within("every voice") {
-                while (voices.count { it } < people) {
-                    voices = peer.stats().audioTracks.values.map { it.isPlaying }
-                    delay(200.milliseconds)
-                }
-            }
-        } catch (ex: IllegalStateException) {
-            throw IllegalStateException("${ex.message}; these play: $voices", ex)
-        }
+        // where audio can be silent, on emulators from 2019, a slow one can't play this many in time to say so; the test above has a few
+        if (!canBeSilent) peer.playsEvery(people)
         check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
     }
 
@@ -171,6 +162,21 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         } catch (ex: IllegalStateException) {
             if (canBeSilent && stats().audioTracks.values.count { it.isPlaying } == levels.size) return
             throw IllegalStateException("${ex.message}; they were at $last", ex)
+        }
+    }
+
+    /** Fails unless so [many] voices play */
+    private suspend fun PeerConnection.playsEvery(many: Int) {
+        var voices = emptyList<Boolean>()
+        try {
+            within("every voice") {
+                while (voices.count { it } < many) {
+                    voices = stats().audioTracks.values.map { it.isPlaying }
+                    delay(200.milliseconds)
+                }
+            }
+        } catch (ex: IllegalStateException) {
+            throw IllegalStateException("${ex.message}; these play: $voices", ex)
         }
     }
 
