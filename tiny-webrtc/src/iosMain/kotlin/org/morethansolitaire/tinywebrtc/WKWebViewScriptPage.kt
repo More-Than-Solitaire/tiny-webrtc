@@ -108,10 +108,15 @@ private class WKWebViewScriptPage :
 
     /** A web view with this [configuration] for the next of [opening], or null if there's none or its view is gone */
     private fun openWindow(configuration: WKWebViewConfiguration): WKWebView? {
-        // once this returned; it's also for a page that gets none, so that the page's list and this one stay the same
-        run(VideoScript.FILL)
-        val window = opening.removeFirstOrNull()?.takeUnless { it.isClosed } ?: return null
-        return WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration).also(window::opened)
+        val window = opening.removeFirstOrNull()?.takeUnless { it.isClosed }
+        val opened = window?.let { WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration) }
+        // once this returned it, which gives the page its web view
+        onMain {
+            opened?.let(window::opened)
+            // also for a page that gets none, so that the page's list and this one stay the same
+            web?.evaluateJavaScript(VideoScript.FILL, completionHandler = null)
+        }
+        return opened
     }
 
     override fun run(script: String) = onMain {

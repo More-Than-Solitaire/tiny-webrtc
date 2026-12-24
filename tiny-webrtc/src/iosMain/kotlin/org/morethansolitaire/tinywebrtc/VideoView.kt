@@ -62,8 +62,9 @@ internal class VideoWindow(private val host: VideoView) {
     var isClosed = false
         private set
 
-    /** Shows [web], which the page opens in */
+    /** Shows [web], which has the page now, unless the view was taken out meanwhile */
     fun opened(web: WKWebView) {
+        if (isClosed) return
         this.web = web
         web.setOpaque(false)
         web.backgroundColor = UIColor.clearColor
