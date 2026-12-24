@@ -209,7 +209,8 @@ function connect(configuration) {
   pc.ondatachannel = (e) => arrive(e.channel);
   pc.ontrack = (e) => {
     const play = players[e.track.kind];
-    if (inUse(e.transceiver) && play) play(e.track);
+    pickLines();
+    if (e.transceiver === incoming[e.track.kind] && play) play(e.track);
   };
   return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
 }
@@ -234,8 +235,10 @@ function answer(configuration, sdp, all) {
 }
 // what this side does with each kind of media, as the direction of its line in the SDP; a kind it does nothing with isn't in here
 let wants = {};
-// the line in use for each kind, as a transceiver
-const media = {};
+// the line for each kind that this side sends in, as a transceiver, and the one it receives in; servers often have one for each direction
+const media = {}, incoming = {};
+// the track of each kind that's sent, or null
+const sent = {};
 // what takes the track that arrives in each of them
 const players = {};
 // what each kind's line needs before it's offered or answered, if anything
@@ -246,25 +249,50 @@ const extras = { answered: [], closing: [], stats: [] };
 function addMedia() {
   ['audio', 'video'].forEach((kind) => {
     if (!wants[kind]) return;
-    media[kind] = pc.addTransceiver(kind, { direction: wants[kind] });
+    media[kind] = incoming[kind] = pc.addTransceiver(kind, { direction: wants[kind] });
     if (setups[kind]) setups[kind](media[kind]);
   });
 }
-// Whether [line] is the one in use for its kind, which is the first there is, if that's wanted. One of an offer that was taken back is gone.
-function inUse(line) {
-  const kind = line.receiver.track.kind;
-  if (wants[kind] && pc.getTransceivers().indexOf(media[kind]) < 0) media[kind] = line;
-  return media[kind] === line;
+// the lines for media; web views from before 2018 have none
+const transceivers = () => (pc.getTransceivers ? pc.getTransceivers() : []);
+// whether the other side wants to do that in a line, `send` or `recv`, by its last description; only the text says it before the answer
+function does(line, what) {
+  const its = theirs.split(/^m=/m).find((it) => it.split(/\r?\n/).indexOf('a=mid:' + line.mid) >= 0);
+  const direction = /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(its || '');
+  return !direction || direction[1].indexOf(what) >= 0;
+}
+// Decides which lines are in use: for each kind that's wanted, the one there was for as long as the other side goes on with it, and else the
+// first that does. One of an offer that was taken back is gone.
+function pickLines() {
+  Object.keys(wants).forEach((kind) => {
+    const lines = transceivers().filter((it) => !it.stopped && it.receiver.track.kind === kind);
+    [[media, 'recv'], [incoming, 'send']].forEach(([used, what]) => {
+      const all = lines.filter((it) => it === used[kind]).concat(lines);
+      used[kind] = all.find((it) => does(it, what)) || all[0];
+    });
+  });
+}
+// sends [track] from now on, or nothing if it's null
+function transmit(kind, track) {
+  sent[kind] = track;
+  return media[kind] ? media[kind].sender.replaceTrack(track) : Promise.resolve();
+}
+// goes on sending in the lines that are in use now
+function moveTracks() {
+  Object.keys(sent).forEach((kind) => transceivers().forEach((it) => {
+    if (it.receiver.track.kind !== kind || it.stopped) return;
+    it.sender.replaceTrack(it === media[kind] ? sent[kind] : null).catch(() => {});
+  }));
 }
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
-  // web views from before 2018 have neither
-  const lines = pc.getTransceivers ? pc.getTransceivers() : [];
-  lines.forEach((line) => {
+  pickLines();
+  transceivers().forEach((line) => {
     if (line.stopped) return;
     const kind = line.receiver.track.kind;
-    line.direction = inUse(line) ? wants[kind] : 'inactive';
-    if (inUse(line) && setups[kind]) setups[kind](line);
+    const receives = line === incoming[kind], sends = line === media[kind] && wants[kind] === 'sendrecv';
+    line.direction = receives ? (sends ? 'sendrecv' : 'recvonly') : sends ? 'sendonly' : 'inactive';
+    if ((receives || sends) && setups[kind]) setups[kind](line);
   });
   return pc.createAnswer();
 }
@@ -307,7 +335,7 @@ function answerAgain(number, sdp) {
       forget(sdp, theirs);
       throw refusal;
     }
-    const before = theirs;
+    const before = theirs, used = [Object.assign({}, media), Object.assign({}, incoming)];
     return (own ? undo(sdp) : Promise.resolve()).then(() => {
       theirs = sdp;
       return pc.setRemoteDescription({ type: 'offer', sdp: sdp });
@@ -318,7 +346,14 @@ function answerAgain(number, sdp) {
       taken(before);
     }, (e) => {
       theirs = before;
-      const refuse = () => { settle(); throw e; };
+      const refuse = () => {
+        // the lines this offer would have had in use were never agreed on
+        [media, incoming].forEach((it, i) => Object.assign(it, used[i]));
+        pickLines();
+        moveTracks();
+        settle();
+        throw e;
+      };
       return pc.signalingState === 'have-remote-offer' ? pc.setRemoteDescription({ type: 'rollback' }).then(refuse, refuse) : refuse();
     });
   });
@@ -360,6 +395,7 @@ function forget(sdp, kept) {
 // goes on after the other side's description replaced [before]
 function taken(before) {
   forget(before, theirs);
+  moveTracks();
   extras.answered.forEach((it) => it());
   remind($REMIND_S);
   settle();

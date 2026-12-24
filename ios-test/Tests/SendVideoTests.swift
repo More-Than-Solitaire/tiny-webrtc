@@ -19,6 +19,12 @@ final class SendVideoWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testIsSeenInALineOfItsOwn() async throws {
+        try skipOnADevice()
+        try await inWebPage { try await tests.isSeenInALineOfItsOwn(page: $0) }
+    }
+
+    @MainActor
     func testStopsACameraNobodyTakes() async throws {
         try skipOnADevice()
         try await tests.stopsACameraNobodyTakes()

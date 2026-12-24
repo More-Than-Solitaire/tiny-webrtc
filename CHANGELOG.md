@@ -4,6 +4,8 @@
 
 - On Android, views that come at the same time, such as those for the other side's video and the own camera, always show their own video. Until now
   one could stay empty, and later ones could then show each other's.
+- The microphone and the camera also reach another side that has a line for each direction in its offer, as many servers do. Until now they were
+  refused, as this side only looked at the first line of each kind, which such a side only sends in.
 
 ## 0.3.0 (2026-12-24)
 

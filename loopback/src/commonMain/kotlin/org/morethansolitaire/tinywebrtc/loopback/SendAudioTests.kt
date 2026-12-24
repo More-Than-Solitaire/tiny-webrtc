@@ -34,7 +34,7 @@ class SendAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Bo
 
         within("the microphone") { peer.startMicrophone() }
         check(peer.microphone.value == MicrophoneState.ON) { "It's ${peer.microphone.value}" }
-        page.hears()
+        page.gets("audio")
         peer.audio("the page's tone", canBeSilent) { it.isPlaying && it.level > 0.005 }
 
         peer.stopMicrophone()
@@ -46,11 +46,24 @@ class SendAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Bo
         check(page.packets() == before) { "It goes on sending" }
 
         within("the microphone again") { peer.startMicrophone(echoCancellation = false) }
-        page.hears()
+        page.gets("audio")
         peer.restartIce()
         page.runSoon("sdp = ''; take(${inPage(within("a new offer") { peer.offers.first() })}); ''")
         peer.acceptAnswer(page.next("sdp"))
-        page.hears()
+        page.gets("audio")
+    }
+
+    /** Is heard by a page that listens in another line than the one it sends its tone in, which plays */
+    @Throws(Exception::class)
+    suspend fun isHeardInALineOfItsOwn(page: WebPage) = talking { peer ->
+        page.runSoon(TALKING_PAGE)
+        page.runSoon("makeApart(out.stream.getAudioTracks()[0]); ''")
+        page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
+        within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+        within("the microphone") { peer.startMicrophone() }
+        page.gets("audio")
+        peer.audio("the page's tone", canBeSilent) { it.isPlaying && it.level > 0.005 }
+        check(peer.microphone.value == MicrophoneState.ON) { "It's ${peer.microphone.value}" }
     }
 
     /** Isn't started for another side that takes no audio */
@@ -119,16 +132,16 @@ class SendAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Bo
             peer.close()
         }
     }
+}
 
-    /** How many audio packets the page got */
-    private suspend fun WebPage.packets(): Int {
-        runSoon("count(); ''")
-        return next("packets").toInt()
-    }
+/** How many packets of audio or video, as [kind] says, the page got */
+private suspend fun WebPage.packets(kind: String = "audio"): Int {
+    runSoon("count('$kind'); ''")
+    return next("packets").toInt()
+}
 
-    /** Returns once the page gets more audio */
-    private suspend fun WebPage.hears() {
-        val before = packets()
-        within("audio in the page") { while (packets() < before + 20) delay(100) }
-    }
+/** Returns once the page gets more audio or video, as [kind] says */
+internal suspend fun WebPage.gets(kind: String) {
+    val before = packets(kind)
+    within("$kind in the page") { while (packets(kind) < before + 20) delay(100) }
 }

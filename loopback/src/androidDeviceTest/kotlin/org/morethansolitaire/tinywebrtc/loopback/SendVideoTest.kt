@@ -51,6 +51,13 @@ class SendVideoTest {
     }
 
     @Test
+    fun isSeenInALineOfItsOwn() {
+        assumeEmulator()
+        screens.activity()
+        inWebPage { tests.isSeenInALineOfItsOwn(it) }
+    }
+
+    @Test
     fun refusesACameraNobodyTakes() = runBlocking {
         screens.activity()
         tests.refusesACameraNobodyTakes()

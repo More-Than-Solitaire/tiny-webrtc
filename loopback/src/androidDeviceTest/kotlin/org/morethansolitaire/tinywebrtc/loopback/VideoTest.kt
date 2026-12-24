@@ -121,6 +121,21 @@ class VideoTest {
         assertEquals("connecting,connected", viewer.askObject("heard()").getString("links"))
     }
 
+    /** The library's page waits for the web view of one it opened until that's closed */
+    @Test
+    fun aPageTheAppGivesNoWebViewIsClosed() = runBlocking<Unit> {
+        val page = page()
+        page.refusesViews = true
+        // not openView, which waits for the page
+        page.ask("(views.set('refused', window.open('', 'refused')), 0)")
+        page.ask("until('the refused one to close', () => views.get('refused').closed)")
+        page.refusesViews = false
+        page.ask("openView('gone')")
+        assertEquals(false, page.ask("views.get('gone').closed"))
+        screens.onMain { page.views.single().destroy() }
+        page.ask("until('the one without a web view to close', () => views.get('gone').closed)")
+    }
+
     @Test
     fun startsWithoutANewOffer() = runBlocking<Unit> {
         val sides = listOf(page(), page())
