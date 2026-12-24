@@ -101,12 +101,14 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         check(stage.seen(0) != corners(0) && stage.seen(0) != corners(1)) { "The old view still shows ${stage.seen(0)}" }
     }
 
-    /** Shows nine videos and plays nine voices at once */
+    /** Shows the videos of so many [people], nine at most, and plays their voices, all at once */
     @Throws(Exception::class)
-    suspend fun takesAWholeCall(page: WebPage, stage: Stage) = inACall(page, people = 9) { peer ->
-        page.runSoon("for (var i = 0; i < 9; i++) sit(i, 'person ' + i, i, 0.1); ''")
+    suspend fun takesAWholeCall(page: WebPage, stage: Stage, people: Int = 9) = inACall(page, people) { peer ->
+        page.runSoon("for (var i = 0; i < $people; i++) sit(i, 'person ' + i, i, 0.1); ''")
         page.negotiate(peer)
-        check(peer.remoteVideos.value.size == 9 && peer.remoteAudios.value.size == 9) { "There are ${peer.remoteVideos.value.size}" }
+        check(peer.remoteVideos.value.size == people && peer.remoteAudios.value.size == people) {
+            "There are ${peer.remoteVideos.value.size}"
+        }
         peer.remoteVideos.value.forEachIndexed { i, track -> stage.show(track, i) }
         for ((i, track) in peer.remoteVideos.value.withIndex()) {
             track.hasSize(i)
@@ -115,7 +117,7 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         var voices = emptyList<Boolean>()
         try {
             within("every voice") {
-                while (voices.count { it } < 9) {
+                while (voices.count { it } < people) {
                     voices = peer.stats().audioTracks.values.map { it.isPlaying }
                     delay(200.milliseconds)
                 }

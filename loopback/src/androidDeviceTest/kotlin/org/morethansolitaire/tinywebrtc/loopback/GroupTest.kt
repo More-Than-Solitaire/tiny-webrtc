@@ -30,7 +30,10 @@ class GroupTest {
     fun showsNobodyUnderAnothersName() = inWebPage { tests.showsNobodyUnderAnothersName(it, Screen()) }
 
     @Test
-    fun takesAWholeCall() = inWebPage { tests.takesAWholeCall(it, Screen()) }
+    fun takesAWholeCall() {
+        // more than some four voices are too many for the emulator of Android 9, whose page then stands still
+        inWebPage { tests.takesAWholeCall(it, Screen(), if (webViewVersion() < 72) 4 else 9) }
+    }
 
     /** A new screen of the app */
     private inner class Screen : Stage {

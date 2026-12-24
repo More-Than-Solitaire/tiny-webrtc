@@ -23,7 +23,7 @@ final class GroupWebRtcTests: XCTestCase {
 
     func testTakesAWholeCall() async throws {
         let stage = stage()
-        try await inWebPage { try await tests.takesAWholeCall(page: $0, stage: stage) }
+        try await inWebPage { try await tests.takesAWholeCall(page: $0, stage: stage, people: 9) }
     }
 
     /// The app's window with a place for each video, in three rows

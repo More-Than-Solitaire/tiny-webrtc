@@ -85,16 +85,18 @@ const opening = [];
 // the elements that show a video, with the pages they're in
 let shown = [];
 // Shows a video in a web view of its own, which the app makes for the page this opens. That page is this one's, so it can be given the
-// stream, which no other page can.
+// stream, which no other page can. Returns whether the web view lets it.
 function show(name, fit) {
-  opening.push({ view: window.open('', 'video' + opened++), name: name, fit: fit });
+  const view = window.open('', 'video' + opened++);
+  opening.push({ view: view, name: name, fit: fit });
+  return !!view;
 }
 // goes on with the page opened first, once it has the web view the app gave it
 function fill() {
   const it = opening.shift();
   const put = () => {
     const page = it.view && it.view.document;
-    // that can take seconds when many open at once on a slow device
+    // that can take seconds when a slow device opens many
     if (!page || !page.body) return it.view && !it.view.closed && later(20).then(put);
     // without it, WebKit lays the page out as wide as a computer's screen
     const viewport = page.createElement('meta');

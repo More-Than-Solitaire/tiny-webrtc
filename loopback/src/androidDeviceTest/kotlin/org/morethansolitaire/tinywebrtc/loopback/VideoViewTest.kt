@@ -79,6 +79,25 @@ class VideoViewTest {
     }
 
     @Test
+    fun showsVideoInSixViewsThatComeAtOnce() = runBlocking<Unit> {
+        val track = track(answering())
+        val places =
+            List(6) { index ->
+                FrameLayout.LayoutParams(96, 72).apply {
+                    leftMargin = index % 3 * 104
+                    topMargin = Screens.BOX.topMargin + index / 3 * 80
+                }
+            }
+        // Android drops some if they aren't opened one by one, though not always
+        repeat(5) {
+            val screen = screens.activity()
+            screens.onMain { places.forEach { screen.root.addView(VideoView(screen).also { view -> view.track = track }, it) } }
+            places.forEach { assertShows(screen, box = it) }
+            screens.onMain { screen.root.removeAllViews() }
+        }
+    }
+
+    @Test
     fun keepsThePicturesShape() = runBlocking<Unit> {
         val track = track(answering())
         val screen = screens.activity()

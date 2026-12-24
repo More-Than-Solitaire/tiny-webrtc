@@ -71,7 +71,8 @@ iOS **only in the simulator** (iOS 26.2).
 - **No renegotiation** for one video each way that's in the first offer: either side can start sending later with `replaceTrack`. More videos need
   it.
 - **Several people on one connection**, tried with nine videos in nine views and 16 voices, on Android 9, 10 and 15 and in the iOS simulator: all of
-  them came, and each voice can be muted alone, on iOS too. The slowest emulator, Android 9's, took over a minute to catch up with 16 voices.
+  them came, and each voice can be muted alone, on iOS too. The emulator of Android 9 can't keep up with nine
+  voices, though four are fine; it hasn't been tried on a phone that old.
 - **A line that goes to the next person** keeps its track and its `mid`, and only the stream's id is new. Chrome 69 doesn't even fire `ontrack` for
   that, so the library reads it from the offer. A `<video>` that had the track shows the next person, and in Chrome 124 a new one starts with the last
   picture of the person before.
