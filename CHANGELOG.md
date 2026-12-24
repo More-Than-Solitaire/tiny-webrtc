@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
+
+- Several videos and voices of the other side at once, as servers of group calls send them: `AudioConfig.maxIncoming` and `VideoConfig.maxIncoming` say how
+  many to take, and `PeerConnection.remoteAudios` and `remoteVideos` have them. Each has the `mid` and `streamId` that say whose it is, and each
+  `AudioTrack` its own `volume`; `stats().audioTracks` tells how loud each is.
+- When the other side's video goes to another stream in a new offer, `remoteVideo` is a new `VideoTrack`, and the views of the old one are empty.
+- An offer with over 100 lines for channels, audio and video is refused, as it could keep a device busy for many seconds.
 - The microphone and the camera also reach another side that has a line for each direction in its offer, as many servers do. Until now they were
   refused, as this side only looked at the first line of each kind, which such a side only sends in.
 
