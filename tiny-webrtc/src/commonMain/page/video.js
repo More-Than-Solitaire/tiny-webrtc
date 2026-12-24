@@ -86,9 +86,10 @@ function show(name, fit) {
 // goes on with the page opened first, once it has the web view the app gave it
 function fill() {
   const it = opening.shift();
-  const put = (tries) => {
+  const put = () => {
     const page = it.view && it.view.document;
-    if (!page || !page.body) return tries > 0 && later(20).then(() => put(tries - 1));
+    // that can take seconds when many open at once on a slow device
+    if (!page || !page.body) return it.view && !it.view.closed && later(20).then(put);
     // without it, WebKit lays the page out as wide as a computer's screen
     const viewport = page.createElement('meta');
     viewport.name = 'viewport';
@@ -100,7 +101,7 @@ function fill() {
     shown.push({ name: it.name, element: element, view: it.view });
     Object.assign(element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: it.fit });
   };
-  put(100);
+  put();
 }
 // The camera's track while it's open, how the app wants it while it's on, how often it was turned on or off, which of these times is still
 // opening it, if any, and whether the app isn't on screen
