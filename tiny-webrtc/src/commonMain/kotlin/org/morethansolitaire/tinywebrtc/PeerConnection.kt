@@ -19,6 +19,18 @@ public enum class PeerConnectionState {
     CLOSED,
 }
 
+/** Whether a [PeerConnection] sends the microphone */
+public enum class MicrophoneState {
+    /** It isn't in use: it wasn't started, or was stopped, by the app or by the system */
+    OFF,
+
+    /** It's sent */
+    ON,
+
+    /** The system gives silence instead of it, mostly as the app isn't on screen; it goes [ON] by itself */
+    SILENCED,
+}
+
 /** Connecting failed, or the connection or a channel was lost */
 public class PeerConnectionException(message: String) : Exception(message)
 
@@ -83,6 +95,25 @@ public interface PeerConnection {
      * connection is closed. It can send later, or stop for a while: [VideoTrack.size] says whether there are pictures.
      */
     public val remoteVideo: StateFlow<VideoTrack?>
+
+    /** Whether the camera is sent, which [startCamera] and [stopCamera] change, and the system can too */
+    public val camera: StateFlow<CameraState>
+
+    /** This side's camera, for the app to show; null while [camera] is [CameraState.OFF] */
+    public val localVideo: StateFlow<VideoTrack?>
+
+    /**
+     * Sends the camera, if [PeerConfig.video] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time after
+     * the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here. If the camera
+     * is on already, it's closed and this one opened. While the app isn't on screen the camera is [CameraState.PAUSED].
+     * @throws PeerConnectionException if the app or the page may not use the camera, there's none, the other side has no video, or it's
+     * stopped or the connection closes meanwhile; the camera is off then, and the connection goes on
+     * @throws IllegalStateException if [PeerConfig.video] is something else, or there's no offer or answer yet
+     */
+    public suspend fun startCamera(config: CameraConfig = CameraConfig())
+
+    /** Stops sending the camera and lets go of it; does nothing if it's off */
+    public fun stopCamera()
 
     /**
      * New offers for the other side's [acceptOffer], to send as they come; it gets nothing before the first one is answered. Each is made
@@ -153,6 +184,23 @@ public interface PeerConnection {
      * @throws IllegalArgumentException when it's set to anything else
      */
     public var volume: Double
+
+    /** Whether the microphone is sent, which [startMicrophone] and [stopMicrophone] change, and the system can too */
+    public val microphone: StateFlow<MicrophoneState>
+
+    /**
+     * Sends the microphone, if [PeerConfig.audio] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time
+     * after the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here.
+     * [echoCancellation] keeps the other side from hearing itself, and puts an Android phone in call mode, which can change its volume
+     * and speaker. If the microphone is on already, it starts again with that.
+     * @throws PeerConnectionException if the app or the page may not use the microphone, there's none, the other side has no audio, or it's
+     * stopped or the connection closes meanwhile; none of that changes the connection
+     * @throws IllegalStateException if [PeerConfig.audio] is something else, or there's no offer or answer yet
+     */
+    public suspend fun startMicrophone(echoCancellation: Boolean = true)
+
+    /** Stops sending the microphone and lets go of it; does nothing if it's off */
+    public fun stopMicrophone()
 
     /**
      * How the connection is doing right now. Nothing in it is known before there's an offer or an answer, once the connection is

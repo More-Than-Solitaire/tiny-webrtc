@@ -40,6 +40,9 @@ public enum class Media {
 
     /** Takes what the other side sends: audio is played, and video is for the app to show */
     RECEIVE,
+
+    /** Takes what the other side sends, and can send this side's microphone or camera, once the app starts it */
+    SEND_AND_RECEIVE,
 }
 
 /** Which ways to the other side a [PeerConnection] may use */

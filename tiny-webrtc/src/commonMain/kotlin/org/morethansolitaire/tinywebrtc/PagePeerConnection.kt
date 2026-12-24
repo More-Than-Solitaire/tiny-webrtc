@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
@@ -136,6 +137,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "video" -> video(event.value)
 
+                    "camera" -> camera(CameraState.valueOf(event.value))
+
+                    "microphone" -> if (end.value == null) _microphone.value = MicrophoneState.valueOf(event.value)
+
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
 
                     // one that isn't there any more failed, or the connection ended
@@ -146,8 +151,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             override fun onGone(reason: String) = end(PeerConnectionException(reason))
         }
 
-    /** Follows the other side's video, from the [value] of a `video` event */
+    /** Follows either side's video, from the [value] of a `video` event */
     private fun video(value: String) {
+        if (value.substringBefore('\n') == VideoScript.LOCAL) return _localVideo.value?.resized(VideoScript.size(value)) ?: Unit
         val track = _remoteVideo.value ?: VideoTrack(page, VideoScript.REMOTE)
         track.resized(VideoScript.size(value))
         _remoteVideo.value = track
@@ -155,9 +161,22 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (end.value != null) endVideo()
     }
 
-    /** Ends the video for good */
+    /** Follows the camera, which is [state] now */
+    private fun camera(state: CameraState) {
+        if (state == CameraState.OFF) {
+            _localVideo.getAndUpdate { null }?.resized(null)
+        } else if (_localVideo.value == null) {
+            _localVideo.value = VideoTrack(page, VideoScript.LOCAL)
+        }
+        _camera.value = state
+        // it may have ended before it could see this
+        if (end.value != null && state != CameraState.OFF) endVideo()
+    }
+
+    /** Ends the video of both sides for good */
     private fun endVideo() {
         _remoteVideo.getAndUpdate { null }?.resized(null)
+        camera(CameraState.OFF)
     }
 
     /** Follows what happened in [channel] */
@@ -272,6 +291,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         arrived.close()
         endVideo()
         trickled.close()
+        _microphone.value = MicrophoneState.OFF
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
         run(PeerPage.CLOSE)
@@ -323,10 +343,17 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun start(): Boolean = started.compareAndSet(expect = false, update = true)
 
     /** Loads the page, which starts with [script] */
-    private fun load(script: String) = page.load(
-        PeerPage.html(config, script),
-        PageSetup(plays = config.audio != Media.NONE || config.video != Media.NONE, opens = config.video != Media.NONE),
-        listener,
+    private fun load(script: String) = page.load(PeerPage.html(config, script), setup(), listener)
+
+    /** What the page may do for [config] */
+    private fun setup() = PageSetup(
+        plays = config.audio != Media.NONE || config.video != Media.NONE,
+        devices =
+        setOfNotNull(
+            Device.MICROPHONE.takeIf { config.audio == Media.SEND_AND_RECEIVE },
+            Device.CAMERA.takeIf { config.video == Media.SEND_AND_RECEIVE },
+        ),
+        opens = config.video != Media.NONE,
     )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
@@ -422,6 +449,60 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             field = value
             run(PeerPage.volume(value))
         }
+
+    /** Backs [camera] */
+    private val _camera = MutableStateFlow(CameraState.OFF)
+    override val camera: StateFlow<CameraState> = _camera.asStateFlow()
+
+    /** Backs [localVideo] */
+    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
+    override val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
+
+    override suspend fun startCamera(config: CameraConfig) {
+        check(this.config.video == Media.SEND_AND_RECEIVE) { "The camera needs PeerConfig.video to be SEND_AND_RECEIVE" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        page.refusal(Device.CAMERA)?.let { throw PeerConnectionException(it) }
+        during { number, step ->
+            try {
+                run(VideoScript.startCamera(number, config))
+                step.described.await()
+            } catch (ex: CancellationException) {
+                // the user may still be asked, and would be seen once they agree
+                stopCamera()
+                throw ex
+            }
+        }
+    }
+
+    // before there's a page, there's no camera to stop
+    override fun stopCamera() {
+        if (waiting.value == null) page.run(VideoScript.STOP_CAMERA)
+    }
+
+    /** Backs [microphone] */
+    private val _microphone = MutableStateFlow(MicrophoneState.OFF)
+    override val microphone: StateFlow<MicrophoneState> = _microphone.asStateFlow()
+
+    override suspend fun startMicrophone(echoCancellation: Boolean) {
+        check(config.audio == Media.SEND_AND_RECEIVE) { "The microphone needs PeerConfig.audio to be SEND_AND_RECEIVE" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        page.refusal(Device.MICROPHONE)?.let { throw PeerConnectionException(it) }
+        during { number, step ->
+            try {
+                run(PeerPage.startMicrophone(number, echoCancellation))
+                step.described.await()
+            } catch (ex: CancellationException) {
+                // the user may still be asked, and would be heard once they agree
+                stopMicrophone()
+                throw ex
+            }
+        }
+    }
+
+    // before there's a page, there's no microphone to stop
+    override fun stopMicrophone() {
+        if (waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
+    }
 
     override suspend fun stats(): ConnectionStats {
         // the page has no connection to ask about yet

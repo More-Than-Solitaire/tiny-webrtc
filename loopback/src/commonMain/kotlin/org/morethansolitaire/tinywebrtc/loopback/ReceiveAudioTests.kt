@@ -15,7 +15,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     /** Plays the audio of a page that answers, also after an ICE restart, and closes a channel while it goes on */
     @Throws(Exception::class)
     suspend fun playsWhatAPageAnswersWith(page: WebPage) = listening(Media.RECEIVE) { peer ->
-        page.runSoon(PAGE)
+        page.runSoon(TALKING_PAGE)
         page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
         peer.acceptAnswer(page.next("sdp"))
         checkPlays(peer, page)
@@ -35,7 +35,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     /** Plays the audio of a page that makes the offer */
     @Throws(Exception::class)
     suspend fun playsWhatAPageOffers(page: WebPage) = listening(Media.RECEIVE) { peer ->
-        page.runSoon(PAGE)
+        page.runSoon(TALKING_PAGE)
         page.runSoon("make(); ''")
         page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
         checkPlays(peer, page)
@@ -45,7 +45,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     @Throws(Exception::class)
     suspend fun playsAsLoudAsTheAppSays(page: WebPage) = listening(Media.RECEIVE) { peer ->
         peer.volume = 0.0
-        page.runSoon(PAGE)
+        page.runSoon(TALKING_PAGE)
         page.runSoon("make(); ''")
         page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
         checkEcho(peer)
@@ -59,7 +59,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     /** Turns down audio that wasn't asked for, so the page doesn't send it, and connects all the same */
     @Throws(Exception::class)
     suspend fun turnsDownAudioNobodyWants(page: WebPage) = listening(Media.NONE) { peer ->
-        page.runSoon(PAGE)
+        page.runSoon(TALKING_PAGE)
         page.runSoon("make(); ''")
         val answer = within("the answer") { peer.acceptOffer(page.next("sdp")) }
         check("a=inactive" in answer.substringAfter("m=audio")) { "The answer takes the audio: $answer" }
@@ -117,41 +117,50 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
             throw IllegalStateException("${ex.message}; it was ${last?.let { "at ${it.level}, playing: ${it.isPlaying}" }}", ex)
         }
     }
-
-    private companion object {
-        /** A page that sends a tone at 1% of full volume and answers messages in capitals; [WebPage.next] gets its offer or answer from `sdp` */
-        val PAGE =
-            """
-            var pc = new RTCPeerConnection(), sdp = '', errors = [], closed = [];
-            var context = new (window.AudioContext || window.webkitAudioContext)();
-            const tone = context.createOscillator(), quieter = context.createGain(), out = context.createMediaStreamDestination();
-            quieter.gain.value = 0.01;
-            tone.connect(quieter);
-            quieter.connect(out);
-            tone.start();
-            function use(channel) {
-              channel.onmessage = (m) => { if (channel.label !== 'other') channel.send(m.data.toUpperCase()); };
-              channel.onclose = () => closed.push(channel.label);
-            }
-            pc.ondatachannel = (e) => use(e.channel);
-            const failed = (e) => errors.push(String(e));
-            const add = () => { if (pc.getSenders().every((it) => !it.track)) pc.addTrack(out.stream.getAudioTracks()[0], out.stream); };
-            function describe(description) {
-              return pc.setLocalDescription(description).then(() => new Promise((done) => {
-                const look = () => { if (pc.iceGatheringState === 'complete') done(); else setTimeout(look, 50); };
-                look();
-              })).then(() => { sdp = pc.localDescription.sdp; });
-            }
-            function make() {
-              add();
-              use(pc.createDataChannel('data'));
-              pc.createOffer().then(describe).catch(failed);
-            }
-            function take(offer) {
-              pc.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => { add(); return pc.createAnswer(); }).then(describe).catch(failed);
-            }
-            function accept(answer) { pc.setRemoteDescription({ type: 'answer', sdp: answer }).catch(failed); }
-            ''
-            """.trimIndent()
-    }
 }
+
+/**
+ * A page that sends a tone at 1% of full volume and answers messages in capitals, but plays nothing. [WebPage.next] gets its offer or answer
+ * from `sdp`, and `count()` puts the number of audio packets it got in `packets`.
+ */
+internal val TALKING_PAGE =
+    """
+    var pc = new RTCPeerConnection(), sdp = '', errors = [], closed = [], packets = '';
+    var context = new (window.AudioContext || window.webkitAudioContext)();
+    var tone = context.createOscillator(), quieter = context.createGain(), out = context.createMediaStreamDestination();
+    quieter.gain.value = 0.01;
+    tone.connect(quieter);
+    quieter.connect(out);
+    tone.start();
+    function use(channel) {
+      channel.onmessage = (m) => { if (channel.label !== 'other') channel.send(m.data.toUpperCase()); };
+      channel.onclose = () => closed.push(channel.label);
+    }
+    pc.ondatachannel = (e) => use(e.channel);
+    var failed = (e) => errors.push(String(e));
+    var add = () => { if (pc.getSenders().every((it) => !it.track)) pc.addTrack(out.stream.getAudioTracks()[0], out.stream); };
+    function describe(description) {
+      return pc.setLocalDescription(description).then(() => new Promise((done) => {
+        const look = () => { if (pc.iceGatheringState === 'complete') done(); else setTimeout(look, 50); };
+        look();
+      })).then(() => { sdp = pc.localDescription.sdp; });
+    }
+    function make() {
+      add();
+      use(pc.createDataChannel('data'));
+      pc.createOffer().then(describe).catch(failed);
+    }
+    function take(offer) {
+      pc.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => { add(); return pc.createAnswer(); }).then(describe).catch(failed);
+    }
+    function count() {
+      packets = '';
+      pc.getStats().then((stats) => {
+        let sum = 0;
+        stats.forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'audio') sum += s.packetsReceived; });
+        packets = String(sum);
+      }).catch(failed);
+    }
+    function accept(answer) { pc.setRemoteDescription({ type: 'answer', sdp: answer }).catch(failed); }
+    ''
+    """.trimIndent()
