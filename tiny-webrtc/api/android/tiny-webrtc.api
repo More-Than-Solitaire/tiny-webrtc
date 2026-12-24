@@ -4,6 +4,33 @@ public final class org/morethansolitaire/tinywebrtc/AudioStats {
 	public final fun isPlaying ()Z
 }
 
+public final class org/morethansolitaire/tinywebrtc/CameraConfig {
+	public fun <init> ()V
+	public fun <init> (Lorg/morethansolitaire/tinywebrtc/CameraFacing;III)V
+	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/CameraFacing;IIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFacing ()Lorg/morethansolitaire/tinywebrtc/CameraFacing;
+	public final fun getFrameRate ()I
+	public final fun getHeight ()I
+	public final fun getWidth ()I
+}
+
+public final class org/morethansolitaire/tinywebrtc/CameraFacing : java/lang/Enum {
+	public static final field BACK Lorg/morethansolitaire/tinywebrtc/CameraFacing;
+	public static final field FRONT Lorg/morethansolitaire/tinywebrtc/CameraFacing;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/morethansolitaire/tinywebrtc/CameraFacing;
+	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/CameraFacing;
+}
+
+public final class org/morethansolitaire/tinywebrtc/CameraState : java/lang/Enum {
+	public static final field OFF Lorg/morethansolitaire/tinywebrtc/CameraState;
+	public static final field ON Lorg/morethansolitaire/tinywebrtc/CameraState;
+	public static final field PAUSED Lorg/morethansolitaire/tinywebrtc/CameraState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/morethansolitaire/tinywebrtc/CameraState;
+	public static fun values ()[Lorg/morethansolitaire/tinywebrtc/CameraState;
+}
+
 public final class org/morethansolitaire/tinywebrtc/ChannelConfig {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;ZLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;)V
@@ -123,11 +150,13 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun close ()V
 	public abstract fun createOffer (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getBufferedAmount ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getCamera ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getCandidates ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getChannel ()Lorg/morethansolitaire/tinywebrtc/DataChannel;
 	public abstract fun getFailure ()Lorg/morethansolitaire/tinywebrtc/PeerConnectionException;
 	public abstract fun getIncoming ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getIncomingChannels ()Lkotlinx/coroutines/flow/Flow;
+	public abstract fun getLocalVideo ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getMaxMessageSize ()J
 	public abstract fun getMicrophone ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getOffers ()Lkotlinx/coroutines/flow/Flow;
@@ -139,13 +168,17 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun send (Ljava/lang/String;)Z
 	public abstract fun send ([B)Z
 	public abstract fun setVolume (D)V
+	public abstract fun startCamera (Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun startCamera$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun startMicrophone (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun startMicrophone$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun stats (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun stopCamera ()V
 	public abstract fun stopMicrophone ()V
 }
 
 public final class org/morethansolitaire/tinywebrtc/PeerConnection$DefaultImpls {
+	public static synthetic fun startCamera$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun startMicrophone$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
