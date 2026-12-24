@@ -39,6 +39,9 @@ fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenego
 /** [ReceiveAudioTests] in iOS's web view, for Swift */
 fun iosReceiveAudioTests(): ReceiveAudioTests = ReceiveAudioTests(TinyWebRtc())
 
+/** [SendVideoTests] in iOS's web view, for Swift */
+fun iosSendVideoTests(): SendVideoTests = SendVideoTests(TinyWebRtc())
+
 /** [SendAudioTests] in iOS's web view, for Swift */
 fun iosSendAudioTests(): SendAudioTests = SendAudioTests(TinyWebRtc())
 

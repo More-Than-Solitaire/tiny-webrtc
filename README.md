@@ -241,7 +241,7 @@ val config = PeerConfig(iceServers = listOf(turnServer), iceTransportPolicy = Ic
 If none of the servers works, `createOffer()` or `acceptOffer()` throws once WebRTC has given up on them, and the connection closes with that
 `failure`. With `trickle`, you have the offer or answer by then, so watch the `state`.
 
-### Showing video
+### Video
 
 A connection can take one video from the other side, which can be a web page or another WebRTC app. Say so before connecting:
 
@@ -270,7 +270,23 @@ struct TinyVideo: UIViewRepresentable {
 - `track.size` is the size of the picture, or null while none come, so you can show something else until then.
 - `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
 - The video is still received while no view shows it.
-- Your app can't send video yet. **Sharing the screen isn't possible**, as neither system's web view can capture it.
+
+To send the camera too, use `Media.SEND_AND_RECEIVE`, on both sides if both send:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(video = Media.SEND_AND_RECEIVE))
+// once there's an offer or answer, and the user has let the app use the camera
+peer.startCamera(CameraConfig(facing = CameraFacing.BACK)) // returns once it's sent
+peer.localVideo.collect { ownView.track = it } // the camera itself, to show in a small view
+peer.stopCamera()
+```
+
+- The camera can start and stop at any time without a new offer, and `startCamera` again changes to another one.
+- **Permissions are up to your app.** On Android, add `CAMERA` to the manifest and ask the user for it before `startCamera()`. On iOS, add
+  `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
+- **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
+- `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
+- **Sharing the screen isn't possible**, as neither system's web view can capture it.
 
 ## Good to know
 
@@ -285,7 +301,7 @@ struct TinyVideo: UIViewRepresentable {
 - Android's WebView sends Google anonymous usage statistics. To turn that off for your app, add this to the `<application>` of your manifest:
   `<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />`
 
-The page has no address (one that can use the microphone has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
+The page has no address (one that can use the microphone or the camera has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
 and what the other side sends, is never run as a script.
 
 ## Tested on

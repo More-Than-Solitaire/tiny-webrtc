@@ -8,6 +8,9 @@
   offer, and `microphone` tells whether it's on, off, or silenced by the system. Only an app that uses this needs permissions.
 - Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
   or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
+- `PeerConfig(video = Media.SEND_AND_RECEIVE)` can send the camera too: `startCamera` and `stopCamera` work at any time without a new offer,
+  `localVideo` is for showing it in the app, and `camera` tells whether it's on, off, or paused while the app isn't on screen. Only an app that
+  uses this needs the permission.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
 
 ## 0.2.0 (2026-12-23)

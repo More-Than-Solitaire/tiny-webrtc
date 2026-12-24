@@ -572,8 +572,9 @@ internal object PeerPage {
         function shut() {
           const finish = () => { if (pc) pc.close(); post('shut'); };
           ending = true;
-          // nobody expects to be heard after closing, though what was sent before may take a while
+          // nobody expects to be heard or seen after closing, though what was sent before may take a while
           stopMicrophone();
+          if (window.stopCamera) stopCamera();
           held.clear();
           const first = channels.get($MAIN);
           if (first && first.closing && first.c.readyState === 'connecting') drop(first);

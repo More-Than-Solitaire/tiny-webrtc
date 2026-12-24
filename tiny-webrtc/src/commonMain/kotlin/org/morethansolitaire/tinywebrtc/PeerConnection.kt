@@ -96,6 +96,25 @@ public interface PeerConnection {
      */
     public val remoteVideo: StateFlow<VideoTrack?>
 
+    /** Whether the camera is sent, which [startCamera] and [stopCamera] change, and the system can too */
+    public val camera: StateFlow<CameraState>
+
+    /** This side's camera, for the app to show; null while [camera] is [CameraState.OFF] */
+    public val localVideo: StateFlow<VideoTrack?>
+
+    /**
+     * Sends the camera, if [PeerConfig.video] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time after
+     * the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here. If the camera
+     * is on already, it's closed and this one opened. While the app isn't on screen the camera is [CameraState.PAUSED].
+     * @throws PeerConnectionException if the app or the page may not use the camera, there's none, the other side has no video, or it's
+     * stopped or the connection closes meanwhile; the camera is off then, and the connection goes on
+     * @throws IllegalStateException if [PeerConfig.video] is something else, or there's no offer or answer yet
+     */
+    public suspend fun startCamera(config: CameraConfig = CameraConfig())
+
+    /** Stops sending the camera and lets go of it; does nothing if it's off */
+    public fun stopCamera()
+
     /**
      * New offers for the other side's [acceptOffer], to send as they come; it gets nothing before the first one is answered. Each is made
      * with [createOffer] when the connection needs it: for an ICE restart, as [restartIce] was called or the link has been down for some

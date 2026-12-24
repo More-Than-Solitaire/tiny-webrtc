@@ -41,7 +41,7 @@ public enum class Media {
     /** Takes what the other side sends: audio is played, and video is for the app to show */
     RECEIVE,
 
-    /** Plays what the other side sends, and can send this side's, once the app starts it */
+    /** Takes what the other side sends, and can send this side's microphone or camera, once the app starts it */
     SEND_AND_RECEIVE,
 }
 

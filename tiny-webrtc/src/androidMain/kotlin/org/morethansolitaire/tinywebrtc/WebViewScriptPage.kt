@@ -3,11 +3,16 @@ package org.morethansolitaire.tinywebrtc
 import android.Manifest
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
+import android.app.Activity
+import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -43,6 +48,8 @@ private class WebViewScriptPage(private val app: Context) :
             endWindows()
             recordings?.stop()
             recordings = null
+            presence?.stop()
+            presence = null
         }
 
     /** The pages this one opened, or will; only used on the main thread */
@@ -50,6 +57,9 @@ private class WebViewScriptPage(private val app: Context) :
 
     /** Those of [windows] that aren't open yet, in the order the page opens them; only used on the main thread */
     private val opening = ArrayDeque<VideoWindow>()
+
+    /** What tells when the app leaves the screen, while there's a page that may use the camera */
+    private var presence: Presence? = null
 
     /** What tells when Android silences the microphone, while there's a page that may use it; null in Android 9 and before, which don't say */
     private var recordings: Recordings? = null
@@ -68,6 +78,7 @@ private class WebViewScriptPage(private val app: Context) :
                         webViewClient = Client(listener)
                         addJavascriptInterface(Poster(listener), PeerPage.BRIDGE_NAME)
                         if (setup.devices.isNotEmpty() || setup.opens) webChromeClient = Doorkeeper(setup.devices)
+                        if (Device.CAMERA in setup.devices) presence = Presence()
                         loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
                     }
             } catch (ex: RuntimeException) {
@@ -171,6 +182,48 @@ private class WebViewScriptPage(private val app: Context) :
             }
             request.grant(request.resources)
         }
+    }
+
+    /** Has the page close its camera while the app isn't on screen, as Android takes it away then */
+    private inner class Presence :
+        ComponentCallbacks2,
+        Application.ActivityLifecycleCallbacks {
+        init {
+            app.registerComponentCallbacks(this)
+            (app as? Application)?.registerActivityLifecycleCallbacks(this)
+        }
+
+        /** Tells the page nothing more */
+        fun stop() {
+            app.unregisterComponentCallbacks(this)
+            (app as? Application)?.unregisterActivityLifecycleCallbacks(this)
+        }
+
+        override fun onTrimMemory(level: Int) {
+            // the last screen of the app is gone
+            if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) web?.evaluateJavascript(VideoScript.PAUSE_CAMERA, null)
+        }
+
+        override fun onActivityStarted(activity: Activity) {
+            web?.evaluateJavascript(VideoScript.RESUME_CAMERA, null)
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+        @Deprecated("Android calls onTrimMemory instead")
+        override fun onLowMemory() = Unit
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+        override fun onActivityResumed(activity: Activity) = Unit
+
+        override fun onActivityPaused(activity: Activity) = Unit
+
+        override fun onActivityStopped(activity: Activity) = Unit
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+        override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     /**
