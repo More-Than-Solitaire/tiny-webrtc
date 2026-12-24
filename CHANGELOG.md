@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-23)
 
 - `createOffer` and `acceptOffer` throw, and the connection closes, if the web view finds no address for this side within a minute after
   `gatheringTimeout`, or makes no offer or answer at all. Until now they never returned then, as on Android 11 with a web view as old as Chrome 83.
