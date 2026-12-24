@@ -17,8 +17,8 @@ microphone and the camera add 0.03 MB, and only to apps that use them.
 **It hasn't been tried on a real iPhone yet**, only in the simulator. That matters most for audio and video: calls, the silent switch, the background
 and the real camera may behave differently there. On Android, it's tested on a phone too.
 
-**Use something else** if you need to share the screen, connections that go on in the background, or a platform without a web view, such as tvOS.
-DitchOoM/webrtc is a good choice for data channels there.
+**Use something else** if you need to share more of an iPhone's screen than your own app, connections that go on in the background, or a platform
+without a web view, such as tvOS. DitchOoM/webrtc is a good choice for data channels there.
 
 ## Install
 
