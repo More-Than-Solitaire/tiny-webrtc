@@ -39,9 +39,12 @@ internal object PeerPage {
 
     /**
      * How long the other side has to close a channel whose id was agreed on too, in s, before this side takes it that it never opened it. What was
-     * sent last may still be on its way, as old web views try again after 15 s, and then after 31.
+     * sent last may still be on its way, which can take long after a while without any packet getting through.
      */
     const val GIVE_UP_S = 25
+
+    /** [GIVE_UP_S] before Chrome 80, where a longer wait makes the web view lock up more often */
+    const val GIVE_UP_OLD_S = 10
 
     /**
      * How long after a channel opened it can be closed, in ms, if something was sent in it. Chromium loses that if the other side hears of the

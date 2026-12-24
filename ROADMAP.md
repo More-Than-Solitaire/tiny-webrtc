@@ -98,13 +98,20 @@ can hear of the channel, its message and the close at once, or before it's conne
 a channel with something in it 1.5 seconds after it opened at the earliest, and says so where this side wasn't connected yet. What's left, with every
 tenth packet lost on purpose, is 9 of 8,615 channels, 2 of them without a word; with 2% lost it was none of 10,800.
 
-**A channel that closes loses what WebRTC hasn't sent yet**, and before Chrome 125 up to 2 MB of that aren't in the buffered amount. So the page waits there
-until nothing has gone out for 3 seconds, as WebRTC can be silent that long when packets get lost. Closing right after sending
-5 MB on a congested line lost some of it in 97 of 171 tries in Chrome 124, and now in none of 127. It does the same on iOS, whose web view doesn't say
-which WebRTC it has. Whether it loses anything there hasn't been measured, nor whether the wait helps.
-After an outage, WebRTC takes that for the time an answer takes, and can be silent for longer, so the page waits 3 times as long as the outage was. That
-kept everything after 8 seconds (160 tries), but **an outage of about 4 seconds is too short for the web view to tell**, and 10 of 272 closings then
-still lost something without a word. It was 132 of 215 before. Waiting for that would make every closing some 18 seconds late.
+**A channel that closes loses what WebRTC hasn't sent yet**, and before Chrome 125 up to 2 MB of that aren't in the buffered amount. So the page waits
+until nothing has gone out for 3 seconds, as WebRTC can be silent that long when packets get lost. Closing right after sending 5 MB on a congested line
+lost some of it in 97 of 171 tries in Chrome 124, and now in none of 127. After an outage, WebRTC takes that for the time an answer takes, and can be
+silent for longer, so the page waits 3 times as long as the outage was. That kept everything after 8 seconds (160 tries), but **an outage of about 4
+seconds is too short for the web view to tell**, and 10 of 272 closings then still lost something without a word. It was 132 of 215 before. Waiting for
+that would make every closing some 18 seconds late. Chrome 69 and 74 have an older SCTP, which lost nothing, not after an outage either (108 tries), so
+the page doesn't wait there. It does on iOS, whose web view doesn't say which WebRTC it has. Whether it loses anything there hasn't been measured, nor
+whether the wait helps.
+
+**Before Chrome 80, a channel with an agreed id can lose what was sent last**, without a word, if the line lets nothing through for 9 seconds or longer while
+it closes. After 10 seconds, the page takes it that the other side never opened the channel. Newer web views wait 25 seconds, with which messages arrived
+after 9 and 12 seconds in Chrome 69 and 74 too. But Chrome 69 seems to lock up more often if closing takes longer (see below): with all of 0.4.1's waits,
+7 of 12 full test runs on Android 9 failed or didn't end, with only this one 3 of 12, and with 0.4.0 none of 8. An app that can't connect any more is the
+greater harm, so closing is as it was in 0.4.0 there.
 
 **Closing can get stuck in Chrome 69 and 74** when packets get lost: no channel ever hears that it closed. All messages arrive, but the other side only
 notices after some 47 seconds, with the `failure` "The other side can't be reached". With 5 MB sent right before closing, that was 13 of 2,722 closings

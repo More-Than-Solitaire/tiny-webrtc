@@ -492,7 +492,7 @@ function count(it, size) {
   it.count++;
   if (it.recent > 3e6) { it.before = it.count; it.recent = it.count = 0; }
   largest = Math.max(largest, size);
-  if (lull === 1 || clearing) return;
+  if (closes.lull === 1 || clearing) return;
   clearing = true;
   clear();
 }
@@ -511,10 +511,15 @@ function traffic() {
     return bytes;
   });
 }
-// For how many quarters of a second nothing may go out until there's nothing left. WebRTC throws away what a channel that closes hasn't sent yet.
-// Before Chrome 125, and in WebKit for all this page knows, that's up to 2 MB that aren't in the buffered amount. They can wait for a lost
-// packet, which WebRTC only sends again every 3 s if it keeps getting lost.
-const lull = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]) >= 125 ? 1 : 13;
+// How channels close, by the web view, whose Chrome has this version, or NaN in WebKit.
+// `lull` is for how many quarters of a second nothing may go out until there's nothing left. WebRTC throws away what a channel that closes hasn't
+// sent yet. Before Chrome 125, and in WebKit for all this page knows, that's up to 2 MB that aren't in the buffered amount. They can wait for a
+// lost packet, which WebRTC only sends again every 3 s if it keeps getting lost.
+// `giveUp` is how long the other side has to close a channel whose id was agreed on, in s, and `tells` whether it hears that something may be lost.
+// Chrome 69 and 74 have an older SCTP that sends it all, and Chrome 69 locks up more often if closing takes longer. So before Chrome 80 all of it is
+// as it was in 0.4.0, though what's sent last in a channel with an id can get lost.
+const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
+const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true };
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
 // what other channels send, and says false then.
 const again = (then, now) => !now.media && now.handed === then.handed && now.sent - then.sent > 1000 + now.received - then.received;
@@ -553,12 +558,12 @@ function drained(it, since, quiet, quarters) {
       post('sending');
       return drained(it, from);
     }
-    if (lull === 1 || !it.used || cleared === handed) return;
+    if (closes.lull === 1 || !it.used || cleared === handed) return;
     // a packet that's sent again isn't worth a `sending`, which would go on forever if the other side hangs.
     const start = quiet || before;
     if (isDeaf() || again(start, after)) return drained(it, from);
     const silent = (quarters || 0) + 1;
-    if (silent < lull) return drained(it, from, start, silent);
+    if (silent < closes.lull) return drained(it, from, start, silent);
   }));
 }
 // closes a channel once what waits in it is out, and returns when it's gone
@@ -587,7 +592,7 @@ function finishClosing(it) {
 // that side to close it too.
 function closeOpen(it) {
   it.c.close();
-  if (it.c.negotiated) giveUp(it, $GIVE_UP_S);
+  if (it.c.negotiated) giveUp(it, closes.giveUp);
 }
 // whether what was sent in a channel may not have got there
 let unsure = false;
@@ -597,9 +602,9 @@ function giveUp(it, seconds) {
   later(1000).then(() => {
     if (channels.get(it.key) !== it) return;
     // the app would end the page 30 s after the last one, and timers can run late
-    if (!lost()) post('sending');
+    if (closes.tells && !lost()) post('sending');
     if (seconds > 1) return giveUp(it, lost() ? $GIVE_UP_LATE_S : seconds - 1);
-    unsure = unsure || it.used;
+    unsure = unsure || (closes.tells && it.used);
     it.end();
   });
 }

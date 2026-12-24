@@ -105,7 +105,7 @@ class Page {
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
    * the version, and before 125 the buffered amount leaves out what `HIDDEN` says; a timer takes
    * `late` times as long as it should */
-  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 74, late = 1 } = {}) {
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 124, late = 1 } = {}) {
     this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
@@ -291,7 +291,7 @@ async function stall(page, waits) {
 }
 
 for (const waits of [[400], [1_500], [400, 800, 1_600, 3_000, 3_000]]) {
-  test(`a channel that closes waits for what an old web view sends again after ${waits.join(', ')} ms`, async () => {
+  test(`a channel that closes waits for what WebRTC sends again after ${waits.join(', ')} ms`, async () => {
     const page = await connected({ rate: 1_000_000 });
     for (let i = 0; i < 30; i++) page.send(0, 50_000);
     await page.run(200);
@@ -315,7 +315,7 @@ test('a page whose other side hangs does not ask for more time, though it sends 
   assert.equal(page.types(0).filter((it) => it === 'sending').length, before);
 });
 
-for (const [chrome, least, most] of [[124, 3_000, 4_500], [125, 0, 1_000]]) {
+for (const [chrome, least, most] of [[74, 0, 1_000], [124, 3_000, 4_500], [125, 0, 1_000]]) {
   test(`a channel closes ${least} to ${most} ms after its last message in Chrome ${chrome}`, async () => {
     const page = await connected({ chrome });
     await page.run(5_000);
@@ -344,7 +344,7 @@ for (const [every, most] of [[Infinity, 2], [900, 2], [1_100, 13], [3_000, 13], 
   });
 }
 
-test('a channel that has been idle closes at once in an old web view too', async () => {
+test('a channel that has been idle closes at once in Chrome 124 too', async () => {
   const page = await connected();
   page.send(0, 10);
   await page.run(6_000);
@@ -1602,3 +1602,97 @@ test('a page without the scripts for audio and video connects, tells its stats a
   assert.ok(page.types(0).includes('shut'));
   assert.ok(!page.types(0).includes('failed'));
 });
+
+/**
+ * What a page of Chrome `chrome` posts while it closes, and when, in ms: each line has a type, a channel, and the times of posts that follow each other
+ * as the first, the last and how many. `closes` is when a channel's `close` was called, and `goodbye` when the connection's was.
+ */
+async function closing(chrome, scene) {
+  const page = await connected({ chrome, onlyIce: chrome < 72, rate: 1_000_000 });
+  link(page, 'connected');
+  page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+  const agreed = page.channels[1];
+  agreed.open();
+  await page.run(2_000);
+  const start = page.now;
+  const lines = [];
+  const add = (type, key) => {
+    const [at, last] = [page.now - start, lines.at(-1)];
+    if (last && last.type === type && last.key === key) Object.assign(last, { to: at, count: last.count + 1 }); else lines.push({ type, key, from: at, to: at, count: 1 });
+  };
+  const { post } = page.context.TinyWebRtcBridge;
+  page.context.TinyWebRtcBridge.post = (text) => { post(text); const it = page.posts.at(-1); add(it.type, it.key); };
+  page.channels.forEach((it, key) => { const close = it.close; it.close = () => { add('closes', key); if (it.never) it.readyState = 'closing'; else close.call(it); }; });
+  page.context.goodbye = () => add('goodbye', 0);
+  page.js('pc.close = goodbye');
+  await SCENES[scene](page, agreed);
+  await page.run(150_000, { done: () => page.types(0).includes('shut') });
+  return lines.map((it) => `${it.type} ${it.key}: ${it.from}${it.count > 1 ? `-${it.to} (${it.count})` : ''}`);
+}
+
+/** What happens while a page closes; a channel that `never` closes is one the other side didn't open, so that WebRTC waits forever */
+const SCENES = {
+  'at once': async (page) => { page.send(0, 10); page.send(1, 10); page.js('shut()'); },
+  'after a while': async (page) => { page.send(0, 10); await page.run(9_000); page.js('shut()'); },
+  'after a lot': async (page) => { for (let i = 0; i < 60; i++) page.send(0, 50_000); page.js('shut()'); },
+  'after a lot, in a channel': async (page) => { for (let i = 0; i < 60; i++) page.send(0, 50_000); page.js('closeChannel(0)'); await page.run(9_000); page.js('shut()'); },
+  'with lost packets': async (page) => { for (let i = 0; i < 30; i++) page.send(0, 50_000); page.js('shut()'); await stall(page, [400, 800, 1_600]); },
+  'in an outage': async (page) => {
+    for (let i = 0; i < 30; i++) page.send(0, 50_000);
+    page.js('shut()');
+    page.rate = 0;
+    await page.run(5_000);
+    link(page, 'disconnected');
+    await page.run(5_000);
+    link(page, 'connected');
+    page.rate = 1_000_000;
+  },
+  'after an outage': async (page) => { page.send(0, 10); link(page, 'disconnected'); await page.run(5_000); link(page, 'connected'); page.js('shut()'); },
+  'with an id nobody opened': async (page, agreed) => { agreed.never = true; page.js('shut()'); },
+  'with an id nobody opened, used': async (page, agreed) => { agreed.never = true; page.send(1, 10); page.js('shut()'); },
+  'with an id nobody opened, in an outage': async (page, agreed) => {
+    agreed.never = true;
+    page.send(1, 10);
+    page.js('shut()');
+    await page.run(6_000);
+    link(page, 'disconnected');
+    await page.run(5_000);
+    link(page, 'connected');
+  },
+};
+
+/** What 0.4.0's script did in each scene, in Chrome 69 and in Chrome 74 */
+const AS_IN_0_4_0 = {
+  'at once': ['sent 0: 0', 'sent 1: 0', 'closes 0: 250', 'closes 1: 250', 'closed 0: 560', 'closed 1: 560', 'goodbye 0: 560', 'shut 0: 560'],
+  'after a while': ['sent 0: 0', 'closes 1: 9000', 'closes 0: 9250', 'closed 1: 9300', 'closed 0: 9560', 'goodbye 0: 9560', 'shut 0: 9560'],
+  'after a lot': [
+    'sent 0: 0-0 (60)', 'sending 0: 0', 'closes 1: 0', 'sending 0: 50-250 (5)', 'closed 1: 300', 'sending 0: 300-3300 (23)', 'closes 0: 3550',
+    'closed 0: 3860', 'goodbye 0: 3860', 'shut 0: 3860',
+  ],
+  'after a lot, in a channel': [
+    'sent 0: 0-0 (60)', 'sending 0: 0-3300 (29)', 'closes 0: 3550', 'closed 0: 3860', 'closes 1: 9000', 'closed 1: 9300', 'goodbye 0: 9300',
+    'shut 0: 9300',
+  ],
+  'with lost packets': ['sent 0: 0-0 (30)', 'closes 1: 0', 'closes 0: 250', 'closed 1: 300', 'closed 0: 560', 'goodbye 0: 560', 'shut 0: 560'],
+  'in an outage': ['sent 0: 0-0 (30)', 'closes 1: 0', 'closes 0: 250', 'closed 1: 300', 'closed 0: 560', 'goodbye 0: 560', 'shut 0: 560'],
+  'after an outage': [
+    'sent 0: 0', 'link 0: 0', 'needed 0: 2000', 'link 0: 5000', 'closes 1: 5000', 'sending 0: 5000', 'closes 0: 5250', 'closed 1: 5300',
+    'closed 0: 5560', 'goodbye 0: 5560', 'shut 0: 5560',
+  ],
+  'with an id nobody opened': ['closes 0: 0', 'closes 1: 0', 'closed 0: 300', 'closed 1: 10000', 'goodbye 0: 10000', 'shut 0: 10000'],
+  'with an id nobody opened, used': [
+    'sent 1: 0', 'closes 0: 0', 'closes 1: 250', 'closed 0: 300', 'closed 1: 10250', 'goodbye 0: 10250', 'shut 0: 10250',
+  ],
+  'with an id nobody opened, in an outage': [
+    'sent 1: 0', 'closes 0: 0', 'closes 1: 250', 'closed 0: 300', 'sending 0: 11000-80000 (70)', 'closed 1: 80250', 'goodbye 0: 80250',
+    'shut 0: 80250',
+  ],
+};
+
+for (const chrome of [69, 74]) {
+  for (const scene of Object.keys(SCENES)) {
+    test(`Chrome ${chrome} closes ${scene} as in 0.4.0`, async () => {
+      assert.deepEqual(await closing(chrome, scene), AS_IN_0_4_0[scene]);
+    });
+  }
+}
