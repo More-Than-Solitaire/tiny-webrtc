@@ -225,6 +225,8 @@ internal object PeerPage {
           all.forEach((add) => add());
         }
         function connect(configuration) {
+          // web views from before 2019 only have a line for each kind of media if they're asked to, and newer ones don't know this
+          if (Object.keys(wants).length > 0) configuration.sdpSemantics = 'unified-plan';
           pc = new RTCPeerConnection(configuration);
           pc.onicecandidate = (e) => { describe(); found(e.candidate); };
           pc.onicegatheringstatechange = () => {
@@ -274,8 +276,9 @@ internal object PeerPage {
         }
         // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
         function createAnswer() {
-          // web views from before 2018 have neither
-          const lines = pc.getTransceivers ? pc.getTransceivers() : [];
+          let lines = [];
+          // web views from before 2019 don't have them, or refuse to tell unless connect() asked for them
+          try { lines = pc.getTransceivers(); } catch (e) { }
           lines.forEach((line) => { if (!line.stopped) line.direction = inUse(line) ? wants[line.receiver.track.kind] : 'inactive'; });
           return pc.createAnswer();
         }

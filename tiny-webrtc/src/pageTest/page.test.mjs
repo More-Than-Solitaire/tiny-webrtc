@@ -735,12 +735,22 @@ test('the level on iOS is what arrives, and 0 while nothing plays', async () => 
   }
 });
 
-test('a web view that knows no lines still answers', async () => {
-  const page = new Page();
-  page.js('RTCPeerConnection.prototype.getTransceivers = undefined');
-  page.js(`answer({}, ${JSON.stringify(description())})`);
-  await page.run(20);
-  assert.ok(page.types(0).includes('described'));
+test('a web view that knows no lines, or refuses to tell them, still answers', async () => {
+  for (const known of ['undefined', "() => { throw new Error('InvalidStateError'); }"]) {
+    const page = new Page();
+    page.js(`RTCPeerConnection.prototype.getTransceivers = ${known}`);
+    page.js(`answer({}, ${JSON.stringify(description())})`);
+    await page.run(20);
+    assert.ok(page.types(0).includes('described'), known);
+  }
+});
+
+test('old web views are asked for lines only if there is media', async () => {
+  for (const [wants, semantics] of [['{}', undefined], ["{ audio: 'recvonly' }", 'unified-plan']]) {
+    const page = new Page();
+    page.js(`wants = ${wants}; var made = { iceServers: [] }; offer(made, 'main', {})`);
+    assert.equal(page.js('made.sdpSemantics'), semantics);
+  }
 });
 
 test("the volume set before there's any audio counts, and what the system paused plays again when the app is back", async () => {
