@@ -128,7 +128,7 @@ internal suspend fun PeerConnection.audio(what: String, canBeSilent: Boolean, fi
 }
 
 /** Whether as much arrives in a second as audio takes */
-private suspend fun PeerConnection.arrives(): Boolean {
+internal suspend fun PeerConnection.arrives(): Boolean {
     val before = stats().bytesReceived ?: return false
     delay(1.seconds)
     return (stats().bytesReceived ?: 0) - before > 2_000

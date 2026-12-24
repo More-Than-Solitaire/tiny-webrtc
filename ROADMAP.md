@@ -77,6 +77,10 @@ iOS **only in the simulator** (iOS 26.2).
 - **A line that goes to the next person** keeps its track and its `mid`, and only the stream's id is new. Chrome 69 doesn't even fire `ontrack` for
   that, so the library reads it from the offer. A `<video>` that had the track shows the next person, and in Chrome 124 a new one starts with the last
   picture of the person before.
+- **Real servers** offer much what was expected. Janus 1.1.2 and LiveKit 1.14.1 both have a line for sound and one for the picture of each person, take
+  the stream off it when that person leaves, and give it to the next one with the same `mid` and another stream. An empty line is `a=inactive` with
+  Janus and `a=recvonly` with LiveKit, which writes `a=sendrecv` on the others though it only sends. Janus has no line for channels unless somebody
+  sends data, and then opens none until something comes. Neither ended a line with port 0, or used one again with a new `mid`.
 - **An element that waits on such a line** kept Chrome 159 on a phone from decoding more than one picture of the next person for 8 seconds. So they
   get an element only once two of their pictures are there, which takes a second in all.
 - **iOS's encoder for H.264** keeps pictures back: when a line gets another source with `replaceTrack`, up to 8 pictures of the one before are sent

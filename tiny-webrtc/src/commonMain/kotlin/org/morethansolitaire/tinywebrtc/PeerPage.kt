@@ -31,6 +31,9 @@ internal object PeerPage {
      */
     const val IDS = "a=tiny-webrtc-ids:"
 
+    /** Why a channel is refused on a connection without a line for channels in its SDP, as an expression in the page's script */
+    const val NO_DATA = "'One of the sides takes no data channels'"
+
     /** What starts the line in this library's answers that says which offer they're for, as an SDP can't */
     const val ANSWERS = "a=tiny-webrtc-answers:"
 
@@ -74,9 +77,9 @@ internal object PeerPage {
         (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
         start + "\n</script>"
 
-    /** The script that makes the main channel, the [agreed] ones, and an offer */
+    /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
     fun offer(config: PeerConfig, agreed: Map<Int, ChannelConfig>): String {
-        val main = "${quote(config.channel.label)}, ${options(config.channel)}"
+        val main = config.channel?.let { "${quote(it.label)}, ${options(it)}" } ?: "null, null"
         return start(config) + "offer(${configuration(config)}, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
     }
 

@@ -53,6 +53,9 @@ fun iosSendAudioTests(): SendAudioTests = SendAudioTests(TinyWebRtc())
 /** [PageTests] in iOS's web view, for Swift */
 fun iosPageTests(): PageTests = PageTests(TinyWebRtc())
 
+/** [NoChannelTests] with the library under test */
+fun iosNoChannelTests(): NoChannelTests = NoChannelTests(TinyWebRtc(), ::PosixNetwork)
+
 /** [GroupTests] with the library under test */
 fun iosGroupTests(): GroupTests = GroupTests(TinyWebRtc())
 

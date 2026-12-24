@@ -29,7 +29,7 @@ const channels = new Map();
 const held = new Map();
 // ends once the other side is most likely ready for what's sent, counted from the first channel that opened
 let settled;
-let pc, theirs = '', offering = false, main = false, ending = false, arrived = 0, largest = 0;
+let pc, theirs = '', offering = false, named = false, main = false, ending = false, arrived = 0, largest = 0;
 // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
 function described() {
   const size = /^a=max-message-size:(\d+)/m.exec(theirs);
@@ -64,7 +64,9 @@ function use(c, key) {
   // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
   c.onclose = () => {
     if (it.closing) return later(300).then(it.end);
-    if (!it.ready && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
+    // without SCTP, one of the sides takes no channels, and nothing was sent
+    const sctp = pc.sctp;
+    if (!it.ready && sctp && sctp.state !== 'closed' && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
     it.end();
   };
   c.onbufferedamountlow = () => report(it);
@@ -126,8 +128,30 @@ function reallyOpen(id, tries) {
     if (state === 'connecting' || (!state && tries > 0)) return later(10).then(() => reallyOpen(id, tries - 1));
   });
 }
+// whether a line of an SDP, from after its `m=`, is turned down or ended
+const isOff = (line) => /^\S+ 0 /.test(line) && !/^a=bundle-only/m.test(line);
+// the lines of an SDP that are in use
+const usedLines = (sdp) => sdp.split(/^m=/m).slice(1).filter((it) => !isOff(it));
+const isData = (line) => line.indexOf('application') === 0;
+// whether an SDP has a line for channels that's in use
+const hasData = (sdp) => usedLines(sdp).some(isData);
+// Ends a connection whose first description of the other side has nothing for this one: without any line in use no link ever comes up, and
+// one with only audio or video is of no use to an app that has channels only.
+function checkUse() {
+  const media = extras.answering.length > 0;
+  if (!usedLines(theirs).some((it) => media || isData(it))) throw 'The other side takes no data channels' + (media ? ', audio or video' : '');
+}
+// ends this side's channels if the other side takes none, as not every web view does, and one would wait forever
+function dropChannels() {
+  if (hasData(theirs)) return;
+  held.forEach((make, key) => post('refused', $NO_DATA, key));
+  held.clear();
+  channels.forEach((it) => drop(it));
+}
 // not `open`, which would replace the browser's own
 function openChannel(key, label, options) {
+  // before there's one, Chrome 69 has an empty one
+  if ([pc.localDescription, pc.remoteDescription].some((it) => it && it.sdp && !hasData(it.sdp))) return post('refused', $NO_DATA, key);
   const make = () => { try { use(pc.createDataChannel(label, options), key); } catch (e) { post('refused', e, key); } };
   const first = channels.get($MAIN);
   // a channel that's made between the offer and the connection can take the lowest id before the main one has its own
@@ -151,7 +175,7 @@ function describe() {
   const own = pc.localDescription;
   if (!own) return;
   const answers = own.type === 'answer' ? '$ANSWERS' + origin(theirs).join(' ') + '\r\n' : '';
-  say('sdp', own.sdp + (offering ? '$MAIN_IS_FIRST\r\n' + ids : '') + answers);
+  say('sdp', own.sdp + (named ? '$MAIN_IS_FIRST\r\n' : '') + ids + answers);
   if (complete.indexOf(ufrags(own.sdp)[0]) >= 0) say('gathered');
 }
 // Takes note that the step [number] made this side's description, or that it's about the one [others] made. Steps that still look for
@@ -221,12 +245,14 @@ function connect(configuration) {
   pc.ondatachannel = (e) => arrive(e.channel);
 }
 function offer(configuration, label, options, line, others) {
-  offering = main = true;
+  offering = true;
+  // a connection without a main channel has no label for it
+  named = main = label !== null;
   ids = line || '';
   try {
     connect(configuration);
     agree(others);
-    use(pc.createDataChannel(label, options), $MAIN);
+    if (named) use(pc.createDataChannel(label, options), $MAIN);
     each('offering');
     pc.createOffer().then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
   } catch (e) { fail(e); }
@@ -238,7 +264,9 @@ function answer(configuration, sdp, all) {
   try {
     connect(configuration);
     agree(all);
-    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
+    post('data', hasData(sdp));
+    dropChannels();
+    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       each('answered');
       made($MAIN);
     }).catch(fail);
@@ -318,8 +346,15 @@ function accept(number, sdp) {
     else if (asked && asked.restarts && ufrags(sdp)[0] === ufrags(before)[0]) refusal = 'It answers an earlier offer';
     if (refusal) throw refusal;
     theirs = sdp;
+    // before the web view closes the channels for it, which mustn't end the connection
+    if (!before) post('data', hasData(sdp));
     return pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
       asked = null;
+      if (!before) {
+        // the answer was taken, so there won't be a better one
+        try { checkUse(); } catch (e) { return fail(e); }
+        dropChannels();
+      }
       each('answered');
       post('accepted', '', number);
       taken(before);
