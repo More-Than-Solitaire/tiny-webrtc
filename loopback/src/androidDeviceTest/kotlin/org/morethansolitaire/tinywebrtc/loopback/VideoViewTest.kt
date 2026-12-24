@@ -150,6 +150,7 @@ class VideoViewTest {
 
     @Test
     fun takesNoVideoItDidNotAskFor() = runBlocking<Unit> {
+        assumeWebView(72, "takes video nobody asked for, though nobody sees it")
         val peer = answering(Media.NONE)
         page.ask("say(0)")
         assertEquals("0", peer.nextText())

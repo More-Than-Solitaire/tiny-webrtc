@@ -82,7 +82,8 @@ object VideoPage {
         const heard = () => Object.assign({ links: links.join(), channel: channel.readyState }, heardAll);
         const say = (number) => { channel.send(String(number)); return number; };
         function connect() {
-          pc = new RTCPeerConnection();
+          // web views from 2018 have transceivers only if they're asked to
+          pc = new RTCPeerConnection({ sdpSemantics: 'unified-plan' });
           pc.ondatachannel = (e) => use(e.channel);
           pc.onconnectionstatechange = () => links.push(pc.connectionState);
           pc.ontrack = (e) => streams.set('remote' + arrived++, new MediaStream([e.track]));
