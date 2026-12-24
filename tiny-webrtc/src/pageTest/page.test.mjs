@@ -1054,8 +1054,9 @@ test('stats that fail are answered too', async () => {
 });
 
 test("no function of the page takes the name of one of the browser's that it uses", () => {
-  assert.ok(names('peer').length > 50);
-  assert.deepEqual(names('peer').filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
+  const all = ['peer', 'audio', 'video'].flatMap(names);
+  assert.ok(all.length > 80);
+  assert.deepEqual(all.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
 });
 
 test('a page without the scripts for audio and video connects, tells its stats and closes', async () => {

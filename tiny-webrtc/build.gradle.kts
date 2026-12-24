@@ -9,7 +9,7 @@ plugins {
 
 // The page's scripts, as Kotlin constants. Their comments and indentation would be a third of them in every app, so those stay out.
 val pageScripts by tasks.registering(PageScriptsTask::class) {
-    scripts.from("src/commonMain/page")
+    scripts.from(fileTree("src/commonMain/page") { include("*.js") })
     output.set(layout.buildDirectory.dir("generated/pageScripts"))
 }
 
