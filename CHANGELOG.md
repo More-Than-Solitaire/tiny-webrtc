@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On Android, views that come at the same time, such as those for the other side's video and the own camera, always show their own video. Until now
+  one could stay empty, and later ones could then show each other's.
+
 ## 0.3.0 (2026-12-24)
 
 Audio, video and the camera are new, and **haven't been tried on a real iPhone**, only in the simulator.

@@ -17,7 +17,7 @@ internal object VideoScript {
     /** The script to run once a page that [show] opened has its web view, in the order they were opened */
     const val FILL = "fill()"
 
-    /** The script that opens a page for the video [name], for which the web view asks the app for another web view; [FILL] shows it there */
+    /** The script that opens a page for the video [name], for which the web view asks the app for another web view; [FILL] shows it there. Gives whether it may open one. */
     fun show(name: String, scale: VideoScale): String {
         val fit =
             when (scale) {
