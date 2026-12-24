@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.4.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.4.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -24,7 +24,7 @@ DitchOoM/webrtc is a good choice for data channels there.
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.4.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.4.1")
 }
 ```
 
@@ -80,6 +80,8 @@ peer.close()
   `bufferedAmount.first { it < 500_000 }` returns at once while that's so, so call `yield()` in such a loop too, or nothing else gets the thread.
 - `close()` lets what you sent go out first, so you can send a last message and close at once. **Right after connecting, wait for an answer before
   you close** if a message matters: WebRTC can lose it if a packet of the connection's start got lost. The other side then has a `failure`.
+  On iOS, and on Android with Chrome 80 to 124, the other side hears that you closed 3 seconds after the last message is out, and up to a
+  minute later than that if the link was just down.
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
@@ -196,6 +198,8 @@ sendToOtherSide(peer.createOffer()) // or acceptOffer
 - If this library is on both sides, `acceptOffer()` throws when the other side has other ids. Open the missing ones and call it again.
 - They aren't in `incomingChannels`. The name, order and reliability aren't sent either, so give both sides the same.
 - An id can be up to 65,534, but old web views only take up to 1,023.
+- **Before Chrome 80**, closing such a channel loses what was sent last if the line lets nothing through for 9 seconds or longer, and nobody is told.
+  If a message matters, wait for an answer before you close.
 
 ### Audio
 
@@ -282,7 +286,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.4.0`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.4.1`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()

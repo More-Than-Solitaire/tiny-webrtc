@@ -90,16 +90,22 @@ class Page {
   posts = [];
   /** When it asked for an offer, in ms */
   asks = [];
+  /** When it said that something still goes out, in ms, which gives a closing page another 30 s */
+  signs = [];
   memory = true;
   now = 0;
   timers = [];
   /** What `getStats` counts */
   sent = 0;
   channels = [];
+  /** How often it called `getStats` */
+  looks = 0;
   asked = [];
 
-  /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE */
-  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT } = {}) {
+  /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
+   * the version, and before 125 the buffered amount leaves out what `HIDDEN` says; a timer takes
+   * `late` times as long as it should */
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 124, late = 1 } = {}) {
     this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
@@ -112,9 +118,10 @@ class Page {
           const [type, key] = head.split(' ');
           page.posts.push({ type, key: Number(key), value: text.slice(head.length + 1) });
           if (type === 'needed') page.asks.push(page.now);
+          if (type === 'sending' || type === 'sent') page.signs.push(page.now);
         },
       },
-      setTimeout: (block, ms) => page.timers.push({ at: page.now + ms, block }),
+      setTimeout: (block, ms) => page.timers.push({ at: page.now + ms * late, block }),
       RTCPeerConnection: class extends Signaling {
         constructor() {
           super();
@@ -122,14 +129,18 @@ class Page {
         }
 
         createDataChannel = (label, { negotiated = false, id = null } = {}) => page.channel(label, negotiated ? { negotiated, id } : {});
-        getStats = async () => new Map([
-          ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
-          ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
-        ]);
+        getStats = async () => {
+          page.looks++;
+          return new Map([
+            ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
+            ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
+          ]);
+        };
         close() {}
       },
       /** `asked` has a function for each time the page wanted the microphone, which gives it or, with a reason, refuses it */
       navigator: {
+        userAgent: `Mozilla/5.0 AppleWebKit/537.36 Version/4.0 Chrome/${chrome}.0.0.0 Mobile Safari/537.36`,
         mediaDevices: {
           getUserMedia: ({ audio }) => new Promise((done, refuse) => {
             page.asked.push((reason) => {
@@ -267,6 +278,141 @@ for (const rate of [500_000, 1_000_000, 1_100_000, 4_000_000]) {
     assert.equal(page.channels[0].lost, 0);
   });
 }
+
+/** Has the network lose a packet, and what's sent again too, so that nothing goes out but a packet after each of `waits`, in ms */
+async function stall(page, waits) {
+  const { rate } = page;
+  page.rate = 0;
+  for (const wait of waits) {
+    await page.run(wait);
+    page.sent += 1_200;
+  }
+  page.rate = rate;
+}
+
+for (const waits of [[400], [1_500], [400, 800, 1_600, 3_000, 3_000]]) {
+  test(`a channel that closes waits for what WebRTC sends again after ${waits.join(', ')} ms`, async () => {
+    const page = await connected({ rate: 1_000_000 });
+    for (let i = 0; i < 30; i++) page.send(0, 50_000);
+    await page.run(200);
+    page.js('shut()');
+    await stall(page, waits);
+    await page.run(20_000, { done: () => page.types(0).includes('shut') });
+    assert.ok(page.types(0).includes('shut'));
+    assert.equal(page.channels[0].lost, 0);
+  });
+}
+
+test('a page whose other side hangs does not ask for more time, though it sends the same packet again and again', async () => {
+  const page = await connected({ rate: 1_000_000 });
+  for (let i = 0; i < 30; i++) page.send(0, 50_000);
+  await page.run(200);
+  page.js('shut()');
+  await stall(page, [400]);
+  page.rate = 0;
+  const before = page.types(0).filter((it) => it === 'sending').length;
+  for (let i = 0; i < 10; i++) { await page.run(3_000); page.sent += 1_200; }
+  assert.equal(page.types(0).filter((it) => it === 'sending').length, before);
+});
+
+for (const [chrome, least, most] of [[74, 0, 1_000], [124, 3_000, 4_500], [125, 0, 1_000]]) {
+  test(`a channel closes ${least} to ${most} ms after its last message in Chrome ${chrome}`, async () => {
+    const page = await connected({ chrome });
+    await page.run(5_000);
+    page.send(0, 10);
+    const start = page.now;
+    page.js('closeChannel(0)');
+    await page.run(10_000, { done: () => page.channels[0].closedAt });
+    const took = page.channels[0].closedAt - start;
+    assert.ok(took >= least && took <= most, `It took ${took} ms`);
+  });
+}
+
+for (const [every, most] of [[Infinity, 2], [900, 2], [1_100, 13], [3_000, 13], [10_000, 14]]) {
+  test(`a page asks for stats ${most} times a minute at most when the app sends every ${every} ms`, async () => {
+    const page = await connected();
+    page.send(0, 10);
+    await page.run(60_000, { every: () => { if (page.now % every === 0) page.send(0, 10); } });
+    assert.ok(page.looks <= most, `It asked ${page.looks} times`);
+    const before = page.looks;
+    // the last send may just have been
+    await page.run(10_000);
+    assert.ok(page.looks - before <= 2);
+    const after = page.looks;
+    await page.run(600_000);
+    assert.equal(page.looks, after);
+  });
+}
+
+test('a channel that has been idle closes at once in Chrome 124 too', async () => {
+  const page = await connected();
+  page.send(0, 10);
+  await page.run(6_000);
+  const start = page.now;
+  page.js('closeChannel(0)');
+  await page.run(10_000, { done: () => page.channels[0].closedAt });
+  assert.ok(page.channels[0].closedAt - start < 500, `It took ${page.channels[0].closedAt - start} ms`);
+});
+
+test('a channel is not taken for idle while what it sent waits for a packet that keeps getting lost', async () => {
+  const page = await connected({ rate: 1_000_000 });
+  for (let i = 0; i < 30; i++) page.send(0, 50_000);
+  await page.run(200);
+  await stall(page, [400, 800, 1_600, 3_000, 3_000]);
+  page.rate = 0;
+  page.js('closeChannel(0)');
+  await page.run(1_000);
+  page.rate = 1_000_000;
+  await page.run(20_000, { done: () => page.channels[0].closedAt });
+  assert.equal(page.channels[0].lost, 0);
+});
+
+for (const closes of ['before', 'after']) {
+  test(`a channel that's closed ${closes} an outage started waits for the link, as its messages do`, async () => {
+    const page = await connected({ rate: 1_000_000 });
+    link(page, 'connected');
+    for (let i = 0; i < 30; i++) page.send(0, 50_000);
+    await page.run(200);
+    page.rate = 0;
+    if (closes === 'before') page.js('closeChannel(0)');
+    link(page, 'disconnected');
+    await page.run(10_000);
+    if (closes === 'after') page.js('closeChannel(0)');
+    await page.run(5_000);
+    assert.equal(page.channels[0].readyState, 'open');
+    link(page, 'connected');
+    // WebRTC took the outage for the time an answer takes, and waits as long until it tries again
+    await page.run(12_000);
+    page.rate = 1_000_000;
+    await page.run(80_000, { done: () => page.channels[0].closedAt });
+    assert.equal(page.channels[0].lost, 0);
+  });
+}
+
+for (const [down, least, most] of [[1, 18, 27], [8, 38, 48], [60, 68, 76]]) {
+  test(`a channel closes ${least} to ${most} s after an outage of ${down} s that the web view told`, async () => {
+    const page = await connected();
+    link(page, 'connected');
+    page.send(0, 10);
+    link(page, 'disconnected');
+    await page.run(down * 1_000);
+    link(page, 'connected');
+    const start = page.now;
+    page.js('closeChannel(0)');
+    await page.run(100_000, { done: () => page.channels[0].closedAt });
+    const took = (page.channels[0].closedAt - start) / 1_000;
+    assert.ok(took >= least && took <= most, `It took ${took} s`);
+  });
+}
+
+test('a channel closes though another sends a little all the time', async () => {
+  const page = await connected();
+  const other = page.open(1, 'other');
+  page.send(1, 10);
+  page.js('closeChannel(1)');
+  await page.run(10_000, { done: () => other.lost !== null, every: () => { if (page.now % 100 === 0) page.send(0, 200); } });
+  assert.equal(other.lost, 0);
+});
 
 test('small messages are out before their channel closes, next to one that sends large ones without end', async () => {
   const page = await connected({ rate: 20_000_000 });
@@ -424,11 +570,47 @@ test('a channel with an id closes though the other side never opened it', async 
   // WebRTC waits for the other side to close it too
   agreed.close = () => { agreed.readyState = 'closing'; };
   page.js('closeChannel(1)');
-  await page.run(9_000);
+  // what was sent last may be on its way: old web views try again after 15 s
+  await page.run(20_000);
   assert.ok(!page.types(1).includes('closed'));
-  await page.run(2_000);
+  await page.run(7_000);
   assert.ok(page.types(1).includes('closed'));
 });
+
+for (const used of [true, false]) {
+  test(`a connection ends ${used ? 'without' : 'with'} a goodbye if a channel ${used ? 'that was used' : 'nothing was sent in'} never closes`, async () => {
+    const page = await connected();
+    page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+    const agreed = page.channels[1];
+    agreed.open();
+    agreed.close = () => { agreed.readyState = 'closing'; };
+    let closed = 0;
+    page.context.goodbye = () => { closed++; };
+    page.js('pc.close = goodbye');
+    if (used) page.send(1, 10);
+    page.js('shut()');
+    await page.run(30_000, { done: () => page.types(0).includes('shut') });
+    assert.ok(page.types(0).includes('shut'));
+    assert.equal(closed, used ? 0 : 1);
+  });
+}
+
+for (const [late, used] of [[1.05, true], [1.05, false], [2, true], [2, false]]) {
+  const name = `a page whose timers take ${late} times as long closes before the app ends it, though a channel${used ? ' that was used' : ''} never does`;
+  test(name, async () => {
+    const page = await connected({ late });
+    page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+    const agreed = page.channels[1];
+    agreed.open();
+    agreed.close = () => { agreed.readyState = 'closing'; };
+    if (used) page.send(1, 10);
+    await page.run(100);
+    page.signs.push(page.now);
+    page.js('shut()');
+    await page.run(100_000, { done: () => page.types(0).includes('shut') || page.now - page.signs.at(-1) > 28_000 });
+    assert.ok(page.types(0).includes('shut'));
+  });
+}
 
 test('a channel with an id that closes while the link is down waits for it, as its last messages may still get there', async () => {
   const page = await connected();
@@ -516,7 +698,7 @@ test('nothing follows a message the app has no memory for but the failure', asyn
 });
 
 test('an empty message is waited for', async () => {
-  const page = await connected();
+  const page = await connected({ chrome: 125 });
   page.open(1, 'other');
   await page.run(2_000);
   page.send(1, 0);
@@ -528,7 +710,7 @@ test('an empty message is waited for', async () => {
 });
 
 test('a channel with a message closes only once the other side is most likely ready for it', async () => {
-  const page = await connected();
+  const page = await connected({ chrome: 125 });
   // however long the connection has been there
   await page.run(5_000);
   page.open(1, 'used');
@@ -891,7 +1073,7 @@ test("what's sent in the other side's channel before WebRTC has really opened it
   page.js('closeChannel(0)');
   await page.run(30);
   channel.really = 'open';
-  await page.run(1_000);
+  await page.run(4_000);
   assert.deepEqual(channel.taken, ['first', 'second']);
   assert.equal(channel.readyState, 'closed');
   assert.equal(channel.lost, 0);
@@ -1279,7 +1461,7 @@ test('a channel is drained though media goes on', async () => {
   page.js('pc.getStats = report');
   page.send(1, 10);
   page.js('closeChannel(1)');
-  await page.run(2_000, { every: () => { media += 5_000; } });
+  await page.run(5_000, { every: () => { media += 5_000; } });
   assert.equal(channel.readyState, 'closed');
 });
 
@@ -1420,3 +1602,97 @@ test('a page without the scripts for audio and video connects, tells its stats a
   assert.ok(page.types(0).includes('shut'));
   assert.ok(!page.types(0).includes('failed'));
 });
+
+/**
+ * What a page of Chrome `chrome` posts while it closes, and when, in ms: each line has a type, a channel, and the times of posts that follow each other
+ * as the first, the last and how many. `closes` is when a channel's `close` was called, and `goodbye` when the connection's was.
+ */
+async function closing(chrome, scene) {
+  const page = await connected({ chrome, onlyIce: chrome < 72, rate: 1_000_000 });
+  link(page, 'connected');
+  page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+  const agreed = page.channels[1];
+  agreed.open();
+  await page.run(2_000);
+  const start = page.now;
+  const lines = [];
+  const add = (type, key) => {
+    const [at, last] = [page.now - start, lines.at(-1)];
+    if (last && last.type === type && last.key === key) Object.assign(last, { to: at, count: last.count + 1 }); else lines.push({ type, key, from: at, to: at, count: 1 });
+  };
+  const { post } = page.context.TinyWebRtcBridge;
+  page.context.TinyWebRtcBridge.post = (text) => { post(text); const it = page.posts.at(-1); add(it.type, it.key); };
+  page.channels.forEach((it, key) => { const close = it.close; it.close = () => { add('closes', key); if (it.never) it.readyState = 'closing'; else close.call(it); }; });
+  page.context.goodbye = () => add('goodbye', 0);
+  page.js('pc.close = goodbye');
+  await SCENES[scene](page, agreed);
+  await page.run(150_000, { done: () => page.types(0).includes('shut') });
+  return lines.map((it) => `${it.type} ${it.key}: ${it.from}${it.count > 1 ? `-${it.to} (${it.count})` : ''}`);
+}
+
+/** What happens while a page closes; a channel that `never` closes is one the other side didn't open, so that WebRTC waits forever */
+const SCENES = {
+  'at once': async (page) => { page.send(0, 10); page.send(1, 10); page.js('shut()'); },
+  'after a while': async (page) => { page.send(0, 10); await page.run(9_000); page.js('shut()'); },
+  'after a lot': async (page) => { for (let i = 0; i < 60; i++) page.send(0, 50_000); page.js('shut()'); },
+  'after a lot, in a channel': async (page) => { for (let i = 0; i < 60; i++) page.send(0, 50_000); page.js('closeChannel(0)'); await page.run(9_000); page.js('shut()'); },
+  'with lost packets': async (page) => { for (let i = 0; i < 30; i++) page.send(0, 50_000); page.js('shut()'); await stall(page, [400, 800, 1_600]); },
+  'in an outage': async (page) => {
+    for (let i = 0; i < 30; i++) page.send(0, 50_000);
+    page.js('shut()');
+    page.rate = 0;
+    await page.run(5_000);
+    link(page, 'disconnected');
+    await page.run(5_000);
+    link(page, 'connected');
+    page.rate = 1_000_000;
+  },
+  'after an outage': async (page) => { page.send(0, 10); link(page, 'disconnected'); await page.run(5_000); link(page, 'connected'); page.js('shut()'); },
+  'with an id nobody opened': async (page, agreed) => { agreed.never = true; page.js('shut()'); },
+  'with an id nobody opened, used': async (page, agreed) => { agreed.never = true; page.send(1, 10); page.js('shut()'); },
+  'with an id nobody opened, in an outage': async (page, agreed) => {
+    agreed.never = true;
+    page.send(1, 10);
+    page.js('shut()');
+    await page.run(6_000);
+    link(page, 'disconnected');
+    await page.run(5_000);
+    link(page, 'connected');
+  },
+};
+
+/** What 0.4.0's script did in each scene, in Chrome 69 and in Chrome 74 */
+const AS_IN_0_4_0 = {
+  'at once': ['sent 0: 0', 'sent 1: 0', 'closes 0: 250', 'closes 1: 250', 'closed 0: 560', 'closed 1: 560', 'goodbye 0: 560', 'shut 0: 560'],
+  'after a while': ['sent 0: 0', 'closes 1: 9000', 'closes 0: 9250', 'closed 1: 9300', 'closed 0: 9560', 'goodbye 0: 9560', 'shut 0: 9560'],
+  'after a lot': [
+    'sent 0: 0-0 (60)', 'sending 0: 0', 'closes 1: 0', 'sending 0: 50-250 (5)', 'closed 1: 300', 'sending 0: 300-3300 (23)', 'closes 0: 3550',
+    'closed 0: 3860', 'goodbye 0: 3860', 'shut 0: 3860',
+  ],
+  'after a lot, in a channel': [
+    'sent 0: 0-0 (60)', 'sending 0: 0-3300 (29)', 'closes 0: 3550', 'closed 0: 3860', 'closes 1: 9000', 'closed 1: 9300', 'goodbye 0: 9300',
+    'shut 0: 9300',
+  ],
+  'with lost packets': ['sent 0: 0-0 (30)', 'closes 1: 0', 'closes 0: 250', 'closed 1: 300', 'closed 0: 560', 'goodbye 0: 560', 'shut 0: 560'],
+  'in an outage': ['sent 0: 0-0 (30)', 'closes 1: 0', 'closes 0: 250', 'closed 1: 300', 'closed 0: 560', 'goodbye 0: 560', 'shut 0: 560'],
+  'after an outage': [
+    'sent 0: 0', 'link 0: 0', 'needed 0: 2000', 'link 0: 5000', 'closes 1: 5000', 'sending 0: 5000', 'closes 0: 5250', 'closed 1: 5300',
+    'closed 0: 5560', 'goodbye 0: 5560', 'shut 0: 5560',
+  ],
+  'with an id nobody opened': ['closes 0: 0', 'closes 1: 0', 'closed 0: 300', 'closed 1: 10000', 'goodbye 0: 10000', 'shut 0: 10000'],
+  'with an id nobody opened, used': [
+    'sent 1: 0', 'closes 0: 0', 'closes 1: 250', 'closed 0: 300', 'closed 1: 10250', 'goodbye 0: 10250', 'shut 0: 10250',
+  ],
+  'with an id nobody opened, in an outage': [
+    'sent 1: 0', 'closes 0: 0', 'closes 1: 250', 'closed 0: 300', 'sending 0: 11000-80000 (70)', 'closed 1: 80250', 'goodbye 0: 80250',
+    'shut 0: 80250',
+  ],
+};
+
+for (const chrome of [69, 74]) {
+  for (const scene of Object.keys(SCENES)) {
+    test(`Chrome ${chrome} closes ${scene} as in 0.4.0`, async () => {
+      assert.deepEqual(await closing(chrome, scene), AS_IN_0_4_0[scene]);
+    });
+  }
+}
