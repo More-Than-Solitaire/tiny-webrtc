@@ -11,7 +11,8 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
-¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026.
+¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026. Audio, video, the
+microphone and the camera add 0.02 MB, and only to apps that use them.
 
 **Use something else** if you need to share the screen, connections that go on in the background, or a platform without a web view, such as tvOS.
 DitchOoM/webrtc is a good choice for data channels there.
