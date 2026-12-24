@@ -77,6 +77,10 @@ iOS **only in the simulator** (iOS 26.2).
 - **A line that goes to the next person** keeps its track and its `mid`, and only the stream's id is new. Chrome 69 doesn't even fire `ontrack` for
   that, so the library reads it from the offer. A `<video>` that had the track shows the next person, and in Chrome 124 a new one starts with the last
   picture of the person before.
+- **An element that waits on such a line** kept Chrome 159 on a phone from decoding more than one picture of the next person for 8 seconds. So they
+  get an element only once two of their pictures are there, which takes a second in all.
+- **iOS's encoder for H.264** can keep a person's last pictures until the next one starts on the same line, and send them then. Servers only pass
+  pictures on, so this matters only to a web page that plays one.
 - **Lines that are turned down cost time too**: 100 took a computer 0.4 s, and 400 took 3.6 s.
 - **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. An app can draw
   its own pictures into the page as JPEGs and send that, of which 8 to 19 a second arrived at 720 by 1280. That's enough for slides, not for a game.
