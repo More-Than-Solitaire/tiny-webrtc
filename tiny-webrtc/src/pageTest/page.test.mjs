@@ -517,8 +517,8 @@ test('nothing follows a message the app has no memory for but the failure', asyn
 
 test('an empty message is waited for', async () => {
   const page = await connected();
-  await page.run(2_000);
   page.open(1, 'other');
+  await page.run(2_000);
   page.send(1, 0);
   page.js('closeChannel(1)');
   await page.run(200);
@@ -529,9 +529,11 @@ test('an empty message is waited for', async () => {
 
 test('a channel with a message closes only once the other side is most likely ready for it', async () => {
   const page = await connected();
-  await page.run(500);
+  // however long the connection has been there
+  await page.run(5_000);
   page.open(1, 'used');
   page.open(2, 'unused');
+  await page.run(500);
   page.send(1, 3);
   page.js('closeChannel(1); closeChannel(2)');
   await page.run(900);

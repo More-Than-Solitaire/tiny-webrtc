@@ -27,8 +27,6 @@ const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
 const channels = new Map();
 // what opens the app's channels that can't be made yet
 const held = new Map();
-// ends once the other side is most likely ready for what's sent, counted from the first channel that opened
-let settled;
 let pc, theirs = '', offering = false, named = false, main = false, ending = false, arrived = 0, largest = 0;
 // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
 function described() {
@@ -42,7 +40,7 @@ function report(it) {
   post('sent', Math.max(0, it.taken - waiting), it.key);
 }
 function use(c, key) {
-  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false };
+  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null };
   it.gone = new Promise((done) => {
     it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
   });
@@ -52,7 +50,7 @@ function use(c, key) {
   c.onopen = () => {
     // The other side can be connected a second or more before this one, if a packet gets lost. WebRTC says that a channel is open all the same, but
     // only keeps what comes for it until then, and throws that away if the other side closes it first.
-    settled = settled || later($SETTLES_MS);
+    it.settled = later($SETTLES_MS);
     const sctp = pc.sctp;
     if (sctp && sctp.state === 'connecting') sctp.addEventListener('statechange', () => { it.ready = it.ready || c.readyState === 'open'; });
     else it.ready = true;
@@ -541,7 +539,7 @@ function closeChannel(key) {
 // closes a channel once what waits in it is out
 function finishClosing(it) {
   const done = () => closeOpen(it);
-  drained(it).then(() => settled).then(done, done);
+  drained(it).then(() => it.settled).then(done, done);
 }
 // Closes a channel that's open. If its id was agreed on, the other side may never have opened it, and then WebRTC waits forever for
 // that side to close it too.
