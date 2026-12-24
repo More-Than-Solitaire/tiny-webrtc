@@ -38,6 +38,9 @@ public enum class Media {
 
     /** Plays what the other side sends */
     RECEIVE,
+
+    /** Plays what the other side sends, and can send this side's, once the app starts it */
+    SEND_AND_RECEIVE,
 }
 
 /** Which ways to the other side a [PeerConnection] may use */
