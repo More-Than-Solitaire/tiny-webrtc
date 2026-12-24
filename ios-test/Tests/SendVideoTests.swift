@@ -10,10 +10,24 @@ final class SendVideoWebRtcTests: XCTestCase {
     func testOpensTheCamera() async throws { try await tests.opensTheCamera() }
 
     @MainActor
+    func testRefusesACameraNobodyTakes() async throws { try await tests.refusesACameraNobodyTakes() }
+
+    @MainActor
     func testSendsTheCamera() async throws {
-        #if !targetEnvironment(simulator)
-            throw XCTSkip("It's a real device, in someone's room")
-        #endif
+        try skipOnADevice()
         try await tests.sendsTheCamera()
+    }
+
+    @MainActor
+    func testStopsACameraNobodyTakes() async throws {
+        try skipOnADevice()
+        try await tests.stopsACameraNobodyTakes()
+    }
+
+    /// Skips the test on a real iPhone, as it's in someone's room
+    private func skipOnADevice() throws {
+        #if !targetEnvironment(simulator)
+            throw XCTSkip("It's a real device")
+        #endif
     }
 }

@@ -51,6 +51,19 @@ class SendVideoTest {
     }
 
     @Test
+    fun refusesACameraNobodyTakes() = runBlocking {
+        screens.activity()
+        tests.refusesACameraNobodyTakes()
+    }
+
+    @Test
+    fun stopsACameraNobodyTakes() = runBlocking {
+        assumeEmulator()
+        screens.activity()
+        tests.stopsACameraNobodyTakes()
+    }
+
+    @Test
     fun pausesTheCameraWhileTheAppIsNotOnScreen() = runBlocking {
         assumeEmulator()
         val screen = screens.activity()

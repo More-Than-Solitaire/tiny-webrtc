@@ -320,11 +320,11 @@ internal object PeerPage {
           silenced = is;
           if (microphone) tellMicrophone();
         }
-        // Whether the other side takes this side's audio, or may still, as it hasn't answered. The side that offers has a line for it even if the
-        // other one turned that down.
-        function isHeard() {
-          const agreed = media.audio && media.audio.currentDirection;
-          return !!media.audio && (!agreed || agreed.indexOf('send') === 0);
+        // Whether the other side takes this side's audio or video, or may still, as it hasn't answered. The side that offers has a line for it
+        // even if the other one turned that down.
+        function isReceived(kind) {
+          const agreed = media[kind] && media[kind].currentDirection;
+          return !!media[kind] && (!agreed || agreed.indexOf('send') === 0);
         }
         // Sends the microphone, as the step [number]. If it's turned off or on again while the user is asked, that counts, and so does an answer
         // that comes meanwhile.
@@ -333,7 +333,7 @@ internal object PeerPage {
           const line = media.audio;
           const check = () => {
             if (turn !== turns) throw 'It was turned off, or on again, meanwhile';
-            if (!isHeard()) throw 'The other side takes no audio';
+            if (!isReceived('audio')) throw 'The other side takes no audio';
           };
           const checked = (track) => { try { check(); } catch (e) { track.stop(); throw e; } };
           new Promise((done) => {
@@ -445,7 +445,8 @@ internal object PeerPage {
         // goes on after the other side's description replaced [before]
         function taken(before) {
           forget(before, theirs);
-          if (microphone && !isHeard()) stopMicrophone();
+          if (microphone && !isReceived('audio')) stopMicrophone();
+          if (window.checkCamera) checkCamera();
           remind($REMIND_S);
           settle();
         }
