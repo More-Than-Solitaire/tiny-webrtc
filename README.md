@@ -346,7 +346,7 @@ peer.stats().audioTracks // how loud each one is
 - **Many servers offer no data channel.** `peer.state` is `OPEN` once you're connected then, though `send` returns false. Some, such as Janus,
   offer one that only opens when somebody sends in it. If you don't need any, `PeerConfig(channel = null, …)` never waits for one.
 - **When the server closes the connection**, `peer.state` is `CLOSED` at once. Without a data channel, old web views, such as Chrome 74, only notice once
-  the link is lost, some 16 to 30 seconds later, and then with a `failure`; so does every web view if the server is just gone. A `restartTimeout` comes
+  the link is lost, some 15 to 30 seconds later, and then with a `failure`; so does every web view if the server is just gone. A `restartTimeout` comes
   on top of that.
 - `remoteVideo` is the first of all, and `volume` is for all voices together.
 - **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
