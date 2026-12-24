@@ -348,18 +348,38 @@ launch { peer.sendPictures { nextPictureAsJpegOrPng() } } // cancel it to stop
 the screen:
 
 ```kotlin
-val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-val changes = Channel<Unit>(Channel.CONFLATED)
-reader.setOnImageAvailableListener({ changes.trySend(Unit) }, Handler(Looper.getMainLooper()))
-projection.createVirtualDisplay("call", width, height, densityDpi, 0, reader.surface, null, null)
-
-peer.sendPictures {
-    var jpeg: ByteArray? = null
-    while (jpeg == null) {
-        changes.receive() // nothing comes while nothing on the screen moves
-        jpeg = reader.acquireLatestImage()?.use(::toJpeg)
-    }
-    jpeg
+fun CoroutineScope.shareScreen(peer: PeerConnection, projection: MediaProjection, width: Int, height: Int, densityDpi: Int): Job {
+    val main = Handler(Looper.getMainLooper())
+    val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+    val changes = Channel<Unit>(Channel.CONFLATED)
+    reader.setOnImageAvailableListener({ changes.trySend(Unit) }, main)
+    lateinit var sharing: Job
+    val callback =
+        object : MediaProjection.Callback() {
+            // the user can end it at any time
+            override fun onStop() = sharing.cancel()
+        }
+    // from Android 14 on, the next line throws without this
+    projection.registerCallback(callback, main)
+    val display = projection.createVirtualDisplay("call", width, height, densityDpi, 0, reader.surface, null, null)
+    sharing =
+        launch(Dispatchers.Default) {
+            try {
+                peer.sendPictures {
+                    var jpeg: ByteArray? = null
+                    while (jpeg == null) {
+                        changes.receive() // nothing comes while nothing on the screen moves
+                        jpeg = reader.acquireLatestImage()?.use(::toJpeg)
+                    }
+                    jpeg
+                }
+            } finally {
+                display?.release()
+                reader.close()
+                projection.stop()
+            }
+        }
+    return sharing
 }
 
 fun toJpeg(image: Image): ByteArray {
@@ -371,6 +391,9 @@ fun toJpeg(image: Image): ByteArray {
     return bytes.toByteArray()
 }
 ```
+
+Call it on the main thread. When the phone is turned, the display keeps its size, and what's on it gets smaller, with bars, unless the app resizes the display and
+gives it a reader of the new size.
 
 On iOS an app can only send its own screen, as the system stops the web view while another app is in front. To send the screen and the camera at once, use a
 connection for each.

@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -53,6 +54,18 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
             sending.cancelAndJoin()
         }
     }
+
+    /** Has [start] send pictures, fails unless [page] gets to show [what], and unless that's over after [end] */
+    suspend fun shares(page: WebPage, what: String, start: suspend CoroutineScope.(PeerConnection) -> Job, end: suspend () -> Unit) =
+        showing(page) { peer ->
+            coroutineScope {
+                val sharing = start(peer)
+                page.shows(what)
+                end()
+                within("the end", limit = 10.seconds) { sharing.join() }
+                check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
+            }
+        }
 
     /** Goes on while the app isn't on screen, once [leave] took it away, as when another app's screen is shared */
     @Throws(Exception::class)

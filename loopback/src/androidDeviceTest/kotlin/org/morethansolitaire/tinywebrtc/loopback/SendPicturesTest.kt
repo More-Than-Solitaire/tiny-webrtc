@@ -1,23 +1,29 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import android.Manifest
-import android.graphics.Bitmap
+import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.media.Image
 import android.media.ImageReader
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
-import java.io.ByteArrayOutputStream
 
 /** [SendPicturesTests] in the device's WebView */
 class SendPicturesTest {
@@ -59,39 +65,72 @@ class SendPicturesTest {
         inWebPage { tests.isRefusedIfNobodyLooks(it) }
     }
 
-    /** What README.md says to do with a screen, with something drawn instead */
+    /** What README.md does with a picture of the screen, with something drawn instead, also where the rows are longer than the picture is wide */
     @Test
     fun sendsWhatAnImageReaderGets() = inWebPage { page ->
-        val reader = ImageReader.newInstance(300, 200, PixelFormat.RGBA_8888, 2)
-        val changes = Channel<Unit>(Channel.CONFLATED)
-        reader.setOnImageAvailableListener({ changes.trySend(Unit) }, Handler(Looper.getMainLooper()))
-        reader.surface.lockHardwareCanvas().let { canvas ->
-            listOf(Color.RED, Color.GREEN, Color.BLUE, Color.WHITE).forEachIndexed { i, color ->
-                val (x, y) = i % 2 * 150f to i / 2 * 100f
-                canvas.drawRect(x, y, x + 150, y + 100, Paint().apply { this.color = color })
+        for (width in listOf(300, 498, 1080)) {
+            val reader = ImageReader.newInstance(width, 200, PixelFormat.RGBA_8888, 2)
+            val changes = Channel<Unit>(Channel.CONFLATED)
+            reader.setOnImageAvailableListener({ changes.trySend(Unit) }, Handler(Looper.getMainLooper()))
+            reader.surface.lockHardwareCanvas().let { canvas ->
+                draw(canvas, width, 200)
+                reader.surface.unlockCanvasAndPost(canvas)
             }
-            reader.surface.unlockCanvasAndPost(canvas)
+            within("the picture") { changes.receive() }
+            val jpeg =
+                reader.acquireLatestImage().use { image ->
+                    val row = image.planes[0].run { rowStride / pixelStride }
+                    println("Rows of $row for a width of $width")
+                    toJpeg(image)
+                }
+            tests.sends(page, "${width}x200 ${VideoPage.CORNERS}") { jpeg.also { delay(50) } }
+            reader.close()
         }
-        tests.sends(page, "300x200 ${VideoPage.CORNERS}") {
-            var jpeg: ByteArray? = null
-            while (jpeg == null) {
-                changes.receive()
-                jpeg = reader.acquireLatestImage()?.use(::toJpeg)
-            }
-            jpeg
-        }
-        reader.close()
     }
 
-    /** An [image] of an [ImageReader] as a JPEG */
-    private fun toJpeg(image: Image): ByteArray {
-        val plane = image.planes[0]
-        val row = plane.rowStride / plane.pixelStride
-        val all = Bitmap.createBitmap(row, image.height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(plane.buffer) }
-        val bytes = ByteArrayOutputStream()
-        Bitmap.createBitmap(all, 0, 0, image.width, image.height).compress(Bitmap.CompressFormat.JPEG, 80, bytes)
-        return bytes.toByteArray()
+    /** The whole example of README.md, with the emulator's own screen */
+    @Test
+    fun sharesTheScreen() {
+        assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        val context = instrumentation.targetContext
+        ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand("appops set ${context.packageName} PROJECT_MEDIA allow"),
+        ).use { it.readBytes() }
+        val screen = screens.activity()
+        val shown =
+            object : View(screen) {
+                override fun onDraw(canvas: Canvas) = draw(canvas, width, height)
+            }
+        inWebPage { page ->
+            screens.onMain { screen.root.addView(shown, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+            AskActivity.answer = CompletableDeferred()
+            screen.startActivity(Intent(screen, AskActivity::class.java))
+            val (code, data) = within("the user's answer") { AskActivity.answer.await() }
+            ShareService.started = CompletableDeferred()
+            context.startForegroundService(Intent(context, ShareService::class.java))
+            within("the service") { ShareService.started.await() }
+            val manager = context.getSystemService(MediaProjectionManager::class.java)
+            val projection = checkNotNull(data?.let { manager.getMediaProjection(code, it) }) { "Android refused" }
+            val metrics = context.resources.displayMetrics
+            // even, and about what an emulator shows
+            val (width, height) = metrics.widthPixels / 2 * 2 to metrics.heightPixels / 2 * 2
+            tests.shares(
+                page,
+                "${width}x$height ${VideoPage.CORNERS}",
+                start = { peer -> screens.onMain { shareScreen(peer, projection, width, height, metrics.densityDpi) } },
+                // as the user does from the status bar
+                end = { projection.stop() },
+            )
+        }
+        context.stopService(Intent(context, ShareService::class.java))
     }
+
+    /** Draws the corners of [VideoPage] */
+    private fun draw(canvas: Canvas, width: Int, height: Int) =
+        listOf(Color.RED, Color.GREEN, Color.BLUE, Color.WHITE).forEachIndexed { i, color ->
+            val (x, y) = i % 2 * width / 2f to i / 2 * height / 2f
+            canvas.drawRect(x, y, x + width / 2f, y + height / 2f, Paint().apply { this.color = color })
+        }
 
     @Test
     fun givesWayToTheCameraAndTakesItBack() {
