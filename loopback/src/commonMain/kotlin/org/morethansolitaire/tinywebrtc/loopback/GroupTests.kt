@@ -112,7 +112,17 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
             track.hasSize(i)
             stage.shows(corners(i), i)
         }
-        within("every voice") { while (peer.stats().audioTracks.values.count { it.isPlaying } < 9) delay(200.milliseconds) }
+        var voices = emptyList<Boolean>()
+        try {
+            within("every voice") {
+                while (voices.count { it } < 9) {
+                    voices = peer.stats().audioTracks.values.map { it.isPlaying }
+                    delay(200.milliseconds)
+                }
+            }
+        } catch (ex: IllegalStateException) {
+            throw IllegalStateException("${ex.message}; these play: $voices", ex)
+        }
         check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
     }
 
