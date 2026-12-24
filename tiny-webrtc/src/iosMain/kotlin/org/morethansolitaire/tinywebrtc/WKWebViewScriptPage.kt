@@ -190,14 +190,14 @@ private class WKWebViewScriptPage :
             type: WKMediaCaptureType,
             decisionHandler: (WKPermissionDecision) -> Unit,
         ) {
-            val wanted =
+            val isAllowed =
                 when (type) {
-                    WKMediaCaptureType.WKMediaCaptureTypeMicrophone -> setOf(Device.MICROPHONE)
-                    WKMediaCaptureType.WKMediaCaptureTypeCamera -> setOf(Device.CAMERA)
-                    else -> setOf(Device.MICROPHONE, Device.CAMERA)
+                    WKMediaCaptureType.WKMediaCaptureTypeMicrophone -> setup.microphone
+                    WKMediaCaptureType.WKMediaCaptureTypeCamera -> setup.camera
+                    else -> setup.microphone && setup.camera
                 }
             decisionHandler(
-                if (setup.devices.containsAll(wanted)) {
+                if (isAllowed) {
                     WKPermissionDecision.WKPermissionDecisionGrant
                 } else {
                     WKPermissionDecision.WKPermissionDecisionDeny

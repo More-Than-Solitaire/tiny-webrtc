@@ -2,9 +2,9 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.AudioStats
 import org.morethansolitaire.tinywebrtc.ChannelConfig
-import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
@@ -18,7 +18,7 @@ import kotlin.time.Duration.Companion.seconds
 class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolean = false) {
     /** Plays the audio of a page that answers, also after an ICE restart, and closes a channel while it goes on */
     @Throws(Exception::class)
-    suspend fun playsWhatAPageAnswersWith(page: WebPage) = listening(Media.RECEIVE) { peer ->
+    suspend fun playsWhatAPageAnswersWith(page: WebPage) = listening(AudioConfig()) { peer ->
         page.runSoon(TALKING_PAGE)
         page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
         peer.acceptAnswer(page.next("sdp"))
@@ -38,7 +38,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
 
     /** Plays the audio of a page that makes the offer */
     @Throws(Exception::class)
-    suspend fun playsWhatAPageOffers(page: WebPage) = listening(Media.RECEIVE) { peer ->
+    suspend fun playsWhatAPageOffers(page: WebPage) = listening(AudioConfig()) { peer ->
         page.runSoon(TALKING_PAGE)
         page.runSoon("make(); ''")
         page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
@@ -47,7 +47,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
 
     /** Plays nothing with a volume of 0, set before connecting, and plays as loud as it's turned up after that, or in full if it [onlyMutes] */
     @Throws(Exception::class)
-    suspend fun playsAsLoudAsTheAppSays(page: WebPage, onlyMutes: Boolean) = listening(Media.RECEIVE) { peer ->
+    suspend fun playsAsLoudAsTheAppSays(page: WebPage, onlyMutes: Boolean) = listening(AudioConfig()) { peer ->
         peer.volume = 0.0
         page.runSoon(TALKING_PAGE)
         page.runSoon("make(); ''")
@@ -62,7 +62,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
 
     /** Turns down audio that wasn't asked for, so the page doesn't send it, and connects all the same */
     @Throws(Exception::class)
-    suspend fun turnsDownAudioNobodyWants(page: WebPage) = listening(Media.NONE) { peer ->
+    suspend fun turnsDownAudioNobodyWants(page: WebPage) = listening(null) { peer ->
         page.runSoon(TALKING_PAGE)
         page.runSoon("make(); ''")
         val answer = within("the answer") { peer.acceptOffer(page.next("sdp")) }
@@ -76,7 +76,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
     /** Connects two sides that only listen, though there's nothing to hear */
     @Throws(Exception::class)
     suspend fun bothSidesCanListen() {
-        val config = PeerConfig(audio = Media.RECEIVE)
+        val config = PeerConfig(audio = AudioConfig())
         webRtc.connected(offeringConfig = config, answeringConfig = config) { offering, answering ->
             check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
             check(offering.stats().audio == null && answering.stats().audio == null) { "There's audio nobody sends" }
@@ -84,7 +84,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
     }
 
     /** Runs [block] with a connection that does [audio] */
-    private suspend fun listening(audio: Media, block: suspend (PeerConnection) -> Unit) {
+    private suspend fun listening(audio: AudioConfig?, block: suspend (PeerConnection) -> Unit) {
         val peer = webRtc.connect(PeerConfig(audio = audio))
         try {
             block(peer)

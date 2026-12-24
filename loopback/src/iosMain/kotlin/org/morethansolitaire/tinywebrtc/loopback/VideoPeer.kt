@@ -6,10 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.flow.first
-import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
@@ -22,7 +22,7 @@ import kotlin.native.runtime.NativeRuntimeApi
 /** A connection that [wants] the video of a web page or not, in steps Swift can call. Each throws if it fails or takes a minute. */
 class VideoPeer(wants: Boolean) {
     /** The connection to the page */
-    private val peer = TinyWebRtc().connect(PeerConfig(video = if (wants) Media.RECEIVE else Media.NONE))
+    private val peer = TinyWebRtc().connect(PeerConfig(video = VideoConfig().takeIf { wants }))
 
     /** Whether there's a video, with pictures or without */
     val hasVideo: Boolean get() = peer.remoteVideo.value != null

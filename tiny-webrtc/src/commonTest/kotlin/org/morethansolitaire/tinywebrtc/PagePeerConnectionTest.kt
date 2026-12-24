@@ -96,7 +96,7 @@ class PagePeerConnectionTest {
 
     @Test
     fun thePageShipsWithoutComments() {
-        val page = PeerPage.html(PeerConfig(video = Media.SEND_AND_RECEIVE), "start()")
+        val page = PeerPage.html(PeerConfig(video = VideoConfig(camera = true)), "start()")
         val lines = page.lines()
         assertTrue("function tell(type, value, key) {" in lines && "function openCamera(constraints) {" in lines, "A script is missing")
         assertEquals(emptyList(), lines.filter { it.trim().startsWith("//") || it.startsWith(" ") })
@@ -925,7 +925,7 @@ class PagePeerConnectionTest {
         assertFalse("wants = {" in page.html.substringAfterLast("function "))
 
         val listening = FakePage()
-        val listener = PagePeerConnection(listening, PeerConfig(audio = Media.RECEIVE))
+        val listener = PagePeerConnection(listening, PeerConfig(audio = AudioConfig()))
         val offer = start { listener.createOffer() }
         assertTrue(listening.setup!!.plays)
         // it opens nothing, so it needs no address
@@ -950,7 +950,7 @@ class PagePeerConnectionTest {
     /** Runs [block] with a connection that can send the microphone and has made its offer */
     private fun talking(block: suspend TestScope.(FakePage, PagePeerConnection) -> Unit) = runTest {
         val page = FakePage()
-        val peer = PagePeerConnection(page, PeerConfig(audio = Media.SEND_AND_RECEIVE))
+        val peer = PagePeerConnection(page, PeerConfig(audio = AudioConfig(microphone = true)))
         val offer = start { peer.createOffer() }
         page.posts("sdp", "v=0 a=candidate:1")
         page.posts("described")
@@ -962,7 +962,7 @@ class PagePeerConnectionTest {
 
     @Test
     fun theMicrophoneIsOnOnceThePageSendsIt() = talking { page, peer ->
-        assertEquals(setOf(Device.MICROPHONE), page.setup!!.devices)
+        assertTrue(page.setup!!.microphone && !page.setup!!.camera)
         assertEquals("https://tiny-webrtc.invalid/", page.setup!!.address)
         assertTrue("wants = { audio: 'sendrecv' }; offer(" in page.html)
 
@@ -1019,7 +1019,7 @@ class PagePeerConnectionTest {
         assertTrue(page.scripts.isEmpty())
         offered()
         assertFailsWith<IllegalStateException> { peer.startMicrophone() }
-        val early = PagePeerConnection(FakePage(), PeerConfig(audio = Media.SEND_AND_RECEIVE))
+        val early = PagePeerConnection(FakePage(), PeerConfig(audio = AudioConfig(microphone = true)))
         assertFailsWith<IllegalStateException> { early.startMicrophone() }
     }
 

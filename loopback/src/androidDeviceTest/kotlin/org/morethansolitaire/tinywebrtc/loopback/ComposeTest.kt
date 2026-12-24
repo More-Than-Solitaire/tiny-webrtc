@@ -24,9 +24,9 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
-import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.compose.Video
 
@@ -47,7 +47,7 @@ class ComposeTest {
     private val page = VideoWeb(context)
 
     /** The connection to it */
-    private val peer = TinyWebRtc(context).connect(PeerConfig(video = Media.RECEIVE))
+    private val peer = TinyWebRtc(context).connect(PeerConfig(video = VideoConfig()))
 
     @After
     fun closeAll() {

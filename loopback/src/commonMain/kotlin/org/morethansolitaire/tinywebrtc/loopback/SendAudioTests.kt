@@ -2,9 +2,9 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.IceServer
 import org.morethansolitaire.tinywebrtc.IceTransportPolicy
-import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.MicrophoneState
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
@@ -93,7 +93,7 @@ class SendAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Bo
     private suspend fun offerWithTheMicrophoneOpen(page: WebPage, policy: IceTransportPolicy): String {
         // an address nothing answers at, so WebRTC looks for a while and the connection doesn't end meanwhile
         val server = IceServer("turn:192.0.2.1:3478", username = "user", credential = "password")
-        val config = PeerConfig(listOf(server), trickle = true, iceTransportPolicy = policy, audio = Media.SEND_AND_RECEIVE)
+        val config = PeerConfig(listOf(server), trickle = true, iceTransportPolicy = policy, audio = AudioConfig(microphone = true))
         val peer = webRtc.connect(config)
         try {
             page.runSoon(TALKING_PAGE)
@@ -112,7 +112,7 @@ class SendAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Bo
 
     /** Runs [block] with a connection that can send the microphone */
     private suspend fun talking(block: suspend (PeerConnection) -> Unit) {
-        val peer = webRtc.connect(PeerConfig(audio = Media.SEND_AND_RECEIVE))
+        val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true)))
         try {
             block(peer)
         } finally {

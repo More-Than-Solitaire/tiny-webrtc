@@ -13,13 +13,15 @@ internal interface ScriptPageListener {
 internal class PageSetup(
     /** Whether it can play sound without a tap by the user */
     val plays: Boolean = false,
-    /** What it may open, and nothing else; web views only let a page with an address do that */
-    val devices: Set<Device> = emptySet(),
+    /** Whether it may open the microphone; web views only let a page with an address do that */
+    val microphone: Boolean = false,
+    /** Whether it may open the camera, which takes an address too */
+    val camera: Boolean = false,
     /** Whether it can open other pages, which show videos */
     val opens: Boolean = false,
 ) {
     /** The page's address, or null for none */
-    val address: String? get() = if (devices.isEmpty()) null else ADDRESS
+    val address: String? get() = if (microphone || camera) ADDRESS else null
 
     companion object {
         /** An address nobody can own, as names in `.invalid` never lead anywhere */

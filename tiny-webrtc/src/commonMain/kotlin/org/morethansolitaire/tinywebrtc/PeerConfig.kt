@@ -27,23 +27,26 @@ public class PeerConfig(
     public val restartTimeout: Duration = Duration.ZERO,
     /** Which ways to the other side may be used */
     public val iceTransportPolicy: IceTransportPolicy = IceTransportPolicy.ALL,
-    /** What to do with audio; there's none unless the side that makes the first offer asks for it too */
-    public val audio: Media = Media.NONE,
-    /** What to do with video, as [audio] says it; [PeerConnection.remoteVideo] has what's received */
-    public val video: Media = Media.NONE,
+    /** Plays the other side's audio, and can send the microphone, if it isn't null; there's none unless the side that makes the first offer has it too */
+    public val audio: AudioConfig? = null,
+    /** The same for video: receives it in [PeerConnection.remoteVideo], and can send the camera */
+    public val video: VideoConfig? = null,
 )
 
-/** What a [PeerConnection] does with a kind of media, which is decided before it connects */
-public enum class Media {
-    /** Nothing; what the other side has is turned down */
-    NONE,
+/**
+ * Has a [PeerConnection] play the other side's audio. This and [VideoConfig] are classes that only the app makes, so that one that never does
+ * gets none of the code for it: R8 leaves out what nothing can use.
+ */
+public class AudioConfig(
+    /** Whether it can also send the microphone, once the app starts it with [PeerConnection.startMicrophone] */
+    public val microphone: Boolean = false,
+)
 
-    /** Takes what the other side sends: audio is played, and video is for the app to show */
-    RECEIVE,
-
-    /** Takes what the other side sends, and can send this side's microphone or camera, once the app starts it */
-    SEND_AND_RECEIVE,
-}
+/** Has a [PeerConnection] receive the other side's video, for the app to show */
+public class VideoConfig(
+    /** Whether it can also send the camera, once the app starts it with [PeerConnection.startCamera] */
+    public val camera: Boolean = false,
+)
 
 /** Which ways to the other side a [PeerConnection] may use */
 public enum class IceTransportPolicy {

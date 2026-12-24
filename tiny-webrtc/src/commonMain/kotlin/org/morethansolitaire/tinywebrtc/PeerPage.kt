@@ -65,7 +65,7 @@ internal object PeerPage {
         |<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
         |<script>
         |${PageScripts.PEER}
-        |${if (config.video == Media.NONE) "" else PageScripts.VIDEO}
+        |${if (config.video == null) "" else PageScripts.VIDEO}
         |$start
         |</script>
         """.trimMargin()
@@ -179,15 +179,15 @@ internal object PeerPage {
         val seconds = config.restartTimeout.toDouble(DurationUnit.SECONDS)
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
         val wants =
-            listOf("audio" to config.audio, "video" to config.video).mapNotNull { (kind, media) ->
-                when (media) {
-                    Media.NONE -> null
-                    Media.RECEIVE -> "$kind: 'recvonly'"
-                    Media.SEND_AND_RECEIVE -> "$kind: 'sendrecv'"
-                }
-            }
+            listOfNotNull(
+                config.audio?.let { "audio: '${direction(it.microphone)}'" },
+                config.video?.let { "video: '${direction(it.camera)}'" },
+            )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }
+
+    /** The direction of a line in the SDP that receives, and [sends] too if so */
+    private fun direction(sends: Boolean) = if (sends) "sendrecv" else "recvonly"
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them */
     fun stats(value: String, channels: Map<Int, DataChannel>): ConnectionStats {

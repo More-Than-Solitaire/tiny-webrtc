@@ -200,7 +200,7 @@ sendToOtherSide(peer.createOffer()) // or acceptOffer
 Data channels are all there is by default. For audio too, say so before connecting:
 
 ```kotlin
-val peer = webRtc.connect(PeerConfig(audio = Media.SEND_AND_RECEIVE)) // or RECEIVE, only to listen
+val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true))) // or AudioConfig(), only to listen
 peer.volume = 0.5 // of what the other side sends, at any time, from 0 to 1
 ```
 
@@ -270,7 +270,7 @@ If none of the servers works, `createOffer()` or `acceptOffer()` throws once Web
 A connection can take one video from the other side, which can be a web page or another WebRTC app. Say so before connecting:
 
 ```kotlin
-val peer = webRtc.connect(PeerConfig(video = Media.RECEIVE))
+val peer = webRtc.connect(PeerConfig(video = VideoConfig()))
 ```
 
 `peer.remoteVideo` has the video once the other side has said that it sends one. `VideoView` shows it, on Android and in UIKit:
@@ -302,10 +302,10 @@ struct TinyVideo: UIViewRepresentable {
 - `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
 - The video is still received while no view shows it.
 
-To send the camera too, use `Media.SEND_AND_RECEIVE`, on both sides if both send:
+To send the camera too, say so in the `VideoConfig`, on both sides if both send:
 
 ```kotlin
-val peer = webRtc.connect(PeerConfig(video = Media.SEND_AND_RECEIVE))
+val peer = webRtc.connect(PeerConfig(video = VideoConfig(camera = true)))
 // once there's an offer or answer, and the user has let the app use the camera
 peer.startCamera(CameraConfig(facing = CameraFacing.BACK)) // returns once it's sent
 peer.localVideo.collect { ownView.track = it } // the camera itself, to show in a small view

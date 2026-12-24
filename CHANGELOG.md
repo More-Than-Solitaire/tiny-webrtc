@@ -7,13 +7,13 @@ Apps and libraries that use it have to be compiled again.
 - Channels with an id both sides agreed on, as other WebRTC libraries may need ("negotiated" channels): `ChannelConfig.id`, for `openChannel`
   and `PeerConfig.channel`. Both sides open them before the first offer or answer.
 - When `createOffer`, `acceptOffer` or `acceptAnswer` throws because the connection failed, the state of every channel is `CLOSED` by then.
-- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
+- Audio from the other side plays with `PeerConfig(audio = AudioConfig())`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
   `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
-- `PeerConfig(audio = Media.SEND_AND_RECEIVE)` can send the microphone too: `startMicrophone` and `stopMicrophone` work at any time without a new
+- `PeerConfig(audio = AudioConfig(microphone = true))` can send the microphone too: `startMicrophone` and `stopMicrophone` work at any time without a new
   offer, and `microphone` tells whether it's on, off, or silenced by the system. Only an app that uses this needs permissions.
-- Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
+- Video from the other side: with `PeerConfig(video = VideoConfig())`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
   or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
-- `PeerConfig(video = Media.SEND_AND_RECEIVE)` can send the camera too: `startCamera` and `stopCamera` work at any time without a new offer,
+- `PeerConfig(video = VideoConfig(camera = true))` can send the camera too: `startCamera` and `stopCamera` work at any time without a new offer,
   `localVideo` is for showing it in the app, and `camera` tells whether it's on, off, or paused while the app isn't on screen. Only an app that
   uses this needs the permission.
 - `tiny-webrtc-compose`, a second artifact, shows a video in Compose with `Video`.

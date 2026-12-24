@@ -52,7 +52,7 @@ class VideoTrackTest {
     private val page = FakePage()
 
     /** A connection that does this with [video], whose page is making an offer */
-    private fun TestScope.offering(video: Media): PeerConnection {
+    private fun TestScope.offering(video: VideoConfig?): PeerConnection {
         val peer = PagePeerConnection(page, PeerConfig(video = video))
         backgroundScope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { peer.createOffer() } }
         return peer
@@ -60,7 +60,7 @@ class VideoTrackTest {
 
     @Test
     fun hasTheOtherSidesVideoUntilItCloses() = runTest {
-        val peer = offering(Media.RECEIVE)
+        val peer = offering(VideoConfig())
         assertNull(peer.remoteVideo.value)
         page.listener!!.onPosted("video 0\nremote\n")
         val track = assertNotNull(peer.remoteVideo.value)
@@ -81,10 +81,10 @@ class VideoTrackTest {
 
     @Test
     fun onlyLoadsWhatVideoNeedsWithVideo() = runTest {
-        offering(Media.NONE)
+        offering(null)
         assertFalse("window.open" in page.html || "video: '" in page.html)
         assertFalse(page.setup!!.opens || page.setup!!.plays)
-        offering(Media.RECEIVE)
+        offering(VideoConfig())
         assertContains(page.html, "window.open")
         assertContains(page.html, "wants = { video: 'recvonly' }")
         assertTrue(page.setup!!.opens && page.setup!!.plays)
@@ -99,7 +99,7 @@ class VideoTrackTest {
 
     /** A connection that can send its camera and has made its offer */
     private fun TestScope.filming(): PeerConnection {
-        val peer = offering(Media.SEND_AND_RECEIVE)
+        val peer = offering(VideoConfig(camera = true))
         listOf("sdp 0\na=candidate:", "described 0\n", "gathered 0\n").forEach(page.listener!!::onPosted)
         return peer
     }
@@ -146,9 +146,9 @@ class VideoTrackTest {
 
     @Test
     fun theCameraNeedsAConnectionThatCanSendIt() = runTest {
-        assertFailsWith<IllegalStateException> { offering(Media.RECEIVE).startCamera() }
-        assertFailsWith<IllegalStateException> { offering(Media.SEND_AND_RECEIVE).startCamera() }
-        assertEquals(setOf(Device.CAMERA), page.setup!!.devices)
+        assertFailsWith<IllegalStateException> { offering(VideoConfig()).startCamera() }
+        assertFailsWith<IllegalStateException> { offering(VideoConfig(camera = true)).startCamera() }
+        assertTrue(page.setup!!.camera && !page.setup!!.microphone)
         assertFailsWith<IllegalArgumentException> { CameraConfig(width = 0) }
     }
 
