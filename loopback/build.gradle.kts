@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.BaseKotlinCompile
 
 // Two connections in one app that talk to each other, for the tests that need a real web view. Not published.
 plugins {
@@ -27,6 +28,11 @@ kotlin {
             baseName = "LoopbackKit"
             isStatic = true
         }
+        // see below; on iOS it takes the path of what the library is compiled to
+        val library = rootDir.resolve("tiny-webrtc/build/classes/kotlin/${target.name}/main/klib/tiny-webrtc")
+        target.compilations.getByName("main").compileTaskProvider.configure {
+            compilerOptions.freeCompilerArgs.add("-friend-modules=$library")
+        }
     }
 
     sourceSets {
@@ -41,4 +47,9 @@ kotlin {
             implementation(libs.junit)
         }
     }
+}
+
+// PageTests looks at the library's own page, which no app gets, so these tests see what's internal in it
+tasks.withType<BaseKotlinCompile>().configureEach {
+    friendPaths.from(libraries.filter { "tiny-webrtc/build" in it.invariantSeparatorsPath })
 }

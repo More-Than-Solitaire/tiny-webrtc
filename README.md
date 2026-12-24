@@ -136,6 +136,7 @@ for (message in receivedFromOtherSide) {
   again if that didn't help. If your app sees the network change before WebRTC does, call `peer.restartIce()` to have one at once.
 - WebRTC gives up a link after 15 to 30 seconds. An ICE restart can still get it back within the `restartTimeout`, and then the
   connection closes with a `failure`. It's 0 by default, for apps that don't restart ICE. Set it on both sides.
+- The tests only simulate a network change. It hasn't been tried yet on a phone that really switches between Wi-Fi and mobile data.
 - **Both sides can make an offer at once.** The one from the side that made the connection's first offer counts. That side refuses the other's,
   and the other takes its own back and makes a new one if it still needs to. Your app does nothing for it but catch the exception. A web page
   on the other side has to do the same: with "perfect negotiation", it's the polite one unless it made the first offer.
@@ -195,8 +196,9 @@ peer.stopMicrophone()
 ```
 
 - **Both sides need audio in the first offer and answer.** With this library on the other side, that side has to ask for it as well. Audio you don't
-  ask for is turned down, so it isn't sent for nothing. The microphone can then start and stop at any time without a new offer. The offer grows by
-  1 to 2 KB.
+  ask for is turned down, so it isn't sent for nothing. The offer grows by 1 to 2 KB.
+- **The microphone starts and stops at any time**, without a new offer. If the other side takes no audio, `startMicrophone()` throws, or the
+  microphone stops when that side answers.
 - **Permissions are up to your app**, and only the microphone needs any. On Android, add `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to the manifest, and
   ask the user for the first before `startMicrophone()`. On iOS, add `NSMicrophoneUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** In the background, Android gives silence instead of the microphone after some seconds, and `microphone` is `SILENCED`
@@ -208,8 +210,10 @@ peer.stopMicrophone()
 - **On iOS, an open microphone gives away the device's address**: offers made meanwhile, such as for an ICE restart, have its real one, which is hidden
   otherwise. [Only TURN servers](#only-turn-servers) keeps it from the other side.
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
-- An older iOS may leave the volume to the user. `volume = 0.0` still mutes it there.
+- **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
 - `peer.stats().audio` tells how loud the other side is, and whether it's playing.
+- In web views from 2019, such as Chrome 74 on an emulator, audio can stay silent though it arrives, as it does in any web page there. Then
+  `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
 ### Stats

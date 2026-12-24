@@ -10,6 +10,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -140,7 +141,16 @@ class VideoViewTest {
     }
 
     @Test
+    fun leavesOutH265() = runBlocking<Unit> {
+        page.ask(PICTURE)
+        val offer = connect(PeerConfig(video = Media.RECEIVE)).createOffer()
+        val answer = connect(PeerConfig(video = Media.RECEIVE)).acceptOffer(page.askText("offer(['p'])"))
+        listOf(offer, answer).forEach { assertTrue(it, "VP8/90000" in it && "H265/90000" !in it) }
+    }
+
+    @Test
     fun takesNoVideoItDidNotAskFor() = runBlocking<Unit> {
+        assumeWebView(72, "takes video nobody asked for, though nobody sees it")
         val peer = answering(Media.NONE)
         page.ask("say(0)")
         assertEquals("0", peer.nextText())

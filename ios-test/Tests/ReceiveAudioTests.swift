@@ -17,7 +17,7 @@ final class ReceiveAudioWebRtcTests: XCTestCase {
 
     @MainActor
     func testPlaysAsLoudAsTheAppSays() async throws {
-        try await inWebPage { try await tests.playsAsLoudAsTheAppSays(page: $0) }
+        try await inWebPage { try await tests.playsAsLoudAsTheAppSays(page: $0, onlyMutes: true) }
     }
 
     @MainActor

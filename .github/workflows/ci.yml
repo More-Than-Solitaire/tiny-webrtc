@@ -39,8 +39,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # an emulator's web view is as old as its Android, unlike a phone's, so the first is a web view from 2019
-        api-level: [29, 35]
+        # an emulator's web view is as old as its Android, unlike a phone's, so these are web views from 2018, 2019 and 2024
+        api-level: [28, 29, 35]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

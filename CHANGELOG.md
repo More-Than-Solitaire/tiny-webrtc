@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, and `stats().audio` tells how loud it
-  is and whether it plays. It hasn't been tried on a real iPhone.
+- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
+  `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
 - `PeerConfig(audio = Media.SEND_AND_RECEIVE)` can send the microphone too: `startMicrophone` and `stopMicrophone` work at any time without a new
   offer, and `microphone` tells whether it's on, off, or silenced by the system. Only an app that uses this needs permissions.
 - Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android

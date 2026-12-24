@@ -117,6 +117,18 @@ final class VideoViewTests: XCTestCase {
         XCTAssertTrue(peer.isOpen && peer.hasVideo)
     }
 
+    func testLeavesOutH265() async throws {
+        let theirs = try await page.ask("offer(['p'])") as! String
+        XCTAssertTrue(theirs.contains("H265/90000"), "This web view has no H.265 to leave out")
+        for wantsAnswer in [false, true] {
+            let peer = VideoPeer(wants: true)
+            peers.append(peer)
+            let own = try await (wantsAnswer ? peer.answer(offer: theirs) : peer.offer())
+            XCTAssertTrue(own.contains("H264/90000") && own.contains("VP8/90000"))
+            XCTAssertFalse(own.contains("H265/90000"))
+        }
+    }
+
     func testTakesNoVideoItDidNotAskFor() async throws {
         let peer = try await answering(wants: false)
         try await page.ask("say(0)")

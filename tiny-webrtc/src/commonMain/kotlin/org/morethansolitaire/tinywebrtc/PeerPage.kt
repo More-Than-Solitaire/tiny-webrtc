@@ -226,6 +226,8 @@ internal object PeerPage {
           all.forEach((add) => add());
         }
         function connect(configuration) {
+          // web views from before 2019 only have a line for each kind of media if they're asked to, and newer ones don't know this
+          if (Object.keys(wants).length > 0) configuration.sdpSemantics = 'unified-plan';
           pc = new RTCPeerConnection(configuration);
           pc.onicecandidate = (e) => { describe(); found(e.candidate); };
           pc.onicegatheringstatechange = () => {
@@ -263,9 +265,15 @@ internal object PeerPage {
         const media = {};
         // what takes the track that arrives in each of them
         const players = { audio: playAudio };
+        // what each kind's line needs before it's offered or answered, if anything
+        const setups = {};
         // adds a line for each kind that's wanted, always in this order, after the one of the channels
         function addMedia() {
-          ['audio', 'video'].forEach((kind) => { if (wants[kind]) media[kind] = pc.addTransceiver(kind, { direction: wants[kind] }); });
+          ['audio', 'video'].forEach((kind) => {
+            if (!wants[kind]) return;
+            media[kind] = pc.addTransceiver(kind, { direction: wants[kind] });
+            if (setups[kind]) setups[kind](media[kind]);
+          });
         }
         // Whether [line] is the one in use for its kind, which is the first there is, if that's wanted. One of an offer that was taken back is gone.
         function inUse(line) {
@@ -277,7 +285,12 @@ internal object PeerPage {
         function createAnswer() {
           // web views from before 2018 have neither
           const lines = pc.getTransceivers ? pc.getTransceivers() : [];
-          lines.forEach((line) => { if (!line.stopped) line.direction = inUse(line) ? wants[line.receiver.track.kind] : 'inactive'; });
+          lines.forEach((line) => {
+            if (line.stopped) return;
+            const kind = line.receiver.track.kind;
+            line.direction = inUse(line) ? wants[kind] : 'inactive';
+            if (inUse(line) && setups[kind]) setups[kind](line);
+          });
           return pc.createAnswer();
         }
         let audio, volume = 1;
@@ -292,7 +305,7 @@ internal object PeerPage {
           if (audio && audio.paused) audio.play().catch(() => {});
         }
         document.addEventListener('visibilitychange', resume);
-        // plays the other side's audio at [level], from 0 to 1; an older iOS only lets the user do that, but it can be muted
+        // plays the other side's audio at [level], from 0 to 1; iOS leaves the volume to the user and forgets what it's set to, but can mute
         function setVolume(level) {
           volume = level;
           if (!audio) return;
@@ -307,23 +320,30 @@ internal object PeerPage {
           silenced = is;
           if (microphone) tellMicrophone();
         }
-        // Sends the microphone, as the step [number]. If it's turned off or on again while the user is asked, that counts.
+        // Whether the other side takes this side's audio, or may still, as it hasn't answered. The side that offers has a line for it even if the
+        // other one turned that down.
+        function isHeard() {
+          const agreed = media.audio && media.audio.currentDirection;
+          return !!media.audio && (!agreed || agreed.indexOf('send') === 0);
+        }
+        // Sends the microphone, as the step [number]. If it's turned off or on again while the user is asked, that counts, and so does an answer
+        // that comes meanwhile.
         function startMicrophone(number, echoCancellation) {
           const turn = ++turns;
           const line = media.audio;
-          const late = (track) => {
-            if (turn === turns) return;
-            track.stop();
-            throw 'It was turned off, or on again, meanwhile';
+          const check = () => {
+            if (turn !== turns) throw 'It was turned off, or on again, meanwhile';
+            if (!isHeard()) throw 'The other side takes no audio';
           };
+          const checked = (track) => { try { check(); } catch (e) { track.stop(); throw e; } };
           new Promise((done) => {
-            if (!line) throw 'The other side has no audio';
+            check();
             done(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: echoCancellation } }));
           }).then((stream) => {
             const track = stream.getAudioTracks()[0];
-            late(track);
+            checked(track);
             return line.sender.replaceTrack(track).then(() => {
-              late(track);
+              checked(track);
               if (microphone) microphone.stop();
               microphone = track;
               track.onmute = track.onunmute = tellMicrophone;
@@ -425,6 +445,7 @@ internal object PeerPage {
         // goes on after the other side's description replaced [before]
         function taken(before) {
           forget(before, theirs);
+          if (microphone && !isHeard()) stopMicrophone();
           remind($REMIND_S);
           settle();
         }
@@ -605,7 +626,7 @@ internal object PeerPage {
             const kind = (id) => (all.get(id) || {}).candidateType || '';
             const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
             // iOS says how loud it arrives, and others how loud it's played
-            if (audio && !window.$BRIDGE_NAME) level = audio.paused || audio.muted ? 0 : level * audio.volume;
+            if (audio && !window.$BRIDGE_NAME) level = audio.paused || audio.muted ? 0 : level;
             if (audio) lines.push(['audio', known(level), !audio.paused].join(' '));
             return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
           }).catch(() => '').then((text) => tell('stats', text, question));

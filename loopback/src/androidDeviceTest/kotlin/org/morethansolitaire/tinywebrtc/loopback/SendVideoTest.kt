@@ -31,6 +31,7 @@ class SendVideoTest {
 
     @Before
     fun allowTheCamera() {
+        assumeCamera()
         // Android before 9 has it from the installation
         if (Build.VERSION.SDK_INT < 28) return
         instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.CAMERA)

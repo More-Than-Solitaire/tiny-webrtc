@@ -12,8 +12,8 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration.Companion.seconds
 
-/** Checks of the microphone with [webRtc], in an app that may use it. All but [opensTheMicrophone] are only for devices whose microphone is made up. */
-class SendAudioTests(private val webRtc: TinyWebRtc) {
+/** Checks of the microphone with [webRtc], in an app that may use it. All but [opensTheMicrophone] and [isRefusedIfNobodyListens] are only for devices whose microphone is made up. Audio [canBeSilent] in web views from 2019. */
+class SendAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolean = false) {
     /** Opens the microphone and lets go of it at once, before there's anyone who could hear it */
     @Throws(Exception::class)
     suspend fun opensTheMicrophone() = talking { peer ->
@@ -35,7 +35,7 @@ class SendAudioTests(private val webRtc: TinyWebRtc) {
         within("the microphone") { peer.startMicrophone() }
         check(peer.microphone.value == MicrophoneState.ON) { "It's ${peer.microphone.value}" }
         page.hears()
-        within("the page's tone") { while (peer.stats().audio?.let { it.isPlaying && it.level > 0.005 } != true) delay(100) }
+        peer.audio("the page's tone", canBeSilent) { it.isPlaying && it.level > 0.005 }
 
         peer.stopMicrophone()
         within("the microphone to stop") { peer.microphone.first { it == MicrophoneState.OFF } }
@@ -51,6 +51,32 @@ class SendAudioTests(private val webRtc: TinyWebRtc) {
         page.runSoon("sdp = ''; take(${inPage(within("a new offer") { peer.offers.first() })}); ''")
         peer.acceptAnswer(page.next("sdp"))
         page.hears()
+    }
+
+    /** Isn't started for another side that takes no audio */
+    @Throws(Exception::class)
+    suspend fun isRefusedIfNobodyListens() = talking { offering -> webRtc.unheard(offering) { failure { offering.startMicrophone() } } }
+
+    /** Stops when the other side answers that it takes no audio */
+    @Throws(Exception::class)
+    suspend fun stopsIfNobodyListens() = talking { offering ->
+        val offer = within("the offer") { offering.createOffer() }
+        within("the microphone") { offering.startMicrophone() }
+        check(offering.microphone.value == MicrophoneState.ON) { "It's ${offering.microphone.value}" }
+        webRtc.unheard(offering, offer) { within("the microphone to stop") { offering.microphone.first { it == MicrophoneState.OFF } } }
+    }
+
+    /** Runs [block] once [offering] is connected to a side without audio, by its [offer] or a new one if null, and checks that messages arrive */
+    private suspend fun TinyWebRtc.unheard(offering: PeerConnection, offer: String? = null, block: suspend () -> Unit) {
+        val answering = connect()
+        try {
+            offering.acceptAnswer(within("the answer") { answering.acceptOffer(offer ?: offering.createOffer()) })
+            block()
+            within("the connection") { offering.state.first { it == PeerConnectionState.OPEN } }
+            check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
+        } finally {
+            answering.close()
+        }
     }
 
     /** Never tells the other side the device's own address if only TURN servers may be used, though iOS does once the microphone is open */
