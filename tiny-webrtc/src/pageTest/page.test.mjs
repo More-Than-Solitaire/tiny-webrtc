@@ -1,22 +1,13 @@
-// Tests of the page's script (PeerPage.kt) for what a real web view does too rarely or too fast to test: a slow network under an old web
+// Tests of the page's script (page/peer.js) for what a real web view does too rarely or too fast to test: a slow network under an old web
 // view, packets that overtake each other, and an app without memory. The connection and the clock are fake. Run with
 // `node --test tiny-webrtc/src/pageTest/page.test.mjs`.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { names, script } from './script.mjs';
 
-const KOTLIN = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
-
-/** The page's script, with Kotlin's constants filled in */
-const SCRIPT = (() => {
-  const start = KOTLIN.indexOf('"""', KOTLIN.indexOf('private val SCRIPT')) + 3;
-  const script = KOTLIN.slice(start, KOTLIN.indexOf('""".trimIndent()', start));
-  return script.replace(/\$([A-Z_]+)/g, (_, name) => {
-    const value = new RegExp(`const val ${name} = (?:"(.*)"|(\\d+))`).exec(KOTLIN);
-    return value[1] ?? value[2];
-  });
-})();
+/** The page's script, as it ships */
+const SCRIPT = script('peer', 'PeerPage');
 
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
@@ -1062,7 +1053,6 @@ test('stats that fail are answered too', async () => {
 });
 
 test("no function of the page takes the name of one of the browser's that it uses", () => {
-  const names = Array.from(SCRIPT.matchAll(/^ {8}(?:function|const|let) (\w+)/gm), ([, name]) => name);
-  assert.ok(names.length > 50);
-  assert.deepEqual(names.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
+  assert.ok(names('peer').length > 50);
+  assert.deepEqual(names('peer').filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
 });

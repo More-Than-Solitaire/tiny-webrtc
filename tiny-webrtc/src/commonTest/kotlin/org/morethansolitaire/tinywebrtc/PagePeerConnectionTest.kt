@@ -95,6 +95,15 @@ class PagePeerConnectionTest {
     }
 
     @Test
+    fun thePageShipsWithoutComments() {
+        val page = PeerPage.html(PeerConfig(video = Media.SEND_AND_RECEIVE), "start()")
+        val lines = page.lines()
+        assertTrue("function tell(type, value, key) {" in lines && "function openCamera(constraints) {" in lines, "A script is missing")
+        assertEquals(emptyList(), lines.filter { it.trim().startsWith("//") || it.startsWith(" ") })
+        assertFalse(Regex("[$][A-Z]") in page, "A constant isn't filled in")
+    }
+
+    @Test
     fun theOfferHasTheCandidatesFoundMeanwhile() = runTest {
         val offer = start { peer.createOffer() }
         page.posts("sdp", "offer")

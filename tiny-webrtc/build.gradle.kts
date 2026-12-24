@@ -7,6 +7,12 @@ plugins {
     alias(libs.plugins.maven.publish)
 }
 
+// The page's scripts, as Kotlin constants. Their comments and indentation would be a third of them in every app, so those stay out.
+val pageScripts by tasks.registering(PageScriptsTask::class) {
+    scripts.from("src/commonMain/page")
+    output.set(layout.buildDirectory.dir("generated/pageScripts"))
+}
+
 kotlin {
     // so apps on Kotlin 2.2, which the Android Gradle plugin comes with, can read the library
     coreLibrariesVersion = "2.2.21"
@@ -43,8 +49,11 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
-        commonMain.dependencies {
-            api(libs.coroutines.core)
+        commonMain {
+            kotlin.srcDir(pageScripts)
+            dependencies {
+                api(libs.coroutines.core)
+            }
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
