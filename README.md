@@ -189,7 +189,7 @@ peer.volume = 0.5 // at any time, from 0 to 1
 - **Other apps' sound is up to your app.** On Android, ask for [audio focus](https://developer.android.com/media/optimize/audio-focus) if music
   should pause meanwhile, and set `volume` to 0 when another app gets it: the web view does neither.
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
-- An older iOS may leave the volume to the user. `volume = 0.0` still mutes it there.
+- **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
 ### Stats

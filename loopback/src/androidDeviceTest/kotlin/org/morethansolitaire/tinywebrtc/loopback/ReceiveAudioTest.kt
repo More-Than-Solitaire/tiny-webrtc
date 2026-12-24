@@ -17,7 +17,7 @@ class ReceiveAudioTest {
     fun playsWhatAPageOffers() = inWebPage { tests.playsWhatAPageOffers(it) }
 
     @Test
-    fun playsAsLoudAsTheAppSays() = inWebPage { tests.playsAsLoudAsTheAppSays(it) }
+    fun playsAsLoudAsTheAppSays() = inWebPage { tests.playsAsLoudAsTheAppSays(it, onlyMutes = false) }
 
     @Test
     fun turnsDownAudioNobodyWants() = inWebPage { tests.turnsDownAudioNobodyWants(it) }
