@@ -77,7 +77,9 @@ peer.close()
 - **There's no STUN or TURN server by default.** Without one, only devices that reach each other directly can connect, so usually ones on the same
   network.
 - `send` never waits. When sending a lot, wait for `peer.bufferedAmount` to fall before sending more; with 16 MB waiting, `send` returns false.
-- `close()` lets what you sent go out first, so you can send a last message and close at once.
+  `bufferedAmount.first { it < 500_000 }` returns at once while that's so, so call `yield()` in such a loop too, or nothing else gets the thread.
+- `close()` lets what you sent go out first, so you can send a last message and close at once. **Right after connecting, wait for an answer before
+  you close** if a message matters: WebRTC can lose it if a packet of the connection's start got lost. The other side then has a `failure`.
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.
@@ -345,9 +347,11 @@ peer.stats().audioTracks // how loud each one is
   free. To choose, ask your server to only send those you want.
 - **Many servers offer no data channel.** `peer.state` is `OPEN` once you're connected then, though `send` returns false. Some, such as Janus,
   offer one that only opens when somebody sends in it. If you don't need any, `PeerConfig(channel = null, …)` never waits for one.
-- **When the server closes the connection**, `peer.state` is `CLOSED` at once. Without a data channel, old web views, such as Chrome 74, only notice once
-  the link is lost, some 15 to 30 seconds later, and then with a `failure`; so does every web view if the server is just gone. A `restartTimeout` comes
-  on top of that.
+- **When the server closes the connection**, `peer.state` is `CLOSED` at once if there's a data channel, and usually at once without one. Only a single
+  packet tells it then, and if that gets lost, this side notices once the link is lost, some 16 seconds later, and with a `failure`. So do old web views,
+  such as Chrome 74, every time, and all of them if the server is just gone. A `restartTimeout` comes on top of that.
+- **When your app closes a connection without a data channel on iOS**, its web view often doesn't send that packet at all. If the other side has to know
+  at once, tell it the way you send your offers.
 - `remoteVideo` is the first of all, and `volume` is for all voices together.
 - **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
 - An offer with over 100 lines is refused, whatever is in it, as it would keep the device busy for seconds.

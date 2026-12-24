@@ -1,6 +1,9 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withTimeout
@@ -85,6 +88,24 @@ internal suspend fun failure(block: suspend () -> Unit) {
             ex
         }
     checkNotNull(thrown) { "It should have failed" }
+}
+
+/**
+ * Runs [block], in which this side sends to [other] as fast as it can. If that fails while WebRTC itself has stalled, as Chrome 124's now and then
+ * does after losing packets (see ROADMAP.md), it only says so.
+ */
+internal suspend fun PeerConnection.floods(other: PeerConnection, block: suspend CoroutineScope.() -> Unit) {
+    try {
+        coroutineScope(block)
+    } catch (ex: IllegalStateException) {
+        val before = other.stats().bytesReceived
+        delay(20.seconds)
+        val after = other.stats().bytesReceived
+        // a stall lets a message through every 8 seconds or so; with none at all, or nothing left to send, something else is wrong
+        val isStalled = before != null && after != null && after - before in 20_000..400_000 && bufferedAmount.value > 0
+        if (!isStalled) throw ex
+        println("The web view's WebRTC stalled: ${after - before} bytes in 20 seconds, with ${bufferedAmount.value} waiting")
+    }
 }
 
 /** What [block] returns, or an error that says [what] didn't come; generous, for a slow emulator */

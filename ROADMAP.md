@@ -93,9 +93,22 @@ iOS **only in the simulator** (iOS 26.2).
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.
 - **To be tried on an iPhone**: all of it, first the real camera, H.265 and what happens in the background.
 
+**Chromium can lose what's in a channel that closes early**, today's Chrome 159 too, and a plain web page as well. If a packet gets lost, the other side
+can hear of the channel, its message and the close at once, or before it's connected itself, and then it throws the message away. So the page closes
+a channel with something in it 1.5 seconds after it opened at the earliest, and says so where this side wasn't connected yet. What's left, with every
+tenth packet lost on purpose, is 9 of 8,615 channels, 2 of them without a word; with 2% lost it was none of 10,800.
+
+**Chrome 124's data channels can stall**, in Android 15's emulator: when a side sends as fast as it can and packets are lost, now and then only one
+message gets through every 8 seconds or so, for a minute or more, though the link is fine. A plain web page did the same without this library, in 2 of
+254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.
+
 **Chrome 69's WebRTC can lock up for good**, in Android 9's emulator: no connection of the app gets an offer or answer any more, until its last web view
-is gone and Android starts a new process for them. It was seen in 2 of 18 full test runs, once before there was any video. If only Android 9 fails in
+is gone and Android starts a new process for them. It was seen in 3 of 26 full test runs, once before there was any video. If only Android 9 fails in
 CI, with "no offer or answer within 62 seconds" or "Waited 1m for the offer" in many tests in a row, it's this.
+
+**iOS often doesn't say goodbye without a data channel.** The one packet that tells the other side that a connection was closed was never sent in the
+simulator in 20 of 68 closings, and with eight at once it didn't arrive in 244 of 286. The other side then notices after 16 seconds. It made no difference whether the page that
+closed stayed for a while. Chrome 124 sent it 767 of 767 times. With a data channel, the page closes that first, which always arrives.
 
 Calls that go on in the background need more than this library on both: a foreground service on Android, and on iOS the `audio` background mode; neither
 has been tried.
