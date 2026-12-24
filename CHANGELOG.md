@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-24)
 
-Apps and libraries that use it have to be compiled again.
+Audio, video and the camera are new, and **haven't been tried on a real iPhone**, only in the simulator.
+
+Apps and libraries that use it have to be compiled again. Only what implements `PeerConnection` itself, such as a fake in a test, has to change.
 
 - Channels with an id both sides agreed on, as other WebRTC libraries may need ("negotiated" channels): `ChannelConfig.id`, for `openChannel`
   and `PeerConfig.channel`. Both sides open them before the first offer or answer.
@@ -23,8 +25,8 @@ Apps and libraries that use it have to be compiled again.
 - When both sides make a new offer at once, that works in web views from before Chrome 70 too.
 - `close()` soon after an outage of over half a minute loses nothing that was sent in it any more, in web views like Chrome 74, which can wait up to a
   minute before they send it again. Until now it only gave them 30 seconds.
-- The library is smaller, though it can do more: an app that only uses data channels gets 103 KB of it (106 KB in 0.2.1), and one with audio, video,
-  the microphone and the camera 125 KB. R8 leaves out what an app doesn't ask for in its `PeerConfig`.
+- The library is smaller, though it can do more: an app that only uses data channels gets 104 KB of it (106 KB in 0.2.1), and one with audio, video,
+  the microphone and the camera 126 KB. R8 leaves out what an app doesn't ask for in its `PeerConfig`.
 - `openChannel` and `PeerConfig` refuse a channel whose label and protocol have over 65,524 bytes together, unless it has an `id`. Until now the
   other side never heard of it if it had an old web view.
 

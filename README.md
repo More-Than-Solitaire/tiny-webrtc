@@ -1,18 +1,21 @@
 # tiny-webrtc
 
-WebRTC data channels for Android and iOS in Kotlin, with the WebRTC that's already on the device.
+WebRTC data channels, audio and video for Android and iOS in Kotlin, with the WebRTC that's already on the device.
 
 Every Android and iOS device has a full, regularly updated WebRTC implementation in its web view. tiny-webrtc runs a web page nobody sees and
-gives you its data channels as a small coroutine API, so your app doesn't have to include a WebRTC library of its own.
+gives you its connections as a small coroutine API, so your app doesn't have to include a WebRTC library of its own.
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.2.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.3.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026. Audio, video, the
 microphone and the camera add 0.02 MB, and only to apps that use them.
+
+**It hasn't been tried on a real iPhone yet**, only in the simulator. That matters most for audio and video: calls, the silent switch, the background
+and the real camera may behave differently there. On Android, it's tested on a phone too.
 
 **Use something else** if you need to share the screen, connections that go on in the background, or a platform without a web view, such as tvOS.
 DitchOoM/webrtc is a good choice for data channels there.
@@ -21,7 +24,7 @@ DitchOoM/webrtc is a good choice for data channels there.
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.2.1")
+    implementation("org.morethansolitaire:tiny-webrtc:0.3.0")
 }
 ```
 
@@ -176,8 +179,6 @@ peer.incomingChannels.collect { channel ->
 
 ### Channels with an agreed id
 
-*Not in 0.2: this comes with the next version.*
-
 Some WebRTC libraries don't announce their channels, and need both sides to open them with the same id ("negotiated" channels). Give
 `ChannelConfig` that id, and open the channel on both sides:
 
@@ -195,8 +196,6 @@ sendToOtherSide(peer.createOffer()) // or acceptOffer
 - An id can be up to 65,534, but old web views only take up to 1,023.
 
 ### Audio
-
-*Not in 0.2: this comes with the next version.*
 
 Data channels are all there is by default. For audio too, say so before connecting:
 
@@ -281,7 +280,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.3.0`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
