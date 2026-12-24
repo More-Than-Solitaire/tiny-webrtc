@@ -319,6 +319,51 @@ for (const [chrome, least, most] of [[124, 3_000, 4_500], [125, 0, 1_000]]) {
   });
 }
 
+test('a channel that has been idle closes at once in an old web view too', async () => {
+  const page = await connected();
+  page.send(0, 10);
+  await page.run(5_000);
+  const start = page.now;
+  page.js('closeChannel(0)');
+  await page.run(10_000, { done: () => page.channels[0].closedAt });
+  assert.ok(page.channels[0].closedAt - start < 500, `It took ${page.channels[0].closedAt - start} ms`);
+});
+
+test('a channel is not taken for idle while what it sent waits for a packet that keeps getting lost', async () => {
+  const page = await connected({ rate: 1_000_000 });
+  for (let i = 0; i < 30; i++) page.send(0, 50_000);
+  await page.run(200);
+  await stall(page, [400, 800, 1_600, 3_000, 3_000]);
+  page.rate = 0;
+  page.js('closeChannel(0)');
+  await page.run(1_000);
+  page.rate = 1_000_000;
+  await page.run(20_000, { done: () => page.channels[0].closedAt });
+  assert.equal(page.channels[0].lost, 0);
+});
+
+for (const closes of ['before', 'after']) {
+  test(`a channel that's closed ${closes} an outage started waits for the link, as its messages do`, async () => {
+    const page = await connected({ rate: 1_000_000 });
+    link(page, 'connected');
+    for (let i = 0; i < 30; i++) page.send(0, 50_000);
+    await page.run(200);
+    page.rate = 0;
+    if (closes === 'before') page.js('closeChannel(0)');
+    link(page, 'disconnected');
+    await page.run(10_000);
+    if (closes === 'after') page.js('closeChannel(0)');
+    await page.run(5_000);
+    assert.equal(page.channels[0].readyState, 'open');
+    link(page, 'connected');
+    // until WebRTC tries again
+    await page.run(2_500);
+    page.rate = 1_000_000;
+    await page.run(20_000, { done: () => page.channels[0].closedAt });
+    assert.equal(page.channels[0].lost, 0);
+  });
+}
+
 test('a channel closes though another sends a little all the time', async () => {
   const page = await connected();
   const other = page.open(1, 'other');
@@ -490,6 +535,24 @@ test('a channel with an id closes though the other side never opened it', async 
   await page.run(7_000);
   assert.ok(page.types(1).includes('closed'));
 });
+
+for (const used of [true, false]) {
+  test(`a connection ends ${used ? 'without' : 'with'} a goodbye if a channel ${used ? 'that was used' : 'nothing was sent in'} never closes`, async () => {
+    const page = await connected();
+    page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+    const agreed = page.channels[1];
+    agreed.open();
+    agreed.close = () => { agreed.readyState = 'closing'; };
+    let closed = 0;
+    page.context.goodbye = () => { closed++; };
+    page.js('pc.close = goodbye');
+    if (used) page.send(1, 10);
+    page.js('shut()');
+    await page.run(30_000, { done: () => page.types(0).includes('shut') });
+    assert.ok(page.types(0).includes('shut'));
+    assert.equal(closed, used ? 0 : 1);
+  });
+}
 
 test('a channel with an id that closes while the link is down waits for it, as its last messages may still get there', async () => {
   const page = await connected();

@@ -43,7 +43,7 @@ class LoopbackTest {
     fun closesAChannelWhileAnotherIsBusy() = runBlocking { Loopback(webRtc).closesAChannelWhileAnotherIsBusy() }
 
     @Test
-    fun deliversEveryChannelOnClose() = runBlocking { Loopback(webRtc).deliversEveryChannelOnClose() }
+    fun deliversEveryChannelOnClose() = runBlocking { Loopback(webRtc, canGetStuck = webViewVersion() < 80).deliversEveryChannelOnClose() }
 
     @Test
     fun closesWithItsLastChannel() = runBlocking { Loopback(webRtc).closesWithItsLastChannel() }
