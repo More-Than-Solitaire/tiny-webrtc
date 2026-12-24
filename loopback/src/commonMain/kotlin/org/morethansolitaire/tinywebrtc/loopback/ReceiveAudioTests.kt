@@ -9,9 +9,13 @@ import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import kotlin.time.Duration.Companion.seconds
 
-/** Checks of audio with [webRtc], from a web page that sends a quiet tone. A page has to be allowed to make one without a tap. */
-class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
+/**
+ * Checks of audio with [webRtc], from a web page that sends a quiet tone. A page has to be allowed to make one without a tap. In web views from
+ * 2019, audio [canBeSilent] though it arrives and plays, in a plain web page too, so there that's enough.
+ */
+class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolean = false) {
     /** Plays the audio of a page that answers, also after an ICE restart, and closes a channel while it goes on */
     @Throws(Exception::class)
     suspend fun playsWhatAPageAnswersWith(page: WebPage) = listening(Media.RECEIVE) { peer ->
@@ -102,11 +106,11 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         check(peer.send("hello") && peer.nextText() == "HELLO") { "Not what the page answers" }
     }
 
-    /** Returns once there's audio that [fits], which [what] describes */
+    /** Returns once there's audio that [fits], which [what] describes, or that arrives in silence if it [canBeSilent] */
     private suspend fun PeerConnection.audio(what: String, fits: (AudioStats) -> Boolean) {
         var last: AudioStats? = null
         try {
-            within(what) {
+            within(what, limit = if (canBeSilent) 10.seconds else 60.seconds) {
                 while (true) {
                     last = stats().audio
                     if (last?.let(fits) == true) break
@@ -114,8 +118,16 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
                 }
             }
         } catch (ex: IllegalStateException) {
+            if (canBeSilent && last?.let { it.isPlaying && it.level == 0.0 } == true && arrives()) return
             throw IllegalStateException("${ex.message}; it was ${last?.let { "at ${it.level}, playing: ${it.isPlaying}" }}", ex)
         }
+    }
+
+    /** Whether as much arrives in a second as audio takes */
+    private suspend fun PeerConnection.arrives(): Boolean {
+        val before = stats().bytesReceived ?: return false
+        delay(1.seconds)
+        return (stats().bytesReceived ?: 0) - before > 2_000
     }
 
     private companion object {

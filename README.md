@@ -190,6 +190,8 @@ peer.volume = 0.5 // at any time, from 0 to 1
   should pause meanwhile, and set `volume` to 0 when another app gets it: the web view does neither.
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
 - **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
+- In web views from 2019, such as Chrome 74 on an emulator, audio can stay silent though it arrives, as it does in any web page there. Then
+  `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
 ### Stats

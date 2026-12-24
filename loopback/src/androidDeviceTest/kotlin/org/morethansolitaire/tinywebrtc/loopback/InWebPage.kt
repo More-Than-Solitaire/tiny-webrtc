@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
@@ -35,4 +36,10 @@ internal fun inWebPage(block: suspend (WebPage) -> Unit) {
     } finally {
         instrumentation.runOnMainSync { web.destroy() }
     }
+}
+
+/** The number of the Chrome the device's WebView is, or 0 before Android 8, which doesn't say */
+internal fun webViewVersion(): Int {
+    val name = if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.versionName else null
+    return name?.substringBefore('.')?.toIntOrNull() ?: 0
 }
