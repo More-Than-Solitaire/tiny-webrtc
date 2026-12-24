@@ -75,14 +75,16 @@ final class VideoViewTests: XCTestCase {
 
     func testShowsAVideoInCompose() async throws {
         let peer = try await answering()
-        let controller = peer.compose()
-        let root = try XCTUnwrap(window().rootViewController)
+        // a controller's view has to be in the view of the controller it's in
+        let screen = UIWindow(windowScene: window().windowScene!), root = UIViewController(), controller = peer.compose()
+        screen.rootViewController = root
+        screen.isHidden = false
+        defer { screen.isHidden = true }
         root.addChild(controller)
         controller.view.frame = place
-        views.append(controller.view)
-        window().addSubview(controller.view)
+        root.view.addSubview(controller.view)
         controller.didMove(toParent: root)
-        try await assertShows(window(), place, "rgbw")
+        try await assertShows(screen, place, "rgbw")
     }
 
     func testGetsVideoAsTheSideThatOffers() async throws {
