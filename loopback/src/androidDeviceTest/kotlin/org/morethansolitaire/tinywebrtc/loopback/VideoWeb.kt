@@ -1,9 +1,12 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -17,16 +20,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * An [AudioPage] in a WebView on no screen, set up like tiny-webrtc's own except for what a test tries: its [address], whether audio
- * [needsATap], and whether the page [mayListen] to the microphone, which is null for an app that doesn't handle the question.
+ * A [VideoPage] in a WebView that's on no screen until a test puts it there, set up like tiny-webrtc's own except for what video needs:
+ * its [address], and whether the page [maySee] the camera, which is null for an app that doesn't handle the question.
  */
 @SuppressLint("SetJavaScriptEnabled")
-class AudioWeb(
-    context: Context,
-    private val address: String? = null,
-    private val needsATap: Boolean = false,
-    private val mayListen: Boolean? = null,
-) {
+class VideoWeb(private val context: Context, private val address: String? = null, private val maySee: Boolean? = null) {
     /** The main thread, which a WebView needs */
     private val main = Handler(Looper.getMainLooper())
 
@@ -42,18 +40,16 @@ class AudioWeb(
     /** What the page asked its app to allow, and for which address */
     val requests = ConcurrentHashMap<String, String>()
 
-    /** The WebView; only used on the main thread */
-    private lateinit var web: WebView
+    /** The WebViews the page opened, in that order; only used on the main thread */
+    val views = mutableListOf<WebView>()
+
+    /** The page's WebView; only used on the main thread, once [ask] has returned */
+    lateinit var web: WebView
 
     init {
         main.post {
             web =
-                WebView(context.applicationContext).apply {
-                    settings.javaScriptEnabled = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.blockNetworkLoads = true
-                    settings.mediaPlaybackRequiresUserGesture = needsATap
+                view().apply {
                     webViewClient =
                         object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
@@ -62,14 +58,26 @@ class AudioWeb(
                                 loaded.complete(Unit)
                             }
                         }
-                    if (mayListen != null) webChromeClient = Asked()
-                    addJavascriptInterface(this@AudioWeb, "Answers")
-                    loadDataWithBaseURL(address, AudioPage.html(), "text/html", "utf-8", null)
+                    webChromeClient = Asked()
+                    addJavascriptInterface(this@VideoWeb, "Answers")
+                    loadDataWithBaseURL(address, VideoPage.html(), "text/html", "utf-8", null)
                 }
         }
     }
 
-    /** What the page's promise [script] gives: a [JSONObject], a string or another simple value; throws what it's rejected with */
+    /** A WebView with what they all need */
+    private fun view(): WebView = WebView(context.applicationContext).apply {
+        settings.javaScriptEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.blockNetworkLoads = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.setSupportMultipleWindows(true)
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        setBackgroundColor(0)
+    }
+
+    /** What the page's [script] gives, or what its promise does: a [JSONObject], a string or another simple value */
     suspend fun ask(script: String): Any? {
         loaded.await()
         val number = asked.incrementAndGet()
@@ -82,15 +90,18 @@ class AudioWeb(
         return within("the answer to ${script.take(60)}") { answer.await() }
     }
 
-    /** What the page's promise [script] gives, which has to be an object */
+    /** What the page's [script] gives, which has to be an object */
     suspend fun askObject(script: String): JSONObject = ask(script) as JSONObject
 
-    /** What the page's promise [script] gives, which has to be a string */
+    /** What the page's [script] gives, which has to be a string */
     suspend fun askText(script: String): String = ask(script) as String
 
-    /** Ends the page */
+    /** Ends the page and what it opened */
     fun close() {
-        main.post { web.destroy() }
+        main.post {
+            views.forEach { it.destroy() }
+            web.destroy()
+        }
     }
 
     /** The page's answer to question [number], as JSON */
@@ -105,11 +116,22 @@ class AudioWeb(
         waiting.remove(number)?.completeExceptionally(IllegalStateException(reason))
     }
 
-    /** Answers the page's question for the microphone with [mayListen] */
+    /** Answers the page's question for the camera with [maySee], and makes the web views it opens */
     private inner class Asked : WebChromeClient() {
         override fun onPermissionRequest(request: PermissionRequest) {
+            if (maySee == null) return super.onPermissionRequest(request)
             request.resources.forEach { requests[it] = request.origin.toString() }
-            if (mayListen == true) request.grant(request.resources) else request.deny()
+            // once a page has asked for the camera of an app that may not use it, it never gets an answer again, nor does any other page
+            val granted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (maySee && granted) request.grant(request.resources) else request.deny()
+        }
+
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            val opened = view()
+            views += opened
+            (resultMsg.obj as WebView.WebViewTransport).webView = opened
+            resultMsg.sendToTarget()
+            return true
         }
     }
 }
