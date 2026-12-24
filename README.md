@@ -174,6 +174,8 @@ peer.incomingChannels.collect { channel ->
 
 ### Playing audio
 
+*Not in 0.2.0: this comes with the next version.*
+
 Data channels are all there is by default. To play the audio the other side sends too, ask for it before connecting:
 
 ```kotlin
