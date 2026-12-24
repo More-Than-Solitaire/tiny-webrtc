@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, and `stats().audio` tells how loud it
+  is and whether it plays. It hasn't been tried on a real iPhone.
+- Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
+
 ## 0.2.0 (2026-12-23)
 
 Apps and libraries that use it have to be compiled again. Only what implements `PeerConnection` itself, such as a fake in a test, has to change.
@@ -24,9 +30,6 @@ Apps and libraries that use it have to be compiled again. Only what implements `
 - `PeerConnection.stats` tells the kind of route in use, the round trip time, and the bytes sent and received, in all and per channel.
 - `PeerConfig.iceTransportPolicy` can be `RELAY`, to use only TURN servers and never show the other side the device's address. The connection
   fails if none of them works.
-- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, and `stats().audio` tells how loud it
-  is and whether it plays. It hasn't been tried on a real iPhone.
-- Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
 
 ## 0.1.1 (2026-12-23)
 
