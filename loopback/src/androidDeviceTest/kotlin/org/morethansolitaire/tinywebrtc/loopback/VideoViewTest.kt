@@ -3,6 +3,7 @@ package org.morethansolitaire.tinywebrtc.loopback
 import android.os.Build
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -22,6 +23,7 @@ import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoSize
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
+import java.lang.ref.WeakReference
 
 /** The other side's video, which a web page sends, in the views of an app */
 class VideoViewTest {
@@ -115,6 +117,26 @@ class VideoViewTest {
         screens.onMain { screen.root.addView(view, Screens.BOX) }
         peer.close()
         within("the video to end") { peer.remoteVideo.first { it == null } }
+    }
+
+    @Test
+    fun letsGoOfAViewThatIsGone() = runBlocking<Unit> {
+        val peer = answering()
+        val track = track(peer)
+        val screen = screens.activity()
+        val gone = screens.onMain {
+            WeakReference(VideoView(screen).also { it.track = track }.also { screen.root.addView(it, Screens.BOX) })
+        }
+        assertShows(screen)
+        screens.onMain { screen.root.removeAllViews() }
+        within("the view to be freed") {
+            while (gone.get() != null) {
+                Runtime.getRuntime().gc()
+                delay(100)
+            }
+        }
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertEquals(track, peer.remoteVideo.value)
     }
 
     @Test
