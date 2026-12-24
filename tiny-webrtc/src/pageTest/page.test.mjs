@@ -100,7 +100,7 @@ class Page {
       },
       setTimeout: (block, ms) => page.timers.push({ at: page.now + ms, block }),
       RTCPeerConnection: class extends Signaling {
-        createDataChannel = (label) => page.channel(label);
+        createDataChannel = (label, { negotiated = false, id = null } = {}) => page.channel(label, negotiated ? { negotiated, id } : {});
         getStats = async () => new Map([
           ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
           ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
@@ -121,10 +121,10 @@ class Page {
   }
 
   /** A channel as WebRTC makes it: `inside` are the messages an old web view hides, and `outside` the ones it counts */
-  channel(label, { id = null, readyState = 'connecting' } = {}) {
+  channel(label, { id = null, readyState = 'connecting', negotiated = false } = {}) {
     const page = this;
     const channel = {
-      label, id, readyState, protocol: '', ordered: true, maxPacketLifeTime: null, maxRetransmits: null,
+      label, id, readyState, negotiated, protocol: '', ordered: true, maxPacketLifeTime: null, maxRetransmits: null,
       inside: [], outside: [], lost: null, taken: [],
       /** WebRTC's own state, if it isn't what it tells the page */
       really: null,
@@ -298,6 +298,94 @@ test("the main channel of another page's offer is the first to come", () => {
   arrive(11, 'main');
   arrive(1, 'files');
   assert.deepEqual(page.posts.map((it) => [it.key, it.value.split('\n').at(-1)]), [[0, 'main'], [-1, 'files']]);
+});
+
+/** Has the other side open a channel */
+function arrive(page, id, label) {
+  page.context.arriving = page.channel(label, { id, readyState: 'open' });
+  page.js('arrive(arriving)');
+}
+
+/** What the app was told about the channels that arrived: what the page calls each, and its label */
+const arrivals = (page) => page.posts.filter((it) => it.type === 'channel').map((it) => [it.key, it.value.split('\n').at(-1)]);
+
+/** The first offer of this library's other side */
+const OFFER = "'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'";
+
+for (const [agreed, first, second] of [[[0, 1], 2, 4], [[0, 1, 2, 3], 5, 7], [[1], 3, 5], [[1], 0, 2], [[2, 5], 1, 3]]) {
+  test(`the main channel is known by its id ${first} next to ${agreed}, though another overtakes it`, async () => {
+    const page = new Page();
+    page.js(`answer({}, ${OFFER}, [${agreed.map((id, i) => `[${i + 1}, 'agreed', { negotiated: true, id: ${id} }]`)}])`);
+    await page.run(20);
+    arrive(page, second, 'files');
+    arrive(page, first, 'main');
+    assert.deepEqual(arrivals(page), [[-1, 'files'], [0, 'main']]);
+  });
+}
+
+test('no channel that arrives is the main one if that has an id', async () => {
+  const page = new Page();
+  page.js(`answer({}, ${OFFER}, [[0, 'main', { negotiated: true, id: 0 }]])`);
+  await page.run(20);
+  arrive(page, 2, 'files');
+  assert.deepEqual(arrivals(page), [[-1, 'files']]);
+});
+
+test('channels with an id are there before there is a description, and an offer tells their ids', async () => {
+  const page = new Page();
+  page.js("offer({}, 'main', {}, 'a=tiny-webrtc-ids:- 5\\r\\n', [[1, 'agreed', { negotiated: true, id: 5 }]])");
+  assert.deepEqual(page.channels.map((it) => [it.label, it.id]), [['agreed', 5], ['main', null]]);
+  assert.equal(page.js('pc.localDescription'), null);
+  await page.run(20);
+  assert.ok(page.posts.find((it) => it.type === 'sdp').value.endsWith('\r\na=tiny-webrtc-main-is-first\r\na=tiny-webrtc-ids:- 5\r\n'));
+});
+
+test('a connection fails if the web view refuses an id', async () => {
+  const page = new Page();
+  page.js("RTCPeerConnection.prototype.setLocalDescription = () => { throw new Error('it went on'); }");
+  page.js("offer({}, 'main', {}, '', [[1, 'agreed', { get negotiated() { throw new Error('No such id'); } }]])");
+  await page.run(20);
+  assert.deepEqual(page.posts.map((it) => [it.type, it.value]), [['failed', 'Error: No such id']]);
+});
+
+for (const [side, start] of [['offering', "offer({}, 'main', {}, '', AGREED)"], ['answering', `answer({}, ${OFFER}, AGREED)`]]) {
+  test(`a channel with an id that the ${side} side closes before it opens still opens, and then closes`, async () => {
+    const page = new Page();
+    page.js(start.replace('AGREED', "[[1, 'agreed', { negotiated: true, id: 5 }]]"));
+    page.js('closeChannel(1)');
+    await page.run(100);
+    // the app needn't wait for that
+    assert.deepEqual(page.types(1), ['closed']);
+    const [agreed] = page.channels;
+    assert.equal(agreed.readyState, 'connecting');
+    agreed.open();
+    await page.run(1_000);
+    assert.equal(agreed.readyState, 'closed');
+  });
+}
+
+test('closing the connection does not wait for a channel with an id that never opens', async () => {
+  const page = new Page();
+  page.js("offer({}, 'main', {}, '', [[1, 'agreed', { negotiated: true, id: 5 }]])");
+  await page.run(20);
+  page.js('closeChannel(1)');
+  page.js('shut()');
+  await page.run(500);
+  assert.ok(page.types(0).includes('shut'));
+});
+
+test('a channel with an id closes though the other side never opened it', async () => {
+  const page = await connected();
+  page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+  const agreed = page.channels[1];
+  agreed.open();
+  // WebRTC waits for the other side to close it too
+  agreed.close = () => { agreed.readyState = 'closing'; };
+  page.js('closeChannel(1)');
+  await page.run(4_000);
+  assert.ok(!page.types(1).includes('closed'));
+  await page.run(2_000);
+  assert.ok(page.types(1).includes('closed'));
 });
 
 test('nothing follows a message the app has no memory for but the failure', async () => {

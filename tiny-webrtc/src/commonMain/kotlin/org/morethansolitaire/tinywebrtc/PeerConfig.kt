@@ -7,7 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 public class PeerConfig(
     /** STUN and TURN servers; with none, only devices that reach each other directly can connect */
     public val iceServers: List<IceServer> = emptyList(),
-    /** [PeerConnection.channel]; only the side that makes the offer decides this */
+    /** [PeerConnection.channel]; only the side that makes the offer decides this, unless it has an [id][ChannelConfig.id], which both give */
     public val channel: ChannelConfig = ChannelConfig(),
     /**
      * How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up. Finding the
@@ -68,17 +68,28 @@ public class ChannelConfig(
     public val maxPacketLifeTimeMs: Int? = null,
     /** The subprotocol, for the other side to read; empty for none */
     public val protocol: String = "",
+    /**
+     * The channel's id, from 0 to 65,534, if both sides agreed on one, as some other WebRTC libraries need; null for a channel that's
+     * announced to the other side, whose id WebRTC picks. Both sides open one with an id, before the first offer or answer: with
+     * [PeerConnection.openChannel], or as [PeerConfig.channel]. Old web views, such as Chrome 124, only take ids up to 1,023, and the
+     * connection fails with a higher one.
+     */
+    public val id: Int? = null,
 ) {
     init {
         require(maxRetransmits == null || maxPacketLifeTimeMs == null) { "Set maxRetransmits or maxPacketLifeTimeMs, not both" }
         require((maxRetransmits ?: 0) in 0..MAX_UNSIGNED_SHORT) { "maxRetransmits must be from 0 to $MAX_UNSIGNED_SHORT" }
         require(label.encodeToByteArray().size <= MAX_UNSIGNED_SHORT) { "label must have at most $MAX_UNSIGNED_SHORT bytes" }
         require(protocol.encodeToByteArray().size <= MAX_UNSIGNED_SHORT) { "protocol must have at most $MAX_UNSIGNED_SHORT bytes" }
+        require((id ?: 0) in 0..MAX_ID) { "id must be from 0 to $MAX_ID" }
         require((maxPacketLifeTimeMs ?: 0) in 0..MAX_UNSIGNED_SHORT) { "maxPacketLifeTimeMs must be from 0 to $MAX_UNSIGNED_SHORT" }
     }
 
     private companion object {
         /** The most either limit, and the bytes of either text, can be: each is an unsigned short, which would wrap around */
         const val MAX_UNSIGNED_SHORT = 65_535
+
+        /** The highest [id] there can be, as WebRTC keeps the last one for itself */
+        const val MAX_ID = 65_534
     }
 }

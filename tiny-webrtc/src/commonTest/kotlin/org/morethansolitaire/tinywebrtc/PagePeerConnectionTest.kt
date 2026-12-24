@@ -135,7 +135,7 @@ class PagePeerConnectionTest {
     fun anAnswerIsMadeForTheOffer() = runTest {
         val answer = start { peer.acceptOffer("v=0\r\n</script>") }
         // the other side's text can't end the page's script
-        assertContains(page.html, """, "v=0\u000d\u000a\u003c/script>")""")
+        assertContains(page.html, """, "v=0\u000d\u000a\u003c/script>", [])""")
         assertEquals(1, Regex("</script>").findAll(page.html).count())
         page.posts("sdp", "answer")
         page.posts("described")
@@ -155,7 +155,7 @@ class PagePeerConnectionTest {
                 page.html,
                 """offer({ iceServers: [{ urls: ["stun:a"] }, """ +
                     """{ urls: ["turn:b", "turns:c"], username: "me", credential: "\"secret\"" }] }, """ +
-                    """"chat", { ordered: false, maxRetransmits: 3, protocol: "v1" })""",
+                    """"chat", { ordered: false, maxRetransmits: 3, protocol: "v1" }, "a=tiny-webrtc-ids:-\u000d\u000a", [])""",
             )
             page.listener!!.onGone("done")
             it.await()
@@ -663,6 +663,104 @@ class PagePeerConnectionTest {
         page.posts("gathered")
         assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
         assertNull(peer.failure)
+    }
+
+    @Test
+    fun channelsWithAnIdAreInTheFirstOffer() = runTest {
+        val main = ChannelConfig(label = "main", id = 7)
+        val peer = PagePeerConnection(page, PeerConfig(channel = main))
+        val late = peer.openChannel(ChannelConfig(label = "\"</script>", id = 65_534, ordered = false))
+        peer.openChannel(ChannelConfig(label = "announced"))
+        peer.openChannel(ChannelConfig(label = "other", id = 0))
+        val offer = start { peer.createOffer() }
+        assertContains(
+            page.html,
+            """"main", { ordered: true, protocol: "", negotiated: true, id: 7 }, "a=tiny-webrtc-ids:7 0 65534\u000d\u000a", """ +
+                """[[1, "\"\u003c/script>", { ordered: false, protocol: "", negotiated: true, id: 65534 }], """ +
+                """[3, "other", { ordered: true, protocol: "", negotiated: true, id: 0 }]])""",
+        )
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("described")
+        // only the announced one is opened after that
+        assertEquals(listOf("""open(2, "announced", { ordered: true, protocol: "" })"""), page.scripts)
+        page.posts("open", "1000", channel = 1)
+        assertEquals(PeerConnectionState.OPEN, late.state.value)
+        assertEquals(65_534, late.config.id)
+        offer.cancel()
+    }
+
+    @Test
+    fun channelsWithAnIdAreInTheFirstAnswer() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(channel = ChannelConfig(label = "main", id = 7)))
+        val answer = start { peer.acceptOffer("an offer of something else") }
+        assertContains(
+            page.html,
+            """, "an offer of something else", [[0, "main", { ordered: true, protocol: "", negotiated: true, id: 7 }]])""",
+        )
+        page.posts("described")
+        page.arrives(-1, label = "announced")
+        page.posts("open", "1000", channel = -1)
+        page.posts("open", "1000")
+        assertEquals("main", peer.channel.config.label)
+        assertEquals("announced", peer.incomingChannels.first().config.label)
+        answer.cancel()
+    }
+
+    @Test
+    fun anOfferWithOtherIdsIsRefusedUntilTheyAreOpen() = runTest {
+        val offer = "v=0\r\na=tiny-webrtc-main-is-first\r\na=tiny-webrtc-ids:- 2 10\r\n"
+        peer.openChannel(ChannelConfig(id = 10))
+        val message = assertFailsWith<PeerConnectionException> { peer.acceptOffer(offer) }.message!!
+        assertContains(message, "\"- 2 10\" there and \"- 10\" here")
+        assertEquals("", page.html)
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        peer.openChannel(ChannelConfig(id = 2))
+        val answer = start { peer.acceptOffer(offer) }
+        page.posts("sdp", "answer a=candidate:1")
+        page.posts("described")
+        page.posts("gathered")
+        assertEquals("answer a=candidate:1", answer.await().getOrThrow())
+        // later offers don't count for that, as what's open can't change
+        val again = start { peer.acceptOffer("v=0\r\na=tiny-webrtc-ids:9\r\n") }
+        assertFalse(again.isCompleted)
+        again.cancel()
+    }
+
+    @Test
+    fun theMainChannelHasAnIdOnBothSidesOrNeither() = runTest {
+        assertFailsWith<PeerConnectionException> { peer.acceptOffer("v=0\r\na=tiny-webrtc-ids:0\r\n") }
+        val other = PagePeerConnection(page, PeerConfig(channel = ChannelConfig(id = 0)))
+        assertFailsWith<PeerConnectionException> { other.acceptOffer("v=0\r\na=tiny-webrtc-ids:- 0\r\n") }
+        assertEquals("", page.html)
+    }
+
+    // the next two are from web-platform-tests too
+
+    /** RTCPeerConnection-createDataChannel.html: "createDataChannel with id -1 should throw TypeError", 65535 and 65536 */
+    @Test
+    fun anIdHasARange() {
+        for (id in listOf(-1, 65_535, 65_536)) assertFailsWith<IllegalArgumentException> { ChannelConfig(id = id) }
+        for (id in listOf(0, 1, 65_534)) assertEquals(id, ChannelConfig(id = id).id)
+    }
+
+    /** RTCPeerConnection-createDataChannel.html: "Reusing a data channel id that is in use should throw OperationError" */
+    @Test
+    fun anIdIsUsedOnce() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(channel = ChannelConfig(id = 41)))
+        peer.openChannel(ChannelConfig(label = "channel-1", id = 42))
+        peer.openChannel(ChannelConfig(label = "channel-2", id = 43)).close()
+        for (id in 41..43) assertFailsWith<IllegalArgumentException> { peer.openChannel(ChannelConfig(label = "channel-3", id = id)) }
+        peer.openChannel(ChannelConfig(label = "channel-4", id = 44))
+    }
+
+    @Test
+    fun aChannelWithAnIdCannotBeTooLate() = runTest {
+        offered()
+        assertFailsWith<IllegalStateException> { peer.openChannel(ChannelConfig(id = 1)) }
+        assertTrue(page.scripts.isEmpty())
+        // the other side or the network can close the connection at any time, so that's no mistake of the app
+        page.posts("link", "failed")
+        assertEquals(PeerConnectionState.CLOSED, peer.openChannel(ChannelConfig(id = 1)).state.value)
     }
 
     /** Fails unless nothing is known in [stats] */

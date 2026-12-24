@@ -172,6 +172,23 @@ peer.incomingChannels.collect { channel ->
   one if there are no others.
 - `incomingChannels` keeps channels, and what's sent in them, until you collect them. `close()` those you don't want.
 
+### Channels with an agreed id
+
+Some WebRTC libraries don't announce their channels, and need both sides to open them with the same id ("negotiated" channels). Give
+`ChannelConfig` that id, and open the channel on both sides:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(channel = ChannelConfig(id = 0))) // the main channel, if the other side doesn't announce that either
+val control = peer.openChannel(ChannelConfig(label = "control", id = 1))
+sendToOtherSide(peer.createOffer()) // or acceptOffer
+```
+
+- **Open them before the first `createOffer()` or `acceptOffer()`**, on both sides: WebRTC drops what comes for an id that isn't open yet, and tells
+  neither side. After that, `openChannel` throws. Another library on the other side has to have them open before it connects, too.
+- If this library is on both sides, `acceptOffer()` throws when the other side has other ids. Open the missing ones and call it again.
+- They aren't in `incomingChannels`. The name, order and reliability aren't sent either, so give both sides the same.
+- An id can be up to 65,534, but old web views only take up to 1,023.
+
 ### Stats
 
 `peer.stats()` tells how the connection is doing at that moment:
