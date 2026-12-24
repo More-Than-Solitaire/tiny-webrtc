@@ -34,7 +34,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         private set
 
     /** [channel], which the page calls [PeerPage.MAIN] */
-    private val main = channel(PeerPage.MAIN, config.channel)
+    private val main = channel(PeerPage.MAIN, config.channel ?: ChannelConfig())
     override val channel: DataChannel get() = main
 
     /** The channels the page still has, by what it calls them; one the app closed stays until everything in it went out */
@@ -53,6 +53,12 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** The state of what's open: [PeerConnectionState.OPEN], or [PeerConnectionState.INTERRUPTED] while the link is down */
     @Volatile private var link = PeerConnectionState.OPEN
 
+    /**
+     * Whether [state] follows the link, as this side has no main channel or the other side's first description takes none; otherwise it follows
+     * the channels
+     */
+    @Volatile private var followsLink = config.channel == null
+
     /** The scripts that wait for the page to have a connection, in order, or null once it has one */
     private val waiting = MutableStateFlow<List<String>?>(emptyList())
 
@@ -61,7 +67,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
      * offer or answer to make: they all have to be there before anything can arrive
      */
     private val agreed =
-        MutableStateFlow<Map<Int, ChannelConfig>?>(if (config.channel.id == null) emptyMap() else mapOf(PeerPage.MAIN to config.channel))
+        MutableStateFlow<Map<Int, ChannelConfig>?>(config.channel?.takeIf { it.id != null }?.let { mapOf(PeerPage.MAIN to it) }.orEmpty())
 
     /** How many steps there were, which the page calls 0, 1 and so on */
     private val stepped = MutableStateFlow(0)
@@ -133,12 +139,20 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "shut" -> page.close(afterMs = 0)
 
+                    "data" -> followsLink = config.channel == null || !event.value.toBoolean()
+
                     "link" ->
                         when (event.value) {
                             "disconnected" -> linked(from = PeerConnectionState.OPEN, to = PeerConnectionState.INTERRUPTED)
 
                             // the link comes up before the channel opens, which is what CONNECTING waits for
-                            "connected" -> linked(from = PeerConnectionState.INTERRUPTED, to = PeerConnectionState.OPEN)
+                            "connected" -> {
+                                linked(from = PeerConnectionState.INTERRUPTED, to = PeerConnectionState.OPEN)
+                                if (followsLink) change(from = PeerConnectionState.CONNECTING, to = PeerConnectionState.OPEN)
+                            }
+
+                            // otherwise the channels tell, once everything in them has arrived
+                            "closed" -> if (followsLink) end(null)
 
                             "failed" -> end(PeerConnectionException("The other side can't be reached"))
                         }
@@ -219,18 +233,22 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         return channel
     }
 
-    /** Ends [channel], which the page calls [key] and has no more, for [failure]; and the connection if it was the last */
+    /** Ends [channel], which the page calls [key] and has no more, for [failure]; and the connection if it was the last, unless that [followsLink] */
     private fun remove(key: Int, channel: PageDataChannel, failure: PeerConnectionException?) {
         // the connection's state changes first, so whoever sees the last message sees it closed
-        if (channels.value.keys == setOf(key)) return end(failure)
+        if (!followsLink && channels.value.keys == setOf(key)) return end(failure)
         channel.end(failure)
         channels.update { it - key }
         open()
     }
 
-    /** Makes [state] open if [main] opened, or if it closed and another channel is open */
+    /** Makes [state] open if [main] opened, or if it closed and another channel is open, unless it [followsLink] */
     private fun open() {
-        if (main.state.value == PeerConnectionState.CONNECTING || channels.value.values.none { it.state.value == link }) return
+        if (followsLink || main.state.value == PeerConnectionState.CONNECTING ||
+            channels.value.values.none { it.state.value == link }
+        ) {
+            return
+        }
         change(from = PeerConnectionState.CONNECTING, to = link)
     }
 

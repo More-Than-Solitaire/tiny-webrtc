@@ -7,6 +7,7 @@ extras.offering.push(addMedia);
 extras.checking.push(checkIds);
 extras.answering.push(takeMedia);
 extras.answered.push(updateTracks);
+extras.answered.push(watchEnd);
 extras.refused.push(keepLines);
 // what this side does with each kind of media: how many lines it receives in at most, and whether it can send; a kind it does nothing
 // with isn't in here
@@ -46,10 +47,9 @@ function readLines() {
   const all = new Map();
   theirs.split(/^m=/m).slice(1).forEach((text) => {
     const get = (pattern) => (pattern.exec(text) || [])[1];
-    const isOff = /^\S+ 0 /.test(text) && !/^a=bundle-only/m.test(text);
     const stream = get(/^a=(?:ssrc:\d+ )?msid:([^ \r\n]+)/m);
     all.set(get(/^a=mid:([^\r\n]*)/m), {
-      does: isOff ? 'inactive' : get(/^a=(sendrecv|sendonly|recvonly|inactive)/m) || 'sendrecv',
+      does: isOff(text) ? 'inactive' : get(/^a=(sendrecv|sendonly|recvonly|inactive)/m) || 'sendrecv',
       stream: stream && stream !== '-' ? stream : '',
     });
   });
@@ -108,6 +108,13 @@ function updateTracks() {
       reused.add(it.line);
     });
   });
+}
+// Tells the app when the other side closes the connection, which it learns from its channels if there are any. WebRTC only counts the link as
+// failed some 16 seconds later. Old web views, such as Chrome 74, don't have this.
+function watchEnd() {
+  const line = pc.getTransceivers && pc.getTransceivers().find((it) => it.receiver.transport);
+  const transport = line && line.receiver.transport;
+  if (transport) transport.onstatechange = () => { if (transport.state === 'closed' && transport === line.receiver.transport && !ending) post('link', 'closed'); };
 }
 // sends [track] from now on, or nothing if it's null
 function transmit(kind, track) {

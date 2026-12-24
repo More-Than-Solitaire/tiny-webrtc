@@ -971,6 +971,75 @@ class PagePeerConnectionTest {
         assertFalse(page.scripts.any { "answerAgain" in it })
     }
 
+    /** A connection with this [config] whose page made its offer; its link isn't up yet */
+    private suspend fun CoroutineScope.calling(config: PeerConfig): Pair<FakePage, PagePeerConnection> {
+        val page = FakePage()
+        val peer = PagePeerConnection(page, config)
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "v=0 a=candidate:1")
+        page.posts("described")
+        page.posts("gathered")
+        offer.await().getOrThrow()
+        return page to peer
+    }
+
+    @Test
+    fun theStateFollowsTheLinkIfTheOtherSideTakesNoChannels() = runTest {
+        val (page, peer) = calling(PeerConfig(audio = AudioConfig()))
+        page.posts("data", "false")
+        // the web view closes what the other side turned down
+        page.posts("closed")
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("link", "connected")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertFalse(peer.send("hello"))
+        page.posts("link", "disconnected")
+        assertEquals(PeerConnectionState.INTERRUPTED, peer.state.value)
+        page.posts("link", "connected")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        val refused = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("refused", "None", channel = 1)
+        assertEquals("None", refused.failure?.message)
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        page.posts("link", "closed")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertNull(peer.failure)
+    }
+
+    @Test
+    fun theStateFollowsTheChannelsIfThereAreAny() = runTest {
+        val (page, peer) = calling(PeerConfig(audio = AudioConfig()))
+        page.posts("data", "true")
+        page.posts("link", "connected")
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("open", "1000")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        // what was sent last may still be on its way out of the page
+        page.posts("link", "closed")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        page.posts("closed")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+    }
+
+    @Test
+    fun aConnectionWithoutAMainChannelNeverWaitsForOne() = runTest {
+        val (page, peer) = calling(PeerConfig(channel = null, video = VideoConfig()))
+        assertTrue("null, null, " in page.html)
+        page.posts("data", "true")
+        page.posts("link", "connected")
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertEquals(PeerConnectionState.CONNECTING, peer.channel.state.value)
+        // one the other side opens can be used, and doesn't decide
+        page.arrives(0, "theirs")
+        page.posts("open", "1000")
+        assertEquals("theirs", peer.channel.config.label)
+        assertTrue(peer.send("hello"))
+        page.posts("closed")
+        assertEquals(PeerConnectionState.CLOSED, peer.channel.state.value)
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertFailsWith<IllegalArgumentException> { PeerConfig(channel = null) }
+    }
+
     @Test
     fun theVolumeCanBeSetAtAnyTime() = runTest {
         for (audio in listOf(AudioConfig(), null)) {

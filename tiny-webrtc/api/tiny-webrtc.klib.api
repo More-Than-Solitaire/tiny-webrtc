@@ -293,12 +293,12 @@ final class org.morethansolitaire.tinywebrtc/IceServer { // org.morethansolitair
 }
 
 final class org.morethansolitaire.tinywebrtc/PeerConfig { // org.morethansolitaire.tinywebrtc/PeerConfig|null[0]
-    constructor <init>(kotlin.collections/List<org.morethansolitaire.tinywebrtc/IceServer> = ..., org.morethansolitaire.tinywebrtc/ChannelConfig = ..., kotlin.time/Duration = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., org.morethansolitaire.tinywebrtc/IceTransportPolicy = ..., org.morethansolitaire.tinywebrtc/AudioConfig? = ..., org.morethansolitaire.tinywebrtc/VideoConfig? = ...) // org.morethansolitaire.tinywebrtc/PeerConfig.<init>|<init>(kotlin.collections.List<org.morethansolitaire.tinywebrtc.IceServer>;org.morethansolitaire.tinywebrtc.ChannelConfig;kotlin.time.Duration;kotlin.Boolean;kotlin.time.Duration;org.morethansolitaire.tinywebrtc.IceTransportPolicy;org.morethansolitaire.tinywebrtc.AudioConfig?;org.morethansolitaire.tinywebrtc.VideoConfig?){}[0]
+    constructor <init>(kotlin.collections/List<org.morethansolitaire.tinywebrtc/IceServer> = ..., org.morethansolitaire.tinywebrtc/ChannelConfig? = ..., kotlin.time/Duration = ..., kotlin/Boolean = ..., kotlin.time/Duration = ..., org.morethansolitaire.tinywebrtc/IceTransportPolicy = ..., org.morethansolitaire.tinywebrtc/AudioConfig? = ..., org.morethansolitaire.tinywebrtc/VideoConfig? = ...) // org.morethansolitaire.tinywebrtc/PeerConfig.<init>|<init>(kotlin.collections.List<org.morethansolitaire.tinywebrtc.IceServer>;org.morethansolitaire.tinywebrtc.ChannelConfig?;kotlin.time.Duration;kotlin.Boolean;kotlin.time.Duration;org.morethansolitaire.tinywebrtc.IceTransportPolicy;org.morethansolitaire.tinywebrtc.AudioConfig?;org.morethansolitaire.tinywebrtc.VideoConfig?){}[0]
 
     final val audio // org.morethansolitaire.tinywebrtc/PeerConfig.audio|{}audio[0]
         final fun <get-audio>(): org.morethansolitaire.tinywebrtc/AudioConfig? // org.morethansolitaire.tinywebrtc/PeerConfig.audio.<get-audio>|<get-audio>(){}[0]
     final val channel // org.morethansolitaire.tinywebrtc/PeerConfig.channel|{}channel[0]
-        final fun <get-channel>(): org.morethansolitaire.tinywebrtc/ChannelConfig // org.morethansolitaire.tinywebrtc/PeerConfig.channel.<get-channel>|<get-channel>(){}[0]
+        final fun <get-channel>(): org.morethansolitaire.tinywebrtc/ChannelConfig? // org.morethansolitaire.tinywebrtc/PeerConfig.channel.<get-channel>|<get-channel>(){}[0]
     final val gatheringTimeout // org.morethansolitaire.tinywebrtc/PeerConfig.gatheringTimeout|{}gatheringTimeout[0]
         final fun <get-gatheringTimeout>(): kotlin.time/Duration // org.morethansolitaire.tinywebrtc/PeerConfig.gatheringTimeout.<get-gatheringTimeout>|<get-gatheringTimeout>(){}[0]
     final val iceServers // org.morethansolitaire.tinywebrtc/PeerConfig.iceServers|{}iceServers[0]
