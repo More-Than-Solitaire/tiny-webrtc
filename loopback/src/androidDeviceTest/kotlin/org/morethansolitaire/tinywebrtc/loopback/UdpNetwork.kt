@@ -28,6 +28,9 @@ class UdpNetwork : Network {
 
     @Volatile override var isDown = false
 
+    /** Who the packets are for that say so */
+    private val routes = IceRoutes<SocketAddress>()
+
     init {
         pass(from = offering, to = answering)
         pass(from = answering, to = offering)
@@ -54,7 +57,7 @@ class UdpNetwork : Network {
                 packet.length = 2_048
                 from.socket.receive(packet)
                 from.client = packet.socketAddress
-                val client = to.client
+                val client = routes.target(packet.data, packet.length, packet.socketAddress) ?: to.client
                 if (client != null && !isDown) to.socket.send(DatagramPacket(packet.data, packet.length, client))
             } catch (_: IOException) {
                 // it was closed, or the client is gone
