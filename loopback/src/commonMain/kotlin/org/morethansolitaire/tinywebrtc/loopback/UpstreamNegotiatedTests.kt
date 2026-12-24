@@ -38,7 +38,8 @@ class UpstreamNegotiatedTests(private val webRtc: TinyWebRtc) {
     @Throws(Exception::class)
     suspend fun smallMessagesStayApartFromALargeOne() =
         webRtc.agreed(ChannelConfig(label = "foo1", ordered = false, id = 1)) { offering, answering, _ ->
-            val large = "a".repeat(200_000)
+            // web views from 2019 take 64 KB at most
+            val large = "a".repeat(minOf(offering.maxMessageSize, 200_000L).toInt())
             check(offering.send(large)) { "Not sent" }
             repeat(200) { check(offering.send("boom")) { "Not sent" } }
             val texts = List(201) { answering.nextText() }

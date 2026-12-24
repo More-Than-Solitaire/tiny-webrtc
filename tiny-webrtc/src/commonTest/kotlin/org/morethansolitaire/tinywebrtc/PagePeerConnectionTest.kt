@@ -2,6 +2,7 @@ package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -724,6 +725,41 @@ class PagePeerConnectionTest {
         val again = start { peer.acceptOffer("v=0\r\na=tiny-webrtc-ids:9\r\n") }
         assertFalse(again.isCompleted)
         again.cancel()
+    }
+
+    @Test
+    fun anOfferOfAVersionWithoutIdsHasNone() = runTest {
+        val offer = "v=0\r\na=tiny-webrtc-main-is-first\r\n"
+        val other = PagePeerConnection(page, PeerConfig())
+        other.openChannel(ChannelConfig(id = 3))
+        assertFailsWith<PeerConnectionException> { other.acceptOffer(offer) }
+        assertEquals("", page.html)
+        val answer = start { peer.acceptOffer(offer) }
+        assertContains(page.html, "a=tiny-webrtc-main-is-first")
+        answer.cancel()
+    }
+
+    @Test
+    fun everythingIsClosedOnceAnOfferFails() = runTest {
+        val channel = peer.openChannel(ChannelConfig(id = 65_534))
+        var seen: List<Any?> = emptyList()
+        // resumes at once where it's told, as another thread can
+        val offer = async(Dispatchers.Unconfined) {
+            runCatching { peer.createOffer() }
+            seen = listOf(peer.state.value, peer.channel.state.value, channel.state.value, channel.failure?.message)
+        }
+        page.posts("failed", "No such id")
+        offer.await()
+        assertEquals(listOf(PeerConnectionState.CLOSED, PeerConnectionState.CLOSED, PeerConnectionState.CLOSED, "No such id"), seen)
+    }
+
+    @Test
+    fun aChannelThatIsRefusedLeavesNothingBehind() = runTest {
+        offered()
+        assertFailsWith<IllegalStateException> { peer.openChannel(ChannelConfig(id = 1)) }
+        // the main one is still the last
+        page.posts("closed")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
     }
 
     @Test

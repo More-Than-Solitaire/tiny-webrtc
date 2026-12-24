@@ -382,10 +382,30 @@ test('a channel with an id closes though the other side never opened it', async 
   // WebRTC waits for the other side to close it too
   agreed.close = () => { agreed.readyState = 'closing'; };
   page.js('closeChannel(1)');
-  await page.run(4_000);
+  await page.run(9_000);
   assert.ok(!page.types(1).includes('closed'));
   await page.run(2_000);
   assert.ok(page.types(1).includes('closed'));
+});
+
+test('a channel with an id that closes while the link is down waits for it, as its last messages may still get there', async () => {
+  const page = await connected();
+  page.js("use(pc.createDataChannel('agreed', { negotiated: true, id: 5 }), 1)");
+  const agreed = page.channels[1];
+  agreed.open();
+  agreed.close = () => { agreed.readyState = 'closing'; };
+  page.js('closeChannel(1)');
+  // a web view notices only after some seconds
+  await page.run(6_000);
+  page.js("pc.connectionState = 'disconnected'");
+  await page.run(60_000);
+  page.js("pc.connectionState = 'connected'");
+  await page.run(25_000);
+  assert.ok(!page.types(1).includes('closed'));
+  // the other side closes it too
+  agreed.onclose();
+  await page.run(1_000);
+  assert.deepEqual(page.types(1).filter((it) => it === 'closed'), ['closed']);
 });
 
 test('nothing follows a message the app has no memory for but the failure', async () => {

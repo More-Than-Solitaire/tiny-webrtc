@@ -34,6 +34,15 @@ internal object PeerPage {
     /** What starts the line in this library's answers that says which offer they're for, as an SDP can't */
     private const val ANSWERS = "a=tiny-webrtc-answers:"
 
+    /**
+     * How long the other side has to close a channel whose id was agreed on too, in s, before this side takes it that it never opened it;
+     * longer than it takes to notice that the link is down
+     */
+    private const val GIVE_UP_S = 10
+
+    /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back */
+    private const val GIVE_UP_LATE_S = 30
+
     /** How long after the link went down the side that made the first offer is asked for an ICE restart, in s; WebRTC may get it back before */
     private const val FIRST_ASKS_S = 2
 
@@ -500,7 +509,15 @@ internal object PeerPage {
         // that side to close it too.
         function close(it) {
           it.c.close();
-          if (it.c.negotiated) later(5000).then(it.end);
+          if (it.c.negotiated) giveUp(it, $GIVE_UP_S);
+        }
+        // Ends a channel after [seconds] with a link. Without one, what was sent last may still be on its way, and old web views can take long
+        // to try it again once the link is back.
+        function giveUp(it, seconds) {
+          later(1000).then(() => {
+            if (channels.get(it.key) !== it) return;
+            if (seconds > 1) giveUp(it, lost() ? $GIVE_UP_LATE_S : seconds - 1); else it.end();
+          });
         }
         // closes a channel that hasn't opened, which some web views don't tell
         function drop(it) {
@@ -572,8 +589,10 @@ internal object PeerPage {
     fun ids(agreed: Map<Int, ChannelConfig>): String =
         (listOf(agreed[MAIN]?.id ?: "-") + (agreed - MAIN).values.mapNotNull { it.id }.sorted()).joinToString(" ")
 
-    /** The [ids] of the side that made [offer], or null if it doesn't say, as it's not from this library */
+    /** The [ids] of the side that made [offer], or null if it doesn't say, as it's not from this library, or from its first versions */
     fun ids(offer: String): String? = offer.lineSequence().firstOrNull { it.startsWith(IDS) }?.removePrefix(IDS)?.trim()
+        // version 0.2 has no channels with an id
+        ?: if (MAIN_IS_FIRST in offer) ids(emptyMap()) else null
 
     /** The script that makes a new offer as step [number], which posts `sdp`, `described` and `gathered`, or `undone` or `rejected` */
     fun offerAgain(number: Int): String = "offerAgain($number)"

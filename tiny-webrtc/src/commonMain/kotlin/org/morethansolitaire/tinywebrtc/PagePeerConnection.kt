@@ -250,9 +250,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (end.getAndUpdate { it ?: End(failure, lingerMs) } != null) return
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
-        steps.value.values.forEach { it.fail(error) }
         needed.close()
         channels.value.values.forEach { it.end(failure) }
+        // after the channels, so whoever is told by a step that fails sees them closed
+        steps.value.values.forEach { it.fail(error) }
         arrived.close()
         trickled.close()
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
@@ -404,8 +405,16 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     override fun openChannel(config: ChannelConfig): DataChannel {
         val key = opened.updateAndGet { it + 1 }
-        if (config.id != null && end.value == null) agree(key, config)
         val channel = add(key, config)
+        if (config.id != null && end.value == null) {
+            try {
+                // after it was added, as another thread may make the offer at once, and the page tells about it from then on
+                agree(key, config)
+            } catch (ex: RuntimeException) {
+                channels.update { it - key }
+                throw ex
+            }
+        }
         // one with an id is part of the first offer or answer
         if (config.id == null && channel.state.value != PeerConnectionState.CLOSED) run(PeerPage.open(key, config))
         return channel

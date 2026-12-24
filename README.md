@@ -185,6 +185,7 @@ sendToOtherSide(peer.createOffer()) // or acceptOffer
 
 - **Open them before the first `createOffer()` or `acceptOffer()`**, on both sides: WebRTC drops what comes for an id that isn't open yet, and tells
   neither side. After that, `openChannel` throws. Another library on the other side has to have them open before it connects, too.
+- An app with version 0.2.1 or older of this library can't be on the other side: it doesn't have such channels.
 - If this library is on both sides, `acceptOffer()` throws when the other side has other ids. Open the missing ones and call it again.
 - They aren't in `incomingChannels`. The name, order and reliability aren't sent either, so give both sides the same.
 - An id can be up to 65,534, but old web views only take up to 1,023.
