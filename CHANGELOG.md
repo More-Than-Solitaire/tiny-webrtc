@@ -9,10 +9,19 @@ Apps and libraries that use it have to be compiled again.
 - When `createOffer`, `acceptOffer` or `acceptAnswer` throws because the connection failed, the state of every channel is `CLOSED` by then.
 - Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
   `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
+- `PeerConfig(audio = Media.SEND_AND_RECEIVE)` can send the microphone too: `startMicrophone` and `stopMicrophone` work at any time without a new
+  offer, and `microphone` tells whether it's on, off, or silenced by the system. Only an app that uses this needs permissions.
+- Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
+  or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
 - In web views from before Chrome 72, such as the one Android 9 came with, the app is told when the link is lost. Until now such a connection never
   closed, and never asked for an ICE restart.
 - When both sides make a new offer at once, that works in web views from before Chrome 70 too.
+
+## 0.2.1 (2026-12-23)
+
+- `createOffer` and `acceptOffer` throw, and the connection closes, if the web view finds no address for this side within a minute after
+  `gatheringTimeout`, or makes no offer or answer at all. Until now they never returned then, as on Android 11 with a web view as old as Chrome 83.
 
 ## 0.2.0 (2026-12-23)
 

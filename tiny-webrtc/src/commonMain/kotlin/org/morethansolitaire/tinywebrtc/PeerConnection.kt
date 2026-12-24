@@ -19,6 +19,18 @@ public enum class PeerConnectionState {
     CLOSED,
 }
 
+/** Whether a [PeerConnection] sends the microphone */
+public enum class MicrophoneState {
+    /** It isn't in use: it wasn't started, or was stopped, by the app, by the system or as the other side takes no audio */
+    OFF,
+
+    /** It's sent */
+    ON,
+
+    /** The system gives silence instead of it, mostly as the app isn't on screen; it goes [ON] by itself */
+    SILENCED,
+}
+
 /** Connecting failed, or the connection or a channel was lost */
 public class PeerConnectionException(message: String) : Exception(message)
 
@@ -82,6 +94,12 @@ public interface PeerConnection {
     public val candidates: Flow<IceCandidate>
 
     /**
+     * The video of the other side, or null if it hasn't said that it sends any, if [PeerConfig.video] is [Media.NONE] or once the
+     * connection is closed. It can send later, or stop for a while: [VideoTrack.size] says whether there are pictures.
+     */
+    public val remoteVideo: StateFlow<VideoTrack?>
+
+    /**
      * New offers for the other side's [acceptOffer], to send as they come; it gets nothing before the first one is answered. Each is made
      * with [createOffer] when the connection needs it: for an ICE restart, as [restartIce] was called or the link has been down for some
      * seconds, or again if it isn't answered. They're only made while this is collected, by one collector. It ends once the connection is
@@ -94,7 +112,8 @@ public interface PeerConnection {
      * [trickle][PeerConfig.trickle]. On a connection that has one, it makes a new offer, which leaves the channels as they are; until it's
      * answered, this returns the same offer again, with the candidates found since. If the other side's offer comes first, it waits
      * until that's answered.
-     * @throws PeerConnectionException if the web view or WebRTC fails, or the connection is closed meanwhile
+     * @throws PeerConnectionException if the web view or WebRTC fails, or finds no address for this side within a minute, both of which close a
+     * connection that has no offer yet; or if the connection is closed meanwhile
      */
     public suspend fun createOffer(): String
 
@@ -156,6 +175,24 @@ public interface PeerConnection {
      * @throws IllegalArgumentException when it's set to anything else
      */
     public var volume: Double
+
+    /** Whether the microphone is sent, which [startMicrophone] and [stopMicrophone] change, and the system can too */
+    public val microphone: StateFlow<MicrophoneState>
+
+    /**
+     * Sends the microphone, if [PeerConfig.audio] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time
+     * after the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here.
+     * [echoCancellation] keeps the other side from hearing itself, and puts an Android phone in call mode, which can change its volume
+     * and speaker. If the microphone is on already, it starts again with that. If the other side then answers that it takes no audio, the
+     * microphone stops, and [microphone] is [MicrophoneState.OFF].
+     * @throws PeerConnectionException if the app or the page may not use the microphone, there's none, the other side takes no audio, or it's
+     * stopped or the connection closes meanwhile; none of that changes the connection
+     * @throws IllegalStateException if [PeerConfig.audio] is something else, or there's no offer or answer yet
+     */
+    public suspend fun startMicrophone(echoCancellation: Boolean = true)
+
+    /** Stops sending the microphone and lets go of it; does nothing if it's off */
+    public fun stopMicrophone()
 
     /**
      * How the connection is doing right now. Nothing in it is known before there's an offer or an answer, once the connection is

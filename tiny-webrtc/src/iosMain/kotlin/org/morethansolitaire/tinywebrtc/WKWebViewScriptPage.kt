@@ -24,6 +24,7 @@ import platform.WebKit.WKUserContentController
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebsiteDataStore
+import platform.WebKit.WKWindowFeatures
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSEC_PER_MSEC
 import platform.darwin.NSObject
@@ -37,23 +38,36 @@ public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true) { WKWebView
 
 /** A [ScriptPage] in a web view nobody sees. Everything happens on the main queue, which a web view needs and which keeps calls in order. */
 @OptIn(ExperimentalForeignApi::class)
-private class WKWebViewScriptPage : ScriptPage {
+private class WKWebViewScriptPage :
+    ScriptPage,
+    VideoWindow.Opener {
     /** The web view while there's one; only used on the main queue */
     private var web: WKWebView? = null
 
     /** Follows [web], which only holds it weakly as its delegate; null before [load] and after [close]. Only used on the main queue. */
     private var delegate: Delegate? = null
 
+    /** The pages this one opened, or will; only used on the main queue */
+    private val windows = mutableListOf<VideoWindow>()
+
+    /** Those of [windows] that aren't open yet, in the order the page opens them; only used on the main queue */
+    private val opening = ArrayDeque<VideoWindow>()
+
     /** How often [close] was called; only used on the main queue */
     private var closes = 0
 
     override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = onMain {
         if (closes > 0) return@onMain
-        val delegate = Delegate(listener, setup) { remove() }
+        val delegate = Delegate(listener, setup, ::openWindow) { remove() }
         val configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore()
         configuration.userContentController.addScriptMessageHandler(delegate, name = PeerPage.BRIDGE_NAME)
         if (setup.plays) configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone
+        // without the second, an iPhone shows a video on the whole screen; the pages this one opens have the same settings
+        if (setup.opens) {
+            configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+            configuration.allowsInlineMediaPlayback = true
+        }
         val web = WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration)
         web.navigationDelegate = delegate
         web.UIDelegate = delegate
@@ -84,6 +98,27 @@ private class WKWebViewScriptPage : ScriptPage {
         return if (NSBundle.mainBundle.objectForInfoDictionaryKey(key) == null) "The app's Info.plist has no $key" else null
     }
 
+    override fun open(window: VideoWindow, script: String) {
+        windows.removeAll { it.isClosed }
+        val web = web ?: return
+        windows += window
+        opening += window
+        web.evaluateJavaScript(script, completionHandler = null)
+    }
+
+    /** A web view with this [configuration] for the next of [opening], or null if there's none or its view is gone */
+    private fun openWindow(configuration: WKWebViewConfiguration): WKWebView? {
+        val window = opening.removeFirstOrNull()?.takeUnless { it.isClosed }
+        val opened = window?.let { WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration) }
+        // once this returned it, which gives the page its web view
+        onMain {
+            opened?.let(window::opened)
+            // also for a page that gets none, so that the page's list and this one stay the same
+            web?.evaluateJavaScript(VideoScript.FILL, completionHandler = null)
+        }
+        return opened
+    }
+
     override fun run(script: String) = onMain {
         web?.evaluateJavaScript(script, completionHandler = null)
     }
@@ -105,14 +140,25 @@ private class WKWebViewScriptPage : ScriptPage {
         web?.removeFromSuperview()
         web = null
         delegate = null
+        // they show nothing without this one
+        windows.forEach { it.close() }
+        windows.clear()
+        opening.clear()
     }
 
     /** Runs [block] on the main queue */
     private fun onMain(block: () -> Unit) = dispatch_async(dispatch_get_main_queue(), block)
 
-    /** Hands what the page posts to [listener], keeps it where it is, and calls [onEnded] when the system ends its process */
-    private class Delegate(private val listener: ScriptPageListener, private val setup: PageSetup, private val onEnded: () -> Unit) :
-        NSObject(),
+    /**
+     * Hands what the page posts to [listener], keeps it where it is, gives those it opens a web view with [open], and calls [onEnded] when
+     * the system ends its process
+     */
+    private class Delegate(
+        private val listener: ScriptPageListener,
+        private val setup: PageSetup,
+        private val open: (WKWebViewConfiguration) -> WKWebView?,
+        private val onEnded: () -> Unit,
+    ) : NSObject(),
         WKScriptMessageHandlerProtocol,
         WKNavigationDelegateProtocol,
         WKUIDelegateProtocol {
@@ -158,6 +204,13 @@ private class WKWebViewScriptPage : ScriptPage {
                 },
             )
         }
+
+        override fun webView(
+            webView: WKWebView,
+            createWebViewWithConfiguration: WKWebViewConfiguration,
+            forNavigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures,
+        ): WKWebView? = open(createWebViewWithConfiguration)
 
         override fun webViewWebContentProcessDidTerminate(webView: WKWebView) {
             onEnded()

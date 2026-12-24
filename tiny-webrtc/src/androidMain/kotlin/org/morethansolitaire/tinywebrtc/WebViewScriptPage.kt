@@ -5,9 +5,13 @@ import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -23,7 +27,9 @@ public fun TinyWebRtc(context: Context): TinyWebRtc {
 }
 
 /** A [ScriptPage] in a WebView that's on no screen. Everything happens on the main thread, which a WebView needs. */
-private class WebViewScriptPage(private val app: Context) : ScriptPage {
+private class WebViewScriptPage(private val app: Context) :
+    ScriptPage,
+    VideoWindow.Opener {
     /** The main thread, which keeps the calls in order */
     private val main = Handler(Looper.getMainLooper())
 
@@ -35,27 +41,34 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
         Runnable {
             web?.destroy()
             web = null
+            endWindows()
+            recordings?.stop()
+            recordings = null
         }
+
+    /** The pages this one opened, or will; only used on the main thread */
+    private val windows = mutableListOf<VideoWindow>()
+
+    /** Those of [windows] that aren't open yet, in the order the page opens them; only used on the main thread */
+    private val opening = ArrayDeque<VideoWindow>()
+
+    /** What tells when Android silences the microphone, while there's a page that may use it; null in Android 9 and before, which don't say */
+    private var recordings: Recordings? = null
 
     /** Whether [close] was called; only used on the main thread */
     private var closed = false
 
-    /** The page's script is this library's own, and nothing else can be loaded */
-    @SuppressLint("SetJavaScriptEnabled")
     override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
         main.post {
             if (closed) return@post
             try {
                 web =
-                    WebView(app).apply {
-                        settings.javaScriptEnabled = true
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        settings.blockNetworkLoads = true
-                        settings.mediaPlaybackRequiresUserGesture = !setup.plays
+                    newWebView(setup.plays).apply {
+                        settings.setSupportMultipleWindows(setup.opens)
+                        settings.javaScriptCanOpenWindowsAutomatically = setup.opens
                         webViewClient = Client(listener)
                         addJavascriptInterface(Poster(listener), PeerPage.BRIDGE_NAME)
-                        if (setup.devices.isNotEmpty()) webChromeClient = Doorkeeper(setup.devices)
+                        if (setup.devices.isNotEmpty() || setup.opens) webChromeClient = Doorkeeper(setup.devices)
                         loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
                     }
             } catch (ex: RuntimeException) {
@@ -63,6 +76,31 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
                 listener.onGone("Couldn't make a WebView: $ex")
             }
         }
+    }
+
+    /** A WebView that loads nothing from anywhere; the only scripts in it are this library's own. One that [plays] does so without a tap. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun newWebView(plays: Boolean) = WebView(app).apply {
+        settings.javaScriptEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.blockNetworkLoads = true
+        settings.mediaPlaybackRequiresUserGesture = !plays
+    }
+
+    override fun open(window: VideoWindow, script: String) {
+        windows.removeAll { it.isClosed }
+        val web = web ?: return
+        windows += window
+        opening += window
+        web.evaluateJavascript(script, null)
+    }
+
+    /** Ends the pages this one opened, which show nothing without it */
+    private fun endWindows() {
+        windows.forEach { it.close() }
+        windows.clear()
+        opening.clear()
     }
 
     override fun refusal(device: Device): String? {
@@ -96,8 +134,28 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
         fun post(text: String) = listener.onPosted(text)
     }
 
-    /** Lets the page open [devices], and nothing else, if the app itself may right now; a camera it may not would never open again */
+    /**
+     * Lets the page open [devices] and the pages of [opening], and nothing else; a device only if the app itself may right now, as a camera it
+     * may not would never open again
+     */
     private inner class Doorkeeper(private val devices: Set<Device>) : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            // its view may be gone already
+            val window = opening.removeFirstOrNull()?.takeUnless { it.isClosed }
+            val opened = window?.let { newWebView(plays = true).apply { webViewClient = WindowClient(it) } }
+            if (opened != null) {
+                (resultMsg.obj as WebView.WebViewTransport).webView = opened
+                resultMsg.sendToTarget()
+            }
+            // after the message, which gives the page its WebView
+            main.post {
+                opened?.let(window::opened)
+                // also for a page that gets none, so that the page's list and this one stay the same
+                web?.evaluateJavascript(VideoScript.FILL, null)
+            }
+            return opened != null
+        }
+
         override fun onPermissionRequest(request: PermissionRequest) {
             val allowed =
                 devices.filter { refusal(it) == null }.map {
@@ -106,8 +164,40 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
                         Device.CAMERA -> PermissionRequest.RESOURCE_VIDEO_CAPTURE
                     }
                 }
-            if (allowed.containsAll(request.resources.asList())) request.grant(request.resources) else request.deny()
+            if (!allowed.containsAll(request.resources.asList())) return request.deny()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
+                val following = recordings ?: Recordings(app.getSystemService(AudioManager::class.java))
+                following.opens()
+                recordings = following
+            }
+            request.grant(request.resources)
         }
+    }
+
+    /** Tells the page whether Android silences its microphone, from Android 10 on, which is the first that says */
+    @TargetApi(Build.VERSION_CODES.Q)
+    private inner class Recordings(private val audio: AudioManager) : AudioManager.AudioRecordingCallback() {
+        /** Which of them is the page's */
+        private val own = OwnRecording()
+
+        /** What the page was told last */
+        private var silenced = false
+
+        init {
+            audio.registerAudioRecordingCallback(this, main)
+        }
+
+        /** The page is about to open the microphone */
+        fun opens() = own.opens(SystemClock.elapsedRealtime(), audio.activeRecordingConfigurations.map { it.clientAudioSessionId }.toSet())
+
+        override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+            val now = own.isSilenced(SystemClock.elapsedRealtime(), configs.associate { it.clientAudioSessionId to it.isClientSilenced })
+            if (now != silenced) web?.evaluateJavascript(PeerPage.silence(now), null)
+            silenced = now
+        }
+
+        /** Tells the page nothing more */
+        fun stop() = audio.unregisterAudioRecordingCallback(this)
     }
 
     /** Keeps the page where it is, and the app alive when the system ends the WebView's process */
@@ -119,7 +209,20 @@ private class WebViewScriptPage(private val app: Context) : ScriptPage {
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             view.destroy()
             if (web === view) web = null
+            endWindows()
             listener.onGone(if (detail.didCrash()) "The WebView crashed" else "The system ended the WebView")
+            return true
+        }
+    }
+
+    /** Keeps the page of [window] where it is. It shares the process of this one, whose [Client] tells the app when that ends. */
+    private class WindowClient(private val window: VideoWindow) : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+        // unhandled, it ends the app too
+        @TargetApi(Build.VERSION_CODES.O)
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            window.close()
             return true
         }
     }

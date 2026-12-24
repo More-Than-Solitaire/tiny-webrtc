@@ -15,6 +15,8 @@ internal class PageSetup(
     val plays: Boolean = false,
     /** What it may open, and nothing else; web views only let a page with an address do that */
     val devices: Set<Device> = emptySet(),
+    /** Whether it can open other pages, which show videos */
+    val opens: Boolean = false,
 ) {
     /** The page's address, or null for none */
     val address: String? get() = if (devices.isEmpty()) null else ADDRESS

@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
@@ -17,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.seconds
 
 /** [PeerConnection] with the WebRTC of [page], which is never shown */
 internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig) : PeerConnection {
@@ -92,6 +94,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** What [stats] waits for, by the number of its question */
     private val asked = MutableStateFlow(mapOf<Int, CompletableDeferred<ConnectionStats>>())
 
+    /** Backs [remoteVideo] */
+    private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
+    override val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
+
     /** Follows the page */
     private val listener =
         object : ScriptPageListener {
@@ -134,6 +140,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "channel" -> arrive(event)
 
+                    "video" -> video(event.value)
+
+                    "microphone" -> if (end.value == null) _microphone.value = MicrophoneState.valueOf(event.value)
+
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
 
                     // one that isn't there any more failed, or the connection ended
@@ -143,6 +153,20 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
             override fun onGone(reason: String) = end(PeerConnectionException(reason))
         }
+
+    /** Follows the other side's video, from the [value] of a `video` event */
+    private fun video(value: String) {
+        val track = _remoteVideo.value ?: VideoTrack(page, VideoScript.REMOTE)
+        track.resized(VideoScript.size(value))
+        _remoteVideo.value = track
+        // it may have ended before it could see this track
+        if (end.value != null) endVideo()
+    }
+
+    /** Ends the video for good */
+    private fun endVideo() {
+        _remoteVideo.getAndUpdate { null }?.resized(null)
+    }
 
     /** Follows what happened in [channel] */
     private fun onChannel(channel: PageDataChannel, event: PeerPage.Event) {
@@ -255,7 +279,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         // after the channels, so whoever is told by a step that fails sees them closed
         steps.value.values.forEach { it.fail(error) }
         arrived.close()
+        endVideo()
         trickled.close()
+        _microphone.value = MicrophoneState.OFF
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
         run(PeerPage.CLOSE)
@@ -280,7 +306,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (first != null) {
             return during { _, step ->
                 load(PeerPage.offer(config, first))
-                step.ready()
+                step.firstReady()
             }.description()
         }
         while (true) {
@@ -300,8 +326,13 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override suspend fun acceptOffer(offer: String): String = answering.withLock {
         val first = start(offer)
         during { number, step ->
-            if (first != null) load(PeerPage.answer(config, offer, first)) else run(PeerPage.answerAgain(number, offer))
-            step.ready()
+            if (first != null) {
+                load(PeerPage.answer(config, offer, first))
+                step.firstReady()
+            } else {
+                run(PeerPage.answerAgain(number, offer))
+                step.ready()
+            }
         }.description()
     }
 
@@ -336,7 +367,14 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     }
 
     /** Loads the page, which starts with [script] */
-    private fun load(script: String) = page.load(PeerPage.html(script), PageSetup(plays = config.audio != Media.NONE), listener)
+    private fun load(script: String) = page.load(PeerPage.html(config, script), setup(), listener)
+
+    /** What the page may do for [config] */
+    private fun setup() = PageSetup(
+        plays = config.audio != Media.NONE || config.video != Media.NONE,
+        devices = if (config.audio == Media.SEND_AND_RECEIVE) setOf(Device.MICROPHONE) else emptySet(),
+        opens = config.video != Media.NONE,
+    )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
     private suspend fun Step.ready() {
@@ -344,6 +382,19 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (config.trickle) return
         // the other side can't reach a description without candidates, however long the first one takes
         withTimeoutOrNull(config.gatheringTimeout) { gathered.await() } ?: found.await()
+    }
+
+    /**
+     * Returns once the first offer or answer can go to the other side, or ends the connection and throws if the web view never gets that far.
+     * Later ones may wait for as long as the connection does, as the network can be away meanwhile.
+     */
+    private suspend fun Step.firstReady() {
+        val limit = config.gatheringTimeout + FIRST_TIMEOUT
+        if (withTimeoutOrNull(limit) { ready() } != null) return
+        val missing = if (described.isCompleted) "found no address the other side could reach" else "made no offer or answer"
+        val failure = PeerConnectionException("The web view $missing within ${limit.inWholeSeconds} seconds")
+        end(failure)
+        throw failure
     }
 
     /** Runs [block] with a new step and its number, which the page can tell about it until then, and returns the step */
@@ -442,6 +493,31 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             run(PeerPage.volume(value))
         }
 
+    /** Backs [microphone] */
+    private val _microphone = MutableStateFlow(MicrophoneState.OFF)
+    override val microphone: StateFlow<MicrophoneState> = _microphone.asStateFlow()
+
+    override suspend fun startMicrophone(echoCancellation: Boolean) {
+        check(config.audio == Media.SEND_AND_RECEIVE) { "The microphone needs PeerConfig.audio to be SEND_AND_RECEIVE" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        page.refusal(Device.MICROPHONE)?.let { throw PeerConnectionException(it) }
+        during { number, step ->
+            try {
+                run(PeerPage.startMicrophone(number, echoCancellation))
+                step.described.await()
+            } catch (ex: CancellationException) {
+                // the user may still be asked, and would be heard once they agree
+                stopMicrophone()
+                throw ex
+            }
+        }
+    }
+
+    // before there's a page, there's no microphone to stop
+    override fun stopMicrophone() {
+        if (waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
+    }
+
     override suspend fun stats(): ConnectionStats {
         // the page has no connection to ask about yet
         if (waiting.value != null) return ConnectionStats()
@@ -526,6 +602,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
         /** How long a page goes on after [close] without any of what waits going out, in ms */
         const val LINGER_MS = 30_000L
+
+        /** How long the web view has for the first offer or answer besides [PeerConfig.gatheringTimeout]; slow devices can take over 20 seconds */
+        val FIRST_TIMEOUT = 60.seconds
 
         /** How long a page has to end when there's nothing left to send, in ms */
         const val GOODBYE_MS = 500L

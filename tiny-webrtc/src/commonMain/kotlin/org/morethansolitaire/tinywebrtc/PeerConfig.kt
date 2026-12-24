@@ -11,7 +11,7 @@ public class PeerConfig(
     public val channel: ChannelConfig = ChannelConfig(),
     /**
      * How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up. Finding the
-     * first one can take longer.
+     * first one can take up to a minute longer.
      */
     public val gatheringTimeout: Duration = 2.seconds,
     /**
@@ -29,6 +29,8 @@ public class PeerConfig(
     public val iceTransportPolicy: IceTransportPolicy = IceTransportPolicy.ALL,
     /** What to do with audio; there's none unless the side that makes the first offer asks for it too */
     public val audio: Media = Media.NONE,
+    /** What to do with video, as [audio] says it; [PeerConnection.remoteVideo] has what's received */
+    public val video: Media = Media.NONE,
 )
 
 /** What a [PeerConnection] does with a kind of media, which is decided before it connects */
@@ -36,8 +38,11 @@ public enum class Media {
     /** Nothing; what the other side has is turned down */
     NONE,
 
-    /** Plays what the other side sends */
+    /** Takes what the other side sends: audio is played, and video is for the app to show */
     RECEIVE,
+
+    /** Plays what the other side sends, and can send this side's, once the app starts it */
+    SEND_AND_RECEIVE,
 }
 
 /** Which ways to the other side a [PeerConnection] may use */
