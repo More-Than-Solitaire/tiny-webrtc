@@ -77,7 +77,9 @@ peer.close()
 - **There's no STUN or TURN server by default.** Without one, only devices that reach each other directly can connect, so usually ones on the same
   network.
 - `send` never waits. When sending a lot, wait for `peer.bufferedAmount` to fall before sending more; with 16 MB waiting, `send` returns false.
-- `close()` lets what you sent go out first, so you can send a last message and close at once.
+  `bufferedAmount.first { it < 500_000 }` returns at once while that's so, so call `yield()` in such a loop too, or nothing else gets the thread.
+- `close()` lets what you sent go out first, so you can send a last message and close at once. **Right after connecting, wait for an answer before
+  you close** if a message matters: WebRTC can lose it if a packet of the connection's start got lost. The other side then has a `failure`.
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.

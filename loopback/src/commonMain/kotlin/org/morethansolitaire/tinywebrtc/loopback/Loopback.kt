@@ -4,6 +4,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.DataChannel
 import org.morethansolitaire.tinywebrtc.IceServer
@@ -191,12 +192,14 @@ class Loopback(private val webRtc: TinyWebRtc) {
     /** Closing a channel loses nothing that was sent in it, though another channel is never quiet */
     @Throws(Exception::class)
     suspend fun closesAChannelWhileAnotherIsBusy() = webRtc.connected { offering, answering ->
-        coroutineScope {
+        offering.floods(answering) {
             val busy =
                 launch {
                     while (true) {
                         offering.bufferedAmount.first { it < 500_000 }
                         check(offering.send(ByteArray(50_000))) { "Not sent" }
+                        // waiting for what's true already doesn't, and what arrives would pile up if nobody else got the thread
+                        yield()
                     }
                 }
             val receiving = launch { answering.incoming.collect {} }

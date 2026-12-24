@@ -14,7 +14,10 @@ public interface DataChannel {
     /** Where the channel stands; [PeerConnectionState.INTERRUPTED] while the connection is */
     public val state: StateFlow<PeerConnectionState>
 
-    /** Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it */
+    /**
+     * Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it. It isn't null if the other side
+     * closed it before this one was ready, which can happen right after connecting: what was sent in it may be lost then.
+     */
     public val failure: PeerConnectionException?
 
     /**

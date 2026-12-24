@@ -89,6 +89,10 @@ iOS **only in the simulator** (iOS 26.2).
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.
 - **To be tried on an iPhone**: all of it, first the real camera, H.265 and what happens in the background.
 
+**Chrome 124's data channels can stall**, in Android 15's emulator: when a side sends as fast as it can and packets are lost, now and then only one
+message gets through every 8 seconds or so, for a minute or more, though the link is fine. A plain web page did the same without this library, in 2 of
+254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.
+
 **Chrome 69's WebRTC can lock up for good**, in Android 9's emulator: no connection of the app gets an offer or answer any more, until its last web view
 is gone and Android starts a new process for them. It was seen in 2 of 18 full test runs, once before there was any video. If only Android 9 fails in
 CI, with "no offer or answer within 62 seconds" or "Waited 1m for the offer" in many tests in a row, it's this.

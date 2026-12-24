@@ -57,7 +57,10 @@ public interface PeerConnection {
      */
     public val state: StateFlow<PeerConnectionState>
 
-    /** Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it */
+    /**
+     * Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it. It isn't null if the other side
+     * closed its last channel before this side was ready; see [DataChannel.failure].
+     */
     public val failure: PeerConnectionException?
 
     /**
