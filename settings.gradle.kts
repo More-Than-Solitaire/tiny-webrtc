@@ -18,3 +18,4 @@ rootProject.name = "tiny-webrtc-root"
 include(":tiny-webrtc")
 include(":tiny-webrtc-compose")
 include(":loopback")
+include(":size")

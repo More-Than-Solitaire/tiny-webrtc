@@ -1,0 +1,69 @@
+import com.android.build.api.artifact.SingleArtifact
+
+// An app that uses as much of the library as it says, to measure what that adds to a release app. Not published.
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+android {
+    namespace = "org.morethansolitaire.tinywebrtc.size"
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    defaultConfig {
+        minSdk = 28
+        targetSdk = libs.versions.compileSdk.get().toInt()
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+    flavorDimensions += "uses"
+    productFlavors {
+        // nothing of the library
+        create("without")
+        // data channels only
+        create("data")
+        // all it can do
+        create("everything")
+    }
+    lint {
+        // the library's own lint looks at what matters
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    // what an app has anyway, so it doesn't count as the library's
+    implementation(libs.coroutines.android)
+    "dataImplementation"(project(":tiny-webrtc"))
+    "everythingImplementation"(project(":tiny-webrtc"))
+}
+
+// writes today's sizes to sizes.properties
+val updateSize by tasks.registering(SizeTask::class) { update = true }
+
+// fails if the library got larger than sizes.properties says, or an app without audio and video gets their code
+val checkSize by tasks.registering(SizeTask::class) {
+    update = false
+    mustRunAfter(updateSize)
+}
+
+tasks.withType<SizeTask>().configureEach {
+    scripts = rootDir.resolve("tiny-webrtc/src/commonMain/page")
+    sizes = file("sizes.properties")
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val apk = variant.artifacts.get(SingleArtifact.APK)
+        tasks.withType<SizeTask>().configureEach {
+            when (variant.flavorName) {
+                "without" -> without = apk
+                "data" -> data = apk
+                "everything" -> everything = apk
+            }
+        }
+    }
+}
