@@ -159,13 +159,15 @@ public interface PeerConnection {
      * and video is always refused, and leaves the connection as it is.
      * @throws PeerConnectionException if the offer isn't one, is out of date or doesn't count, which closes a connection that has none yet, and
      * otherwise leaves it as it is, with nothing to send; or if the web view or WebRTC fails, or the connection is closed meanwhile. Also if
-     * the first offer has channels with other [ids][ChannelConfig.id]: open the same and call this again.
+     * the first offer has channels with other [ids][ChannelConfig.id]: open the same and call this again. A first offer that has nothing for this
+     * side, neither channels nor any audio or video if it wants that, closes the connection too.
      */
     public suspend fun acceptOffer(offer: String): String
 
     /**
      * Takes the other side's [answer] to [createOffer], after which [state] opens or closes.
-     * @throws PeerConnectionException if the answer isn't one, or isn't for the last offer, which leaves the connection as it is
+     * @throws PeerConnectionException if the answer isn't one, or isn't for the last offer, which leaves the connection as it is; or if the first
+     * one turns down everything this side offered, which closes it
      */
     public suspend fun acceptAnswer(answer: String)
 

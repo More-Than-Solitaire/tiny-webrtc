@@ -23,6 +23,12 @@ class NoChannelTest {
     fun opensWithAnAnswerWithoutChannels() = inWebPage { tests.opensWithAnAnswerWithoutChannels(it) }
 
     @Test(timeout = 180_000)
+    fun endsIfChannelsAreAllItHas() = inWebPage { tests.endsIfChannelsAreAllItHas(it) }
+
+    @Test(timeout = 180_000)
+    fun endsIfEverythingIsTurnedDown() = inWebPage { tests.endsIfEverythingIsTurnedDown(it) }
+
+    @Test(timeout = 180_000)
     fun nobodyNeedsAChannel() = runBlocking { tests.nobodyNeedsAChannel() }
 
     @Test(timeout = 180_000)

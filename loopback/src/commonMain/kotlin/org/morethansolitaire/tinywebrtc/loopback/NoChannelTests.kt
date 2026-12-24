@@ -64,6 +64,45 @@ class NoChannelTests(
         }
     }
 
+    /** A connection with channels only ends at once, and says why, if a page offers only audio, or turns its channels down */
+    @Throws(Exception::class)
+    suspend fun endsIfChannelsAreAllItHas(page: WebPage) {
+        for (offers in listOf(true, false)) {
+            val peer = webRtc.connect()
+            try {
+                page.runSoon(TALKING_PAGE)
+                failure {
+                    if (offers) {
+                        page.runSoon("add(); pc.createOffer().then(describe).catch(failed); ''")
+                        peer.acceptOffer(page.next("sdp"))
+                    } else {
+                        page.runSoon("take(${inPage(peer.createOffer())}); ''")
+                        peer.acceptAnswer(withoutChannels(page.next("sdp")))
+                    }
+                }
+                check(peer.state.value == PeerConnectionState.CLOSED) { "It's ${peer.state.value}" }
+                check("no data channels" in peer.failure?.message.orEmpty()) { "It says ${peer.failure?.message}" }
+            } finally {
+                peer.close()
+            }
+        }
+    }
+
+    /** Ends at once too if a page turns down everything there is, as no link would ever come up */
+    @Throws(Exception::class)
+    suspend fun endsIfEverythingIsTurnedDown(page: WebPage) {
+        val peer = webRtc.connect(PeerConfig(audio = AudioConfig()))
+        try {
+            page.runSoon(TALKING_PAGE)
+            page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
+            val answer = withoutChannels(page.next("sdp")).lines().filterNot { it.startsWith("a=group:") }.joinToString("\r\n")
+            failure { peer.acceptAnswer(answer.replace(Regex("\\bm=audio \\d+"), "m=audio 0")) }
+            check(peer.state.value == PeerConnectionState.CLOSED && peer.failure != null) { "It's ${peer.state.value}" }
+        } finally {
+            peer.close()
+        }
+    }
+
     /** Two sides that want no main channel connect without any, come back after the link was lost, and one closes when the other does */
     @Throws(Exception::class)
     suspend fun nobodyNeedsAChannel() {
@@ -154,9 +193,12 @@ class NoChannelTests(
         val parts = answer.split(Regex("(?=\\bm=)"))
         val line = parts.first { it.startsWith("m=application") }
         val mid = Regex("a=mid:(\\S+)").find(line)!!.groupValues[1]
+        val group = Regex("a=group:BUNDLE(.*)")
         return parts.joinToString("") { if (it == line) it.replace(Regex("^m=application \\d+"), "m=application 0") else it }.lines()
-            .joinToString("\r\n") {
-                if (it.startsWith("a=group:BUNDLE")) it.split(' ').filter { id -> id != mid }.joinToString(" ") else it
-            }
+            .mapNotNull { text ->
+                val others = group.matchEntire(text)?.let { it.groupValues[1].trim().split(' ') - mid } ?: return@mapNotNull text
+                // there's no group of nothing
+                if (others.isEmpty()) null else "a=group:BUNDLE ${others.joinToString(" ")}"
+            }.joinToString("\r\n")
     }
 }

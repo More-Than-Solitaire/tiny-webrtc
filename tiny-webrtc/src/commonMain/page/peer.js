@@ -115,10 +115,16 @@ function reallyOpen(id, tries) {
 }
 // whether a line of an SDP, from after its `m=`, is turned down or ended
 const isOff = (line) => /^\S+ 0 /.test(line) && !/^a=bundle-only/m.test(line);
+// the lines of an SDP that are in use
+const usedLines = (sdp) => sdp.split(/^m=/m).slice(1).filter((it) => !isOff(it));
+const isData = (line) => line.indexOf('application') === 0;
 // whether an SDP has a line for channels that's in use
-function hasData(sdp) {
-  const line = sdp.split(/^m=/m).find((it) => it.indexOf('application') === 0);
-  return !!line && !isOff(line);
+const hasData = (sdp) => usedLines(sdp).some(isData);
+// Ends a connection whose first description of the other side has nothing for this one: without any line in use no link ever comes up, and
+// one with only audio or video is of no use to an app that has channels only.
+function checkUse() {
+  const media = extras.answering.length > 0;
+  if (!usedLines(theirs).some((it) => media || isData(it))) throw 'The other side takes no data channels' + (media ? ', audio or video' : '');
 }
 // ends this side's channels if the other side takes none, as not every web view does, and one would wait forever
 function dropChannels() {
@@ -244,7 +250,7 @@ function answer(configuration, sdp, all) {
     agree(all);
     post('data', hasData(sdp));
     dropChannels();
-    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
+    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       each('answered');
       made($MAIN);
     }).catch(fail);
@@ -328,7 +334,11 @@ function accept(number, sdp) {
     if (!before) post('data', hasData(sdp));
     return pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
       asked = null;
-      if (!before) dropChannels();
+      if (!before) {
+        // the answer was taken, so there won't be a better one
+        try { checkUse(); } catch (e) { return fail(e); }
+        dropChannels();
+      }
       each('answered');
       post('accepted', '', number);
       taken(before);

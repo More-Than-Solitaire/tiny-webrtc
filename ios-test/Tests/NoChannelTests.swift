@@ -16,6 +16,16 @@ final class NoChannelWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testEndsIfChannelsAreAllItHas() async throws {
+        try await inWebPage { try await tests.endsIfChannelsAreAllItHas(page: $0) }
+    }
+
+    @MainActor
+    func testEndsIfEverythingIsTurnedDown() async throws {
+        try await inWebPage { try await tests.endsIfEverythingIsTurnedDown(page: $0) }
+    }
+
+    @MainActor
     func testNobodyNeedsAChannel() async throws { try await tests.nobodyNeedsAChannel() }
 
     @MainActor

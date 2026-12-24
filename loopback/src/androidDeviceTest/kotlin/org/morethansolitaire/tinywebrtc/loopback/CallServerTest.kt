@@ -24,6 +24,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import java.io.Closeable
+import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -220,7 +221,7 @@ class CallServerTest {
     /** What `servers/bridge.mjs` does for the test, on the computer the emulator is on */
     private class Bridge : Closeable {
         /** The way to it, which emulators have to their computer */
-        private val socket = Socket("10.0.2.2", 8100)
+        private val socket = reach()
 
         /** The number of the last request */
         private val asked = AtomicInteger()
@@ -241,6 +242,19 @@ class CallServerTest {
             thread(isDaemon = true) {
                 runCatching { socket.getInputStream().bufferedReader().forEachLine { got(JSONObject(it)) } }
                 waiting.values.forEach { it.completeExceptionally(IllegalStateException("The bridge is gone")) }
+            }
+        }
+
+        /** Connects to the bridge, once the emulator has a network, which can take a while after it started */
+        private fun reach(): Socket {
+            val end = TimeSource.Monotonic.markNow() + 60.seconds
+            while (true) {
+                try {
+                    return Socket("10.0.2.2", 8100)
+                } catch (ex: IOException) {
+                    if (end.hasPassedNow()) throw IllegalStateException("The bridge can't be reached", ex)
+                    Thread.sleep(500)
+                }
             }
         }
 

@@ -1256,6 +1256,38 @@ test('an answer that turns channels down is told before they close, and ends tho
   assert.deepEqual(course(other).slice(-2), ['data 0 true', 'accepted 2']);
 });
 
+test('a first description with nothing for this side ends the connection, and says why', async () => {
+  const none = 'The other side takes no data channels';
+  const data = script('peer', 'PeerPage');
+  for (const [code, wants, media, reason] of [
+    // an app with channels only has nothing of audio, though a link would come up
+    [data, null, ['audio'], none], [data, null, [], none],
+    [SCRIPT, { audio: SENDS }, ['audio off'], none + ', audio or video'],
+    // somebody may start to send later
+    [SCRIPT, { audio: SENDS }, ['audio inactive'], null],
+  ]) {
+    const sdp = JSON.stringify(description({ data: 0, media }).replace('m=audio 9 X 0\r\na=mid:0\r\na=off', 'm=audio 0 X 0\r\na=mid:0\r\na=inactive'));
+    const start = `${wants ? `wants = ${JSON.stringify(wants)}; ` : ''}`;
+    const answering = new Page({ code });
+    answering.js(`${start}answer({}, ${sdp}, [])`);
+    await answering.run(20);
+    const offering = new Page({ code });
+    offering.js(`${start}offer({}, 'main', {}, '', [])`);
+    await offering.run(20);
+    offering.js(`accept(1, ${sdp})`);
+    await offering.run(20);
+    for (const [page, end] of [[answering, 'described'], [offering, 'accepted']]) {
+      assert.deepEqual(page.posts.filter((it) => it.type === 'failed').map((it) => it.value), reason ? [reason] : [], `${media} ${end}`);
+      if (page === answering) assert.equal(page.types(0).includes(end), !reason); else assert.equal(page.types(1).includes(end), !reason);
+    }
+  }
+  // text that isn't a description leaves the offer as it is
+  const page = await offering({ code: data });
+  page.js("accept(1, 'No SDP')");
+  await page.run(20);
+  assert.ok(page.types(1).includes('rejected') && !page.types(0).includes('failed'));
+});
+
 test('a connection without a main channel offers none, and takes one the other side opens', async () => {
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ audio: SENDS })}; offer({}, null, null, 'a=tiny-webrtc-ids:-\\r\\n', [])`);
