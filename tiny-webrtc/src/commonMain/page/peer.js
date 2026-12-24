@@ -135,7 +135,8 @@ function dropChannels() {
 }
 // not `open`, which would replace the browser's own
 function openChannel(key, label, options) {
-  if ([pc.localDescription, pc.remoteDescription].some((it) => it && !hasData(it.sdp))) return post('refused', $NO_DATA, key);
+  // before there's one, Chrome 69 has an empty one
+  if ([pc.localDescription, pc.remoteDescription].some((it) => it && it.sdp && !hasData(it.sdp))) return post('refused', $NO_DATA, key);
   const make = () => { try { use(pc.createDataChannel(label, options), key); } catch (e) { post('refused', e, key); } };
   const first = channels.get($MAIN);
   // a channel that's made between the offer and the connection can take the lowest id before the main one has its own

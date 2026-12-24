@@ -127,7 +127,7 @@ class NoChannelTests(
                 coroutineContext.cancelChildren()
             }
             offering.peer.close()
-            answering.peer.checkCloses()
+            answering.peer.checkCloses(waits = config.restartTimeout)
         } finally {
             both.forEach { it.close() }
             old.close()
@@ -174,10 +174,10 @@ class NoChannelTests(
         check(state.value == PeerConnectionState.OPEN) { "The connection is ${state.value}" }
     }
 
-    /** Fails unless this closes soon after the other side did */
-    private suspend fun PeerConnection.checkCloses(): Duration {
+    /** Fails unless this closes soon after the other side did, or, where it's noticed late, once it [waits] no longer for the link to come back */
+    private suspend fun PeerConnection.checkCloses(waits: Duration = Duration.ZERO): Duration {
         val from = TimeSource.Monotonic.markNow()
-        within("the end", limit = if (noticeLate) 60.seconds else 5.seconds) {
+        within("the end", limit = if (noticeLate) 60.seconds + waits else 5.seconds) {
             while (state.value !=
                 PeerConnectionState.CLOSED
             ) {

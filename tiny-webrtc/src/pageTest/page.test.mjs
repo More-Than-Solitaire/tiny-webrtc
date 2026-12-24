@@ -1240,6 +1240,16 @@ test('an offer without a line for channels, or with one that is off, is told bef
   }
 });
 
+test('a channel opened before the answer waits for the main one, also where there is an empty description by then', async () => {
+  for (const none of ['null', "{ type: '', sdp: '' }"]) {
+    const page = await offering();
+    page.js(`pc.remoteDescription = ${none}; openChannel(1, 'files', {})`);
+    assert.deepEqual(page.types(1), []);
+    page.channels[0].open();
+    assert.deepEqual(page.channels.map((it) => it.label), ['main', 'files']);
+  }
+});
+
 test('an answer that turns channels down is told before they close, and ends those that wait', async () => {
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ audio: SENDS })}; offer({}, 'main', {}, '', [])`);
