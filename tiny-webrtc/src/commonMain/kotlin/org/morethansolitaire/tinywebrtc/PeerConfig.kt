@@ -7,8 +7,12 @@ import kotlin.time.Duration.Companion.seconds
 public class PeerConfig(
     /** STUN and TURN servers; with none, only devices that reach each other directly can connect */
     public val iceServers: List<IceServer> = emptyList(),
-    /** [PeerConnection.channel]; only the side that makes the offer decides this, unless it has an [id][ChannelConfig.id], which both give */
-    public val channel: ChannelConfig = ChannelConfig(),
+    /**
+     * [PeerConnection.channel]; only the side that makes the offer decides this, unless it has an [id][ChannelConfig.id], which both give. Null for a
+     * call that needs none: this side offers no main channel, and [PeerConnection.state] follows the link to the other side instead, so it doesn't
+     * wait for a channel that some servers never open. It takes [audio] or [video] then.
+     */
+    public val channel: ChannelConfig? = ChannelConfig(),
     /**
      * How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up. Finding the
      * first one can take up to a minute longer.
@@ -33,7 +37,8 @@ public class PeerConfig(
     public val video: VideoConfig? = null,
 ) {
     init {
-        channel.checkAnnounced()
+        require(channel != null || audio != null || video != null) { "A connection needs a channel, audio or video" }
+        channel?.checkAnnounced()
     }
 }
 

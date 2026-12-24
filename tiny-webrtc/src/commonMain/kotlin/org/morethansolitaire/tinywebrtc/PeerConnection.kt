@@ -9,7 +9,7 @@ public enum class PeerConnectionState {
     /** Not open yet */
     CONNECTING,
 
-    /** Messages can be sent */
+    /** Messages can be sent; or, for a [PeerConnection] that has no channels to wait for, the other side can be reached ([PeerConnection.state]) */
     OPEN,
 
     /** The network dropped, and WebRTC is trying to get the link back by itself, or with an [ICE restart][PeerConnection.offers] */
@@ -54,6 +54,10 @@ public interface PeerConnection {
     /**
      * Where the connection stands. It opens with [channel], and closes with the last channel that's left: with [channel],
      * unless there are others.
+     *
+     * A call with audio or video needn't have channels, and many servers offer none. If the other side's first offer or answer has no line for them, or
+     * [PeerConfig.channel] is null, it follows the link instead, whatever happens to channels: it opens when the other side can be
+     * reached, which doesn't mean that [send] works, and closes when that's lost for good or the other side closes.
      */
     public val state: StateFlow<PeerConnectionState>
 
@@ -62,7 +66,8 @@ public interface PeerConnection {
 
     /**
      * The main channel, which is [PeerConfig.channel] of the side that makes the offer, or of each side if it has an
-     * [id][ChannelConfig.id]; it can be closed before the others
+     * [id][ChannelConfig.id]; it can be closed before the others. If nobody opens one, it's [PeerConnectionState.CONNECTING] for good, or
+     * [PeerConnectionState.CLOSED] once the other side turned it down.
      */
     public val channel: DataChannel
 
@@ -192,7 +197,8 @@ public interface PeerConnection {
 
     /**
      * Opens another channel, before or after connecting, which the other side gets from [incomingChannels]. It's the app's
-     * to use once its state is [PeerConnectionState.OPEN]. If the connection is closed, so is the channel.
+     * to use once its state is [PeerConnectionState.OPEN]. If the connection is closed, so is the channel. If a side takes no channels, as with
+     * [PeerConfig.channel] null on the side that offers, it closes with a [DataChannel.failure] once that's known.
      *
      * One with an [id][ChannelConfig.id] isn't announced: both sides open it, before the first [createOffer] or [acceptOffer].
      * @throws IllegalStateException if it has an id and there was an offer or answer already

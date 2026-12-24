@@ -13,9 +13,10 @@ const SCRIPT = ['peer', 'media', 'audio'].map((it) => script(it, 'PeerPage')).jo
 const HIDDEN = 2_000_000;
 
 /** An SDP as far as the script reads it; `restarts` says how often ICE did, and `media` has the kind of each line but the channels',
- * after it what the other side does with it if that's not both, and then the id of its stream if it has one */
-function description({ id = 'them', version = 2, restarts = 0, print = id, setup = 'actpass', media = [] } = {}) {
+ * after it what the other side does with it if that's not both, and then the id of its stream if it has one; `data` is the port of the line for channels, or null for none */
+function description({ id = 'them', version = 2, restarts = 0, print = id, setup = 'actpass', media = [], data = 9 } = {}) {
   return ['v=0', `o=- ${id} ${version} IN IP4 127.0.0.1`, `a=ice-ufrag:${id}${restarts}`, `a=fingerprint:sha-256 ${print}`, `a=setup:${setup}`,
+    ...(data === null ? [] : [`m=application ${data} X webrtc-datachannel`, 'a=mid:data']),
     ...media.flatMap((line, mid) => {
       const [kind, direction = 'sendrecv', stream = '-'] = line.split(' ');
       return [`m=${kind} 9 X 0`, `a=mid:${mid}`, `a=${direction}`, `a=msid:${stream} track${mid}`];
@@ -61,7 +62,7 @@ class Signaling {
 
   async setRemoteDescription(it) {
     this.set('remote', it);
-    for (const text of it.sdp?.split(/^m=/m).slice(1 + this.lines.length) ?? []) {
+    for (const text of it.sdp?.split(/^m=(?=audio|video)/m).slice(1 + this.lines.length) ?? []) {
       this.addTransceiver(/^\w+/.exec(text)[0], { direction: 'recvonly' }, /^a=mid:(.*)$/m.exec(text)[1].trim());
     }
   }
@@ -349,7 +350,7 @@ function arrive(page, id, label) {
 const arrivals = (page) => page.posts.filter((it) => it.type === 'channel').map((it) => [it.key, it.value.split('\n').at(-1)]);
 
 /** The first offer of this library's other side */
-const OFFER = "'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'";
+const OFFER = JSON.stringify(description() + 'a=tiny-webrtc-main-is-first\r\n');
 
 for (const [agreed, first, second] of [[[0, 1], 2, 4], [[0, 1, 2, 3], 5, 7], [[1], 3, 5], [[1], 0, 2], [[2, 5], 1, 3]]) {
   test(`the main channel is known by its id ${first} next to ${agreed}, though another overtakes it`, async () => {
@@ -1215,6 +1216,68 @@ test("no function of the page takes the name of one of the browser's that it use
   const all = ['peer', 'audio', 'video'].flatMap(names);
   assert.ok(all.length > 80);
   assert.deepEqual(all.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
+});
+
+/** What the page told about channels and the link, in order */
+const course = (page) => page.posts.filter((it) => ['data', 'link', 'closed', 'refused', 'described', 'accepted', 'failed'].includes(it.type))
+  .map((it) => `${it.type} ${it.key} ${it.value}`.trim());
+const NONE = 'One of the sides takes no data channels';
+
+test('an offer without a line for channels, or with one that is off, is told before anything else, and no channel waits', async () => {
+  for (const [data, takes] of [[null, false], [0, false], [9, true], ['0 X webrtc-datachannel\r\na=bundle-only\r\na=x', true]]) {
+    const page = new Page();
+    page.js(`wants = ${JSON.stringify({ audio: RECEIVES })}; answer({}, ${JSON.stringify(description({ data, media: ['audio'] }))}, [[1, 'agreed', { negotiated: true, id: 5 }]])`);
+    await page.run(20);
+    page.js("openChannel(2, 'other', {})");
+    assert.deepEqual(course(page), takes ? ['data 0 true', 'described 0'] : ['data 0 false', 'closed 1', 'described 0', `refused 2 ${NONE}`], `${data}`);
+    // the first one decides
+    const before = page.posts.length;
+    await offers(page, 3, 'audio');
+    assert.ok(!page.posts.slice(before).some((it) => it.type === 'data'));
+    page.js('shut()');
+    await page.run(20);
+    if (!takes) assert.ok(page.types(0).includes('shut'));
+  }
+});
+
+test('an answer that turns channels down is told before they close, and ends those that wait', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ audio: SENDS })}; offer({}, 'main', {}, '', [])`);
+  await page.run(20);
+  page.js("openChannel(1, 'held', {})");
+  page.js(`accept(1, ${JSON.stringify(description({ data: 0, media: ['audio recvonly'] }))})`);
+  await page.run(20);
+  assert.deepEqual(course(page), ['described 0', 'data 0 false', `refused 1 ${NONE}`, 'closed 0', 'accepted 1']);
+  // one that is refused decides nothing
+  const other = await offering();
+  other.js("accept(1, 'No SDP')");
+  other.js(`accept(2, ${JSON.stringify(description())})`);
+  await other.run(20);
+  assert.deepEqual(course(other).slice(-2), ['data 0 true', 'accepted 2']);
+});
+
+test('a connection without a main channel offers none, and takes one the other side opens', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ audio: SENDS })}; offer({}, null, null, 'a=tiny-webrtc-ids:-\\r\\n', [])`);
+  await page.run(20);
+  assert.equal(page.channels.length, 0);
+  assert.ok(!page.posts.find((it) => it.type === 'sdp').value.includes('main-is-first'));
+  page.context.arriving = page.channel('theirs', { id: 1, readyState: 'open' });
+  page.js('arrive(arriving)');
+  assert.deepEqual(page.posts.filter((it) => it.type === 'channel').map((it) => it.key), [0]);
+});
+
+test('the other side closing is told without a channel too, but not when this side does', async () => {
+  for (const closes of [false, true]) {
+    const page = new Page();
+    page.js(`wants = ${JSON.stringify({ audio: RECEIVES })}; var transport = { state: 'connected' }; RTCPeerConnection.prototype.make = RTCPeerConnection.prototype.addTransceiver;`);
+    page.js('RTCPeerConnection.prototype.addTransceiver = function (...all) { const line = this.make(...all); line.receiver.transport = transport; return line; }');
+    page.js(`answer({}, ${JSON.stringify(description({ data: null, media: ['audio'] }))}, [])`);
+    await page.run(20);
+    if (closes) page.js('shut()');
+    page.js("transport.state = 'closed'; transport.onstatechange()");
+    assert.equal(course(page).includes('link 0 closed'), !closes);
+  }
 });
 
 test('a page without the scripts for audio and video connects, tells its stats and closes', async () => {

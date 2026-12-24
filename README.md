@@ -335,12 +335,18 @@ peer.stats().audioTracks // how loud each one is
 
 - **Whose is it?** Servers differ: some say in their own messages which `track.mid` is whose, as Janus and Cloudflare do, and others make the
   `track.streamId` from it, as LiveKit does.
+- It's tested with [Janus](https://github.com/meetecho/janus-gateway) 1.1.2 and [LiveKit](https://github.com/livekit/livekit) 1.14.1, on an Android emulator only. LiveKit takes what you send on
+  another connection than the one it sends the others on, and so does the video room of Janus.
 - **People come and go with new offers of the server**, for `acceptOffer`. Once that returns, both lists are up to date.
 - **A track is never somebody else's later.** If a server gives the line of someone who left to the next one, that's a new track, and the views of the
   old one go empty. The server has to stop sending the one before it offers the line to the next: pictures that still come after that would be shown
   under the new name.
 - **Who gets a place is up to the server.** If it offers more than you take, the first ones get one, and nothing arrives for the others until one is
   free. To choose, ask your server to only send those you want.
+- **Many servers offer no data channel.** `peer.state` is `OPEN` once you're connected then, though `send` returns false. Some, such as Janus,
+  offer one that only opens when somebody sends in it. If you don't need any, `PeerConfig(channel = null, …)` never waits for one.
+- **When the server closes the connection**, `peer.state` is `CLOSED` at once. Without a data channel, old web views, such as Chrome 74, only notice once
+  the link is lost, some 16 to 30 seconds later, and then with a `failure`; so does every web view if the server is just gone.
 - `remoteVideo` is the first of all, and `volume` is for all voices together.
 - **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
 - An offer with over 100 lines is refused, whatever is in it, as it would keep the device busy for seconds.
