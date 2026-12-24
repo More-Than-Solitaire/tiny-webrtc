@@ -7,11 +7,15 @@ import vm from 'node:vm';
 
 const KOTLIN = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/VideoScript.kt', import.meta.url), 'utf8');
 
-/** The main script's function that says whether the other side takes what this one sends, which the camera uses too */
-const RECEIVED = (() => {
+/** The main script, which is in the same page */
+const MAIN = (() => {
   const main = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
-  return /^ {8}function isReceived[\s\S]*?^ {8}\}/m.exec(main)[0];
+  const start = main.indexOf('"""', main.indexOf('private val SCRIPT')) + 3;
+  return main.slice(start, main.indexOf('""".trimIndent()', start));
 })();
+
+/** Its function that says whether the other side takes what this one sends, which the camera uses too */
+const RECEIVED = /^ {8}function isReceived[\s\S]*?^ {8}\}/m.exec(MAIN)[0];
 
 /** The script, with Kotlin's constants filled in */
 const SCRIPT = (() => {
@@ -373,4 +377,10 @@ test('a camera the app is changing to when it leaves is the one that opens when 
   await settle();
   assert.equal(again.facing, 'environment');
   assert.equal(page.sent, again);
+});
+
+test('no function of this script has the name of one of the main script, which it would replace', () => {
+  const names = (script) => Array.from(script.matchAll(/^ {8}(?:function|const|let) (\w+)/gm), ([, name]) => name);
+  assert.ok(names(MAIN).length > 50 && names(SCRIPT).length > 10);
+  assert.deepEqual(names(SCRIPT).filter((name) => names(MAIN).includes(name)), []);
 });
