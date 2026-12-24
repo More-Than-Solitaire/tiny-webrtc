@@ -4,14 +4,11 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **Renegotiation**: more offers and answers on an open connection, from either side; everything below needs it | Android and iOS: yes, it's only script |
-| 2 | **ICE restart**: get a connection back after the network changed, instead of making a new one | Android and iOS: yes, while the app is on screen; in the background the system can pause the page |
-| 3 | **Stats and settings**: `getStats`, `iceTransportPolicy` (TURN only) and the kind of route in use | Android and iOS: yes, it's only script |
-| 4 | **Negotiated channels**: channels with an id both sides agreed on, for other WebRTC libraries that need them | Android and iOS: yes, it's only script |
-| 5 | **Receiving audio** | Android: should, with `mediaPlaybackRequiresUserGesture` off. iOS: should, with `mediaTypesRequiringUserActionForPlayback` empty, but the app's audio session has a say. To be tried on both |
-| 6 | **Sending audio** | The page needs a secure address (`https:`), as `getUserMedia` isn't there without one. Android: should, with `RECORD_AUDIO` and `onPermissionRequest`. iOS: should, from iOS 15, with `NSMicrophoneUsageDescription` and the media capture delegate; to be tried |
-| 7 | **Showing video** | The connection stays in the hidden page, and each video gets a web view of its own that the app puts on its screen. Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-video-takes) |
-| 8 | **Sending video**: the camera, then the screen | The camera, hidden: Android: yes. iOS: yes in the simulator, with a made-up camera; not tried on an iPhone. The screen: no, neither web view can capture it. See [below](#what-video-takes) |
+| 1 | **Negotiated channels**: channels with an id both sides agreed on, for other WebRTC libraries that need them | Android and iOS: yes, it's only script |
+| 2 | **Receiving audio** | Android: should, with `mediaPlaybackRequiresUserGesture` off. iOS: should, with `mediaTypesRequiringUserActionForPlayback` empty, but the app's audio session has a say. To be tried on both |
+| 3 | **Sending audio** | The page needs a secure address (`https:`), as `getUserMedia` isn't there without one. Android: should, with `RECORD_AUDIO` and `onPermissionRequest`. iOS: should, from iOS 15, with `NSMicrophoneUsageDescription` and the media capture delegate; to be tried |
+| 4 | **Showing video** | The connection stays in the hidden page, and each video gets a web view of its own that the app puts on its screen. Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-video-takes) |
+| 5 | **Sending video**: the camera, then the screen | The camera, hidden: Android: yes. iOS: yes in the simulator, with a made-up camera; not tried on an iPhone. The screen: no, neither web view can capture it. See [below](#what-video-takes) |
 
 Calls that go on in the background need more than this library on both: a foreground service on Android, and on iOS an app that keeps playing audio.
 

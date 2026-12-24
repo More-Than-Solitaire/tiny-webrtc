@@ -19,7 +19,27 @@ public class PeerConfig(
      * [PeerConnection.candidates] as they're found. [gatheringTimeout] isn't used then.
      */
     public val trickle: Boolean = false,
+    /**
+     * How long an ICE restart has to get the connection back once the other side can't be reached any more, which takes the
+     * [offers][PeerConnection.offers] of either side. Until then it's [PeerConnectionState.INTERRUPTED], or still
+     * [PeerConnectionState.CONNECTING], and then it closes, as it does at once with 0.
+     */
+    public val restartTimeout: Duration = Duration.ZERO,
+    /** Which ways to the other side may be used */
+    public val iceTransportPolicy: IceTransportPolicy = IceTransportPolicy.ALL,
 )
+
+/** Which ways to the other side a [PeerConnection] may use */
+public enum class IceTransportPolicy {
+    /** Any that works, straight to the other side if possible */
+    ALL,
+
+    /**
+     * Only TURN servers, so the other side never sees this device's address. If none of [PeerConfig.iceServers] gives a way, the
+     * connection closes with a [PeerConnection.failure].
+     */
+    RELAY,
+}
 
 /** A STUN or TURN server */
 public class IceServer(

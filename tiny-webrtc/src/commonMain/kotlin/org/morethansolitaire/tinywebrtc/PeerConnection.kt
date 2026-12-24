@@ -12,7 +12,7 @@ public enum class PeerConnectionState {
     /** Messages can be sent */
     OPEN,
 
-    /** The network dropped, and WebRTC is trying to get the link back by itself */
+    /** The network dropped, and WebRTC is trying to get the link back by itself, or with an [ICE restart][PeerConnection.offers] */
     INTERRUPTED,
 
     /** Closed by either side, or failed ([PeerConnection.failure], [DataChannel.failure]); it can't open again */
@@ -79,28 +79,46 @@ public interface PeerConnection {
     public val candidates: Flow<IceCandidate>
 
     /**
+     * New offers for the other side's [acceptOffer], to send as they come; it gets nothing before the first one is answered. Each is made
+     * with [createOffer] when the connection needs it: for an ICE restart, as [restartIce] was called or the link has been down for some
+     * seconds, or again if it isn't answered. They're only made while this is collected, by one collector. It ends once the connection is
+     * closed.
+     */
+    public val offers: Flow<String>
+
+    /**
      * Makes the channel and returns the offer for the other side's [acceptOffer], an SDP with its ICE candidates in it, unless they
-     * [trickle][PeerConfig.trickle].
+     * [trickle][PeerConfig.trickle]. On a connection that has one, it makes a new offer, which leaves the channels as they are; until it's
+     * answered, this returns the same offer again, with the candidates found since. If the other side's offer comes first, it waits
+     * until that's answered.
      * @throws PeerConnectionException if the web view or WebRTC fails, or the connection is closed meanwhile
      */
     public suspend fun createOffer(): String
 
     /**
      * Takes the other side's [offer] and returns the answer for its [acceptAnswer], an SDP with its ICE candidates in it, unless they
-     * [trickle][PeerConfig.trickle].
-     * @throws PeerConnectionException if the offer isn't one, the web view or WebRTC fails, or the connection is closed meanwhile
+     * [trickle][PeerConfig.trickle]. If both sides made one, the offer of the side that made the connection's first one counts: that side
+     * refuses the other's, and the other's is taken back, and made again if it's still needed.
+     * @throws PeerConnectionException if the offer isn't one, is out of date or doesn't count, which closes a connection that has none yet, and
+     * otherwise leaves it as it is, with nothing to send; or if the web view or WebRTC fails, or the connection is closed meanwhile
      */
     public suspend fun acceptOffer(offer: String): String
 
     /**
      * Takes the other side's [answer] to [createOffer], after which [state] opens or closes.
-     * @throws PeerConnectionException if the answer isn't one, which leaves the connection waiting for another
+     * @throws PeerConnectionException if the answer isn't one, or isn't for the last offer, which leaves the connection as it is
      */
     public suspend fun acceptAnswer(answer: String)
 
     /**
-     * Takes one of the other side's ICE candidates, whether or not this side trickles its own. One that comes before the other side's
-     * description is kept until then, so don't wait for the result before giving that.
+     * Looks for new ways to reach the other side, for when this device's network changed. It takes an offer, which [offers] has next, or
+     * [createOffer] returns; the messages in the channels go on. Does nothing before there's an offer or answer to replace.
+     */
+    public fun restartIce()
+
+    /**
+     * Takes one of the other side's ICE candidates, whether or not this side trickles its own. One that comes before the description it
+     * belongs to is kept until then, so don't wait for the result before giving that.
      * @return completes once it's in use, or fails with a [PeerConnectionException] if WebRTC refuses it, which leaves the connection as
      * it is, or if the connection closes first. News that there are no more is never refused.
      */
@@ -123,6 +141,12 @@ public interface PeerConnection {
      * to use once its state is [PeerConnectionState.OPEN]. If the connection is closed, so is the channel.
      */
     public fun openChannel(config: ChannelConfig): DataChannel
+
+    /**
+     * How the connection is doing right now. Nothing in it is known before there's an offer or an answer, once the connection is
+     * closed, or if the web view doesn't answer within 10 seconds, as when the system paused it; it never throws for those.
+     */
+    public suspend fun stats(): ConnectionStats
 
     /**
      * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds; [state] is

@@ -1,0 +1,40 @@
+package org.morethansolitaire.tinywebrtc
+
+import kotlin.time.Duration
+
+/** What [PeerConnection.stats] found out about a connection at one moment; null is for what isn't known */
+public class ConnectionStats(
+    /** How messages get to the other side, or null while there's no link */
+    public val route: Route? = null,
+    /** How long the network last took to the other side and back, which WebRTC measures every few seconds, or null before it did */
+    public val roundTripTime: Duration? = null,
+    /** The bytes sent since the start, with all that WebRTC adds to the messages, or null if the web view doesn't say */
+    public val bytesSent: Long? = null,
+    /** The bytes received since the start, with all that WebRTC adds to the messages, or null if the web view doesn't say */
+    public val bytesReceived: Long? = null,
+    /** What went through each open channel; one that isn't in here isn't open, or the web view doesn't say */
+    public val channels: Map<DataChannel, ChannelStats> = emptyMap(),
+)
+
+/** What went through a [DataChannel] since it opened */
+public class ChannelStats(
+    /** The bytes of the messages sent */
+    public val bytesSent: Long,
+    /** The bytes of the messages received */
+    public val bytesReceived: Long,
+)
+
+/** How messages get to the other side, as far as this side's web view can tell; the other side can see it differently */
+public enum class Route {
+    /**
+     * Straight to the other device, with no sign of a router that changes addresses (NAT). That's mostly on the same network, but not
+     * for sure: with IPv6 there's no NAT across the internet either, and web views, above all on iOS, don't always notice one.
+     */
+    DIRECT,
+
+    /** Straight to the other device, through a router that changes addresses (NAT), so mostly across the internet */
+    THROUGH_NAT,
+
+    /** Through a TURN server, of either side */
+    RELAYED,
+}

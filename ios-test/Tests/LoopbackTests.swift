@@ -37,6 +37,9 @@ final class LoopbackTests: XCTestCase {
     func testRefusesABadDescription() async throws { try await loopback.refusesABadDescription() }
 
     @MainActor
+    func testTellsHowItIsDoing() async throws { try await loopback.tellsHowItIsDoing() }
+
+    @MainActor
     func testClosesAChannelWhileAnotherIsBusy() async throws { try await loopback.closesAChannelWhileAnotherIsBusy() }
 
     @MainActor

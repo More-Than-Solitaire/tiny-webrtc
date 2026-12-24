@@ -70,6 +70,24 @@ interface WebPage {
     suspend fun run(script: String): String
 }
 
+/** Runs [script] in the page, and fails if it never answers */
+internal suspend fun WebPage.runSoon(script: String) = within("the page to run a script") { run(script) }
+
+/** What the page has for [expression] once that isn't empty; fails if anything failed in the page */
+internal suspend fun WebPage.next(expression: String): String = within("the page's $expression") {
+    var text = ""
+    while (text.isEmpty()) {
+        val errors = run("errors.join()")
+        check(errors.isEmpty()) { "The page failed: $errors" }
+        text = run(expression)
+        if (text.isEmpty()) delay(50.milliseconds)
+    }
+    text
+}
+
+/** [text] as an expression in a page's script */
+internal fun inPage(text: String) = "atob('${Base64.encode(text.encodeToByteArray())}')"
+
 /** What has to work in a real web view when candidates are handed over one by one. Each throws if it doesn't. */
 class TrickleTests(private val webRtc: TinyWebRtc) {
     /** Both sides hand over their candidates as they're found, and find each other */
@@ -174,24 +192,6 @@ class TrickleTests(private val webRtc: TinyWebRtc) {
         check(offering.send("hello")) { "Not sent" }
         check(offering.nextText() == "HELLO") { "Not what the page answers" }
     }
-
-    /** Runs [script] in the page, and fails if it never answers */
-    private suspend fun WebPage.runSoon(script: String) = within("the page to run a script") { run(script) }
-
-    /** What the page has for [expression] once that isn't empty; fails if anything failed in the page */
-    private suspend fun WebPage.next(expression: String): String = within("the page's $expression") {
-        var text = ""
-        while (text.isEmpty()) {
-            val errors = run("errors.join()")
-            check(errors.isEmpty()) { "The page failed: $errors" }
-            text = run(expression)
-            if (text.isEmpty()) delay(50.milliseconds)
-        }
-        text
-    }
-
-    /** [text] as an expression in a page's script */
-    private fun inPage(text: String) = "atob('${Base64.encode(text.encodeToByteArray())}')"
 
     /** Closing ends the candidates, and nothing waits for those that weren't used */
     @Throws(Exception::class)
