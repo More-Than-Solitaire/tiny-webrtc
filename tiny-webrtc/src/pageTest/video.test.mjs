@@ -37,6 +37,7 @@ class Page {
     };
     this.context = vm.createContext({
       players: {},
+      setups: {},
       ending: false,
       post: (type, value) => page.posts.push(`${type} ${value.replace('\n', ' ')}`.trim()),
       later: (ms) => new Promise((done) => page.timers.push({ at: page.now + ms, done })),
@@ -46,6 +47,10 @@ class Page {
     });
     vm.runInContext(SCRIPT, this.context);
     vm.runInContext('players.video({})', this.context);
+  }
+
+  js(script) {
+    return vm.runInContext(script, this.context);
   }
 
   /** Moves the clock by `ms`, with `rate` pictures a second */
@@ -59,6 +64,22 @@ class Page {
     }
   }
 }
+
+test('H.265 is left out, where a web view has it and lets a page choose', () => {
+  const page = new Page();
+  const codecs = ['H264', 'rtx', 'H265', 'VP8'].map((name) => ({ mimeType: 'video/' + name }));
+  page.context.window = { RTCRtpReceiver: { getCapabilities: () => ({ codecs }) } };
+  page.context.RTCRtpReceiver = page.context.window.RTCRtpReceiver;
+  let chosen;
+  page.context.line = { setCodecPreferences: (it) => { chosen = it.map((codec) => codec.mimeType); } };
+  page.js('setups.video(line)');
+  assert.deepEqual([...chosen], ['video/H264', 'video/rtx', 'video/VP8']);
+  // Chrome 74 can't choose
+  page.context.line = {};
+  page.js('setups.video(line)');
+  page.context.window = {};
+  page.js('setups.video(line)');
+});
 
 test('a video is told at once, and its size once there are pictures', async () => {
   const page = new Page();

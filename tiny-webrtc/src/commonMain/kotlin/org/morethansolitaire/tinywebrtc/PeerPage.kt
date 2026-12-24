@@ -263,9 +263,15 @@ internal object PeerPage {
         const media = {};
         // what takes the track that arrives in each of them
         const players = { audio: playAudio };
+        // what each kind's line needs before it's offered or answered, if anything
+        const setups = {};
         // adds a line for each kind that's wanted, always in this order, after the one of the channels
         function addMedia() {
-          ['audio', 'video'].forEach((kind) => { if (wants[kind]) media[kind] = pc.addTransceiver(kind, { direction: wants[kind] }); });
+          ['audio', 'video'].forEach((kind) => {
+            if (!wants[kind]) return;
+            media[kind] = pc.addTransceiver(kind, { direction: wants[kind] });
+            if (setups[kind]) setups[kind](media[kind]);
+          });
         }
         // Whether [line] is the one in use for its kind, which is the first there is, if that's wanted. One of an offer that was taken back is gone.
         function inUse(line) {
@@ -277,7 +283,12 @@ internal object PeerPage {
         function createAnswer() {
           // web views from before 2018 have neither
           const lines = pc.getTransceivers ? pc.getTransceivers() : [];
-          lines.forEach((line) => { if (!line.stopped) line.direction = inUse(line) ? wants[line.receiver.track.kind] : 'inactive'; });
+          lines.forEach((line) => {
+            if (line.stopped) return;
+            const kind = line.receiver.track.kind;
+            line.direction = inUse(line) ? wants[kind] : 'inactive';
+            if (inUse(line) && setups[kind]) setups[kind](line);
+          });
           return pc.createAnswer();
         }
         let audio, volume = 1;
