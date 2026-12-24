@@ -5,10 +5,13 @@ import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -39,6 +42,8 @@ private class WebViewScriptPage(private val app: Context) :
             web?.destroy()
             web = null
             endWindows()
+            recordings?.stop()
+            recordings = null
         }
 
     /** The pages this one opened, or will; only used on the main thread */
@@ -46,6 +51,9 @@ private class WebViewScriptPage(private val app: Context) :
 
     /** Those of [windows] that aren't open yet, in the order the page opens them; only used on the main thread */
     private val opening = ArrayDeque<VideoWindow>()
+
+    /** What tells when Android silences the microphone, while there's a page that may use it; null in Android 9 and before, which don't say */
+    private var recordings: Recordings? = null
 
     /** Whether [close] was called; only used on the main thread */
     private var closed = false
@@ -156,8 +164,40 @@ private class WebViewScriptPage(private val app: Context) :
                         Device.CAMERA -> PermissionRequest.RESOURCE_VIDEO_CAPTURE
                     }
                 }
-            if (allowed.containsAll(request.resources.asList())) request.grant(request.resources) else request.deny()
+            if (!allowed.containsAll(request.resources.asList())) return request.deny()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
+                val following = recordings ?: Recordings(app.getSystemService(AudioManager::class.java))
+                following.opens()
+                recordings = following
+            }
+            request.grant(request.resources)
         }
+    }
+
+    /** Tells the page whether Android silences its microphone, from Android 10 on, which is the first that says */
+    @TargetApi(Build.VERSION_CODES.Q)
+    private inner class Recordings(private val audio: AudioManager) : AudioManager.AudioRecordingCallback() {
+        /** Which of them is the page's */
+        private val own = OwnRecording()
+
+        /** What the page was told last */
+        private var silenced = false
+
+        init {
+            audio.registerAudioRecordingCallback(this, main)
+        }
+
+        /** The page is about to open the microphone */
+        fun opens() = own.opens(SystemClock.elapsedRealtime(), audio.activeRecordingConfigurations.map { it.clientAudioSessionId }.toSet())
+
+        override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+            val now = own.isSilenced(SystemClock.elapsedRealtime(), configs.associate { it.clientAudioSessionId to it.isClientSilenced })
+            if (now != silenced) web?.evaluateJavascript(PeerPage.silence(now), null)
+            silenced = now
+        }
+
+        /** Tells the page nothing more */
+        fun stop() = audio.unregisterAudioRecordingCallback(this)
     }
 
     /** Keeps the page where it is, and the app alive when the system ends the WebView's process */

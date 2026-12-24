@@ -43,7 +43,7 @@ class Signaling {
   getTransceivers() { return this.lines; }
 
   addTransceiver(kind, { direction }) {
-    const line = { direction, receiver: { track: { kind } } };
+    const line = { direction, receiver: { track: { kind } }, sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; } } };
     this.lines.push(line);
     return line;
   }
@@ -100,6 +100,7 @@ class Page {
   /** What `getStats` counts */
   sent = 0;
   channels = [];
+  asked = [];
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte */
   constructor({ rate = Infinity, overhead = 0.03 } = {}) {
@@ -124,6 +125,18 @@ class Page {
           ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
         ]);
         close() {}
+      },
+      /** `asked` has a function for each time the page wanted the microphone, which gives it or, with a reason, refuses it */
+      navigator: {
+        mediaDevices: {
+          getUserMedia: ({ audio }) => new Promise((done, refuse) => {
+            page.asked.push((reason) => {
+              const track = { ...audio, muted: false, live: true, stop() { this.live = false; } };
+              if (reason) refuse(reason); else done({ getAudioTracks: () => [track] });
+              return track;
+            });
+          }),
+        },
       },
       document: { addEventListener: (type, block) => { if (type === 'visibilitychange') page.shown = block; } },
       Audio: class {
@@ -760,6 +773,118 @@ test("the volume set before there's any audio counts, and what the system paused
   page.plays.paused = true;
   page.shown();
   assert.equal(page.plays.paused, false);
+});
+
+/** A connected page that may send the microphone, what it posted about that, and what it sends */
+async function talking() {
+  const page = await connected();
+  page.js("wants = { audio: 'sendrecv' }; addMedia()");
+  const states = () => page.posts.filter((it) => it.type === 'microphone').map((it) => it.value);
+  return { page, states, sent: () => page.js('media.audio.sender.track') };
+}
+
+test('the microphone is sent from when the app starts it until it stops it', async () => {
+  const { page, states, sent } = await talking();
+  page.js('startMicrophone(5, true)');
+  await page.run(20);
+  assert.deepEqual([page.types(5), states()], [[], []]);
+  const track = page.asked[0]();
+  await page.run(20);
+  assert.equal(track.echoCancellation, true);
+  assert.equal(sent(), track);
+  assert.deepEqual([page.types(5), states()], [['accepted'], ['ON']]);
+
+  page.js('startMicrophone(6, false)');
+  const other = page.asked[1]();
+  await page.run(20);
+  assert.equal(other.echoCancellation, false);
+  assert.deepEqual([sent(), track.live, other.live], [other, false, true]);
+
+  page.js('stopMicrophone(); stopMicrophone()');
+  await page.run(20);
+  assert.deepEqual([sent(), other.live, states()], [null, false, ['ON', 'ON', 'OFF']]);
+});
+
+test('a microphone that is stopped, or started again, while the user is asked never goes on', async () => {
+  for (const [again, expected] of [['stopMicrophone()', []], ['startMicrophone(6, true)', ['accepted']], ['shut()', []]]) {
+    const { page, sent } = await talking();
+    page.js(`startMicrophone(5, true); ${again}`);
+    const track = page.asked[0]();
+    const next = page.asked[1]?.();
+    await page.run(20);
+    assert.deepEqual([page.types(5), page.types(6), track.live, sent()], [['rejected'], expected, false, next ?? null], again);
+  }
+});
+
+test('a microphone that is refused, or that nobody could hear, leaves what there is', async () => {
+  const { page, states, sent } = await talking();
+  page.js('startMicrophone(5, true)');
+  const track = page.asked[0]();
+  await page.run(20);
+  page.js('startMicrophone(6, true)');
+  page.asked[1]('NotAllowedError');
+  await page.run(20);
+  assert.deepEqual([page.types(6), sent(), track.live, states()], [['rejected'], track, true, ['ON']]);
+
+  const without = await connected();
+  without.js('startMicrophone(5, true)');
+  await without.run(20);
+  assert.deepEqual([without.types(5), without.asked.length], [['rejected'], 0]);
+});
+
+test("the microphone isn't opened for a side that takes no audio", async () => {
+  for (const [agreed, isHeard] of [[null, true], ['sendrecv', true], ['sendonly', true], ['recvonly', false], ['inactive', false], ['stopped', false]]) {
+    const { page, states } = await talking();
+    page.js(`media.audio.currentDirection = ${JSON.stringify(agreed)}; startMicrophone(5, true)`);
+    page.asked[0]?.();
+    await page.run(20);
+    assert.deepEqual([page.asked.length, page.types(5), states()], isHeard ? [1, ['accepted'], ['ON']] : [0, ['rejected'], []], agreed);
+  }
+});
+
+test('an answer that turns the audio down stops the microphone, also one that is just being opened', async () => {
+  for (const isOpen of [true, false]) {
+    for (const [agreed, isHeard] of [['inactive', false], ['sendonly', true]]) {
+      const { page, states, sent } = await talking();
+      page.js('offerAgain(1)');
+      await page.run(20);
+      page.js('startMicrophone(5, true)');
+      let track = isOpen && page.asked[0]();
+      await page.run(20);
+      page.js(`media.audio.currentDirection = '${agreed}'; accept(2, ${JSON.stringify(description())})`);
+      await page.run(20);
+      assert.ok(page.types(2).includes('accepted'));
+      track = track || page.asked[0]();
+      await page.run(20);
+      assert.deepEqual([track.live, sent()], isHeard ? [true, track] : [false, null], `${agreed} ${isOpen}`);
+      assert.deepEqual(states(), isHeard ? ['ON'] : isOpen ? ['ON', 'OFF'] : []);
+    }
+  }
+});
+
+test('the app hears when the system silences the microphone or takes it', async () => {
+  const { page, states, sent } = await talking();
+  page.js('silence(true); silence(false); startMicrophone(5, true)');
+  const track = page.asked[0]();
+  await page.run(20);
+  page.js('silence(true); silence(false)');
+  track.muted = true;
+  track.onmute();
+  track.muted = false;
+  track.onunmute();
+  track.onended();
+  await page.run(20);
+  assert.deepEqual([states(), sent()], [['ON', 'SILENCED', 'ON', 'SILENCED', 'ON', 'OFF'], null]);
+});
+
+test('closing turns the microphone off at once, though messages still go out', async () => {
+  const { page, states } = await talking();
+  page.js('startMicrophone(5, true)');
+  const track = page.asked[0]();
+  await page.run(20);
+  page.send(0, 10);
+  page.js('shut()');
+  assert.deepEqual([track.live, states().at(-1), page.types(0).includes('shut')], [false, 'OFF', false]);
 });
 
 test('a channel is drained though media goes on', async () => {

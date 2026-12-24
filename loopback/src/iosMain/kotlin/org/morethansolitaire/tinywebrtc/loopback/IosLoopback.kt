@@ -39,6 +39,12 @@ fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenego
 /** [ReceiveAudioTests] in iOS's web view, for Swift */
 fun iosReceiveAudioTests(): ReceiveAudioTests = ReceiveAudioTests(TinyWebRtc())
 
+/** [SendAudioTests] in iOS's web view, for Swift */
+fun iosSendAudioTests(): SendAudioTests = SendAudioTests(TinyWebRtc())
+
+/** [PageTests] in iOS's web view, for Swift */
+fun iosPageTests(): PageTests = PageTests(TinyWebRtc())
+
 /** The page in [web], which has to be in a window, for Swift */
 fun iosWebPage(web: WKWebView): WebPage = object : WebPage {
     override suspend fun run(script: String): String = withContext(Dispatchers.Main) {

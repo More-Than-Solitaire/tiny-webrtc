@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
@@ -135,6 +136,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                     "channel" -> arrive(event)
 
                     "video" -> video(event.value)
+
+                    "microphone" -> if (end.value == null) _microphone.value = MicrophoneState.valueOf(event.value)
 
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
 
@@ -272,6 +275,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         arrived.close()
         endVideo()
         trickled.close()
+        _microphone.value = MicrophoneState.OFF
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
         run(PeerPage.CLOSE)
@@ -323,10 +327,13 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun start(): Boolean = started.compareAndSet(expect = false, update = true)
 
     /** Loads the page, which starts with [script] */
-    private fun load(script: String) = page.load(
-        PeerPage.html(config, script),
-        PageSetup(plays = config.audio != Media.NONE || config.video != Media.NONE, opens = config.video != Media.NONE),
-        listener,
+    private fun load(script: String) = page.load(PeerPage.html(config, script), setup(), listener)
+
+    /** What the page may do for [config] */
+    private fun setup() = PageSetup(
+        plays = config.audio != Media.NONE || config.video != Media.NONE,
+        devices = if (config.audio == Media.SEND_AND_RECEIVE) setOf(Device.MICROPHONE) else emptySet(),
+        opens = config.video != Media.NONE,
     )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
@@ -422,6 +429,31 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             field = value
             run(PeerPage.volume(value))
         }
+
+    /** Backs [microphone] */
+    private val _microphone = MutableStateFlow(MicrophoneState.OFF)
+    override val microphone: StateFlow<MicrophoneState> = _microphone.asStateFlow()
+
+    override suspend fun startMicrophone(echoCancellation: Boolean) {
+        check(config.audio == Media.SEND_AND_RECEIVE) { "The microphone needs PeerConfig.audio to be SEND_AND_RECEIVE" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        page.refusal(Device.MICROPHONE)?.let { throw PeerConnectionException(it) }
+        during { number, step ->
+            try {
+                run(PeerPage.startMicrophone(number, echoCancellation))
+                step.described.await()
+            } catch (ex: CancellationException) {
+                // the user may still be asked, and would be heard once they agree
+                stopMicrophone()
+                throw ex
+            }
+        }
+    }
+
+    // before there's a page, there's no microphone to stop
+    override fun stopMicrophone() {
+        if (waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
+    }
 
     override suspend fun stats(): ConnectionStats {
         // the page has no connection to ask about yet

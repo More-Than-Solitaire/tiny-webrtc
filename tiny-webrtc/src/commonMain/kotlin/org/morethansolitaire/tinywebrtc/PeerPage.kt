@@ -312,6 +312,56 @@ internal object PeerPage {
           audio.volume = level;
           audio.muted = level === 0;
         }
+        // the microphone's track while it's sent, whether the system gives it silence, which the page isn't told, and how often it was turned
+        // on or off
+        let microphone = null, silenced = false, turns = 0;
+        const tellMicrophone = () => post('microphone', !microphone ? 'OFF' : silenced || microphone.muted ? 'SILENCED' : 'ON');
+        function silence(is) {
+          silenced = is;
+          if (microphone) tellMicrophone();
+        }
+        // Whether the other side takes this side's audio, or may still, as it hasn't answered. The side that offers has a line for it even if the
+        // other one turned that down.
+        function isHeard() {
+          const agreed = media.audio && media.audio.currentDirection;
+          return !!media.audio && (!agreed || agreed.indexOf('send') === 0);
+        }
+        // Sends the microphone, as the step [number]. If it's turned off or on again while the user is asked, that counts, and so does an answer
+        // that comes meanwhile.
+        function startMicrophone(number, echoCancellation) {
+          const turn = ++turns;
+          const line = media.audio;
+          const check = () => {
+            if (turn !== turns) throw 'It was turned off, or on again, meanwhile';
+            if (!isHeard()) throw 'The other side takes no audio';
+          };
+          const checked = (track) => { try { check(); } catch (e) { track.stop(); throw e; } };
+          new Promise((done) => {
+            check();
+            done(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: echoCancellation } }));
+          }).then((stream) => {
+            const track = stream.getAudioTracks()[0];
+            checked(track);
+            return line.sender.replaceTrack(track).then(() => {
+              checked(track);
+              if (microphone) microphone.stop();
+              microphone = track;
+              track.onmute = track.onunmute = tellMicrophone;
+              // the system took it, which stop() doesn't tell
+              track.onended = () => { if (microphone === track) stopMicrophone(); };
+              tellMicrophone();
+              post('accepted', '', number);
+            });
+          }).catch((e) => post('rejected', e, number));
+        }
+        function stopMicrophone() {
+          turns++;
+          if (media.audio) media.audio.sender.replaceTrack(null).catch(() => {});
+          if (!microphone) return;
+          microphone.stop();
+          microphone = null;
+          tellMicrophone();
+        }
         // what's after the first offer and answer, one step after another
         let steps = Promise.resolve();
         // Runs a step, which the app calls [number]. One that fails leaves the connection as it was.
@@ -395,6 +445,7 @@ internal object PeerPage {
         // goes on after the other side's description replaced [before]
         function taken(before) {
           forget(before, theirs);
+          if (microphone && !isHeard()) stopMicrophone();
           remind($REMIND_S);
           settle();
         }
@@ -542,6 +593,8 @@ internal object PeerPage {
         function shut() {
           const finish = () => { if (pc) pc.close(); post('shut'); };
           ending = true;
+          // nobody expects to be heard after closing, though what was sent before may take a while
+          stopMicrophone();
           held.clear();
           const first = channels.get($MAIN);
           if (first && first.closing && first.c.readyState === 'connecting') drop(first);
@@ -634,6 +687,15 @@ internal object PeerPage {
     /** The script that plays the other side's audio at [volume], from 0 to 1 */
     fun volume(volume: Double): String = "setVolume($volume)"
 
+    /** The script that sends the microphone as step [number], which posts `accepted` or `rejected`, and `microphone` whenever its state changes */
+    fun startMicrophone(number: Int, echoCancellation: Boolean): String = "startMicrophone($number, $echoCancellation)"
+
+    /** The script that stops sending the microphone and lets go of it */
+    const val STOP_MICROPHONE = "stopMicrophone()"
+
+    /** The script that says whether the system gives the page silence instead of the microphone */
+    fun silence(isSilenced: Boolean): String = "silence($isSilenced)"
+
     /** The script that posts a `stats` event as the answer to [question], a number from 1 */
     fun stats(question: Int): String = "stats($question)"
 
@@ -677,6 +739,7 @@ internal object PeerPage {
                 when (media) {
                     Media.NONE -> null
                     Media.RECEIVE -> "$kind: 'recvonly'"
+                    Media.SEND_AND_RECEIVE -> "$kind: 'sendrecv'"
                 }
             }
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
