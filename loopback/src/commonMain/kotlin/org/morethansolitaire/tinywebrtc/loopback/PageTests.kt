@@ -2,21 +2,24 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.CompletableDeferred
 import org.morethansolitaire.tinywebrtc.Device
+import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PageSetup
 import org.morethansolitaire.tinywebrtc.PageWebRtc
+import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerPage
 import org.morethansolitaire.tinywebrtc.ScriptPageListener
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 
 /** Checks of the page [webRtc] runs, as it is in the library */
 class PageTests(private val webRtc: TinyWebRtc) {
-    /** The page can't load anything or go anywhere, and the address it needs for the microphone changes nothing about that */
+    /** The page can't load anything or go anywhere, also if it has an address for the microphone or can open pages for videos */
     @Throws(Exception::class)
     suspend fun anAddressBlocksAsMuch() {
         val rules = listOf("connect-src", "frame-src", "img-src", "script-src")
         for ((setup, origin) in listOf(
             PageSetup() to "null",
             PageSetup(devices = setOf(Device.MICROPHONE)) to "https://tiny-webrtc.invalid",
+            PageSetup(plays = true, opens = true) to "null",
         )) {
             val tried = tryToLoad(setup)
             check(tried == listOf(origin) + rules) { "At $origin, the page was kept from $tried, and not from $rules" }
@@ -38,7 +41,8 @@ class PageTests(private val webRtc: TinyWebRtc) {
                         posted.completeExceptionally(IllegalStateException(reason))
                     }
                 }
-            page.load(PeerPage.html(ATTEMPTS), setup, listener)
+            val config = PeerConfig(video = if (setup.opens) Media.RECEIVE else Media.NONE)
+            page.load(PeerPage.html(config, ATTEMPTS), setup, listener)
             return within("the page") { posted.await() }.split('\n')
         } finally {
             page.close(afterMs = 0)
