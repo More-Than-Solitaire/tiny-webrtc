@@ -555,7 +555,7 @@ internal object PeerPage {
           if (!it || it.closing) return it && it.gone;
           it.closing = true;
           if (it.c.readyState !== 'connecting') {
-            if (it.used) finishClosing(it); else close(it);
+            if (it.used) finishClosing(it); else closeOpen(it);
           } else if (!ending && (it.c.negotiated || (key === $MAIN && offering))) {
             // The other side would go on sending in a channel whose id both know, or take the next one for the main one. So this one still opens,
             // and closes then. The app needn't wait for it.
@@ -567,12 +567,12 @@ internal object PeerPage {
         }
         // closes a channel once what waits in it is out
         function finishClosing(it) {
-          const done = () => close(it);
+          const done = () => closeOpen(it);
           drained(it).then(done, done);
         }
         // Closes a channel that's open. If its id was agreed on, the other side may never have opened it, and then WebRTC waits forever for
         // that side to close it too.
-        function close(it) {
+        function closeOpen(it) {
           it.c.close();
           if (it.c.negotiated) giveUp(it, $GIVE_UP_S);
         }
