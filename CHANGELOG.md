@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2026-12-24)
 
 Two fixes for messages that got lost without a word when something closed on a bad line.
 
