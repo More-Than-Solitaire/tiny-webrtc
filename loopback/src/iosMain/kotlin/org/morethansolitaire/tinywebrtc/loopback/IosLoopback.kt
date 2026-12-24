@@ -39,6 +39,9 @@ fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenego
 /** [ReceiveAudioTests] in iOS's web view, for Swift */
 fun iosReceiveAudioTests(): ReceiveAudioTests = ReceiveAudioTests(TinyWebRtc())
 
+/** [SendVideoTests] in iOS's web view, for Swift */
+fun iosSendVideoTests(): SendVideoTests = SendVideoTests(TinyWebRtc())
+
 /** [SendAudioTests] in iOS's web view, for Swift */
 fun iosSendAudioTests(): SendAudioTests = SendAudioTests(TinyWebRtc())
 
@@ -55,6 +58,12 @@ fun iosWebPage(web: WKWebView): WebPage = object : WebPage {
         }
     }
 }
+
+/** [NegotiatedTests] in iOS's web view, for Swift */
+fun iosNegotiatedTests(): NegotiatedTests = NegotiatedTests(TinyWebRtc())
+
+/** [UpstreamNegotiatedTests] in iOS's web view, for Swift */
+fun iosUpstreamNegotiatedTests(): UpstreamNegotiatedTests = UpstreamNegotiatedTests(TinyWebRtc())
 
 /** [UpstreamStatsTests] in iOS's web view, for Swift */
 fun iosUpstreamStatsTests(): UpstreamStatsTests = UpstreamStatsTests(TinyWebRtc())

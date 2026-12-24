@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -32,9 +33,17 @@ class VideoTrackTest {
             this.listener = listener
         }
 
-        override fun refusal(device: Device): String? = null
+        /** What [refusal] says */
+        var refusal: String? = null
 
-        override fun run(script: String) = Unit
+        /** Each script run, in order */
+        val scripts = mutableListOf<String>()
+
+        override fun refusal(device: Device): String? = refusal
+
+        override fun run(script: String) {
+            scripts += script
+        }
 
         override fun close(afterMs: Long) = Unit
     }
@@ -86,5 +95,80 @@ class VideoTrackTest {
     fun showsAVideoInTheShapeTheAppChose() {
         assertEquals("show('remote', 'contain')", VideoScript.show("remote", VideoScale.FIT))
         assertEquals("show('remote', 'cover')", VideoScript.show("remote", VideoScale.FILL))
+    }
+
+    /** A connection that can send its camera and has made its offer */
+    private fun TestScope.filming(): PeerConnection {
+        val peer = offering(Media.SEND_AND_RECEIVE)
+        listOf("sdp 0\na=candidate:", "described 0\n", "gathered 0\n").forEach(page.listener!!::onPosted)
+        return peer
+    }
+
+    @Test
+    fun theCameraIsOnOnceThePageSendsIt() = runTest {
+        val peer = filming()
+        val started = async(start = CoroutineStart.UNDISPATCHED) { peer.startCamera(CameraConfig(CameraFacing.BACK, 640, 480, 15)) }
+        val size = "width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 }"
+        assertEquals("startCamera(1, { facingMode: 'environment', $size })", page.scripts.last())
+        assertNull(peer.localVideo.value)
+        page.listener!!.onPosted("camera 0\nON")
+        page.listener!!.onPosted("video 0\nlocal\n640 480")
+        page.listener!!.onPosted("accepted 1\n")
+        started.await()
+        assertEquals(CameraState.ON, peer.camera.value)
+        val track = assertNotNull(peer.localVideo.value)
+        assertEquals(VideoSize(640, 480), track.size.value)
+        assertNull(peer.remoteVideo.value)
+        page.listener!!.onPosted("camera 0\nPAUSED")
+        assertEquals(CameraState.PAUSED, peer.camera.value)
+        assertSame(track, peer.localVideo.value)
+        peer.stopCamera()
+        assertEquals("stopCamera()", page.scripts.last())
+        page.listener!!.onPosted("camera 0\nOFF")
+        assertNull(peer.localVideo.value)
+        assertNull(track.size.value)
+    }
+
+    @Test
+    fun aCameraThatCantBeUsedLeavesTheConnection() = runTest {
+        val peer = filming()
+        val before = page.scripts.size
+        page.refusal = "No permission"
+        assertEquals("No permission", assertFailsWith<PeerConnectionException> { peer.startCamera() }.message)
+        // Android's camera would never answer again if the page had asked for it
+        assertEquals(before, page.scripts.size)
+        page.refusal = null
+        val refused = async(start = CoroutineStart.UNDISPATCHED) { runCatching { peer.startCamera() } }
+        page.listener!!.onPosted("rejected 1\nNotAllowedError")
+        assertEquals("NotAllowedError", refused.await().exceptionOrNull()?.message)
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+    }
+
+    @Test
+    fun theCameraNeedsAConnectionThatCanSendIt() = runTest {
+        assertFailsWith<IllegalStateException> { offering(Media.RECEIVE).startCamera() }
+        assertFailsWith<IllegalStateException> { offering(Media.SEND_AND_RECEIVE).startCamera() }
+        assertEquals(setOf(Device.CAMERA), page.setup!!.devices)
+        assertFailsWith<IllegalArgumentException> { CameraConfig(width = 0) }
+    }
+
+    @Test
+    fun givingUpOnTheCameraStopsIt() = runTest {
+        val peer = filming()
+        val started = async(start = CoroutineStart.UNDISPATCHED) { peer.startCamera() }
+        started.cancel()
+        started.join()
+        assertEquals("stopCamera()", page.scripts.last())
+    }
+
+    @Test
+    fun closingEndsTheCamera() = runTest {
+        val peer = filming()
+        page.listener!!.onPosted("camera 0\nON")
+        peer.close()
+        assertEquals(CameraState.OFF, peer.camera.value)
+        page.listener!!.onPosted("camera 0\nPAUSED")
+        assertEquals(CameraState.OFF, peer.camera.value)
+        assertNull(peer.localVideo.value)
     }
 }

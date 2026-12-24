@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.seconds
 
 /** [PeerConnection] with the WebRTC of [page], which is never shown */
 internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig) : PeerConnection {
@@ -55,8 +56,12 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** The scripts that wait for the page to have a connection, in order, or null once it has one */
     private val waiting = MutableStateFlow<List<String>?>(emptyList())
 
-    /** Whether the page was given the connection's first offer or answer to make */
-    private val started = MutableStateFlow(false)
+    /**
+     * The channels whose ids both sides agreed on, by what the page calls them, or null once the page was given the connection's first
+     * offer or answer to make: they all have to be there before anything can arrive
+     */
+    private val agreed =
+        MutableStateFlow<Map<Int, ChannelConfig>?>(if (config.channel.id == null) emptyMap() else mapOf(PeerPage.MAIN to config.channel))
 
     /** How many steps there were, which the page calls 0, 1 and so on */
     private val stepped = MutableStateFlow(0)
@@ -137,6 +142,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "video" -> video(event.value)
 
+                    "camera" -> camera(CameraState.valueOf(event.value))
+
                     "microphone" -> if (end.value == null) _microphone.value = MicrophoneState.valueOf(event.value)
 
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
@@ -149,8 +156,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             override fun onGone(reason: String) = end(PeerConnectionException(reason))
         }
 
-    /** Follows the other side's video, from the [value] of a `video` event */
+    /** Follows either side's video, from the [value] of a `video` event */
     private fun video(value: String) {
+        if (value.substringBefore('\n') == VideoScript.LOCAL) return _localVideo.value?.resized(VideoScript.size(value)) ?: Unit
         val track = _remoteVideo.value ?: VideoTrack(page, VideoScript.REMOTE)
         track.resized(VideoScript.size(value))
         _remoteVideo.value = track
@@ -158,9 +166,22 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (end.value != null) endVideo()
     }
 
-    /** Ends the video for good */
+    /** Follows the camera, which is [state] now */
+    private fun camera(state: CameraState) {
+        if (state == CameraState.OFF) {
+            _localVideo.getAndUpdate { null }?.resized(null)
+        } else if (_localVideo.value == null) {
+            _localVideo.value = VideoTrack(page, VideoScript.LOCAL)
+        }
+        _camera.value = state
+        // it may have ended before it could see this
+        if (end.value != null && state != CameraState.OFF) endVideo()
+    }
+
+    /** Ends the video of both sides for good */
     private fun endVideo() {
         _remoteVideo.getAndUpdate { null }?.resized(null)
+        camera(CameraState.OFF)
     }
 
     /** Follows what happened in [channel] */
@@ -269,9 +290,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (end.getAndUpdate { it ?: End(failure, lingerMs) } != null) return
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
-        steps.value.values.forEach { it.fail(error) }
         needed.close()
         channels.value.values.forEach { it.end(failure) }
+        // after the channels, so whoever is told by a step that fails sees them closed
+        steps.value.values.forEach { it.fail(error) }
         arrived.close()
         endVideo()
         trickled.close()
@@ -296,10 +318,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         }
 
     override suspend fun createOffer(): String {
-        if (start()) {
+        val first = start()
+        if (first != null) {
             return during { _, step ->
-                load(PeerPage.offer(config))
-                step.ready()
+                load(PeerPage.offer(config, first))
+                step.firstReady()
             }.description()
         }
         while (true) {
@@ -317,14 +340,47 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     }
 
     override suspend fun acceptOffer(offer: String): String = answering.withLock {
+        val first = start(offer)
         during { number, step ->
-            if (start()) load(PeerPage.answer(config, offer)) else run(PeerPage.answerAgain(number, offer))
-            step.ready()
+            if (first != null) {
+                load(PeerPage.answer(config, offer, first))
+                step.firstReady()
+            } else {
+                run(PeerPage.answerAgain(number, offer))
+                step.ready()
+            }
         }.description()
     }
 
-    /** Whether this is the first offer or answer, which [load] makes; only the first call gets true */
-    private fun start(): Boolean = started.compareAndSet(expect = false, update = true)
+    /**
+     * What was [agreed], if this is the first offer, or the first answer to [offer], which [load] makes; null if there was one.
+     * @throws PeerConnectionException if the other side agreed on something else, which leaves the connection as it was
+     */
+    private fun start(offer: String? = null): Map<Int, ChannelConfig>? {
+        val theirs = offer?.let { PeerPage.ids(it) }
+        while (true) {
+            val own = agreed.value ?: return null
+            val ours = PeerPage.ids(own)
+            // what one side sends in a channel that the other hasn't opened would be lost
+            if (theirs != null && theirs != ours) {
+                throw PeerConnectionException(
+                    "Both sides have to open the same channels with an id. The main one's id, or - if it has none, and the others are " +
+                        "\"$theirs\" there and \"$ours\" here",
+                )
+            }
+            if (agreed.compareAndSet(own, null)) return own
+        }
+    }
+
+    /** Takes note of a channel with an id, which the page calls [key] */
+    private fun agree(key: Int, config: ChannelConfig) {
+        while (true) {
+            val now =
+                checkNotNull(agreed.value) { "Open a channel with an id before the first offer or answer; what came before would be lost" }
+            require(now.values.none { it.id == config.id }) { "There's a channel with the id ${config.id} already" }
+            if (agreed.compareAndSet(now, now + (key to config))) return
+        }
+    }
 
     /** Loads the page, which starts with [script] */
     private fun load(script: String) = page.load(PeerPage.html(config, script), setup(), listener)
@@ -332,7 +388,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** What the page may do for [config] */
     private fun setup() = PageSetup(
         plays = config.audio != Media.NONE || config.video != Media.NONE,
-        devices = if (config.audio == Media.SEND_AND_RECEIVE) setOf(Device.MICROPHONE) else emptySet(),
+        devices =
+        setOfNotNull(
+            Device.MICROPHONE.takeIf { config.audio == Media.SEND_AND_RECEIVE },
+            Device.CAMERA.takeIf { config.video == Media.SEND_AND_RECEIVE },
+        ),
         opens = config.video != Media.NONE,
     )
 
@@ -342,6 +402,19 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (config.trickle) return
         // the other side can't reach a description without candidates, however long the first one takes
         withTimeoutOrNull(config.gatheringTimeout) { gathered.await() } ?: found.await()
+    }
+
+    /**
+     * Returns once the first offer or answer can go to the other side, or ends the connection and throws if the web view never gets that far.
+     * Later ones may wait for as long as the connection does, as the network can be away meanwhile.
+     */
+    private suspend fun Step.firstReady() {
+        val limit = config.gatheringTimeout + FIRST_TIMEOUT
+        if (withTimeoutOrNull(limit) { ready() } != null) return
+        val missing = if (described.isCompleted) "found no address the other side could reach" else "made no offer or answer"
+        val failure = PeerConnectionException("The web view $missing within ${limit.inWholeSeconds} seconds")
+        end(failure)
+        throw failure
     }
 
     /** Runs [block] with a new step and its number, which the page can tell about it until then, and returns the step */
@@ -404,7 +477,17 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override fun openChannel(config: ChannelConfig): DataChannel {
         val key = opened.updateAndGet { it + 1 }
         val channel = add(key, config)
-        if (channel.state.value != PeerConnectionState.CLOSED) run(PeerPage.open(key, config))
+        if (config.id != null && end.value == null) {
+            try {
+                // after it was added, as another thread may make the offer at once, and the page tells about it from then on
+                agree(key, config)
+            } catch (ex: RuntimeException) {
+                channels.update { it - key }
+                throw ex
+            }
+        }
+        // one with an id is part of the first offer or answer
+        if (config.id == null && channel.state.value != PeerConnectionState.CLOSED) run(PeerPage.open(key, config))
         return channel
     }
 
@@ -429,6 +512,35 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             field = value
             run(PeerPage.volume(value))
         }
+
+    /** Backs [camera] */
+    private val _camera = MutableStateFlow(CameraState.OFF)
+    override val camera: StateFlow<CameraState> = _camera.asStateFlow()
+
+    /** Backs [localVideo] */
+    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
+    override val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
+
+    override suspend fun startCamera(config: CameraConfig) {
+        check(this.config.video == Media.SEND_AND_RECEIVE) { "The camera needs PeerConfig.video to be SEND_AND_RECEIVE" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        page.refusal(Device.CAMERA)?.let { throw PeerConnectionException(it) }
+        during { number, step ->
+            try {
+                run(VideoScript.startCamera(number, config))
+                step.described.await()
+            } catch (ex: CancellationException) {
+                // the user may still be asked, and would be seen once they agree
+                stopCamera()
+                throw ex
+            }
+        }
+    }
+
+    // before there's a page, there's no camera to stop
+    override fun stopCamera() {
+        if (waiting.value == null) page.run(VideoScript.STOP_CAMERA)
+    }
 
     /** Backs [microphone] */
     private val _microphone = MutableStateFlow(MicrophoneState.OFF)
@@ -539,6 +651,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
         /** How long a page goes on after [close] without any of what waits going out, in ms */
         const val LINGER_MS = 30_000L
+
+        /** How long the web view has for the first offer or answer besides [PeerConfig.gatheringTimeout]; slow devices can take over 20 seconds */
+        val FIRST_TIMEOUT = 60.seconds
 
         /** How long a page has to end when there's nothing left to send, in ms */
         const val GOODBYE_MS = 500L

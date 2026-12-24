@@ -65,6 +65,9 @@ internal class PosixNetwork : Network {
 
     @Volatile override var isDown = false
 
+    /** Who the packets are for that say so, each as a `sockaddr_in` */
+    private val routes = IceRoutes<ByteArray>()
+
     /** Whether [close] was called */
     @Volatile private var isClosed = false
 
@@ -114,8 +117,9 @@ internal class PosixNetwork : Network {
                 size.value = sizeOf<sockaddr_in>().convert()
                 val length = recvfrom(from.socket, packet, PACKET.convert(), 0, sender.ptr.reinterpret(), size.ptr)
                 if (length < 0) continue
-                from.client = sender.ptr.readBytes(sizeOf<sockaddr_in>().toInt())
-                val client = to.client
+                val source = sender.ptr.readBytes(sizeOf<sockaddr_in>().toInt())
+                from.client = source
+                val client = routes.target(packet.readBytes(length.toInt()), length.toInt(), source) ?: to.client
                 if (client != null && !isDown) {
                     client.usePinned {
                         sendto(to.socket, packet, length.convert(), 0, it.addressOf(0).reinterpret(), client.size.convert())

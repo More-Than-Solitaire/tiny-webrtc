@@ -4,8 +4,9 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **Negotiated channels**: channels with an id both sides agreed on, for other WebRTC libraries that need them | Android and iOS: yes, it's only script |
-| 2 | **Sending video**: the camera, then the screen | The camera, hidden: Android: yes. iOS: yes in the simulator, with a made-up camera; not tried on an iPhone. The screen: no, neither web view can capture it. See [below](#what-video-takes) |
+| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265 and the background | They work in the simulator, which has a made-up camera |
+| 2 | **More than one video each way** | Android and iOS: should, with a new offer for each, and a web view for each as now |
+| 3 | **Sharing the screen** | No: neither web view can capture it. See [below](#what-video-takes) |
 
 ## What audio takes
 

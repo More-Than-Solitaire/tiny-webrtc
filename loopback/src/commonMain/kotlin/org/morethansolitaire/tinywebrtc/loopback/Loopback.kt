@@ -15,6 +15,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.Route
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.seconds
 
 /** What has to work in a real web view, with both sides in one app. Each throws if it doesn't. */
 class Loopback(private val webRtc: TinyWebRtc) {
@@ -259,7 +260,8 @@ class Loopback(private val webRtc: TinyWebRtc) {
     /** Fails unless [texts] is what's still to come in this channel; keeps none of it, as some devices give an app little memory */
     private suspend fun DataChannel.checkRest(texts: List<String>) {
         var got = 0
-        within("the end of ${config.label}") {
+        // next to a channel that never stops, 2 MB took a slow Android 9 emulator 60 seconds
+        within("the end of ${config.label}", 180.seconds) {
             incoming.collect { message ->
                 check((message as Message.Text).text == texts.getOrNull(got)) {
                     "${config.label}: message $got isn't the one that was sent"

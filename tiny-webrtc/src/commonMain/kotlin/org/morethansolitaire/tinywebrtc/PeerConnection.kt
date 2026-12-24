@@ -60,7 +60,10 @@ public interface PeerConnection {
     /** Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it */
     public val failure: PeerConnectionException?
 
-    /** The main channel, which is [PeerConfig.channel] of the side that makes the offer; it can be closed before the others */
+    /**
+     * The main channel, which is [PeerConfig.channel] of the side that makes the offer, or of each side if it has an
+     * [id][ChannelConfig.id]; it can be closed before the others
+     */
     public val channel: DataChannel
 
     /**
@@ -96,6 +99,25 @@ public interface PeerConnection {
      */
     public val remoteVideo: StateFlow<VideoTrack?>
 
+    /** Whether the camera is sent, which [startCamera] and [stopCamera] change, and the system can too */
+    public val camera: StateFlow<CameraState>
+
+    /** This side's camera, for the app to show; null while [camera] is [CameraState.OFF] */
+    public val localVideo: StateFlow<VideoTrack?>
+
+    /**
+     * Sends the camera, if [PeerConfig.video] is [Media.SEND_AND_RECEIVE], and returns once it does. It can start and stop at any time after
+     * the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here. If the camera
+     * is on already, it's closed and this one opened. While the app isn't on screen the camera is [CameraState.PAUSED].
+     * @throws PeerConnectionException if the app or the page may not use the camera, there's none, the other side has no video, or it's
+     * stopped or the connection closes meanwhile; the camera is off then, and the connection goes on
+     * @throws IllegalStateException if [PeerConfig.video] is something else, or there's no offer or answer yet
+     */
+    public suspend fun startCamera(config: CameraConfig = CameraConfig())
+
+    /** Stops sending the camera and lets go of it; does nothing if it's off */
+    public fun stopCamera()
+
     /**
      * New offers for the other side's [acceptOffer], to send as they come; it gets nothing before the first one is answered. Each is made
      * with [createOffer] when the connection needs it: for an ICE restart, as [restartIce] was called or the link has been down for some
@@ -109,7 +131,8 @@ public interface PeerConnection {
      * [trickle][PeerConfig.trickle]. On a connection that has one, it makes a new offer, which leaves the channels as they are; until it's
      * answered, this returns the same offer again, with the candidates found since. If the other side's offer comes first, it waits
      * until that's answered.
-     * @throws PeerConnectionException if the web view or WebRTC fails, or the connection is closed meanwhile
+     * @throws PeerConnectionException if the web view or WebRTC fails, or finds no address for this side within a minute, both of which close a
+     * connection that has no offer yet; or if the connection is closed meanwhile
      */
     public suspend fun createOffer(): String
 
@@ -118,7 +141,8 @@ public interface PeerConnection {
      * [trickle][PeerConfig.trickle]. If both sides made one, the offer of the side that made the connection's first one counts: that side
      * refuses the other's, and the other's is taken back, and made again if it's still needed.
      * @throws PeerConnectionException if the offer isn't one, is out of date or doesn't count, which closes a connection that has none yet, and
-     * otherwise leaves it as it is, with nothing to send; or if the web view or WebRTC fails, or the connection is closed meanwhile
+     * otherwise leaves it as it is, with nothing to send; or if the web view or WebRTC fails, or the connection is closed meanwhile. Also if
+     * the first offer has channels with other [ids][ChannelConfig.id]: open the same and call this again.
      */
     public suspend fun acceptOffer(offer: String): String
 
@@ -157,6 +181,10 @@ public interface PeerConnection {
     /**
      * Opens another channel, before or after connecting, which the other side gets from [incomingChannels]. It's the app's
      * to use once its state is [PeerConnectionState.OPEN]. If the connection is closed, so is the channel.
+     *
+     * One with an [id][ChannelConfig.id] isn't announced: both sides open it, before the first [createOffer] or [acceptOffer].
+     * @throws IllegalStateException if it has an id and there was an offer or answer already
+     * @throws IllegalArgumentException if another channel has its id
      */
     public fun openChannel(config: ChannelConfig): DataChannel
 

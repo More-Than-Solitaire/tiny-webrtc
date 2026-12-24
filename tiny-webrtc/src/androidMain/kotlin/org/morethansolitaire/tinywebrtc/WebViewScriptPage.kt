@@ -3,11 +3,14 @@ package org.morethansolitaire.tinywebrtc
 import android.Manifest
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -44,6 +47,8 @@ private class WebViewScriptPage(private val app: Context) :
             endWindows()
             recordings?.stop()
             recordings = null
+            presence?.stop()
+            presence = null
         }
 
     /** The pages this one opened, or will; only used on the main thread */
@@ -51,6 +56,9 @@ private class WebViewScriptPage(private val app: Context) :
 
     /** Those of [windows] that aren't open yet, in the order the page opens them; only used on the main thread */
     private val opening = ArrayDeque<VideoWindow>()
+
+    /** What tells when the app leaves the screen, while there's a page that may use the camera */
+    private var presence: Presence? = null
 
     /** What tells when Android silences the microphone, while there's a page that may use it; null in Android 9 and before, which don't say */
     private var recordings: Recordings? = null
@@ -69,6 +77,7 @@ private class WebViewScriptPage(private val app: Context) :
                         webViewClient = Client(listener)
                         addJavascriptInterface(Poster(listener), PeerPage.BRIDGE_NAME)
                         if (setup.devices.isNotEmpty() || setup.opens) webChromeClient = Doorkeeper(setup.devices)
+                        if (Device.CAMERA in setup.devices) presence = Presence()
                         loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
                     }
             } catch (ex: RuntimeException) {
@@ -174,6 +183,54 @@ private class WebViewScriptPage(private val app: Context) :
         }
     }
 
+    /**
+     * Has the page close its camera while the app isn't on screen, as Android takes it away then. It goes by the app's activities: Android's
+     * own news that the app is hidden doesn't come to one with a foreground service.
+     */
+    private inner class Presence : Application.ActivityLifecycleCallbacks {
+        /** The app's activities on screen, as far as they told since this was made */
+        private val visible = mutableSetOf<Activity>()
+
+        /** Closes the camera; one object, so that it can be taken back */
+        private val leave = Runnable { web?.evaluateJavascript(VideoScript.PAUSE_CAMERA, null) }
+
+        init {
+            (app as? Application)?.registerActivityLifecycleCallbacks(this)
+        }
+
+        /** Tells the page nothing more */
+        fun stop() {
+            (app as? Application)?.unregisterActivityLifecycleCallbacks(this)
+            main.removeCallbacks(leave)
+        }
+
+        /** Takes note that [activity] is on screen */
+        private fun shows(activity: Activity) {
+            visible += activity
+            main.removeCallbacks(leave)
+            web?.evaluateJavascript(VideoScript.RESUME_CAMERA, null)
+        }
+
+        override fun onActivityStarted(activity: Activity) = shows(activity)
+
+        // one that was there before this
+        override fun onActivityResumed(activity: Activity) = shows(activity)
+
+        override fun onActivityStopped(activity: Activity) {
+            visible -= activity
+            // one that's made again as the screen was turned starts a moment later
+            if (visible.isEmpty()) main.postDelayed(leave, LEAVE_MS)
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+        override fun onActivityPaused(activity: Activity) = Unit
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
     /** Tells the page whether Android silences its microphone, from Android 10 on, which is the first that says */
     @TargetApi(Build.VERSION_CODES.Q)
     private inner class Recordings(private val audio: AudioManager) : AudioManager.AudioRecordingCallback() {
@@ -225,5 +282,10 @@ private class WebViewScriptPage(private val app: Context) :
             window.close()
             return true
         }
+    }
+
+    private companion object {
+        /** How long none of the app's activities is on screen before the app counts as gone, in ms; Android takes the camera after seconds */
+        const val LEAVE_MS = 700L
     }
 }

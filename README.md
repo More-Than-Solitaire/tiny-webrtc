@@ -7,20 +7,20 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.2.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.2.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026.
 
-**Use something else** if you need to send video, connections that go on in the background, or a platform without a web view, such as tvOS.
+**Use something else** if you need to share the screen, connections that go on in the background, or a platform without a web view, such as tvOS.
 DitchOoM/webrtc is a good choice for data channels there.
 
 ## Install
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.2.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.2.1")
 }
 ```
 
@@ -173,9 +173,29 @@ peer.incomingChannels.collect { channel ->
   one if there are no others.
 - `incomingChannels` keeps channels, and what's sent in them, until you collect them. `close()` those you don't want.
 
+### Channels with an agreed id
+
+*Not in 0.2: this comes with the next version.*
+
+Some WebRTC libraries don't announce their channels, and need both sides to open them with the same id ("negotiated" channels). Give
+`ChannelConfig` that id, and open the channel on both sides:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(channel = ChannelConfig(id = 0))) // the main channel, if the other side doesn't announce that either
+val control = peer.openChannel(ChannelConfig(label = "control", id = 1))
+sendToOtherSide(peer.createOffer()) // or acceptOffer
+```
+
+- **Open them before the first `createOffer()` or `acceptOffer()`**, on both sides: WebRTC drops what comes for an id that isn't open yet, and tells
+  neither side. After that, `openChannel` throws. Another library on the other side has to have them open before it connects, too.
+- An app with version 0.2.1 or older of this library can't be on the other side: it doesn't have such channels.
+- If this library is on both sides, `acceptOffer()` throws when the other side has other ids. Open the missing ones and call it again.
+- They aren't in `incomingChannels`. The name, order and reliability aren't sent either, so give both sides the same.
+- An id can be up to 65,534, but old web views only take up to 1,023.
+
 ### Audio
 
-*Not in 0.2.0: this comes with the next version.*
+*Not in 0.2: this comes with the next version.*
 
 Data channels are all there is by default. For audio too, say so before connecting:
 
@@ -245,7 +265,7 @@ val config = PeerConfig(iceServers = listOf(turnServer), iceTransportPolicy = Ic
 If none of the servers works, `createOffer()` or `acceptOffer()` throws once WebRTC has given up on them, and the connection closes with that
 `failure`. With `trickle`, you have the offer or answer by then, so watch the `state`.
 
-### Showing video
+### Video
 
 A connection can take one video from the other side, which can be a web page or another WebRTC app. Say so before connecting:
 
@@ -274,7 +294,24 @@ struct TinyVideo: UIViewRepresentable {
 - `track.size` is the size of the picture, or null while none come, so you can show something else until then.
 - `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
 - The video is still received while no view shows it.
-- Your app can't send video yet. **Sharing the screen isn't possible**, as neither system's web view can capture it.
+
+To send the camera too, use `Media.SEND_AND_RECEIVE`, on both sides if both send:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(video = Media.SEND_AND_RECEIVE))
+// once there's an offer or answer, and the user has let the app use the camera
+peer.startCamera(CameraConfig(facing = CameraFacing.BACK)) // returns once it's sent
+peer.localVideo.collect { ownView.track = it } // the camera itself, to show in a small view
+peer.stopCamera()
+```
+
+- The camera can start and stop at any time without a new offer, and `startCamera` again changes to another one.
+- **Permissions are up to your app.** On Android, add `CAMERA` to the manifest and ask the user for it before `startCamera()`. On iOS, add
+  `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
+- **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
+- `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
+- **Video hasn't been tried on a real iPhone**, only in the simulator, whose camera is made up.
+- **Sharing the screen isn't possible**, as neither system's web view can capture it.
 
 ## Good to know
 
@@ -283,13 +320,19 @@ struct TinyVideo: UIViewRepresentable {
   window, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
+- **Web views from 2018**, such as the Chrome 69 that Android 9 came with, have a few limits more. Messages over 64 KB can arrive in pieces if the
+  other side has a newer web view, so send smaller ones. A channel whose label and protocol have more than 64 KB together never gets to the other
+  side. Audio or video you didn't ask for is still received, though not played or shown.
+- **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find
+  the device's addresses. That's so with Chrome 83, which Android 11 emulators have, and not with Chrome 91. `createOffer()` and `acceptOffer()` then
+  throw after about a minute. Phones update their web view, but a device without Google Play may not.
 - **Devices on the same network** may not find each other without a STUN or TURN server. As in a browser, the web view can hide the device's
   address behind an mDNS name, which some networks don't pass on.
 - **Android 17**: apps that target it need the `ACCESS_LOCAL_NETWORK` permission to talk to devices on the local network.
 - Android's WebView sends Google anonymous usage statistics. To turn that off for your app, add this to the `<application>` of your manifest:
   `<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />`
 
-The page has no address (one that can use the microphone has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
+The page has no address (one that can use the microphone or the camera has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
 and what the other side sends, is never run as a script.
 
 ## Tested on
