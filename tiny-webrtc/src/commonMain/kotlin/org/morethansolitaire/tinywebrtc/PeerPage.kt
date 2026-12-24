@@ -276,9 +276,8 @@ internal object PeerPage {
         }
         // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
         function createAnswer() {
-          let lines = [];
-          // web views from before 2019 don't have them, or refuse to tell unless connect() asked for them
-          try { lines = pc.getTransceivers(); } catch (e) { }
+          // web views from before 2018 have neither
+          const lines = pc.getTransceivers ? pc.getTransceivers() : [];
           lines.forEach((line) => { if (!line.stopped) line.direction = inUse(line) ? wants[line.receiver.track.kind] : 'inactive'; });
           return pc.createAnswer();
         }
