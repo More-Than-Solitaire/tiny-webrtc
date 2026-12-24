@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-23)
+
+Apps and libraries that use it have to be compiled again. Only what implements `PeerConnection` itself, such as a fake in a test, has to change.
 
 - Several channels on one connection: `PeerConnection.openChannel` opens one, `incomingChannels` has those the other side opens, and `channel` is
   the main one, which `send`, `incoming` and `bufferedAmount` are still about. Each `DataChannel` has its own state and messages, and closes by
