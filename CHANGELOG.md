@@ -26,6 +26,7 @@
   is and whether it plays. It hasn't been tried on a real iPhone.
 - Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
   or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
+- `tiny-webrtc-compose`, a second artifact, shows a video in Compose with `Video`.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
 
 ## 0.1.1 (2026-12-23)

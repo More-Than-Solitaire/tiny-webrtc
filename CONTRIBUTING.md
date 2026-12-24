@@ -8,6 +8,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 
 - `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`), its channels (`PageDataChannel`) and the page's script (`PeerPage`); `androidMain` and
   `iosMain` only show how to run a page nobody sees (`ScriptPage`).
+- `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
 - `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come
   from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
   add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`. `UpstreamChannelTests` has

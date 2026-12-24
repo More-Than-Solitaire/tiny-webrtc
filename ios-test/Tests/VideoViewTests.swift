@@ -66,6 +66,18 @@ final class VideoViewTests: XCTestCase {
         try await assertShows(window(), place, "rgbw")
     }
 
+    func testShowsAVideoInCompose() async throws {
+        let peer = try await answering()
+        let controller = peer.compose()
+        let root = try XCTUnwrap(window().rootViewController)
+        root.addChild(controller)
+        controller.view.frame = place
+        views.append(controller.view)
+        window().addSubview(controller.view)
+        controller.didMove(toParent: root)
+        try await assertShows(window(), place, "rgbw")
+    }
+
     func testGetsVideoAsTheSideThatOffers() async throws {
         let peer = VideoPeer(wants: true)
         peers.append(peer)

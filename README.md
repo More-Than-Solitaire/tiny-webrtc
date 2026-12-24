@@ -233,6 +233,13 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose`, which needs Compose 1.12 or later:
+
+```kotlin
+val track by peer.remoteVideo.collectAsState()
+Video(track, Modifier.aspectRatio(16f / 9))
+```
+
 In SwiftUI, put it in a view of your own. `TinyVideo` is only a name:
 
 ```swift
