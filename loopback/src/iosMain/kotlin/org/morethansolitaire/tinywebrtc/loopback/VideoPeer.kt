@@ -9,6 +9,8 @@ import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
 import platform.UIKit.UIView
+import kotlin.native.runtime.GC
+import kotlin.native.runtime.NativeRuntimeApi
 
 /** A connection that [wants] the video of a web page or not, in steps Swift can call. Each throws if it fails or takes a minute. */
 class VideoPeer(wants: Boolean) {
@@ -69,6 +71,10 @@ class VideoPeer(wants: Boolean) {
     fun clear(view: UIView) {
         (view as VideoView).track = null
     }
+
+    /** Frees what nothing in Kotlin holds any more, which would happen by itself later */
+    @OptIn(NativeRuntimeApi::class)
+    fun collectGarbage() = GC.collect()
 
     /** Closes the connection */
     fun close() = peer.close()
