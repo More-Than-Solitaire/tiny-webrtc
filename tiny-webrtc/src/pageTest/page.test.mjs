@@ -96,6 +96,8 @@ class Page {
   /** What `getStats` counts */
   sent = 0;
   channels = [];
+  /** How often it called `getStats` */
+  looks = 0;
   asked = [];
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
@@ -123,10 +125,13 @@ class Page {
         }
 
         createDataChannel = (label, { negotiated = false, id = null } = {}) => page.channel(label, negotiated ? { negotiated, id } : {});
-        getStats = async () => new Map([
-          ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
-          ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
-        ]);
+        getStats = async () => {
+          page.looks++;
+          return new Map([
+            ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
+            ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
+          ]);
+        };
         close() {}
       },
       /** `asked` has a function for each time the page wanted the microphone, which gives it or, with a reason, refuses it */
@@ -319,10 +324,26 @@ for (const [chrome, least, most] of [[124, 3_000, 4_500], [125, 0, 1_000]]) {
   });
 }
 
+for (const [every, most] of [[Infinity, 2], [900, 2], [1_100, 13], [3_000, 13], [10_000, 14]]) {
+  test(`a page asks for stats ${most} times a minute at most when the app sends every ${every} ms`, async () => {
+    const page = await connected();
+    page.send(0, 10);
+    await page.run(60_000, { every: () => { if (page.now % every === 0) page.send(0, 10); } });
+    assert.ok(page.looks <= most, `It asked ${page.looks} times`);
+    const before = page.looks;
+    // the last send may just have been
+    await page.run(10_000);
+    assert.ok(page.looks - before <= 2);
+    const after = page.looks;
+    await page.run(600_000);
+    assert.equal(page.looks, after);
+  });
+}
+
 test('a channel that has been idle closes at once in an old web view too', async () => {
   const page = await connected();
   page.send(0, 10);
-  await page.run(5_000);
+  await page.run(6_000);
   const start = page.now;
   page.js('closeChannel(0)');
   await page.run(10_000, { done: () => page.channels[0].closedAt });

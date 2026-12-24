@@ -509,14 +509,12 @@ const lull = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]) >= 125
 const again = (then, now) => !now.media && now.handed === then.handed && now.sent - then.sent > 1000 + now.received - then.received;
 // what `handed` was when all of it was known to be out, and whether the page is finding that out
 let cleared = 0, clearing = false;
-// Follows what goes out once the app stops sending, so that a channel that closes later needn't wait. [quiet] is the traffic when it fell silent,
-// and [seconds] for how long it's been.
-function clear(quiet, seconds) {
+// Looks whether everything is out once the app has sent nothing for a second, so that a channel that closes later needn't wait. [quiet] is the
+// traffic at the first look, and the second is 4 s after it. Shortly after an outage, that's too early to tell.
+function clear(quiet) {
   const last = handed;
-  later(1000).then(() => (handed === last && !lost() ? traffic() : null)).then((now) => {
-    const busy = !now || !quiet || again(quiet, now) || now.sent - quiet.sent > 8000 * (seconds + 1) + (now.received - quiet.received) / 5;
-    if (busy) return clear(now, 0);
-    if (seconds < 3) return clear(quiet, seconds + 1);
+  later(quiet ? 4000 : 1000).then(() => (handed === last && !resending ? traffic() : null)).then((now) => {
+    if (!now || !quiet || again(quiet, now) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
     cleared = now.handed;
     clearing = false;
   }).catch(() => { clearing = false; });
