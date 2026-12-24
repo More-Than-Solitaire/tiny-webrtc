@@ -10,6 +10,9 @@ Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what
   many to take, and `PeerConnection.remoteAudios` and `remoteVideos` have them. Each has the `mid` and `streamId` that say whose it is, and each
   `AudioTrack` its own `volume`; `stats().audioTracks` tells how loud each is.
 - When the other side's video goes to another stream in a new offer, `remoteVideo` is a new `VideoTrack`, and the views of the old one are empty.
+- A connection with audio or video no longer needs a data channel. If the other side offers or takes none, as many servers do, `state` follows the link,
+  where it was `CONNECTING` for good. With `PeerConfig.channel`, which can be null now, this side needs none either.
+  A connection that has only channels fails at once if the other side takes none, and so does any other if that turns everything down.
 - An offer with over 100 lines for channels, audio and video is refused, as it could keep a device busy for many seconds.
 
 ## 0.3.1 (2026-12-24)
