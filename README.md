@@ -7,7 +7,7 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.2.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.2.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -20,7 +20,7 @@ DitchOoM/webrtc is a good choice for data channels there.
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.2.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.2.1")
 }
 ```
 
@@ -175,7 +175,7 @@ peer.incomingChannels.collect { channel ->
 
 ### Playing audio
 
-*Not in 0.2.0: this comes with the next version.*
+*Not in 0.2: this comes with the next version.*
 
 Data channels are all there is by default. To play the audio the other side sends too, ask for it before connecting:
 
@@ -231,6 +231,9 @@ If none of the servers works, `createOffer()` or `acceptOffer()` throws once Web
   window, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
+- **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find
+  the device's addresses. That's so with Chrome 83, which Android 11 emulators have, and not with Chrome 91. `createOffer()` and `acceptOffer()` then
+  throw after about a minute. Phones update their web view, but a device without Google Play may not.
 - **Devices on the same network** may not find each other without a STUN or TURN server. As in a browser, the web view can hide the device's
   address behind an mDNS name, which some networks don't pass on.
 - **Android 17**: apps that target it need the `ACCESS_LOCAL_NETWORK` permission to talk to devices on the local network.

@@ -11,7 +11,7 @@ public class PeerConfig(
     public val channel: ChannelConfig = ChannelConfig(),
     /**
      * How long to look for ICE candidates before going on with those found, as a server that never answers would hold it up. Finding the
-     * first one can take longer.
+     * first one can take up to a minute longer.
      */
     public val gatheringTimeout: Duration = 2.seconds,
     /**

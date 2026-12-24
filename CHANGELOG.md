@@ -6,6 +6,11 @@
   `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
 
+## 0.2.1 (2026-12-23)
+
+- `createOffer` and `acceptOffer` throw, and the connection closes, if the web view finds no address for this side within a minute after
+  `gatheringTimeout`, or makes no offer or answer at all. Until now they never returned then, as on Android 11 with a web view as old as Chrome 83.
+
 ## 0.2.0 (2026-12-23)
 
 Apps and libraries that use it have to be compiled again. Only what implements `PeerConnection` itself, such as a fake in a test, has to change.
