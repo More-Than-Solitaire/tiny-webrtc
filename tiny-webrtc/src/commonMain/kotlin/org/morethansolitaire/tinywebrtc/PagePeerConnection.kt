@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.seconds
 
 /** [PeerConnection] with the WebRTC of [page], which is never shown */
 internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig) : PeerConnection {
@@ -274,7 +275,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (start()) {
             return during { _, step ->
                 load(PeerPage.offer(config))
-                step.ready()
+                step.firstReady()
             }.description()
         }
         while (true) {
@@ -293,8 +294,13 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     override suspend fun acceptOffer(offer: String): String = answering.withLock {
         during { number, step ->
-            if (start()) load(PeerPage.answer(config, offer)) else run(PeerPage.answerAgain(number, offer))
-            step.ready()
+            if (start()) {
+                load(PeerPage.answer(config, offer))
+                step.firstReady()
+            } else {
+                run(PeerPage.answerAgain(number, offer))
+                step.ready()
+            }
         }.description()
     }
 
@@ -310,6 +316,19 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (config.trickle) return
         // the other side can't reach a description without candidates, however long the first one takes
         withTimeoutOrNull(config.gatheringTimeout) { gathered.await() } ?: found.await()
+    }
+
+    /**
+     * Returns once the first offer or answer can go to the other side, or ends the connection and throws if the web view never gets that far.
+     * Later ones may wait for as long as the connection does, as the network can be away meanwhile.
+     */
+    private suspend fun Step.firstReady() {
+        val limit = config.gatheringTimeout + FIRST_TIMEOUT
+        if (withTimeoutOrNull(limit) { ready() } != null) return
+        val missing = if (described.isCompleted) "found no address the other side could reach" else "made no offer or answer"
+        val failure = PeerConnectionException("The web view $missing within ${limit.inWholeSeconds} seconds")
+        end(failure)
+        throw failure
     }
 
     /** Runs [block] with a new step and its number, which the page can tell about it until then, and returns the step */
@@ -475,6 +494,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
         /** How long a page goes on after [close] without any of what waits going out, in ms */
         const val LINGER_MS = 30_000L
+
+        /** How long the web view has for the first offer or answer besides [PeerConfig.gatheringTimeout]; slow devices can take over 20 seconds */
+        val FIRST_TIMEOUT = 60.seconds
 
         /** How long a page has to end when there's nothing left to send, in ms */
         const val GOODBYE_MS = 500L

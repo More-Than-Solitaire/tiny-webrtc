@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `createOffer` and `acceptOffer` throw, and the connection closes, if the web view finds no address for this side within a minute after
+  `gatheringTimeout`, or makes no offer or answer at all. Until now they never returned then.
+
 ## 0.2.0 (2026-12-23)
 
 Apps and libraries that use it have to be compiled again. Only what implements `PeerConnection` itself, such as a fake in a test, has to change.
