@@ -13,10 +13,10 @@ setups.video = (line) => {
   const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
   if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => !/h265/i.test(codec.mimeType)));
 };
-// How many pictures of the other side there were in a line, whose video is in [element]. Chrome's elements count them, which costs nothing,
+// How many pictures of the other side there were in a line, whose video is in [element], or null before it has one. Chrome's elements count them, which costs nothing,
 // while the stats of nine videos keep an old device busy. Those of Chrome 74 have the same number twice.
 function pictures(line, element) {
-  const counted = element.webkitDecodedFrameCount;
+  const counted = element && element.webkitDecodedFrameCount;
   if (typeof counted === 'number') return Promise.resolve(counted);
   return line.receiver.getStats().then((stats) => {
     let count = 0;
@@ -49,26 +49,30 @@ function endVideo(name) {
   showIn(name, null);
 }
 // Tells the app how large a video is as long as there are more pictures, which [count] says the number of. Only an element knows the size
-// of one that has to be turned. A track that [isReused] still has the last picture of who had it before, which web views like Chrome 124
-// would show, so it waits until that's surely gone.
+// of one that has to be turned. A track that [isReused] may still have the last picture of who had it before, so it's put into an element
+// once two of its own are there. An element that waited for them kept Chrome on Android from decoding any for 8 seconds.
 function follow(name, track, count, isReused) {
-  const video = { stream: new MediaStream([track]), isReady: !isReused };
-  let element = play(document, video.stream);
+  const video = { stream: new MediaStream([track]), isReady: false };
+  let element = null, before = 0, misses = $MISSES, told, first;
+  const begin = () => {
+    video.isReady = true;
+    element = play(document, video.stream);
+    showIn(name, video.stream);
+  };
+  const end = () => {
+    if (!element) return;
+    // one that's only taken out goes on playing until it's freed
+    element.srcObject = null;
+    element.remove();
+  };
   videos.set(name, video);
-  if (video.isReady) showIn(name, video.stream);
-  let before = isReused ? null : 0, misses = $MISSES, told, first;
+  if (!isReused) begin();
   const look = () => {
-    if (videos.get(name) !== video) return element.remove();
+    if (videos.get(name) !== video) return end();
     count(element).then((now) => {
-      if (videos.get(name) !== video) return element.remove();
-      if (before === null) first = before = now;
-      if (!video.isReady && now > first + 1) {
-        video.isReady = true;
-        // iOS's may still have that picture, and its size
-        element.remove();
-        element = play(document, video.stream);
-        showIn(name, video.stream);
-      }
+      if (videos.get(name) !== video) return end();
+      if (first === undefined) first = now;
+      if (!video.isReady && now > first + 1) begin();
       misses = now === before ? misses + 1 : 0;
       before = now;
       const size = video.isReady && misses < $MISSES && element.videoWidth ? element.videoWidth + ' ' + element.videoHeight : '';

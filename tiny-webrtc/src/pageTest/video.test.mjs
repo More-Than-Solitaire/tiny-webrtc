@@ -19,6 +19,7 @@ class Page {
   timers = [];
   now = 0;
   removed = 0;
+  made = 0;
 
   /** A function for each camera the page wants, which gives it or, with a reason, refuses it */
   asked = [];
@@ -56,7 +57,7 @@ class Page {
       },
       post: (type, value, number) => page.posts.push([type, value.replace('\n', ' ').trim(), number].filter((it) => it !== undefined && it !== '').join(' ')),
       later: (ms) => new Promise((done) => page.timers.push({ at: page.now + ms, done })),
-      document: { createElement: () => element, body: { appendChild() {} } },
+      document: { createElement: () => { page.made++; return element; }, body: { appendChild() {} } },
       MediaStream: class {},
       /** A line the other side sends in */
       line: { receiver: { track: {}, getStats: async () => new Map([['video', { type: 'inbound-rtp', framesDecoded: page.pictures }], ['more', { type: 'codec' }]]) } },
@@ -135,16 +136,17 @@ test('a video whose line somebody else had is only shown, and has a size, once t
   page.js("var element = { play: async () => {} }; shown.push({ name: '1', element, view: { closed: false } }, { name: '2', element: { play: async () => {} }, view: { closed: false } })");
   await page.run(1000, 30);
   const shows = () => page.js('shown[1].element.srcObject || null');
+  const made = page.made;
   page.js("players.video.end({ key: 1 }); players.video.start({ key: 2, line }, true)");
   // the old view goes empty
   assert.equal(page.js('element.srcObject'), null);
   await page.run(3000, 0);
   assert.equal(shows(), null);
   assert.equal(page.posts.at(-1), 'video 2');
-  const removed = page.removed;
+  // one that waited would keep Chrome on Android from decoding
+  assert.equal(page.made, made);
   await page.run(1000, 30);
-  // iOS's element may still have the old picture, so another one measures the new
-  assert.equal(page.removed, removed + 1);
+  assert.equal(page.made, made + 1);
   assert.equal(shows(), page.js("videos.get('2').stream"));
   assert.equal(page.posts.at(-1), 'video 2 640 480');
 });
