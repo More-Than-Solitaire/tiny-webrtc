@@ -1,12 +1,18 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import platform.WebKit.WKWebView
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration.Companion.seconds
 
 /** [Loopback] in iOS's web view, for Swift */
@@ -17,6 +23,23 @@ fun iosUpstreamTests(): UpstreamTests = UpstreamTests(TinyWebRtc())
 
 /** [UpstreamChannelTests] in iOS's web view, for Swift */
 fun iosUpstreamChannelTests(): UpstreamChannelTests = UpstreamChannelTests(TinyWebRtc())
+
+/** [TrickleTests] in iOS's web view, for Swift */
+fun iosTrickleTests(): TrickleTests = TrickleTests(TinyWebRtc())
+
+/** [UpstreamTrickleTests] in iOS's web view, for Swift */
+fun iosUpstreamTrickleTests(): UpstreamTrickleTests = UpstreamTrickleTests(TinyWebRtc())
+
+/** The page in [web], which has to be in a window, for Swift */
+fun iosWebPage(web: WKWebView): WebPage = object : WebPage {
+    override suspend fun run(script: String): String = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { result ->
+            web.evaluateJavaScript(script) { value, error ->
+                if (error == null) result.resume(value.toString()) else result.resumeWithException(Exception(error.toString()))
+            }
+        }
+    }
+}
 
 /** A connection to a web page that uses WebRTC itself, in steps Swift can call. Each throws if it fails or takes a minute. */
 class BrowserPeer {

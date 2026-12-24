@@ -52,7 +52,10 @@ class Page {
         createDataChannel = (label) => page.channel(label);
         createOffer = async () => ({ type: 'offer', sdp: 'v=0\r\n' });
         setLocalDescription = async (description) => { this.localDescription = description; };
-        getStats = async () => new Map([['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }]]);
+        getStats = async () => new Map([
+          ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
+          ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
+        ]);
         close() {}
       },
       Uint8Array,
@@ -73,9 +76,15 @@ class Page {
     const page = this;
     const channel = {
       label, id, readyState, protocol: '', ordered: true, maxPacketLifeTime: null, maxRetransmits: null,
-      inside: [], outside: [], lost: null,
+      inside: [], outside: [], lost: null, taken: [],
+      /** WebRTC's own state, if it isn't what it tells the page */
+      really: null,
       get bufferedAmount() { return total(this.outside); },
-      send(data) { this.outside.push(data.length ?? data.byteLength); page.fill(this); },
+      send(data) {
+        if (this.really === 'connecting') return;
+        this.taken.push(data);
+        this.outside.push(data.length ?? data.byteLength); page.fill(this);
+      },
       close() {
         if (this.lost !== null) return;
         this.lost = total(this.inside) + total(this.outside);
@@ -226,7 +235,7 @@ test('closing an only channel, or the connection, before it opens is quick', asy
 
 test("the main channel of this library's offer is known though another overtakes it", () => {
   const page = new Page();
-  page.js("theirs = 'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'; pc = {}");
+  page.js("theirs = 'v=0\\r\\na=tiny-webrtc-main-is-first\\r\\n'; pc = new RTCPeerConnection()");
   const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
   arrive(3, 'files');
   arrive(1, 'main');
@@ -235,7 +244,7 @@ test("the main channel of this library's offer is known though another overtakes
 
 test("the main channel of another page's offer is the first to come", () => {
   const page = new Page();
-  page.js("theirs = 'v=0\\r\\n'; pc = {}");
+  page.js("theirs = 'v=0\\r\\n'; pc = new RTCPeerConnection()");
   const arrive = (id, label) => { page.context.arriving = page.channel(label, { id, readyState: 'open' }); page.js('arrive(arriving)'); };
   arrive(11, 'main');
   arrive(1, 'files');
@@ -267,4 +276,92 @@ test('an empty message is waited for', async () => {
   assert.equal(page.channels[1].readyState, 'open');
   await page.run(500);
   assert.equal(page.channels[1].readyState, 'closed');
+});
+
+/** A page that made an offer, whose WebRTC takes an answer unless it's `bad`, and candidates unless they're `bad` */
+async function awaitingCandidates() {
+  const page = await offering();
+  page.context.given = [];
+  page.js(`
+    pc.setRemoteDescription = (it) => (it.sdp === 'bad' ? Promise.reject('no answer') : Promise.resolve().then(() => { pc.remoteDescription = it; }));
+    pc.addIceCandidate = (it) => { given.push(it.candidate); return it.candidate === 'bad' || !it.candidate ? Promise.reject('no') : Promise.resolve(); };
+  `);
+  return page;
+}
+
+test("candidates wait for the other side's description, whatever comes before it", async () => {
+  const page = await awaitingCandidates();
+  const added = () => page.posts.filter((it) => it.type === 'added').map((it) => it.value);
+  page.js("addCandidate(1, { candidate: 'a', sdpMid: '0' })");
+  page.js("accept('bad')");
+  await page.run(50);
+  assert.ok(page.types(0).includes('rejected'));
+  page.js("addCandidate(2, { candidate: 'bad', sdpMid: '0' })");
+  page.js("accept('a=ice-ufrag:abcd\\r\\n')");
+  // while the description is on its way in
+  page.js("addCandidate(3, { candidate: 'b', sdpMid: '0' })");
+  assert.equal(page.context.given.length, 0);
+  await page.run(50);
+  page.js("addCandidate(4, { candidate: 'c', sdpMid: '0', usernameFragment: 'abcd' })");
+  await page.run(50);
+  assert.deepEqual([...page.context.given], ['a', 'bad', 'b', 'c']);
+  assert.deepEqual(added().sort(), ['1\n', '2\nno', '3\n', '4\n']);
+});
+
+test('a candidate of another description is refused, and the news that there are no more never is', async () => {
+  const page = await awaitingCandidates();
+  page.js("accept('a=ice-ufrag:abcdef\\r\\n')");
+  await page.run(50);
+  page.js("addCandidate(1, { candidate: 'a', sdpMid: '0', usernameFragment: 'abcd' })");
+  page.js("addCandidate(2, { candidate: '', usernameFragment: 'abcd' })");
+  page.js("addCandidate(3, { candidate: '' })");
+  await page.run(50);
+  const added = page.posts.filter((it) => it.type === 'added').map((it) => it.value);
+  assert.deepEqual(added.sort(), ['1\nIt belongs to another description', '2\n', '3\n']);
+});
+
+test('the app gets each candidate, and once that there are no more', async () => {
+  const page = await offering();
+  page.js(`
+    pc.localDescription = { sdp: 'v=0\\r\\na=ice-ufrag:abcd\\r\\na=mid:data\\r\\n' };
+    pc.onicecandidate({ candidate: { candidate: 'candidate:1', sdpMid: 'data', sdpMLineIndex: 0, usernameFragment: 'abcd' } });
+    pc.onicecandidate({ candidate: { candidate: 'candidate:2', sdpMid: null, sdpMLineIndex: 0 } });
+    pc.onicecandidate({ candidate: { candidate: '', sdpMid: 'data', sdpMLineIndex: 0 } });
+    pc.onicecandidate({ candidate: null });
+  `);
+  const candidates = page.posts.filter((it) => it.type === 'candidate').map((it) => it.value);
+  assert.deepEqual(candidates, ['0\nabcd\ndata\ncandidate:1', '0\n\n\ncandidate:2', '0\nabcd\ndata\n']);
+});
+
+test("a candidate's mid decides where it belongs, whatever its index", async () => {
+  const page = await awaitingCandidates();
+  page.js("pc.addIceCandidate = (it) => { given[given.length] = it.sdpMLineIndex; return Promise.resolve(); }");
+  page.js("accept('v=0\\r\\nm=audio\\r\\na=mid:0\\r\\nm=application\\r\\na=mid:data\\r\\n')");
+  await page.run(50);
+  page.js("addCandidate(1, { candidate: 'a', sdpMid: 'data' })");
+  page.js("addCandidate(2, { candidate: 'a', sdpMid: 'data', sdpMLineIndex: 7 })");
+  page.js("addCandidate(3, { candidate: 'a', sdpMid: 'none', sdpMLineIndex: 7 })");
+  page.js("addCandidate(4, { candidate: 'a', sdpMLineIndex: 1 })");
+  assert.deepEqual([...page.context.given], [1, 1, 7, 1]);
+});
+
+test("what's sent in the other side's channel before WebRTC has really opened it isn't lost, even when closing at once", async () => {
+  const page = new Page();
+  page.js('pc = new RTCPeerConnection()');
+  const channel = page.channel('fire-me!', { id: 1, readyState: 'open' });
+  channel.really = 'connecting';
+  page.context.arriving = channel;
+  page.js('arrive(arriving)');
+  channel.onopen();
+  page.js("send(0, 'first', 5)");
+  // a busy connection can take long
+  await page.run(5_000);
+  page.js("send(0, 'second', 6)");
+  page.js('closeChannel(0)');
+  await page.run(30);
+  channel.really = 'open';
+  await page.run(1_000);
+  assert.deepEqual(channel.taken, ['first', 'second']);
+  assert.equal(channel.readyState, 'closed');
+  assert.equal(channel.lost, 0);
 });
