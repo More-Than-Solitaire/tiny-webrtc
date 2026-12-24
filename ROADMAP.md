@@ -93,6 +93,11 @@ iOS **only in the simulator** (iOS 26.2).
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.
 - **To be tried on an iPhone**: all of it, first the real camera, H.265 and what happens in the background.
 
+**Chromium can lose what's in a channel that closes early**, today's Chrome 159 too, and a plain web page as well. If a packet gets lost, the other side
+can hear of the channel, its message and the close at once, or before it's connected itself, and then it throws the message away. So the page closes
+a channel with something in it 1.5 seconds after it opened at the earliest, and says so where this side wasn't connected yet. What's left, with every
+tenth packet lost on purpose, is 9 of 8,615 channels, 2 of them without a word; with 2% lost it was none of 10,800.
+
 **Chrome 124's data channels can stall**, in Android 15's emulator: when a side sends as fast as it can and packets are lost, now and then only one
 message gets through every 8 seconds or so, for a minute or more, though the link is fine. A plain web page did the same without this library, in 2 of
 254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.
