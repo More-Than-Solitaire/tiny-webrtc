@@ -1251,6 +1251,23 @@ test('closing turns the microphone off at once, though messages still go out', a
   assert.deepEqual([track.live, states().at(-1), page.types(0).includes('shut')], [false, 'OFF', false]);
 });
 
+test("closing stops the other side's audio at once, though messages still go out, and it doesn't start again", async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ audio: RECEIVES })}; answer({}, ${JSON.stringify(description({ media: ['audio'] }))})`);
+  await page.run(20);
+  page.context.arriving = page.channel('main', { id: 0, readyState: 'open' });
+  page.js('arrive(arriving)');
+  page.context.arriving.open();
+  await page.run(100);
+  assert.equal(page.plays.paused, false);
+  page.send(0, 10);
+  page.js('shut()');
+  assert.deepEqual([page.plays.paused, page.types(0).includes('shut')], [true, false]);
+  // the app comes back on screen meanwhile
+  page.shown();
+  assert.equal(page.plays.paused, true);
+});
+
 test('a channel is drained though media goes on', async () => {
   const page = await connected();
   const channel = page.open(1, 'other');

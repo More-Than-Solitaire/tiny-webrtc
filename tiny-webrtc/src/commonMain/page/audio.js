@@ -1,7 +1,7 @@
 // Goes after media.js in the pages of connections with audio
 players.audio = { start: playVoice, end: endVoice };
 extras.answered.push(() => { if (microphone && !isReceived('audio')) stopMicrophone(); });
-extras.closing.push(stopMicrophone);
+extras.closing.push(stopMicrophone, () => voices.forEach((it) => it.audio.pause()));
 extras.stats.push(audioStats);
 // what the other side's tracks play in, by the number of each: an element, how loud the app wants it, and the line; and how loud all are
 const voices = new Map();
@@ -21,7 +21,7 @@ function endVoice(track) {
 }
 // plays what arrives, again if the system paused it; if it can't now, there's another try when the app is back on screen
 function resume() {
-  voices.forEach((it) => { if (it.audio.paused) it.audio.play().catch(() => {}); });
+  if (!ending) voices.forEach((it) => { if (it.audio.paused) it.audio.play().catch(() => {}); });
 }
 document.addEventListener('visibilitychange', resume);
 // iOS leaves the volume to the user and forgets what it's set to, but can mute

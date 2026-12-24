@@ -15,6 +15,7 @@ Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what
 - A channel that the other side closes before this side is ready has a `failure`, as WebRTC then loses what was sent in it. That can happen right after
   connecting if a packet gets lost, in today's web views too, and nobody was told. It's also much rarer now, as a channel with something in it closes
   1.5 seconds after it opened at the earliest. The app that closes it doesn't wait for that.
+- `close()` stops the other side's audio at once. Until now it went on playing while messages were still going out.
 
 ## 0.3.1 (2026-12-24)
 
