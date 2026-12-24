@@ -25,11 +25,15 @@ class SendAudioTest {
     fun opensTheMicrophone() = runBlocking { tests.opensTheMicrophone() }
 
     @Test
-    fun isRefusedIfNobodyListens() = runBlocking { tests.isRefusedIfNobodyListens() }
+    fun isRefusedIfNobodyListens() {
+        assumeWebView(72, "takes audio nobody asked for, so the other side can't tell")
+        runBlocking { tests.isRefusedIfNobodyListens() }
+    }
 
     @Test
     fun stopsIfNobodyListens() {
         assumeEmulator()
+        assumeWebView(72, "takes audio nobody asked for, so the other side can't tell")
         runBlocking { tests.stopsIfNobodyListens() }
     }
 
