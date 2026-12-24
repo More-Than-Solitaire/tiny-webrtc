@@ -2,7 +2,6 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
-import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
@@ -41,13 +40,11 @@ class GroupTest {
         /** The view in each place that has one */
         private val views = mutableMapOf<Int, VideoView>()
 
-        override fun show(track: VideoTrack, index: Int) = runBlocking {
-            screens.onMain {
-                views.getOrPut(index) { VideoView(activity).also { activity.root.addView(it, place(index)) } }.track = track
-            }
+        override suspend fun show(track: VideoTrack, index: Int) = screens.onMain {
+            views.getOrPut(index) { VideoView(activity).also { activity.root.addView(it, place(index)) } }.track = track
         }
 
-        override fun seen(index: Int): String = runBlocking { screens.seen(activity, place(index)) }
+        override suspend fun seen(index: Int): String = screens.seen(activity, place(index))
 
         /** Where the video [index] goes, in pixels: all of them fit on an emulator's small screen */
         private fun place(index: Int) = FrameLayout.LayoutParams(96, 72).apply {

@@ -20,10 +20,10 @@ import kotlin.time.Duration.Companion.seconds
 /** A screen with room for nine videos, in three rows; only used by [GroupTests] */
 interface Stage {
     /** Shows [track] in the place [index], instead of what's there */
-    fun show(track: VideoTrack, index: Int)
+    suspend fun show(track: VideoTrack, index: Int)
 
     /** What's to be seen at the corners of the place [index], as in [VideoPage.CORNERS] */
-    fun seen(index: Int): String
+    suspend fun seen(index: Int): String
 }
 
 /** Checks of [webRtc] with a web page that sends the audio and video of several people, as a server of group calls does. Audio [canBeSilent] in web views from 2019. */
@@ -172,7 +172,7 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
     private suspend fun Stage.shows(corners: String, index: Int) = try {
         within("$corners in the place $index") { while (seen(index) != corners) delay(100.milliseconds) }
     } catch (ex: IllegalStateException) {
-        throw IllegalStateException("${ex.message}; the places show ${List(9, ::seen)}", ex)
+        throw IllegalStateException("${ex.message}; the places show ${List(9) { seen(it) }}", ex)
     }
 
     /** How large the pictures of the person [number] are, which is different for each */

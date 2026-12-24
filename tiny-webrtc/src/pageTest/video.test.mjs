@@ -141,7 +141,10 @@ test('a video whose line somebody else had is only shown, and has a size, once t
   await page.run(3000, 0);
   assert.equal(shows(), null);
   assert.equal(page.posts.at(-1), 'video 2');
+  const removed = page.removed;
   await page.run(1000, 30);
+  // iOS's element may still have the old picture, so another one measures the new
+  assert.equal(page.removed, removed + 1);
   assert.equal(shows(), page.js("videos.get('2').stream"));
   assert.equal(page.posts.at(-1), 'video 2 640 480');
 });

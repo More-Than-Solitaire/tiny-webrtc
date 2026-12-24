@@ -59,7 +59,7 @@ fun iosGroupTests(): GroupTests = GroupTests(TinyWebRtc())
 /** The places in [window] whose frames are [frames], where [look] says what's to be seen in the one with this index */
 @OptIn(ExperimentalForeignApi::class)
 fun iosStage(window: UIWindow, frames: List<UIView>, look: (Int) -> String): Stage = object : Stage {
-    override fun show(track: VideoTrack, index: Int) {
+    override suspend fun show(track: VideoTrack, index: Int) = withContext(Dispatchers.Main) {
         val place = frames[index]
         val view = place.subviews.firstOrNull() as? VideoView ?: VideoView().also { place.addSubview(it) }
         view.setFrame(place.bounds)
@@ -67,7 +67,7 @@ fun iosStage(window: UIWindow, frames: List<UIView>, look: (Int) -> String): Sta
         if (place.superview == null) window.addSubview(place)
     }
 
-    override fun seen(index: Int): String = look(index)
+    override suspend fun seen(index: Int): String = withContext(Dispatchers.Main) { look(index) }
 }
 
 /** The page in [web], which has to be in a window, for Swift */

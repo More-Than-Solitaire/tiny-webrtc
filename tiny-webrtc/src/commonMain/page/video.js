@@ -53,7 +53,7 @@ function endVideo(name) {
 // would show, so it waits until that's surely gone.
 function follow(name, track, count, isReused) {
   const video = { stream: new MediaStream([track]), isReady: !isReused };
-  const element = play(document, video.stream);
+  let element = play(document, video.stream);
   videos.set(name, video);
   if (video.isReady) showIn(name, video.stream);
   let before = isReused ? null : 0, misses = $MISSES, told, first;
@@ -64,6 +64,9 @@ function follow(name, track, count, isReused) {
       if (before === null) first = before = now;
       if (!video.isReady && now > first + 1) {
         video.isReady = true;
+        // iOS's may still have that picture, and its size
+        element.remove();
+        element = play(document, video.stream);
         showIn(name, video.stream);
       }
       misses = now === before ? misses + 1 : 0;
