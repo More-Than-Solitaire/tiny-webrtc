@@ -270,6 +270,10 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
               var tracks = [voice(gain), drawn(number)];
               var it = seats[seat] = seats[seat] || { lines: tracks.map((track) => pc.addTransceiver(track.kind, { direction: 'sendonly' })) };
               it.tracks = tracks;
+              // iOS's encoder for H.264 can keep the last pictures of one person until the next one starts, and send them then, which no
+              // server that only passes them on does
+              var all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
+              if (all && it.lines[1].setCodecPreferences) it.lines[1].setCodecPreferences(all.codecs.filter((codec) => codec.mimeType === 'video/VP8'));
               it.lines.forEach((line) => { names.set(line, name); line.direction = 'sendonly'; });
               if (waits) return it.lines.forEach((line) => line.sender.replaceTrack(null));
               start(seat);
