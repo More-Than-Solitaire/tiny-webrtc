@@ -551,6 +551,8 @@ internal object PeerPage {
             const pair = all.get(transport.selectedCandidatePairId) || {};
             const kind = (id) => (all.get(id) || {}).candidateType || '';
             const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
+            // iOS says how loud it arrives, and others how loud it's played
+            if (audio && !window.$BRIDGE_NAME) level = audio.paused ? 0 : level * volume;
             if (audio) lines.push(['audio', known(level), !audio.paused].join(' '));
             return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
           }).catch(() => '').then((text) => tell('stats', text, question));

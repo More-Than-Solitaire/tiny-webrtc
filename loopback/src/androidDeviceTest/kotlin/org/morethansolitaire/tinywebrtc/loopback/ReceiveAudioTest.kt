@@ -5,10 +5,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 
-/** [AudioTests] in the device's WebView */
-class AudioTest {
+/** [ReceiveAudioTests] in the device's WebView */
+class ReceiveAudioTest {
     /** The tests, with the library under test */
-    private val tests = AudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
+    private val tests = ReceiveAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
 
     @Test
     fun playsWhatAPageAnswersWith() = inWebPage { tests.playsWhatAPageAnswersWith(it) }
@@ -17,7 +17,7 @@ class AudioTest {
     fun playsWhatAPageOffers() = inWebPage { tests.playsWhatAPageOffers(it) }
 
     @Test
-    fun canBeMuted() = inWebPage { tests.canBeMuted(it) }
+    fun playsAsLoudAsTheAppSays() = inWebPage { tests.playsAsLoudAsTheAppSays(it) }
 
     @Test
     fun turnsDownAudioNobodyWants() = inWebPage { tests.turnsDownAudioNobodyWants(it) }

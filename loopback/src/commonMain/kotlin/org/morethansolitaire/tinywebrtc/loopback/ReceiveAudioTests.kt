@@ -11,7 +11,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 
 /** Checks of audio with [webRtc], from a web page that sends a quiet tone. A page has to be allowed to make one without a tap. */
-class AudioTests(private val webRtc: TinyWebRtc) {
+class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     /** Plays the audio of a page that answers, also after an ICE restart, and closes a channel while it goes on */
     @Throws(Exception::class)
     suspend fun playsWhatAPageAnswersWith(page: WebPage) = listening(Media.RECEIVE) { peer ->
@@ -41,14 +41,17 @@ class AudioTests(private val webRtc: TinyWebRtc) {
         checkPlays(peer, page)
     }
 
-    /** Plays nothing with a volume of 0, set before or after connecting, and goes on when it's turned up */
+    /** Plays nothing with a volume of 0, set before connecting, and plays as loud as it's turned up after that */
     @Throws(Exception::class)
-    suspend fun canBeMuted(page: WebPage) = listening(Media.RECEIVE) { peer ->
+    suspend fun playsAsLoudAsTheAppSays(page: WebPage) = listening(Media.RECEIVE) { peer ->
         peer.volume = 0.0
         page.runSoon(PAGE)
         page.runSoon("make(); ''")
         page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
-        peer.audio("some audio that plays") { it.isPlaying }
+        checkEcho(peer)
+        peer.audio("silence") { it.isPlaying && it.level == 0.0 }
+        peer.volume = 0.5
+        peer.audio("half the tone") { it.level in 0.004..0.006 }
         peer.volume = 1.0
         checkPlays(peer, page)
     }
@@ -90,7 +93,7 @@ class AudioTests(private val webRtc: TinyWebRtc) {
     private suspend fun checkPlays(peer: PeerConnection, page: WebPage) {
         checkEcho(peer)
         check(page.next("context.state") == "running") { "The page may not make a tone" }
-        peer.audio("the tone") { it.isPlaying && it.level in 0.005..0.02 }
+        peer.audio("the tone") { it.isPlaying && it.level in 0.008..0.012 }
     }
 
     /** Fails unless the page answers a message */

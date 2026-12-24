@@ -1,9 +1,9 @@
 import LoopbackKit
 import XCTest
 
-/// Audio (AudioTests.kt), in iOS's real web view
-final class AudioWebRtcTests: XCTestCase {
-    private let tests = IosLoopbackKt.iosAudioTests()
+/// Audio (ReceiveAudioTests.kt), in iOS's real web view
+final class ReceiveAudioWebRtcTests: XCTestCase {
+    private let tests = IosLoopbackKt.iosReceiveAudioTests()
 
     @MainActor
     func testPlaysWhatAPageAnswersWith() async throws {
@@ -16,8 +16,8 @@ final class AudioWebRtcTests: XCTestCase {
     }
 
     @MainActor
-    func testCanBeMuted() async throws {
-        try await inWebPage { try await tests.canBeMuted(page: $0) }
+    func testPlaysAsLoudAsTheAppSays() async throws {
+        try await inWebPage { try await tests.playsAsLoudAsTheAppSays(page: $0) }
     }
 
     @MainActor

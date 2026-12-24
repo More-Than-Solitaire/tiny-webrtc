@@ -20,7 +20,7 @@ public class ConnectionStats(
 
 /** The other side's audio at one moment */
 public class AudioStats(
-    /** How loud it is, from 0 to 1 */
+    /** How loud it's played, from 0 to 1, which [PeerConnection.volume] is part of */
     public val level: Double,
     /** Whether it's playing; the system can pause it, as iOS does while another connection plays */
     public val isPlaying: Boolean,
