@@ -2,10 +2,7 @@ package org.morethansolitaire.tinywebrtc
 
 /** What [PeerPage]'s script needs for video, which only the pages of connections with video have */
 internal object VideoScript {
-    /** What the page calls the video the other side sends */
-    const val REMOTE = "remote"
-
-    /** What the page calls the video this side sends */
+    /** What the page calls the video this side sends; that of the other side has a number */
     const val LOCAL = "local"
 
     /** How often the page looks whether pictures come, in ms */

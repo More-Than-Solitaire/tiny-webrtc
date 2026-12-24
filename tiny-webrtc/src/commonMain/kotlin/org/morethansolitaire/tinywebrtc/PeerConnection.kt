@@ -99,6 +99,17 @@ public interface PeerConnection {
      */
     public val remoteVideo: StateFlow<VideoTrack?>
 
+    /**
+     * Every video of the other side, up to [VideoConfig.maxIncoming], of which [remoteVideo] is the first. It only changes with an offer
+     * or answer, and is right once [acceptOffer] or [acceptAnswer] returns. A track is never handed on: if its line goes to somebody
+     * else, whose [stream id][VideoTrack.streamId] is another, there's a new one in its place, and the views of the old one are empty.
+     * Only a server sends several; two apps with this library send one each.
+     */
+    public val remoteVideos: StateFlow<List<VideoTrack>>
+
+    /** The same for the other side's audio, up to [AudioConfig.maxIncoming], which all plays by itself */
+    public val remoteAudios: StateFlow<List<AudioTrack>>
+
     /** Whether the camera is sent, which [startCamera] and [stopCamera] change, and the system can too */
     public val camera: StateFlow<CameraState>
 
@@ -139,7 +150,8 @@ public interface PeerConnection {
     /**
      * Takes the other side's [offer] and returns the answer for its [acceptAnswer], an SDP with its ICE candidates in it, unless they
      * [trickle][PeerConfig.trickle]. If both sides made one, the offer of the side that made the connection's first one counts: that side
-     * refuses the other's, and the other's is taken back, and made again if it's still needed.
+     * refuses the other's, and the other's is taken back, and made again if it's still needed. One with over 100 lines for channels, audio
+     * and video is always refused, and leaves the connection as it is.
      * @throws PeerConnectionException if the offer isn't one, is out of date or doesn't count, which closes a connection that has none yet, and
      * otherwise leaves it as it is, with nothing to send; or if the web view or WebRTC fails, or the connection is closed meanwhile. Also if
      * the first offer has channels with other [ids][ChannelConfig.id]: open the same and call this again.

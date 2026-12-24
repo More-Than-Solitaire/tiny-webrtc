@@ -8,7 +8,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 
 - `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`), its channels (`PageDataChannel`) and what runs its script (`PeerPage`); `androidMain` and
   `iosMain` only show how to run a page nobody sees (`ScriptPage`).
-- `tiny-webrtc/src/commonMain/page/`: the page's scripts. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
+- `tiny-webrtc/src/commonMain/page/`: the page's scripts: `peer.js` is in every page, `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
 - `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come

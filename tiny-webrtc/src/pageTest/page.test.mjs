@@ -7,18 +7,18 @@ import vm from 'node:vm';
 import { names, script } from './script.mjs';
 
 /** The page's script, as it ships, with that for audio */
-const SCRIPT = script('peer', 'PeerPage') + '\n' + script('audio', 'PeerPage');
+const SCRIPT = ['peer', 'media', 'audio'].map((it) => script(it, 'PeerPage')).join('\n');
 
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
 
-/** An SDP as far as the script reads it; `restarts` says how often ICE did, and `media` has the kind of each line but the channels', and
- * after it what the other side does with it if that's not both */
+/** An SDP as far as the script reads it; `restarts` says how often ICE did, and `media` has the kind of each line but the channels',
+ * after it what the other side does with it if that's not both, and then the id of its stream if it has one */
 function description({ id = 'them', version = 2, restarts = 0, print = id, setup = 'actpass', media = [] } = {}) {
   return ['v=0', `o=- ${id} ${version} IN IP4 127.0.0.1`, `a=ice-ufrag:${id}${restarts}`, `a=fingerprint:sha-256 ${print}`, `a=setup:${setup}`,
     ...media.flatMap((line, mid) => {
-      const [kind, direction = 'sendrecv'] = line.split(' ');
-      return [`m=${kind}`, `a=mid:${mid}`, `a=${direction}`];
+      const [kind, direction = 'sendrecv', stream = '-'] = line.split(' ');
+      return [`m=${kind} 9 X 0`, `a=mid:${mid}`, `a=${direction}`, `a=msid:${stream} track${mid}`];
     }), ''].join('\r\n');
 }
 
@@ -39,7 +39,11 @@ class Signaling {
   getTransceivers() { return this.lines; }
 
   addTransceiver(kind, { direction }, mid = null) {
-    const line = { mid, direction, receiver: { track: { kind } }, sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; } } };
+    const line = {
+      mid, direction, stopped: false,
+      receiver: { track: { kind }, getStats: () => this.getStats() },
+      sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; } },
+    };
     this.lines.push(line);
     return line;
   }
@@ -55,15 +59,10 @@ class Signaling {
 
   async setLocalDescription(it) { this.set('local', it); }
 
-  /** Has a track arrive for each new line the other side sends in, before this is done */
   async setRemoteDescription(it) {
     this.set('remote', it);
-    const all = it.sdp?.split(/^m=/m).slice(1) ?? [];
-    const added = all.slice(this.lines.length).map((text) => {
-      return [this.addTransceiver(/^\w+/.exec(text)[0], { direction: 'recvonly' }, /^a=mid:(.*)$/m.exec(text)[1].trim()), text];
-    });
-    for (const [line, text] of added) {
-      if (/^a=send/m.test(text)) this.ontrack({ transceiver: line, track: line.receiver.track });
+    for (const text of it.sdp?.split(/^m=/m).slice(1 + this.lines.length) ?? []) {
+      this.addTransceiver(/^\w+/.exec(text)[0], { direction: 'recvonly' }, /^a=mid:(.*)$/m.exec(text)[1].trim());
     }
   }
 
@@ -144,6 +143,7 @@ class Page {
       Audio: class {
         paused = true;
         async play() { this.paused = false; page.plays = this; }
+        pause() { this.paused = true; }
       },
       MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
       Uint8Array,
@@ -863,19 +863,22 @@ for (const [name, id] of [['an old', 'datachannelid'], ['a new', 'dataChannelIde
 
 test("stats have the other side's audio, in old web views too", async () => {
   for (const old of [false, true]) {
-    const page = await connected();
-    page.js("wants = { audio: 'recvonly' }; playAudio({})");
+    const page = await answers({ audio: RECEIVES }, 'audio');
     const lines = await answered(page, {
       in: old ? { type: 'inbound-rtp', mediaType: 'audio' } : { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5 },
       mine: { type: 'track', kind: 'audio', remoteSource: false, audioLevel: 0.9 },
       theirs: old ? { type: 'track', kind: 'audio', remoteSource: true, audioLevel: 0.5 } : { type: 'media-source', kind: 'audio', audioLevel: 0.9 },
     });
-    assert.equal(lines.at(-1), 'audio 0.5 true');
+    assert.equal(lines.at(-1), 'audio 1 0.5 true');
   }
 });
 
 /** What the lines of the page's connection are, as kind and direction */
 const lines = (page) => page.js("pc.getTransceivers().map((it) => it.receiver.track.kind + ' ' + it.direction).join(', ')");
+
+/** What a page does with a kind of media it receives a line of, and with one it can send too */
+const RECEIVES = { most: 1, sends: false };
+const SENDS = { most: 1, sends: true };
 
 /** A page that wants `wants` and has answered an offer with a line for each of `media` */
 async function answers(wants, ...media) {
@@ -887,9 +890,9 @@ async function answers(wants, ...media) {
 }
 
 test('an offer has a line for each kind of media that is wanted, and none otherwise', async () => {
-  for (const [wants, expected] of [['{}', ''], ["{ video: 'sendrecv', audio: 'recvonly' }", 'audio recvonly, video sendrecv']]) {
+  for (const [wants, expected] of [[{}, ''], [{ video: SENDS, audio: RECEIVES }, 'audio recvonly, video sendrecv']]) {
     const page = new Page();
-    page.js(`wants = ${wants}; offer({}, 'main', {})`);
+    page.js(`wants = ${JSON.stringify(wants)}; offer({}, 'main', {})`);
     await page.run(20);
     assert.equal(lines(page), expected);
   }
@@ -902,10 +905,10 @@ test("media that isn't wanted is turned down, and doesn't play", async () => {
 });
 
 test('the first line of a kind that is wanted is taken, and it plays', async () => {
-  const page = await answers({ audio: 'recvonly' }, 'video', 'audio', 'audio');
+  const page = await answers({ audio: RECEIVES }, 'video', 'audio', 'audio');
   assert.equal(lines(page), 'video inactive, audio recvonly, audio inactive');
   assert.equal(page.plays.srcObject.tracks.length, 1);
-  assert.equal(page.plays.srcObject.tracks[0], page.js('media.audio.receiver.track'));
+  assert.equal(page.plays.srcObject.tracks[0], page.js('pc.lines[1].receiver.track'));
 });
 
 test('a side with a line for each direction is heard in one and hears the other, in any order', async () => {
@@ -913,52 +916,120 @@ test('a side with a line for each direction is heard in one and hears the other,
     ['sendonly', 'recvonly', 'audio recvonly, audio sendonly'], ['recvonly', 'sendonly', 'audio sendonly, audio recvonly'],
     ['sendonly', 'sendrecv', 'audio recvonly, audio sendonly'], ['sendonly', 'sendonly', 'audio sendrecv, audio inactive'],
   ]) {
-    const page = await answers({ audio: 'sendrecv' }, `audio ${first}`, `audio ${second}`);
+    const page = await answers({ audio: SENDS }, `audio ${first}`, `audio ${second}`);
     assert.equal(lines(page), expected);
     assert.equal(page.plays.srcObject.tracks[0], page.js(`pc.lines[${first === 'recvonly' ? 1 : 0}].receiver.track`));
   }
-  assert.equal(lines(await answers({ audio: 'recvonly' }, 'audio sendonly', 'audio recvonly')), 'audio recvonly, audio inactive');
+  assert.equal(lines(await answers({ audio: RECEIVES }, 'audio sendonly', 'audio recvonly')), 'audio recvonly, audio inactive');
+});
+
+/** Has the page answer a new offer with these lines for media, as step `number` */
+function offers(page, number, ...media) {
+  page.js(`answerAgain(${number}, ${JSON.stringify(description({ version: number + 2, media }))})`);
+  return page.run(20);
+}
+
+/** The lists of tracks the page told the app about, each with the number, mid and stream of its tracks */
+const told = (page) => page.posts.filter((it) => it.type === 'tracks').map((it) => it.value.replaceAll('\n', ' '));
+
+test('several voices play, up to as many as the app wants, and a place that gets free goes to the next', async () => {
+  const page = await answers({ audio: { most: 2, sends: true } }, 'audio sendonly anna', 'audio recvonly', 'audio sendonly ben', 'audio sendonly cleo');
+  assert.equal(lines(page), 'audio recvonly, audio sendonly, audio recvonly, audio inactive');
+  assert.deepEqual(told(page), ['audio 1 0 anna 2 2 ben']);
+  assert.ok(page.js('Array.from(voices.values()).every((it) => !it.audio.paused)'));
+  const anna = page.js('voices.get(1).audio');
+  // the list is right by the time the answer is
+  assert.ok(page.posts.findIndex((it) => it.type === 'tracks') < page.posts.findIndex((it) => it.type === 'described'));
+  await offers(page, 1, 'audio inactive anna', 'audio recvonly', 'audio sendonly ben', 'audio sendonly cleo');
+  assert.equal(lines(page), 'audio inactive, audio sendonly, audio recvonly, audio recvonly');
+  assert.deepEqual(told(page).slice(1), ['audio 2 2 ben 3 3 cleo']);
+  assert.deepEqual([anna.paused, anna.srcObject], [true, null]);
+  // nothing changes for the app
+  await offers(page, 2, 'audio inactive anna', 'audio recvonly', 'audio sendonly ben', 'audio sendonly cleo');
+  assert.equal(told(page).length, 2);
+});
+
+test('a line that goes to somebody else is a new track, which takes the place of the one before', async () => {
+  const page = await answers({ audio: { most: 2, sends: false } }, 'audio sendonly anna', 'audio sendonly ben');
+  await offers(page, 1, 'audio sendonly cleo', 'audio sendonly ben');
+  assert.deepEqual(told(page), ['audio 1 0 anna 2 1 ben', 'audio 3 0 cleo 2 1 ben']);
+  assert.deepEqual([...page.js('Array.from(voices.keys())')], [2, 3]);
+  // the same one again after a break, and one whose offer is refused
+  await offers(page, 2, 'audio inactive cleo', 'audio sendonly ben');
+  await offers(page, 3, 'audio sendonly cleo', 'audio sendonly ben');
+  assert.deepEqual(told(page).slice(2), ['audio 2 1 ben', 'audio 2 1 ben 4 0 cleo']);
+  page.js("pc.createAnswer = () => Promise.reject('No')");
+  await offers(page, 4, 'audio sendonly dora', 'audio inactive');
+  assert.ok(page.types(4).includes('rejected'));
+  assert.equal(told(page).length, 4);
+  assert.equal(page.js('incoming.audio.length'), 2);
+});
+
+test('each voice has a volume of its own, on top of that of all, and its own stats', async () => {
+  const page = await answers({ audio: { most: 2, sends: false } }, 'audio sendonly anna', 'audio sendonly ben');
+  page.js('setVoice(1, 0.5); setVolume(0.5); setVoice(9, 1)');
+  const state = () => page.js("Array.from(voices.values(), (it) => it.audio.volume + ' ' + it.audio.muted).join()");
+  assert.equal(state(), '0.25 false,0.5 false');
+  page.js('setVoice(2, 0)');
+  assert.equal(state(), '0.25 false,0 true');
+  const answer = await answered(page, { in: { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5 } });
+  assert.deepEqual(answer.slice(-2), ['audio 1 0.5 true', 'audio 2 0.5 true']);
+});
+
+test('ids of any other text arrive as they are, unless they are far too long', async () => {
+  const page = await answers({ audio: RECEIVES }, 'audio sendonly {<\\"\u2028\'}');
+  assert.deepEqual(told(page), ['audio 1 0 {<\\"\u2028\'}']);
+  await offers(page, 1, `audio sendonly ${'x'.repeat(240)}`);
+  assert.equal(told(page).length, 2);
+  await offers(page, 2, `audio sendonly ${'x'.repeat(300)}`);
+  assert.ok(page.types(2).includes('rejected'));
+  assert.equal(told(page).length, 2);
+  const first = new Page();
+  first.js(`wants = {}; answer({}, ${JSON.stringify(description({ media: [`audio sendonly ${'x'.repeat(300)}`] }))})`);
+  assert.ok(first.types(0).includes('failed'));
+});
+
+test('a line that ended is not in use, whatever else the offer says about it', async () => {
+  const page = await answers({ audio: { most: 2, sends: false } }, 'audio sendonly anna', 'audio sendonly ben');
+  const offer = description({ version: 3, media: ['audio sendonly anna', 'audio sendonly ben'] });
+  page.js(`answerAgain(1, ${JSON.stringify(offer.replace('m=audio 9', 'm=audio 0'))})`);
+  await page.run(20);
+  assert.deepEqual(told(page).slice(1), ['audio 2 1 ben']);
+  // but a line that only shares the way of the others has no port either
+  page.js(`answerAgain(2, ${JSON.stringify(offer.replace('t 3 ', 't 4 ').replace('m=audio 9 X 0', 'm=audio 0 X 0\r\na=bundle-only').replace(' 3 IN', ' 4 IN'))})`);
+  await page.run(20);
+  assert.deepEqual(told(page).slice(2), ['audio 2 1 ben 3 0 anna']);
 });
 
 test('the microphone moves to the line the other side listens in now, and back if that offer is refused', async () => {
-  const page = await answers({ audio: 'sendrecv' }, 'audio sendonly', 'audio recvonly');
+  const page = await answers({ audio: SENDS }, 'audio sendonly', 'audio recvonly');
   page.js('startMicrophone(1, true)');
   const track = page.asked[0]();
   await page.run(20);
   const sent = () => [...page.js('pc.lines.map((it) => it.sender.track)')];
   assert.deepEqual(sent(), [null, track]);
-  const offers = (number, ...media) => {
-    page.js(`answerAgain(${number}, ${JSON.stringify(description({ version: number + 2, media }))})`);
-    return page.run(20);
-  };
   // more people come, and it stays where it is
-  await offers(1, 'audio sendonly', 'audio recvonly', 'audio recvonly');
+  await offers(page, 1, 'audio sendonly', 'audio recvonly', 'audio recvonly');
   assert.deepEqual(sent(), [null, track, null]);
   page.js("var works = pc.createAnswer; pc.createAnswer = () => Promise.reject('No')");
-  await offers(2, 'audio sendonly', 'audio inactive', 'audio recvonly');
+  await offers(page, 2, 'audio sendonly', 'audio inactive', 'audio recvonly');
   assert.ok(page.types(2).includes('rejected'));
   assert.deepEqual(sent(), [null, track, null]);
   page.js('pc.createAnswer = works');
-  await offers(3, 'audio sendonly', 'audio inactive', 'audio recvonly');
+  await offers(page, 3, 'audio sendonly', 'audio inactive', 'audio recvonly');
   assert.deepEqual(sent(), [null, null, track]);
   page.js('stopMicrophone()');
   await page.run(20);
   assert.deepEqual(sent(), [null, null, null]);
 });
 
-test("a kind without a player yet doesn't stop the others", async () => {
-  const page = await answers({ video: 'recvonly', audio: 'recvonly' }, 'video', 'audio');
-  assert.equal(lines(page), 'video recvonly, audio recvonly');
-  assert.equal(page.plays.srcObject.tracks.length, 1);
-});
-
 test('the level on iOS is what arrives, and 0 while nothing plays', async () => {
   for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.5], [0, false, 0], [1, true, 0]]) {
-    const page = await connected();
+    const page = await answers({ audio: RECEIVES }, 'audio');
     page.context.webkit = { messageHandlers: { TinyWebRtcBridge: { postMessage: page.context.TinyWebRtcBridge.post } } };
-    page.js(`TinyWebRtcBridge = undefined; playAudio({}); setVolume(${volume}); audio.paused = ${paused}`);
+    page.js(`TinyWebRtcBridge = undefined; setVolume(${volume}); voices.get(1).audio.paused = ${paused}`);
     const answer = await answered(page, { in: { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5 } });
-    assert.equal(answer.at(-1), `audio ${level} ${!paused}`);
+    assert.equal(answer.at(-1), `audio 1 ${level} ${!paused}`);
   }
 });
 
@@ -971,18 +1042,18 @@ test('a web view that knows no lines still answers', async () => {
 });
 
 test('old web views are asked for lines only if there is media', async () => {
-  for (const [wants, semantics] of [['{}', undefined], ["{ audio: 'recvonly' }", 'unified-plan']]) {
-    const page = new Page();
-    page.js(`wants = ${wants}; var made = { iceServers: [] }; offer(made, 'main', {})`);
+  for (const [code, semantics] of [[script('peer', 'PeerPage'), undefined], [SCRIPT, 'unified-plan']]) {
+    const page = new Page({ code });
+    page.js("var made = { iceServers: [] }; offer(made, 'main', {})");
     assert.equal(page.js('made.sdpSemantics'), semantics);
   }
 });
 
 test("the volume set before there's any audio counts, and what the system paused plays again when the app is back", async () => {
-  const page = await connected();
+  const page = new Page();
   page.shown();
-  page.js('setVolume(0.25)');
-  page.js('playAudio({})');
+  page.js(`setVolume(0.25); wants = ${JSON.stringify({ audio: RECEIVES })}; answer({}, ${JSON.stringify(description({ media: ['audio'] }))})`);
+  await page.run(20);
   assert.equal(page.plays.volume, 0.25);
   page.plays.paused = true;
   page.shown();
@@ -992,7 +1063,7 @@ test("the volume set before there's any audio counts, and what the system paused
 /** A connected page that may send the microphone, what it posted about that, and what it sends */
 async function talking() {
   const page = await connected();
-  page.js("wants = { audio: 'sendrecv' }; addMedia()");
+  page.js(`wants = ${JSON.stringify({ audio: SENDS })}; addMedia()`);
   const states = () => page.posts.filter((it) => it.type === 'microphone').map((it) => it.value);
   return { page, states, sent: () => page.js('media.audio.sender.track') };
 }

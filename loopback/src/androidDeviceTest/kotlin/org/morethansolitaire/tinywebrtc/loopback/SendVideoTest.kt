@@ -1,9 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import android.Manifest
-import android.content.Intent
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -74,20 +72,7 @@ class SendVideoTest {
     fun pausesTheCameraWhileTheAppIsNotOnScreen() = runBlocking {
         assumeEmulator()
         val screen = screens.activity()
-        tests.pausesTheCamera(
-            leave = { press("HOME") },
-            comeBack = {
-                // the same screen again, as a tap on the app's icon does
-                val back = Intent(screen, VideoActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                screens.onMain { screen.startActivity(back) }
-            },
-        )
-    }
-
-    /** Presses the device's [key] */
-    private fun press(key: String) {
-        val output = instrumentation.uiAutomation.executeShellCommand("input keyevent $key")
-        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        tests.pausesTheCamera(leave = { screens.leave() }, comeBack = { screens.comeBack(screen) })
     }
 
     /** Skips the test on a real device */

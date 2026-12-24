@@ -23,7 +23,7 @@ extension XCTestCase {
 
     /// The colors at the corners of `place` in `window`, as in VideoPage.CORNERS
     @MainActor
-    private func seen(_ window: UIWindow, _ place: CGRect) -> String {
+    func seen(_ window: UIWindow, _ place: CGRect) -> String {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in

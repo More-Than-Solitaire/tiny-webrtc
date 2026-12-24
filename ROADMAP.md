@@ -5,7 +5,7 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 | | What | In a hidden web view? |
 |---|---|---|
 | 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265 and the background | They work in the simulator, which has a made-up camera |
-| 2 | **More than one video each way** | Android and iOS: should, with a new offer for each, and a web view for each as now |
+| 2 | **Several cameras or pictures of one's own at once** | Android and iOS: should, with a new offer for each. Several of the other side work |
 | 3 | **Sharing the screen** | No: neither web view can capture it. See [below](#what-video-takes) |
 
 ## What audio takes
@@ -70,12 +70,28 @@ iOS **only in the simulator** (iOS 26.2).
 - **720p at 30 frames a second** arrived whole in the iOS simulator; the emulators, which do everything on the processor, sent 21 to 27.
 - **No renegotiation** for one video each way that's in the first offer: either side can start sending later with `replaceTrack`. More videos need
   it.
+- **Several people on one connection**, tried with nine videos in nine views and 16 voices, on Android 9, 10 and 15 and in the iOS simulator: all of
+  them came, and each voice can be muted alone, on iOS too. The emulators of Android 9 and 10 fall behind with nine voices on slow machines, where the
+  page stands still for seconds. The page on the other side ran on the same processor, and it hasn't been tried on a phone that old.
+- **Several views at once** have to be opened one by one on Android: its web view drops a page that's opened while another waits for its web view.
+- **A line that goes to the next person** keeps its track and its `mid`, and only the stream's id is new. Chrome 69 doesn't even fire `ontrack` for
+  that, so the library reads it from the offer. A `<video>` that had the track shows the next person, and in Chrome 124 a new one starts with the last
+  picture of the person before.
+- **An element that waits on such a line** kept Chrome 159 on a phone from decoding more than one picture of the next person for 8 seconds. So they
+  get an element only once two of their pictures are there, which takes a second in all.
+- **iOS's encoder for H.264** keeps pictures back: when a line gets another source with `replaceTrack`, up to 8 pictures of the one before are sent
+  first. That matters to whoever forwards such a line to somebody else; in the simulator it happened in about half the tries, and not to VP8.
+- **Lines that are turned down cost time too**: 100 took a computer 0.4 s, and 400 took 3.6 s.
 - **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. An app can draw
   its own pictures into the page as JPEGs and send that, of which 8 to 19 a second arrived at 720 by 1280. That's enough for slides, not for a game.
 - **H.265 on iOS never worked.** With two videos in the simulator, the web view sometimes changed one from H.264 to H.265, in 3 of 25 tries. That
   encoder never made a key frame, however often the other side asked, so the video never showed, and restarting it didn't help. The library leaves
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.
 - **To be tried on an iPhone**: all of it, first the real camera, H.265 and what happens in the background.
+
+**Chrome 69's WebRTC can lock up for good**, in Android 9's emulator: no connection of the app gets an offer or answer any more, until its last web view
+is gone and Android starts a new process for them. It was seen in 2 of 18 full test runs, once before there was any video. If only Android 9 fails in
+CI, with "no offer or answer within 62 seconds" or "Waited 1m for the offer" in many tests in a row, it's this.
 
 Calls that go on in the background need more than this library on both: a foreground service on Android, and on iOS the `audio` background mode; neither
 has been tried.

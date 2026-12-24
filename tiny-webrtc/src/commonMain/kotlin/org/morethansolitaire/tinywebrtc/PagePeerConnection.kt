@@ -94,9 +94,14 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** What [stats] waits for, by the number of its question */
     private val asked = MutableStateFlow(mapOf<Int, CompletableDeferred<ConnectionStats>>())
 
-    /** Backs [remoteVideo] */
-    private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
-    override val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
+    /** The audio and video of both sides, or null for a connection with neither, so that R8 leaves out the code for them where all are */
+    private val media = if (config.audio == null && config.video == null) null else PageMedia(page) { end.value != null }
+    override val remoteVideo: StateFlow<VideoTrack?> get() = media?.remoteVideo ?: MutableStateFlow(null)
+    override val remoteVideos: StateFlow<List<VideoTrack>> get() = media?.remoteVideos ?: MutableStateFlow(emptyList())
+    override val remoteAudios: StateFlow<List<AudioTrack>> get() = media?.remoteAudios ?: MutableStateFlow(emptyList())
+    override val localVideo: StateFlow<VideoTrack?> get() = media?.localVideo ?: MutableStateFlow(null)
+    override val camera: StateFlow<CameraState> get() = media?.camera ?: MutableStateFlow(CameraState.OFF)
+    override val microphone: StateFlow<MicrophoneState> get() = media?.microphone ?: MutableStateFlow(MicrophoneState.OFF)
 
     /** Follows the page */
     private val listener =
@@ -140,13 +145,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "channel" -> arrive(event)
 
-                    "video" -> video(event.value)
+                    "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels(), media))
 
-                    "camera" -> camera(CameraState.valueOf(event.value))
-
-                    "microphone" -> if (end.value == null) _microphone.value = MicrophoneState.valueOf(event.value)
-
-                    "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
+                    "tracks", "video", "camera", "microphone" -> media?.onPosted(event)
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
@@ -155,34 +156,6 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
             override fun onGone(reason: String) = end(PeerConnectionException(reason))
         }
-
-    /** Follows either side's video, from the [value] of a `video` event */
-    private fun video(value: String) {
-        if (value.substringBefore('\n') == VideoScript.LOCAL) return _localVideo.value?.resized(VideoScript.size(value)) ?: Unit
-        val track = _remoteVideo.value ?: VideoTrack(page, VideoScript.REMOTE)
-        track.resized(VideoScript.size(value))
-        _remoteVideo.value = track
-        // it may have ended before it could see this track
-        if (end.value != null) endVideo()
-    }
-
-    /** Follows the camera, which is [state] now */
-    private fun camera(state: CameraState) {
-        if (state == CameraState.OFF) {
-            _localVideo.getAndUpdate { null }?.resized(null)
-        } else if (_localVideo.value == null) {
-            _localVideo.value = VideoTrack(page, VideoScript.LOCAL)
-        }
-        _camera.value = state
-        // it may have ended before it could see this
-        if (end.value != null && state != CameraState.OFF) endVideo()
-    }
-
-    /** Ends the video of both sides for good */
-    private fun endVideo() {
-        _remoteVideo.getAndUpdate { null }?.resized(null)
-        camera(CameraState.OFF)
-    }
 
     /** Follows what happened in [channel] */
     private fun onChannel(channel: PageDataChannel, event: PeerPage.Event) {
@@ -295,9 +268,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         // after the channels, so whoever is told by a step that fails sees them closed
         steps.value.values.forEach { it.fail(error) }
         arrived.close()
-        endVideo()
+        media?.end()
         trickled.close()
-        _microphone.value = MicrophoneState.OFF
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
         run(PeerPage.CLOSE)
@@ -340,6 +312,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     }
 
     override suspend fun acceptOffer(offer: String): String = answering.withLock {
+        // WebRTC takes seconds for some hundreds, also for those it turns down
+        if (offer.lineSequence().count { it.startsWith("m=") } > MAX_LINES) {
+            throw PeerConnectionException("The offer has more than $MAX_LINES lines for channels, audio and video")
+        }
         val first = start(offer)
         during { number, step ->
             if (first != null) {
@@ -512,14 +488,6 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             if (config.audio != null) run(PeerPage.volume(value))
         }
 
-    /** Backs [camera] */
-    private val _camera = MutableStateFlow(CameraState.OFF)
-    override val camera: StateFlow<CameraState> = _camera.asStateFlow()
-
-    /** Backs [localVideo] */
-    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
-    override val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
-
     override suspend fun startCamera(config: CameraConfig) {
         check(this.config.video?.camera == true) { "The camera needs PeerConfig(video = VideoConfig(camera = true))" }
         check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
@@ -540,10 +508,6 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override fun stopCamera() {
         if (config.video != null && waiting.value == null) page.run(VideoScript.STOP_CAMERA)
     }
-
-    /** Backs [microphone] */
-    private val _microphone = MutableStateFlow(MicrophoneState.OFF)
-    override val microphone: StateFlow<MicrophoneState> = _microphone.asStateFlow()
 
     override suspend fun startMicrophone(echoCancellation: Boolean) {
         check(config.audio?.microphone == true) { "The microphone needs PeerConfig(audio = AudioConfig(microphone = true))" }
@@ -659,6 +623,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
         /** The highest [IceCandidate.sdpMLineIndex] there can be, as it's an unsigned short */
         const val MAX_LINE_INDEX = 65_535
+
+        /** How many lines for channels, audio and video an offer can have */
+        const val MAX_LINES = 100
 
         /** How long the page has to answer [stats], in ms */
         const val STATS_MS = 10_000L

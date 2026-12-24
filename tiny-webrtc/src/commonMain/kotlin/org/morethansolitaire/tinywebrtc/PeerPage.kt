@@ -63,6 +63,7 @@ internal object PeerPage {
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">\n" +
         "<script>\n" +
         PageScripts.PEER + "\n" +
+        (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
         (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
         (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
         start + "\n</script>"
@@ -128,6 +129,9 @@ internal object PeerPage {
     /** The script that plays the other side's audio at [volume], from 0 to 1 */
     fun volume(volume: Double): String = "setVolume($volume)"
 
+    /** The script that plays the track [name] at [volume] of that, from 0 to 1 */
+    fun volume(name: String, volume: Double): String = "setVoice($name, $volume)"
+
     /** The script that sends the microphone as step [number], which posts `accepted` or `rejected`, and `microphone` whenever its state changes */
     fun startMicrophone(number: Int, echoCancellation: Boolean): String = "startMicrophone($number, $echoCancellation)"
 
@@ -177,18 +181,16 @@ internal object PeerPage {
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
         val wants =
             listOfNotNull(
-                config.audio?.let { "audio: '${direction(it.microphone)}'" },
-                config.video?.let { "video: '${direction(it.camera)}'" },
+                config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone} }" },
+                config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera} }" },
             )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }
 
-    /** The direction of a line in the SDP that receives, and [sends] too if so */
-    private fun direction(sends: Boolean) = if (sends) "sendrecv" else "recvonly"
-
-    /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them */
-    fun stats(value: String, channels: Map<Int, DataChannel>): ConnectionStats {
+    /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them, and its [media] if any */
+    fun stats(value: String, channels: Map<Int, DataChannel>, media: PageMedia?): ConnectionStats {
         val lines = value.split('\n')
+        val audios = media?.audioStats(lines).orEmpty()
         return ConnectionStats(
             route = route(lines[0], lines.getOrElse(1) { "" }),
             roundTripTime = lines.getOrNull(2)?.toDoubleOrNull()?.seconds,
@@ -200,10 +202,8 @@ internal object PeerPage {
                 val channel = channels[key?.toInt()]
                 if (channel == null || sent == null || received == null) null else channel to ChannelStats(sent, received)
             }.toMap(),
-            audio =
-            lines.firstOrNull { it.startsWith("audio ") }?.split(' ')?.let { (_, level, isPlaying) ->
-                AudioStats(level.toDoubleOrNull() ?: 0.0, isPlaying.toBoolean())
-            },
+            audio = audios.values.firstOrNull(),
+            audioTracks = audios,
         )
     }
 

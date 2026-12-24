@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -10,6 +11,10 @@ import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoTrack
+import org.morethansolitaire.tinywebrtc.VideoView
+import platform.UIKit.UIView
+import platform.UIKit.UIWindow
 import platform.WebKit.WKWebView
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -47,6 +52,23 @@ fun iosSendAudioTests(): SendAudioTests = SendAudioTests(TinyWebRtc())
 
 /** [PageTests] in iOS's web view, for Swift */
 fun iosPageTests(): PageTests = PageTests(TinyWebRtc())
+
+/** [GroupTests] with the library under test */
+fun iosGroupTests(): GroupTests = GroupTests(TinyWebRtc())
+
+/** The places in [window] whose frames are [frames], where [look] says what's to be seen in the one with this index */
+@OptIn(ExperimentalForeignApi::class)
+fun iosStage(window: UIWindow, frames: List<UIView>, look: (Int) -> String): Stage = object : Stage {
+    override suspend fun show(track: VideoTrack, index: Int) = withContext(Dispatchers.Main) {
+        val place = frames[index]
+        val view = place.subviews.firstOrNull() as? VideoView ?: VideoView().also { place.addSubview(it) }
+        view.setFrame(place.bounds)
+        view.track = track
+        if (place.superview == null) window.addSubview(place)
+    }
+
+    override suspend fun seen(index: Int): String = withContext(Dispatchers.Main) { look(index) }
+}
 
 /** The page in [web], which has to be in a window, for Swift */
 fun iosWebPage(web: WKWebView): WebPage = object : WebPage {

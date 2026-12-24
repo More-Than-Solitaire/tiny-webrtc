@@ -1,6 +1,10 @@
-// the videos there are, by name
+// Goes after media.js in the pages of connections with video
+// the videos there are, by name, which is the number of one that arrives: a stream, and whether it may be shown yet
 const videos = new Map();
-players.video = (track) => follow('$REMOTE', track, pictures);
+players.video = {
+  start: (it, isReused) => follow(String(it.key), it.line.receiver.track, (element) => pictures(it.line, element), isReused),
+  end: (it) => endVideo(String(it.key)),
+};
 extras.answered.push(checkCamera);
 extras.closing.push(stopCamera);
 // Leaves out H.265, for both sides. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a whole
@@ -9,11 +13,14 @@ setups.video = (line) => {
   const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
   if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => !/h265/i.test(codec.mimeType)));
 };
-// how many pictures of the other side there were; Chrome 74 has the same number twice
-function pictures() {
-  return pc.getStats().then((stats) => {
+// How many pictures of the other side there were in a line, whose video is in [element], or null before it has one. Chrome's elements count them, which costs nothing,
+// while the stats of nine videos keep an old device busy. Those of Chrome 74 have the same number twice.
+function pictures(line, element) {
+  const counted = element && element.webkitDecodedFrameCount;
+  if (typeof counted === 'number') return Promise.resolve(counted);
+  return line.receiver.getStats().then((stats) => {
     let count = 0;
-    stats.forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'video') count += s.framesDecoded || 0; });
+    stats.forEach((s) => { if (s.type === 'inbound-rtp') count += s.framesDecoded || 0; });
     return count;
   });
 }
@@ -27,23 +34,48 @@ function play(page, stream) {
   it.play().catch(() => {});
   return it;
 }
-// Tells the app about a video, and how large it is as long as there are more pictures, which [count] says the number of. Only an element
-// knows the size of one that has to be turned.
-function follow(name, track, count) {
-  const stream = new MediaStream([track]);
-  const element = play(document, stream);
-  videos.set(name, stream);
-  // the pages that show it go on with the new one
+// has the pages that show a video go on with [stream], or go empty if it's null
+function showIn(name, stream) {
   shown = shown.filter((it) => !it.view.closed);
-  shown.forEach((it) => { if (it.name === name) { it.element.srcObject = stream; it.element.play().catch(() => {}); } });
-  let before = 0, misses = $MISSES, told;
+  shown.forEach((it) => {
+    if (it.name !== name) return;
+    it.element.srcObject = stream;
+    if (stream) it.element.play().catch(() => {});
+  });
+}
+// ends a video of the other side
+function endVideo(name) {
+  videos.delete(name);
+  showIn(name, null);
+}
+// Tells the app how large a video is as long as there are more pictures, which [count] says the number of. Only an element knows the size
+// of one that has to be turned. A track that [isReused] may still have the last picture of who had it before, so it's put into an element
+// once two of its own are there. An element that waited for them kept Chrome on Android from decoding any for 8 seconds.
+function follow(name, track, count, isReused) {
+  const video = { stream: new MediaStream([track]), isReady: false };
+  let element = null, before = 0, misses = $MISSES, told, first;
+  const begin = () => {
+    video.isReady = true;
+    element = play(document, video.stream);
+    showIn(name, video.stream);
+  };
+  const end = () => {
+    if (!element) return;
+    // one that's only taken out goes on playing until it's freed
+    element.srcObject = null;
+    element.remove();
+  };
+  videos.set(name, video);
+  if (!isReused) begin();
   const look = () => {
-    if (videos.get(name) !== stream) return element.remove();
-    count().then((now) => {
-      if (videos.get(name) !== stream) return element.remove();
+    if (videos.get(name) !== video) return end();
+    count(element).then((now) => {
+      if (videos.get(name) !== video) return end();
+      if (first === undefined) first = now;
+      if (!video.isReady && now > first + 1) begin();
       misses = now === before ? misses + 1 : 0;
       before = now;
-      const size = misses < $MISSES && element.videoWidth ? element.videoWidth + ' ' + element.videoHeight : '';
+      const size = video.isReady && misses < $MISSES && element.videoWidth ? element.videoWidth + ' ' + element.videoHeight : '';
       if (size !== told) post('video', name + '\n' + size);
       told = size;
       if (!ending) later($LOOK_MS).then(look);
@@ -76,7 +108,8 @@ function fill() {
     viewport.content = 'width=device-width, initial-scale=1';
     page.head.appendChild(viewport);
     // the content security policy allows this, but no style in the text of a page
-    const element = play(page, videos.get(it.name) || null);
+    const video = videos.get(it.name);
+    const element = play(page, video && video.isReady ? video.stream : null);
     shown.push({ name: it.name, element: element, view: it.view });
     Object.assign(element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: it.fit });
   };

@@ -12,7 +12,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026. Audio, video, the
-microphone and the camera add 0.02 MB, and only to apps that use them.
+microphone and the camera add 0.03 MB, and only to apps that use them.
 
 **It hasn't been tried on a real iPhone yet**, only in the simulator. That matters most for audio and video: calls, the silent switch, the background
 and the real camera may behave differently there. On Android, it's tested on a phone too.
@@ -246,7 +246,7 @@ stats.route                          // DIRECT, THROUGH_NAT or RELAYED (through 
 stats.roundTripTime                  // such as 25.milliseconds
 stats.bytesSent                      // with everything WebRTC adds, and bytesReceived
 stats.channels[files]?.bytesSent     // of the messages in one channel, and bytesReceived
-stats.audio?.level                   // how loud the other side's audio is played, from 0 to 1
+stats.audio?.level                   // how loud the other side's audio is played, from 0 to 1; audioTracks has each if there are several
 ```
 
 - **`null` means not known**: there's no connection yet or any more, or the web view doesn't say. A channel that isn't open isn't in `channels`.
@@ -319,6 +319,31 @@ peer.stopCamera()
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
 - **Video hasn't been tried on a real iPhone**, only in the simulator, whose camera is made up.
 - **Sharing the screen isn't possible**, as neither system's web view can capture it.
+
+### Group calls
+
+In a call of several people, a server usually sends you everybody's video and sound on one connection. Say how many you want at most, up to 32 each:
+
+```kotlin
+val peer = webRtc.connect(
+    PeerConfig(audio = AudioConfig(microphone = true, maxIncoming = 16), video = VideoConfig(camera = true, maxIncoming = 9)),
+)
+peer.remoteVideos.collect { tracks -> /* a VideoView for each */ }
+peer.remoteAudios.value.find { it.streamId == anna }?.volume = 0.3 // they all play by themselves
+peer.stats().audioTracks // how loud each one is
+```
+
+- **Whose is it?** Servers differ: some say in their own messages which `track.mid` is whose, as Janus and Cloudflare do, and others make the
+  `track.streamId` from it, as LiveKit does.
+- **People come and go with new offers of the server**, for `acceptOffer`. Once that returns, both lists are up to date.
+- **A track is never somebody else's later.** If a server gives the line of someone who left to the next one, that's a new track, and the views of the
+  old one go empty. The server has to stop sending the one before it offers the line to the next: pictures that still come after that would be shown
+  under the new name.
+- **Who gets a place is up to the server.** If it offers more than you take, the first ones get one, and nothing arrives for the others until one is
+  free. To choose, ask your server to only send those you want.
+- `remoteVideo` is the first of all, and `volume` is for all voices together.
+- **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
+- An offer with over 100 lines is refused, whatever is in it, as it would keep the device busy for seconds.
 
 ## Good to know
 

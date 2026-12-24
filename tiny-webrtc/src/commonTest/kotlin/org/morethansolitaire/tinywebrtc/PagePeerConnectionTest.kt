@@ -98,7 +98,7 @@ class PagePeerConnectionTest {
     fun thePageShipsWithoutComments() {
         val page = PeerPage.html(PeerConfig(audio = AudioConfig(), video = VideoConfig()), "start()")
         val scripts =
-            listOf("function tell(type, value, key) {", "function playAudio(track) {", "function openCamera(constraints) {", "start()")
+            listOf("function tell(type, value, key) {", "function playVoice(track) {", "function openCamera(constraints) {", "start()")
         assertEquals(scripts, page.lines().filter { it in scripts })
         assertEquals(emptyList(), page.lines().filter { it.trim().startsWith("//") || it.startsWith(" ") })
         assertFalse(Regex("[$][A-Z]") in page, "A constant isn't filled in")
@@ -106,8 +106,9 @@ class PagePeerConnectionTest {
 
     @Test
     fun aPageOnlyHasTheScriptsItNeeds() {
-        fun has(config: PeerConfig) = PeerPage.html(config, "").let { ("playAudio" in it) to ("openCamera" in it) }
+        fun has(config: PeerConfig) = PeerPage.html(config, "").let { ("playVoice" in it) to ("openCamera" in it) }
         assertEquals(false to false, has(PeerConfig()))
+        assertFalse("Transceiver(" in PeerPage.html(PeerConfig(), ""))
         assertEquals(true to false, has(PeerConfig(audio = AudioConfig(microphone = true))))
         assertEquals(false to true, has(PeerConfig(video = VideoConfig(camera = true))))
     }
@@ -942,19 +943,6 @@ class PagePeerConnectionTest {
     }
 
     @Test
-    fun statsHaveTheOtherSidesAudio() = runTest {
-        offered()
-        for ((number, line) in listOf("audio 0.25 true", "audio  false").withIndex()) {
-            val stats = start { peer.stats() }
-            page.posts("stats", "host\nhost\n\n\n\n0 10 20\n$line", channel = number + 1)
-            with(stats.await().getOrThrow()) {
-                assertEquals(if (number == 0) 0.25 to true else 0.0 to false, audio!!.level to audio.isPlaying)
-                assertEquals(setOf(peer.channel), channels.keys)
-            }
-        }
-    }
-
-    @Test
     fun onlyAConnectionThatWantsAudioGetsAnyOfIt() = runTest {
         offered()
         assertFalse(page.setup!!.plays)
@@ -966,9 +954,21 @@ class PagePeerConnectionTest {
         assertTrue(listening.setup!!.plays)
         // it opens nothing, so it needs no address
         assertNull(listening.setup!!.address)
-        assertTrue("wants = { audio: 'recvonly' }; offer(" in listening.html)
+        assertTrue("wants = { audio: { most: 1, sends: false } }; offer(" in listening.html)
         listener.close()
         assertTrue(offer.await().isFailure)
+    }
+
+    @Test
+    fun refusesAnOfferWithFarTooManyLines() = runTest {
+        val many = "v=0\n" + "m=audio 9 X 0\n".repeat(101)
+        // before there's a page, and as a later offer
+        repeat(2) { round ->
+            assertFailsWith<PeerConnectionException> { peer.acceptOffer(many) }
+            assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+            if (round == 0) offered(open = false)
+        }
+        assertFalse(page.scripts.any { "answerAgain" in it })
     }
 
     @Test
@@ -1008,7 +1008,7 @@ class PagePeerConnectionTest {
     fun theMicrophoneIsOnOnceThePageSendsIt() = talking { page, peer ->
         assertTrue(page.setup!!.microphone && !page.setup!!.camera)
         assertEquals("https://tiny-webrtc.invalid/", page.setup!!.address)
-        assertTrue("wants = { audio: 'sendrecv' }; offer(" in page.html)
+        assertTrue("wants = { audio: { most: 1, sends: true } }; offer(" in page.html)
 
         val started = start { peer.startMicrophone() }
         assertEquals("startMicrophone(1, true)", page.scripts.last())
@@ -1093,7 +1093,7 @@ class PagePeerConnectionTest {
                 Triple("host", "relay", Route.RELAYED),
             )
         for ((local, remote, route) in routes) {
-            assertEquals(route, PeerPage.stats("$local\n$remote\n\n\n", emptyMap()).route, "$local to $remote")
+            assertEquals(route, PeerPage.stats("$local\n$remote\n\n\n", emptyMap(), null).route, "$local to $remote")
         }
     }
 

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.ParcelFileDescriptor
 import android.view.PixelCopy
 import android.view.View
 import android.widget.FrameLayout
@@ -40,6 +41,17 @@ class Screens : ExternalResource() {
         return type.cast(instrumentation.startActivitySync(intent))!!.also { activities += it }
     }
 
+    /** Leaves the app, as the home button does */
+    fun leave() {
+        val output = instrumentation.uiAutomation.executeShellCommand("input keyevent HOME")
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+    }
+
+    /** Comes back to [screen], as a tap on the app's icon does */
+    suspend fun comeBack(screen: Activity) = onMain {
+        screen.startActivity(Intent(screen, screen.javaClass).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+    }
+
     /** What [block] returns on the main thread */
     suspend fun <T> onMain(block: () -> T): T {
         val done = CompletableDeferred<T>()
@@ -59,7 +71,7 @@ class Screens : ExternalResource() {
     }
 
     /** The colors on the screen at the corners of [box], as in [VideoPage.CORNERS] */
-    private suspend fun seen(activity: Activity, box: FrameLayout.LayoutParams): String {
+    suspend fun seen(activity: Activity, box: FrameLayout.LayoutParams): String {
         val at = IntArray(2)
         val bitmap = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
         val thread = HandlerThread("copy").apply { start() }
@@ -68,7 +80,12 @@ class Screens : ExternalResource() {
         val from = Rect(at[0] + box.leftMargin, at[1] + box.topMargin, 0, 0)
         from.right = from.left + box.width
         from.bottom = from.top + box.height
-        PixelCopy.request(activity.window, from, bitmap, { copied.complete(it) }, Handler(thread.looper))
+        try {
+            PixelCopy.request(activity.window, from, bitmap, { copied.complete(it) }, Handler(thread.looper))
+        } catch (ex: IllegalArgumentException) {
+            // right after the app is back, its window has no picture yet
+            copied.complete(PixelCopy.ERROR_SOURCE_NO_DATA)
+        }
         val result = copied.await()
         thread.quit()
         if (result != PixelCopy.SUCCESS) return "nothing ($result)"
