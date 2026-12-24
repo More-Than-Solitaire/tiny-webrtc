@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, and `stats().audio` tells how loud it
+  is and whether it plays. It hasn't been tried on a real iPhone.
+- Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
+  or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
+- `tiny-webrtc-compose`, a second artifact, shows a video in Compose with `Video`.
+- Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
+
+## 0.2.0 (2026-12-23)
+
+Apps and libraries that use it have to be compiled again. Only what implements `PeerConnection` itself, such as a fake in a test, has to change.
+
 - Several channels on one connection: `PeerConnection.openChannel` opens one, `incomingChannels` has those the other side opens, and `channel` is
   the main one, which `send`, `incoming` and `bufferedAmount` are still about. Each `DataChannel` has its own state and messages, and closes by
   itself. In 0.1, a second channel from the other side was closed.
@@ -22,12 +33,6 @@
 - `PeerConnection.stats` tells the kind of route in use, the round trip time, and the bytes sent and received, in all and per channel.
 - `PeerConfig.iceTransportPolicy` can be `RELAY`, to use only TURN servers and never show the other side the device's address. The connection
   fails if none of them works.
-- Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, and `stats().audio` tells how loud it
-  is and whether it plays. It hasn't been tried on a real iPhone.
-- Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
-  or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
-- `tiny-webrtc-compose`, a second artifact, shows a video in Compose with `Video`.
-- Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
 
 ## 0.1.1 (2026-12-23)
 

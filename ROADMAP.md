@@ -29,9 +29,12 @@ the simulator** (iOS 26.2).
   Android 15 and a minute on Android 10, and the page isn't told: its track stays `live` and not `muted`. It works again in the foreground.
 - **Audio focus** is left to the app: today's web view never asks for it, and plays on when another app has it. The one of 2019 takes it.
 - **An open microphone puts an Android phone in call mode**, which can change the volume and the speaker in use, unless echo cancellation is off.
+- **On iOS, a page can send the microphone and play the other side at once.** In the background, iOS ended the microphone's track within seconds in one
+  run, even with the `audio` background mode, and left it `live` in two others. Then it has to be opened again.
 - **On iOS, one page plays at a time**, unless both set `navigator.audioSession.type` to `ambient` or `transient`: otherwise iOS pauses one. It matters
   to an app with two connections. The app's own audio session made no difference, and its own sound wasn't interrupted.
 - **On iOS, a page with the microphone open gives out the device's real address** in its candidates. Without it, that's hidden behind an mDNS name.
+- **The volume** of the page's audio element can be set on both. Older versions of iOS are known to ignore that, but not `muted`.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
   with gaps of seconds, but a test can keep an app awake that iOS would pause.
 
@@ -68,7 +71,9 @@ iOS **only in the simulator** (iOS 26.2).
   it.
 - **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. An app can draw
   its own pictures into the page as JPEGs and send that, of which 8 to 19 a second arrived at 720 by 1280. That's enough for slides, not for a game.
-- **To be tried on an iPhone**: all of it, first the real camera and what happens in the background.
+- **H.264 on iOS needs watching.** In 2 of 5 tries with two videos in the simulator, the encoder of one never made a key frame, however often the other
+  side asked for one, so that video never showed. The tests use VP8 for that reason.
+- **To be tried on an iPhone**: all of it, first the real camera, H.264 and what happens in the background.
 
 Calls that go on in the background need more than this library on both: a foreground service on Android, and on iOS the `audio` background mode; neither
 has been tried.
