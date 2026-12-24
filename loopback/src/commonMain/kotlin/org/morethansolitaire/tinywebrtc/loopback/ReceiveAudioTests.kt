@@ -28,7 +28,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         val other = peer.openChannel(ChannelConfig(label = "other")).opened()
         check(other.send("bye")) { "Not sent" }
         other.close()
-        page.next("(closed.indexOf('other') >= 0 ? 'closed' : '')")
+        page.next("(ended.indexOf('other') >= 0 ? 'closed' : '')")
         checkPlays(peer, page)
     }
 
@@ -41,9 +41,9 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         checkPlays(peer, page)
     }
 
-    /** Plays nothing with a volume of 0, set before connecting, and plays as loud as it's turned up after that */
+    /** Plays nothing with a volume of 0, set before connecting, and plays as loud as it's turned up after that, or in full if it [onlyMutes] */
     @Throws(Exception::class)
-    suspend fun playsAsLoudAsTheAppSays(page: WebPage) = listening(Media.RECEIVE) { peer ->
+    suspend fun playsAsLoudAsTheAppSays(page: WebPage, onlyMutes: Boolean) = listening(Media.RECEIVE) { peer ->
         peer.volume = 0.0
         page.runSoon(PAGE)
         page.runSoon("make(); ''")
@@ -51,7 +51,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         checkEcho(peer)
         peer.audio("silence") { it.isPlaying && it.level == 0.0 }
         peer.volume = 0.5
-        peer.audio("half the tone") { it.level in 0.004..0.006 }
+        peer.audio("half the tone") { it.level in if (onlyMutes) 0.008..0.012 else 0.004..0.006 }
         peer.volume = 1.0
         checkPlays(peer, page)
     }
@@ -122,7 +122,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         /** A page that sends a tone at 1% of full volume and answers messages in capitals; [WebPage.next] gets its offer or answer from `sdp` */
         val PAGE =
             """
-            var pc = new RTCPeerConnection(), sdp = '', errors = [], closed = [];
+            var pc = new RTCPeerConnection(), sdp = '', errors = [], ended = [];
             var context = new (window.AudioContext || window.webkitAudioContext)();
             const tone = context.createOscillator(), quieter = context.createGain(), out = context.createMediaStreamDestination();
             quieter.gain.value = 0.01;
@@ -131,7 +131,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
             tone.start();
             function use(channel) {
               channel.onmessage = (m) => { if (channel.label !== 'other') channel.send(m.data.toUpperCase()); };
-              channel.onclose = () => closed.push(channel.label);
+              channel.onclose = () => ended.push(channel.label);
             }
             pc.ondatachannel = (e) => use(e.channel);
             const failed = (e) => errors.push(String(e));

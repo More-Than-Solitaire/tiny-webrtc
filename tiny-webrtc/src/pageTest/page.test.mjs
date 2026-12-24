@@ -725,8 +725,8 @@ test("a kind without a player yet doesn't stop the others", async () => {
   assert.equal(page.plays.srcObject.tracks.length, 1);
 });
 
-test('the level on iOS follows the volume, and is 0 while nothing plays', async () => {
-  for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.25], [0, false, 0], [1, true, 0]]) {
+test('the level on iOS is what arrives, and 0 while nothing plays', async () => {
+  for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.5], [0, false, 0], [1, true, 0]]) {
     const page = await connected();
     page.context.webkit = { messageHandlers: { TinyWebRtcBridge: { postMessage: page.context.TinyWebRtcBridge.post } } };
     page.js(`TinyWebRtcBridge = undefined; playAudio({}); setVolume(${volume}); audio.paused = ${paused}`);
