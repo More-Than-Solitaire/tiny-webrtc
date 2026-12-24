@@ -2,6 +2,7 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import org.morethansolitaire.tinywebrtc.IceServer
 import java.io.Closeable
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -151,8 +152,9 @@ class TurnServer : Closeable {
                     receive(packet)
                     onPacket(packet.socketAddress, packet.data.copyOf(packet.length))
                 }
-            } catch (_: SocketException) {
-                // closed
+            } catch (ex: IOException) {
+                // closed; Android can throw a plain one if that happens meanwhile, and one that's thrown on here ends all the tests
+                if (ex !is SocketException && !isClosed) throw ex
             }
         }
 
@@ -160,8 +162,8 @@ class TurnServer : Closeable {
         fun DatagramSocket.reply(to: SocketAddress, bytes: ByteArray) {
             try {
                 send(DatagramPacket(bytes, bytes.size, to))
-            } catch (_: SocketException) {
-                // closed
+            } catch (ex: IOException) {
+                if (ex !is SocketException && !isClosed) throw ex
             }
         }
 
