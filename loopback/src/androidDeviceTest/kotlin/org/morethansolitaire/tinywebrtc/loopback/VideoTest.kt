@@ -141,6 +141,7 @@ class VideoTest {
         // Chrome 69 has them, but they don't work
         assertTrue(page(maySee = true).ask("camera('c')") in setOf("no mediaDevices", "NotSupportedError"))
         assertEquals("NotAllowedError", page(VideoPage.ADDRESS, maySee = false).ask("camera('c')"))
+        assumeCamera()
         val page = page(VideoPage.ADDRESS, maySee = true)
         // stopped at once, as this also runs on real phones, in someone's room
         assertEquals("live", page.ask("camera('c').then((it) => { if (streams.has('c')) stop('c'); return it; })"))
@@ -151,6 +152,7 @@ class VideoTest {
     @Test
     fun sendsAnEmulatorsCameraInNoWindow() = runBlocking<Unit> {
         assumeTrue("Only for a camera that's made up", Build.HARDWARE == "ranchu")
+        assumeCamera()
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
         val (sender, viewer) = page(VideoPage.ADDRESS, maySee = true) to page()
         assertEquals("live", sender.ask("camera('c')"))
