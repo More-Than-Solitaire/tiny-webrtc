@@ -20,6 +20,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Tests of [PagePeerConnection], with the test posting as the page's script does */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -142,13 +144,6 @@ class PagePeerConnectionTest {
     }
 
     @Test
-    fun aConnectionStartsOnce() = runTest {
-        offered()
-        assertFailsWith<IllegalStateException> { peer.createOffer() }
-        assertFailsWith<IllegalStateException> { peer.acceptOffer("offer") }
-    }
-
-    @Test
     fun thePageGetsTheConfiguration() = runTest {
         val config =
             PeerConfig(
@@ -165,6 +160,48 @@ class PagePeerConnectionTest {
             page.listener!!.onGone("done")
             it.await()
         }
+    }
+
+    @Test
+    fun onlyTurnServersAreUsedIfTheAppSaysSo() = runTest {
+        val config = PeerConfig(iceServers = listOf(IceServer("turn:a")), iceTransportPolicy = IceTransportPolicy.RELAY)
+        val offer = start { PagePeerConnection(page, config).createOffer() }
+        assertContains(page.html, """offer({ iceServers: [{ urls: ["turn:a"] }], iceTransportPolicy: "relay" }, "data", """)
+        page.posts("sdp", "offer")
+        page.posts("described")
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("gathered")
+        assertEquals("offer a=candidate:1", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun withoutATurnServerThatWorksItFails() = runTest {
+        for (offers in listOf(true, false)) {
+            val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY))
+            val step = start { if (offers) peer.createOffer() else peer.acceptOffer("offer") }
+            page.posts("sdp", "sdp")
+            page.posts("described")
+            // a server can take long to answer
+            delay(10_000)
+            assertFalse(step.isCompleted)
+            page.posts("gathered")
+            assertContains(assertIs<PeerConnectionException>(step.await().exceptionOrNull()).message!!, "TURN")
+            assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+            assertNotNull(peer.failure)
+        }
+    }
+
+    @Test
+    fun anIceRestartWithoutATurnServerLeavesTheConnection() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY))
+        val first = start { peer.createOffer() }
+        described(0, "offer a=candidate:1")
+        page.posts("open", "1000")
+        first.await().getOrThrow()
+        val offer = start { peer.createOffer() }
+        described(1, "offer 2")
+        assertEquals("offer 2", offer.await().getOrThrow())
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
     }
 
     @Test
@@ -207,13 +244,13 @@ class PagePeerConnectionTest {
     fun aBadAnswerCanBeFollowedByAGoodOne() = runTest {
         offered(open = false)
         val bad = start { peer.acceptAnswer("bad") }
-        page.posts("rejected", "not an SDP")
+        page.posts("rejected", "not an SDP", channel = 1)
         assertEquals("not an SDP", assertIs<PeerConnectionException>(bad.await().exceptionOrNull()).message)
         assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
         val good = start { peer.acceptAnswer("good") }
-        page.posts("accepted")
+        page.posts("accepted", channel = 2)
         good.await().getOrThrow()
-        assertEquals(listOf("""accept("bad")""", """accept("good")"""), page.scripts)
+        assertEquals(listOf("""accept(1, "bad")""", """accept(2, "good")"""), page.scripts)
     }
 
     @Test
@@ -599,12 +636,319 @@ class PagePeerConnectionTest {
     }
 
     @Test
+    fun withoutATurnServerThatWorksATricklingSideFailsToo() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        assertEquals("offer", offer.await().getOrThrow())
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("candidate", "0\nufrag\n0\n")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertContains(assertNotNull(peer.failure).message!!, "TURN")
+        // it ends, with only the news that there are no more
+        assertEquals(listOf(""), peer.candidates.toList().map { it.candidate })
+    }
+
+    @Test
+    fun aTricklingSideWithATurnServerGoesOn() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        offer.await().getOrThrow()
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("candidate", "0\nufrag\n0\ncandidate:1")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        assertNull(peer.failure)
+    }
+
+    /** Fails unless nothing is known in [stats] */
+    private fun assertUnknown(stats: ConnectionStats) {
+        assertEquals(listOf(null, null, null, null), listOf(stats.route, stats.roundTripTime, stats.bytesSent, stats.bytesReceived))
+        assertTrue(stats.channels.isEmpty())
+    }
+
+    @Test
+    fun tellsHowTheConnectionIsDoing() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("open", "1000", channel = 1)
+        val stats = start { peer.stats() }
+        assertEquals("stats(1)", page.scripts.last())
+        // the last one isn't there any more
+        page.posts("stats", "host\nhost\n0.025\n5000000000\n600\n0 10 20\n1 30 0\n-1 1 1", channel = 1)
+        with(stats.await().getOrThrow()) {
+            assertEquals(Route.DIRECT, route)
+            assertEquals(25.milliseconds, roundTripTime)
+            assertEquals(5_000_000_000, bytesSent)
+            assertEquals(600, bytesReceived)
+            assertEquals(setOf(peer.channel, other), channels.keys)
+            assertEquals(10, channels[peer.channel]?.bytesSent)
+            assertEquals(20, channels[peer.channel]?.bytesReceived)
+            assertEquals(30, channels[other]?.bytesSent)
+            assertEquals(0, channels[other]?.bytesReceived)
+        }
+    }
+
+    @Test
+    fun statsHaveOnlyTheChannelsThatAreOpenForTheApp() = runTest {
+        offered()
+        val closed = peer.openChannel(ChannelConfig(label = "closed"))
+        page.posts("open", "1000", channel = 1)
+        peer.openChannel(ChannelConfig(label = "not open yet"))
+        val stats = start { peer.stats() }
+        // the page still has it, as what was sent in it has to go out
+        closed.close()
+        page.posts("link", "disconnected")
+        page.posts("stats", "\n\n\n\n\n0 1 1\n1 1 1\n2 1 1", channel = 1)
+        assertEquals(setOf(peer.channel), stats.await().getOrThrow().channels.keys)
+    }
+
+    @Test
+    fun whatTheWebViewLeavesOutIsUnknown() = runTest {
+        offered()
+        for ((number, answer) in listOf("", "\n\n\n\n", "host\n\n\n\n\n0  5").withIndex()) {
+            val stats = start { peer.stats() }
+            page.posts("stats", answer, channel = number + 1)
+            assertUnknown(stats.await().getOrThrow())
+        }
+    }
+
+    @Test
+    fun tellsTheKindOfRoute() {
+        val routes =
+            listOf(
+                Triple("host", "host", Route.DIRECT),
+                Triple("host", "prflx", Route.DIRECT),
+                Triple("host", "srflx", Route.THROUGH_NAT),
+                Triple("srflx", "host", Route.THROUGH_NAT),
+                // what iOS says about a connection within one device
+                Triple("prflx", "host", Route.DIRECT),
+                Triple("prflx", "prflx", Route.DIRECT),
+                Triple("srflx", "prflx", Route.THROUGH_NAT),
+                Triple("relay", "prflx", Route.RELAYED),
+                Triple("host", "relay", Route.RELAYED),
+            )
+        for ((local, remote, route) in routes) {
+            assertEquals(route, PeerPage.stats("$local\n$remote\n\n\n", emptyMap()).route, "$local to $remote")
+        }
+    }
+
+    @Test
+    fun eachQuestionGetsItsOwnAnswer() = runTest {
+        offered()
+        val first = start { peer.stats() }
+        val second = start { peer.stats() }
+        page.posts("stats", "\n\n\n2\n", channel = 2)
+        page.posts("stats", "\n\n\n1\n", channel = 1)
+        assertEquals(1, first.await().getOrThrow().bytesSent)
+        assertEquals(2, second.await().getOrThrow().bytesSent)
+    }
+
+    @Test
+    fun nothingIsKnownBeforeConnectingOrAfterClosing() = runTest {
+        assertUnknown(peer.stats())
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        assertUnknown(peer.stats())
+        page.posts("described")
+        page.posts("gathered")
+        offer.await().getOrThrow()
+        peer.close()
+        assertUnknown(peer.stats())
+        assertEquals(listOf(PeerPage.CLOSE), page.scripts)
+        assertEquals(0, currentTime)
+    }
+
+    @Test
+    fun statsNeverHang() = runTest {
+        offered()
+        // as when the system paused the page
+        assertUnknown(peer.stats())
+        assertEquals(10_000, currentTime)
+        // an answer that comes too late, or to nothing, changes nothing
+        page.posts("stats", "host\nhost\n\n\n", channel = 1)
+
+        val stats = List(2) { start { peer.stats() } }
+        page.listener!!.onGone("crashed")
+        stats.forEach { assertUnknown(it.await().getOrThrow()) }
+        assertEquals(10_000, currentTime)
+    }
+
+    @Test
     fun theOtherSideClosingFreesThePage() = runTest {
         offered()
         page.posts("closed")
         assertEquals(listOf(500L), page.closed)
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertNull(peer.failure)
+    }
+
+    /** Posts what the script would when step [number] made [sdp], with every candidate in it */
+    private fun described(number: Int, sdp: String) {
+        page.posts("sdp", sdp, channel = number)
+        page.posts("described", channel = number)
+        page.posts("gathered", channel = number)
+    }
+
+    @Test
+    fun anOpenConnectionMakesAndTakesNewOffers() = runTest {
+        offered()
+        val offer = start { peer.createOffer() }
+        assertEquals("offerAgain(1)", page.scripts.last())
+        // the first offer isn't this one's
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("gathered")
+        assertFalse(offer.isCompleted)
+        described(1, "offer 2")
+        assertEquals("offer 2", offer.await().getOrThrow())
+
+        val answer = start { peer.acceptOffer("</script>") }
+        assertEquals("""answerAgain(2, "\u003c/script>")""", page.scripts.last())
+        described(2, "answer")
+        assertEquals("answer", answer.await().getOrThrow())
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertTrue(peer.send("still here"))
+    }
+
+    @Test
+    fun aRefusedOfferLeavesTheConnection() = runTest {
+        offered()
+        val answer = start { peer.acceptOffer("bad") }
+        page.posts("rejected", "not an SDP", channel = 1)
+        assertEquals("not an SDP", assertIs<PeerConnectionException>(answer.await().exceptionOrNull()).message)
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertNull(peer.failure)
+        // and what's next isn't held up
+        val offer = start { peer.createOffer() }
+        described(2, "offer 2")
+        assertEquals("offer 2", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun anOfferThatIsTakenBackIsMadeAgainAfterTheAnswer() = runTest {
+        offered()
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer 2 a=candidate:1", channel = 1)
+        page.posts("described", channel = 1)
+        delay(1)
+        val answer = start { peer.acceptOffer("offer") }
+        page.posts("undone", channel = 1)
+        page.posts("sdp", "answer a=candidate:1", channel = 2)
+        page.posts("described", channel = 2)
+        delay(1_000)
+        // the answer still looks for candidates, and mustn't be overtaken
+        assertFalse(offer.isCompleted)
+        assertEquals("""answerAgain(2, "offer")""", page.scripts.last())
+        assertEquals("answer a=candidate:1", answer.await().getOrThrow())
+        delay(1)
+        assertEquals("offerAgain(3)", page.scripts.last())
+        described(3, "offer 3")
+        assertEquals("offer 3", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun anAnswerWaitsUntilThePageMadeAnOffer() = runTest {
+        offered()
+        val offer = start { peer.createOffer() }
+        val answer = start { peer.acceptOffer("offer") }
+        // the page would have two at once otherwise, and forget the first
+        assertEquals("offerAgain(1)", page.scripts.last())
+        page.posts("described", channel = 1)
+        delay(1)
+        assertEquals("""answerAgain(2, "offer")""", page.scripts.last())
+        page.posts("undone", channel = 1)
+        described(2, "answer")
+        assertEquals("answer", answer.await().getOrThrow())
+        delay(1)
+        described(3, "offer 3")
+        assertEquals("offer 3", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun offersComeWhenTheyAreNeeded() = runTest {
+        offered()
+        peer.restartIce()
+        assertEquals(PeerPage.RESTART, page.scripts.last())
+        // it's enough to know once
+        repeat(3) { page.posts("needed") }
+        val offer = start { peer.offers.first() }
+        described(1, "offer 2")
+        assertEquals("offer 2", offer.await().getOrThrow())
+
+        val rest = start { peer.offers.toList() }
+        assertEquals("offerAgain(1)", page.scripts.last())
+        page.posts("needed")
+        delay(1)
+        assertEquals("offerAgain(2)", page.scripts.last())
+        described(2, "offer 3")
+        // needed again before it's sent
+        page.posts("needed")
+        delay(1)
+        described(3, "offer 4")
+        delay(1)
+        page.posts("needed")
+        delay(1)
+        // closing ends it, also in the middle of an offer
+        peer.close()
+        assertEquals(listOf("offer 3", "offer 4"), rest.await().getOrThrow())
+    }
+
+    @Test
+    fun anOfferThatTheOtherSidesMadeNeedlessIsNotMade() = runTest {
+        offered()
+        page.posts("needed")
+        val answer = start { peer.acceptOffer("offer") }
+        described(1, "answer")
+        answer.await().getOrThrow()
+        val offer = start { peer.offers.first() }
+        delay(1)
+        assertEquals("""answerAgain(1, "offer")""", page.scripts.last())
+        // the page says so if it's still needed
+        page.posts("needed")
+        delay(1)
+        described(2, "offer 2")
+        assertEquals("offer 2", offer.await().getOrThrow())
+    }
+
+    @Test
+    fun iceCannotRestartBeforeItStarted() = runTest {
+        peer.restartIce()
+        offered()
+        assertEquals(emptyList(), page.scripts)
+    }
+
+    @Test
+    fun theEndEndsEveryStep() = runTest {
+        offered()
+        val steps =
+            listOf<suspend () -> Unit>({
+                peer.createOffer()
+            }, { peer.acceptOffer("offer") }, { peer.acceptAnswer("answer") }).map { start(it) }
+        page.listener!!.onGone("crashed")
+        steps.forEach { assertEquals("crashed", assertIs<PeerConnectionException>(it.await().exceptionOrNull()).message) }
+        assertFailsWith<PeerConnectionException> { peer.createOffer() }
+        assertFailsWith<PeerConnectionException> { peer.acceptOffer("offer") }
+        assertEquals(emptyList(), peer.offers.toList())
+    }
+
+    @Test
+    fun thePageKnowsHowLongAnIceRestartCanTake() = runTest {
+        for ((timeout, script) in listOf(
+            1.milliseconds to "\npatience = 1; offer(",
+            90.seconds to "\npatience = 90; offer(",
+            0.seconds to "\noffer(",
+        )) {
+            val page = FakePage()
+            val peer = PagePeerConnection(page, PeerConfig(restartTimeout = timeout))
+            val offer = start { peer.createOffer() }
+            assertContains(page.html, script)
+            peer.close()
+            offer.await()
+        }
     }
 
     /** A connection on [page] that hands over its candidates as they're found */

@@ -21,9 +21,61 @@ const SCRIPT = (() => {
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
 
+/** An SDP as far as the script reads it; `restarts` says how often ICE did */
+function description({ id = 'them', version = 2, restarts = 0, print = id, setup = 'actpass' } = {}) {
+  return ['v=0', `o=- ${id} ${version} IN IP4 127.0.0.1`, `a=ice-ufrag:${id}${restarts}`, `a=fingerprint:sha-256 ${print}`, `a=setup:${setup}`, ''].join('\r\n');
+}
+
+/** What WebRTC does with offers and answers, all found at once; `rollsBack` is false in web views from before 2020 */
+class Signaling {
+  static rollsBack = true;
+  localDescription = null;
+  remoteDescription = null;
+  signalingState = 'stable';
+  connectionState = 'new';
+  version = 1;
+  restarts = 0;
+  /** What there was before the offer under way */
+  stable = {};
+
+  async createOffer({ iceRestart = false } = {}) {
+    return { type: 'offer', sdp: description({ id: 'us', version: ++this.version, restarts: this.restarts + (iceRestart ? 1 : 0) }) };
+  }
+
+  async createAnswer() {
+    const restarts = this.restarts + (this.stable.remote && ufrag(this.stable.remote.sdp) !== ufrag(this.remoteDescription.sdp) ? 1 : 0);
+    return { type: 'answer', sdp: description({ id: 'us', version: ++this.version, restarts, setup: 'active' }) };
+  }
+
+  async setLocalDescription(it) { this.set('local', it); }
+
+  async setRemoteDescription(it) { this.set('remote', it); }
+
+  set(side, { type, sdp }) {
+    const offered = this.signalingState === `have-${side}-offer`;
+    if (type === 'rollback') {
+      if (!offered || !Signaling.rollsBack) throw new Error('No rollback');
+      Object.assign(this, { signalingState: 'stable', localDescription: this.stable.local, remoteDescription: this.stable.remote });
+    } else {
+      if (!sdp.startsWith('v=0')) throw new Error('Not an SDP');
+      if (this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
+      if (type === 'offer') this.stable = { local: this.localDescription, remote: this.remoteDescription };
+      this[`${side}Description`] = { type, sdp };
+      this.signalingState = type === 'offer' ? `have-${side}-offer` : 'stable';
+    }
+    if (this.localDescription) this.restarts = Number(/\d+$/.exec(ufrag(this.localDescription.sdp))[0]);
+  }
+
+  get currentLocalDescription() { return this.signalingState === 'have-local-offer' ? this.stable.local : this.localDescription; }
+}
+
+const ufrag = (sdp) => /^a=ice-ufrag:(.*)$/m.exec(sdp)?.[1] ?? '';
+
 /** A page with the script in it, whose clock only moves in `run` */
 class Page {
   posts = [];
+  /** When it asked for an offer, in ms */
+  asks = [];
   memory = true;
   now = 0;
   timers = [];
@@ -43,15 +95,12 @@ class Page {
           const [head] = text.split('\n', 1);
           const [type, key] = head.split(' ');
           page.posts.push({ type, key: Number(key), value: text.slice(head.length + 1) });
+          if (type === 'needed') page.asks.push(page.now);
         },
       },
       setTimeout: (block, ms) => page.timers.push({ at: page.now + ms, block }),
-      RTCPeerConnection: class {
-        localDescription = null;
-        connectionState = 'new';
+      RTCPeerConnection: class extends Signaling {
         createDataChannel = (label) => page.channel(label);
-        createOffer = async () => ({ type: 'offer', sdp: 'v=0\r\n' });
-        setLocalDescription = async (description) => { this.localDescription = description; };
         getStats = async () => new Map([
           ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
           ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
@@ -278,46 +327,247 @@ test('an empty message is waited for', async () => {
   assert.equal(page.channels[1].readyState, 'closed');
 });
 
-/** A page that made an offer, whose WebRTC takes an answer unless it's `bad`, and candidates unless they're `bad` */
-async function awaitingCandidates() {
-  const page = await offering();
+/** Has the page keep what it adds in `given`, and refuse candidates that are `bad` or empty */
+function takeCandidates(page) {
   page.context.given = [];
-  page.js(`
-    pc.setRemoteDescription = (it) => (it.sdp === 'bad' ? Promise.reject('no answer') : Promise.resolve().then(() => { pc.remoteDescription = it; }));
-    pc.addIceCandidate = (it) => { given.push(it.candidate); return it.candidate === 'bad' || !it.candidate ? Promise.reject('no') : Promise.resolve(); };
-  `);
+  page.js("pc.addIceCandidate = (it) => { given.push(it.candidate); return it.candidate === 'bad' || !it.candidate ? Promise.reject('no') : Promise.resolve(); }");
   return page;
 }
 
-test("candidates wait for the other side's description, whatever comes before it", async () => {
-  const page = await awaitingCandidates();
-  const added = () => page.posts.filter((it) => it.type === 'added').map((it) => it.value);
-  page.js("addCandidate(1, { candidate: 'a', sdpMid: '0' })");
-  page.js("accept('bad')");
+/** What became of each candidate, by its number */
+const added = (page) => page.posts.filter((it) => it.type === 'added').map((it) => it.value).sort();
+
+/** Runs a step in the page, and returns its posts */
+async function step(page, name, number, sdp) {
+  page.js(`${name}(${number}${sdp === undefined ? '' : `, ${JSON.stringify(sdp)}`})`);
   await page.run(50);
-  assert.ok(page.types(0).includes('rejected'));
+  return page.posts.filter((it) => it.key === number && ['sdp', 'described', 'undone', 'accepted', 'rejected'].includes(it.type));
+}
+
+/** The SDP a step made */
+const sdpOf = (posts) => posts.filter((it) => it.type === 'sdp').at(-1).value;
+
+/** What a step came to, or why it was refused */
+const outcome = (posts) => (posts.at(-1).type === 'rejected' ? posts.at(-1).value : posts.at(-1).type);
+
+/** A page with a link, that made the first offer or answered it; `patience` is in s */
+async function linked({ offers, patience = 0 }) {
+  const page = new Page();
+  page.js(`patience = ${patience}`);
+  if (offers) {
+    page.js("offer({}, 'main', {})");
+    await page.run(20);
+    assert.equal(outcome(await step(page, 'accept', 1, description({ setup: 'active' }))), 'accepted');
+  } else {
+    page.js(`answer({}, ${JSON.stringify(description())})`);
+    await page.run(20);
+  }
+  link(page, 'connected');
+  return page;
+}
+
+/** Has WebRTC say that the link is in this state */
+const link = (page, state) => page.js(`pc.connectionState = '${state}'; pc.onconnectionstatechange()`);
+
+/** When the page asked for an offer, in s after `start` */
+const asked = (page, start = 0) => page.asks.filter((at) => at >= start).map((at) => Math.round((at - start) / 1000));
+
+test("candidates wait for the other side's description, whatever comes before it", async () => {
+  const page = takeCandidates(await offering());
+  page.js("addCandidate(1, { candidate: 'a', sdpMid: '0' })");
+  assert.equal(outcome(await step(page, 'accept', 1, 'bad')), 'Error: Not an SDP');
   page.js("addCandidate(2, { candidate: 'bad', sdpMid: '0' })");
-  page.js("accept('a=ice-ufrag:abcd\\r\\n')");
+  page.js(`accept(2, ${JSON.stringify(description())})`);
   // while the description is on its way in
   page.js("addCandidate(3, { candidate: 'b', sdpMid: '0' })");
   assert.equal(page.context.given.length, 0);
   await page.run(50);
-  page.js("addCandidate(4, { candidate: 'c', sdpMid: '0', usernameFragment: 'abcd' })");
+  page.js("addCandidate(4, { candidate: 'c', sdpMid: '0', usernameFragment: 'them0' })");
   await page.run(50);
   assert.deepEqual([...page.context.given], ['a', 'bad', 'b', 'c']);
-  assert.deepEqual(added().sort(), ['1\n', '2\nno', '3\n', '4\n']);
+  assert.deepEqual(added(page), ['1\n', '2\nno', '3\n', '4\n']);
 });
 
-test('a candidate of another description is refused, and the news that there are no more never is', async () => {
-  const page = await awaitingCandidates();
-  page.js("accept('a=ice-ufrag:abcdef\\r\\n')");
+test('a candidate waits for the description it belongs to, and one of an earlier description is refused', async () => {
+  const page = takeCandidates(await linked({ offers: false }));
+  page.js("addCandidate(1, { candidate: 'new', usernameFragment: 'them1' })");
+  page.js("addCandidate(2, { candidate: 'old', usernameFragment: 'them0' })");
+  // web pages may leave it out, but Chrome has it in the text too
+  page.js("addCandidate(3, { candidate: 'new typ host ufrag them1 network-id 1' })");
+  page.js("addCandidate(4, { candidate: '', usernameFragment: 'them1' })");
   await page.run(50);
-  page.js("addCandidate(1, { candidate: 'a', sdpMid: '0', usernameFragment: 'abcd' })");
-  page.js("addCandidate(2, { candidate: '', usernameFragment: 'abcd' })");
-  page.js("addCandidate(3, { candidate: '' })");
+  assert.deepEqual([...page.context.given], ['old']);
+  assert.equal(outcome(await step(page, 'answerAgain', 1, description({ version: 3, restarts: 1 }))), 'described');
+  page.js("addCandidate(5, { candidate: 'late', usernameFragment: 'them0' })");
+  page.js("addCandidate(6, { candidate: '', usernameFragment: 'them0' })");
+  page.js("addCandidate(7, { candidate: 'any' })");
   await page.run(50);
-  const added = page.posts.filter((it) => it.type === 'added').map((it) => it.value);
-  assert.deepEqual(added.sort(), ['1\nIt belongs to another description', '2\n', '3\n']);
+  assert.deepEqual([...page.context.given], ['old', 'new', 'new typ host ufrag them1 network-id 1', '', 'any']);
+  const late = '5\nIt belongs to an earlier description, or to one that was refused';
+  assert.deepEqual(added(page), ['1\n', '2\n', '3\n', '4\n', late, '6\n', '7\n']);
+});
+
+test('candidates of an offer that is refused are too, before and after it', async () => {
+  const page = takeCandidates(await linked({ offers: true }));
+  await step(page, 'offerAgain', 2);
+  page.js("addCandidate(1, { candidate: 'before', usernameFragment: 'them1' })");
+  assert.match(outcome(await step(page, 'answerAgain', 3, description({ version: 3, restarts: 1 }))), /that one counts/);
+  page.js("addCandidate(2, { candidate: 'after', usernameFragment: 'them1' })");
+  page.js("addCandidate(3, { candidate: 'current', usernameFragment: 'them0' })");
+  await page.run(50);
+  assert.deepEqual([...page.context.given], ['current']);
+  assert.deepEqual(added(page).map((it) => it.slice(0, 4)), ['1\nIt', '2\nIt', '3\n']);
+});
+
+test('an offer goes out again as it is until it is answered, and the next is a new one', async () => {
+  const page = await linked({ offers: true });
+  const first = sdpOf(await step(page, 'offerAgain', 2));
+  assert.equal(sdpOf(await step(page, 'offerAgain', 3)), first);
+  const answers = `a=tiny-webrtc-answers:${/^o=- (\S+ \S+)/m.exec(first)[1]}\r\n`;
+  assert.equal(outcome(await step(page, 'accept', 4, description({ version: 3 }) + answers)), 'accepted');
+  assert.notEqual(sdpOf(await step(page, 'offerAgain', 5)), first);
+  // an answer that came twice
+  assert.equal(outcome(await step(page, 'accept', 6, description({ version: 3 }) + answers)), 'It answers another offer');
+  assert.equal(outcome(await step(page, 'accept', 7, description({ version: 4 }))), 'accepted');
+  assert.equal(outcome(await step(page, 'accept', 8, description({ version: 5 }))), 'There is no offer it could answer');
+});
+
+test('a step that still looks for candidates is told when there is another description', async () => {
+  const page = await linked({ offers: true });
+  await step(page, 'offerAgain', 2);
+  await step(page, 'offerAgain', 3);
+  await step(page, 'accept', 4, description({ version: 3 }));
+  await step(page, 'offerAgain', 5);
+  const undone = page.posts.filter((it) => it.type === 'undone').map((it) => it.key);
+  assert.deepEqual(undone.filter((it) => it > 0), [2, 3]);
+});
+
+test('an answer says which offer it is for', async () => {
+  const page = await linked({ offers: false });
+  const answer = sdpOf(await step(page, 'answerAgain', 1, description({ version: 7 })));
+  assert.match(answer, /^a=tiny-webrtc-answers:them 7\r$/m);
+});
+
+test('what is out of date or of another connection is refused, and changes nothing', async () => {
+  const page = await linked({ offers: false });
+  assert.equal(outcome(await step(page, 'answerAgain', 1, description({ version: 5 }))), 'described');
+  assert.equal(outcome(await step(page, 'answerAgain', 2, description({ version: 4, restarts: 1 }))), 'It was made before the last one');
+  assert.equal(outcome(await step(page, 'answerAgain', 3, description({ id: 'other', version: 9 }))), 'It belongs to another connection');
+  assert.equal(outcome(await step(page, 'answerAgain', 4, 'bad')), 'Error: Not an SDP');
+  // some start a session with each description, or never count
+  assert.equal(outcome(await step(page, 'answerAgain', 5, description({ id: 'other', version: 0, print: 'them' }))), 'described');
+  assert.equal(outcome(await step(page, 'answerAgain', 6, description({ id: 'other', version: 0, print: 'them' }))), 'described');
+  assert.equal(page.js('pc.signalingState'), 'stable');
+});
+
+test('an answer that keeps its candidates is not one to an offer for new ones', async () => {
+  const page = await linked({ offers: true });
+  page.js('restartIce()');
+  await step(page, 'offerAgain', 2);
+  assert.equal(outcome(await step(page, 'accept', 3, description({ version: 3 }))), 'It answers an earlier offer');
+  assert.equal(outcome(await step(page, 'accept', 4, description({ version: 4, restarts: 1 }))), 'accepted');
+});
+
+for (const rollsBack of [true, false]) {
+  test(`when both sides offer, the one that offered first goes on, ${rollsBack ? 'and' : 'also when'} the other ${rollsBack ? 'takes its own back' : 'cannot take its own back'}`, async () => {
+    Signaling.rollsBack = rollsBack;
+    try {
+      const first = await linked({ offers: true });
+      const page = await linked({ offers: false });
+      await step(first, 'offerAgain', 2);
+      const answer = first.js('pc.localDescription.sdp');
+      assert.equal(outcome(await step(first, 'answerAgain', 3, description({ version: 3 }))), 'This side made an offer too, and that one counts');
+      assert.equal(first.js('pc.localDescription.sdp'), answer);
+
+      page.js('restartIce()');
+      const own = await step(page, 'offerAgain', 1);
+      assert.equal(ufrag(sdpOf(own)), 'us1');
+      // a bad one leaves this side's as it was
+      assert.equal(outcome(await step(page, 'answerAgain', 2, 'bad')), 'Error: Not an SDP');
+      assert.equal(page.js('pc.signalingState'), 'have-local-offer');
+      const start = page.now;
+      assert.equal(outcome(await step(page, 'answerAgain', 3, description({ version: 3 }))), 'described');
+      assert.equal(page.posts.filter((it) => it.key === 1).at(-1).type, 'undone');
+      assert.equal(page.js('pc.signalingState'), 'stable');
+      // it still needs what its own was for
+      assert.deepEqual(asked(page, start), [0]);
+      assert.notEqual(ufrag(sdpOf(await step(page, 'offerAgain', 4))), ufrag(sdpOf(await step(page, 'answerAgain', 3))));
+    } finally {
+      Signaling.rollsBack = true;
+    }
+  });
+}
+
+test("the other side's ICE restart is as good as this side's", async () => {
+  const page = await linked({ offers: false });
+  page.js('restartIce()');
+  await step(page, 'offerAgain', 1);
+  const start = page.now;
+  assert.equal(outcome(await step(page, 'answerAgain', 2, description({ version: 3, restarts: 1 }))), 'described');
+  await page.run(20_000);
+  assert.deepEqual(asked(page, start), []);
+});
+
+test('an ICE restart waits until the offer under way is answered', async () => {
+  const page = await linked({ offers: true });
+  const start = page.now;
+  await step(page, 'offerAgain', 2);
+  page.js('restartIce()');
+  assert.deepEqual(asked(page, start), []);
+  await step(page, 'accept', 3, description({ version: 3 }));
+  assert.deepEqual(asked(page, start), [0]);
+  assert.equal(ufrag(sdpOf(await step(page, 'offerAgain', 4))), 'us1');
+});
+
+for (const [offers, seconds] of [[true, 2], [false, 6]]) {
+  test(`the side that ${offers ? 'offered' : 'answered'} first is asked for an ICE restart after ${seconds} s without a link`, async () => {
+    const page = await linked({ offers });
+    let start = page.now;
+    link(page, 'disconnected');
+    await page.run(1_500);
+    link(page, 'connected');
+    await page.run(20_000);
+    assert.deepEqual(asked(page, start), []);
+
+    start = page.now;
+    link(page, 'disconnected');
+    await page.run(40_000);
+    assert.deepEqual(asked(page, start), [seconds, seconds + 15, seconds + 30]);
+    assert.equal(ufrag(sdpOf(await step(page, 'offerAgain', 9))), 'us1');
+    // it goes out again if it isn't answered, though the link may be up again
+    link(page, 'connected');
+    start = page.now;
+    await page.run(31_000);
+    assert.deepEqual(asked(page, start), [15, 30]);
+    await step(page, 'accept', 10, description({ version: 4, restarts: 1 }));
+    start = page.now;
+    await page.run(31_000);
+    assert.deepEqual(asked(page, start), []);
+  });
+}
+
+test('a link that failed has the time the app gives an ICE restart', async () => {
+  const states = (page) => page.posts.filter((it) => it.type === 'link').map((it) => it.value);
+  const impatient = await linked({ offers: true });
+  link(impatient, 'failed');
+  assert.deepEqual(states(impatient), ['connected', 'failed']);
+
+  const page = await linked({ offers: true, patience: 20 });
+  link(page, 'disconnected');
+  link(page, 'failed');
+  await page.run(15_000);
+  // trying again doesn't start it anew, but getting there does
+  link(page, 'connecting');
+  link(page, 'failed');
+  await page.run(3_000);
+  link(page, 'connected');
+  await page.run(30_000);
+  assert.deepEqual(states(page), ['connected', 'disconnected', 'disconnected', 'connecting', 'disconnected', 'connected']);
+  link(page, 'failed');
+  await page.run(18_000);
+  assert.equal(states(page).at(-1), 'disconnected');
+  await page.run(3_000);
+  assert.equal(states(page).at(-1), 'failed');
 });
 
 test('the app gets each candidate, and once that there are no more', async () => {
@@ -334,14 +584,15 @@ test('the app gets each candidate, and once that there are no more', async () =>
 });
 
 test("a candidate's mid decides where it belongs, whatever its index", async () => {
-  const page = await awaitingCandidates();
+  const page = takeCandidates(await offering());
   page.js("pc.addIceCandidate = (it) => { given[given.length] = it.sdpMLineIndex; return Promise.resolve(); }");
-  page.js("accept('v=0\\r\\nm=audio\\r\\na=mid:0\\r\\nm=application\\r\\na=mid:data\\r\\n')");
+  page.js("accept(1, 'v=0\\r\\nm=audio\\r\\na=mid:0\\r\\nm=application\\r\\na=mid:data\\r\\n')");
   await page.run(50);
   page.js("addCandidate(1, { candidate: 'a', sdpMid: 'data' })");
   page.js("addCandidate(2, { candidate: 'a', sdpMid: 'data', sdpMLineIndex: 7 })");
   page.js("addCandidate(3, { candidate: 'a', sdpMid: 'none', sdpMLineIndex: 7 })");
   page.js("addCandidate(4, { candidate: 'a', sdpMLineIndex: 1 })");
+  await page.run(50);
   assert.deepEqual([...page.context.given], [1, 1, 7, 1]);
 });
 
@@ -364,4 +615,47 @@ test("what's sent in the other side's channel before WebRTC has really opened it
   assert.deepEqual(channel.taken, ['first', 'second']);
   assert.equal(channel.readyState, 'closed');
   assert.equal(channel.lost, 0);
+});
+
+/** Has the page's `getStats` give `stats`, by their ids, and returns the lines it posts as the answer to question 7 */
+async function answered(page, stats) {
+  page.context.report = async () => new Map(Object.entries(stats));
+  page.js('pc.getStats = report; stats(7)');
+  await page.run(20);
+  const answers = page.posts.filter((it) => it.type === 'stats');
+  assert.deepEqual(answers.map((it) => it.key), [7]);
+  return answers[0].value.split('\n');
+}
+
+for (const [name, id] of [['an old', 'datachannelid'], ['a new', 'dataChannelIdentifier']]) {
+  test(`stats are about the route in use and the open channels, in ${name} web view`, async () => {
+    const page = await connected();
+    page.channels[0].id = 1;
+    page.open(1, 'other').id = 3;
+    assert.deepEqual(await answered(page, {
+      unused: { type: 'candidate-pair', localCandidateId: 'relay', remoteCandidateId: 'relay', currentRoundTripTime: 9, bytesSent: 9 },
+      pair: { type: 'candidate-pair', localCandidateId: 'local', remoteCandidateId: 'remote', currentRoundTripTime: 0.025 },
+      transport: { type: 'transport', selectedCandidatePairId: 'pair', bytesSent: 500, bytesReceived: 0 },
+      relay: { type: 'local-candidate', candidateType: 'relay' },
+      local: { type: 'local-candidate', candidateType: 'host' },
+      remote: { type: 'remote-candidate', candidateType: 'srflx' },
+      // its id is the main channel's now
+      closed: { type: 'data-channel', state: 'closed', [id]: 1, bytesSent: 9, bytesReceived: 9 },
+      main: { type: 'data-channel', state: 'open', [id]: 1, bytesSent: 10, bytesReceived: 20 },
+      // the web view says it's open before WebRTC does
+      other: { type: 'data-channel', state: 'connecting', [id]: 3, bytesSent: 30, bytesReceived: 40 },
+    }), ['host', 'srflx', '0.025', '500', '0', '0 10 20', '1 30 40']);
+  });
+}
+
+test('stats a web view leaves out are empty', async () => {
+  assert.deepEqual(await answered(await connected(), {}), ['', '', '', '', '']);
+});
+
+test('stats that fail are answered too', async () => {
+  const page = await connected();
+  page.context.report = () => Promise.reject(new Error('no stats'));
+  page.js('pc.getStats = report; stats(7)');
+  await page.run(20);
+  assert.deepEqual(page.posts.at(-1), { type: 'stats', key: 7, value: '' });
 });

@@ -4,14 +4,11 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **Renegotiation**: more offers and answers on an open connection, from either side; ICE restart needs it, and audio only if it wasn't in the first offer | Android and iOS: yes, it's only script |
-| 2 | **ICE restart**: get a connection back after the network changed, instead of making a new one | Android and iOS: yes, while the app is on screen; in the background the system can pause the page |
-| 3 | **Stats and settings**: `getStats`, `iceTransportPolicy` (TURN only) and the kind of route in use | Android and iOS: yes, it's only script |
-| 4 | **Negotiated channels**: channels with an id both sides agreed on, for other WebRTC libraries that need them | Android and iOS: yes, it's only script |
-| 5 | **Receiving audio** | Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-audio-takes) |
-| 6 | **Sending audio** | Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-audio-takes) |
-| 7 | **Showing video** | No: the app has to show the web view, so this needs a view for Compose, Android and UIKit |
-| 8 | **Sending video**: the camera, then the screen | Android: the camera should work hidden, with `CAMERA`, but there's no `getDisplayMedia` in a WebView. iOS: WebKit may mute the camera of a page that isn't visible, so count on a visible one; screen capture isn't there either |
+| 1 | **Negotiated channels**: channels with an id both sides agreed on, for other WebRTC libraries that need them | Android and iOS: yes, it's only script |
+| 2 | **Receiving audio** | Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-audio-takes) |
+| 3 | **Sending audio** | Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-audio-takes) |
+| 4 | **Showing video** | No: the app has to show the web view, so this needs a view for Compose, Android and UIKit |
+| 5 | **Sending video**: the camera, then the screen | Android: the camera should work hidden, with `CAMERA`, but there's no `getDisplayMedia` in a WebView. iOS: WebKit may mute the camera of a page that isn't visible, so count on a visible one; screen capture isn't there either |
 
 ## What audio takes
 
