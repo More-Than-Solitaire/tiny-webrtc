@@ -143,7 +143,8 @@ internal object PeerPage {
             if (state === 'connecting' || (!state && tries > 0)) return later(10).then(() => reallyOpen(id, tries - 1));
           });
         }
-        function open(key, label, options) {
+        // not `open`, which would replace the browser's own
+        function openChannel(key, label, options) {
           const make = () => { try { use(pc.createDataChannel(label, options), key); } catch (e) { post('refused', e, key); } };
           const first = channels.get($MAIN);
           // a channel that's made between the offer and the connection can take the lowest id before the main one has its own
@@ -264,9 +265,15 @@ internal object PeerPage {
         const media = {};
         // what takes the track that arrives in each of them
         const players = { audio: playAudio };
+        // what each kind's line needs before it's offered or answered, if anything
+        const setups = {};
         // adds a line for each kind that's wanted, always in this order, after the one of the channels
         function addMedia() {
-          ['audio', 'video'].forEach((kind) => { if (wants[kind]) media[kind] = pc.addTransceiver(kind, { direction: wants[kind] }); });
+          ['audio', 'video'].forEach((kind) => {
+            if (!wants[kind]) return;
+            media[kind] = pc.addTransceiver(kind, { direction: wants[kind] });
+            if (setups[kind]) setups[kind](media[kind]);
+          });
         }
         // Whether [line] is the one in use for its kind, which is the first there is, if that's wanted. One of an offer that was taken back is gone.
         function inUse(line) {
@@ -278,7 +285,12 @@ internal object PeerPage {
         function createAnswer() {
           // web views from before 2018 have neither
           const lines = pc.getTransceivers ? pc.getTransceivers() : [];
-          lines.forEach((line) => { if (!line.stopped) line.direction = inUse(line) ? wants[line.receiver.track.kind] : 'inactive'; });
+          lines.forEach((line) => {
+            if (line.stopped) return;
+            const kind = line.receiver.track.kind;
+            line.direction = inUse(line) ? wants[kind] : 'inactive';
+            if (inUse(line) && setups[kind]) setups[kind](line);
+          });
           return pc.createAnswer();
         }
         let audio, volume = 1;
@@ -299,6 +311,56 @@ internal object PeerPage {
           if (!audio) return;
           audio.volume = level;
           audio.muted = level === 0;
+        }
+        // the microphone's track while it's sent, whether the system gives it silence, which the page isn't told, and how often it was turned
+        // on or off
+        let microphone = null, silenced = false, turns = 0;
+        const tellMicrophone = () => post('microphone', !microphone ? 'OFF' : silenced || microphone.muted ? 'SILENCED' : 'ON');
+        function silence(is) {
+          silenced = is;
+          if (microphone) tellMicrophone();
+        }
+        // Whether the other side takes this side's audio, or may still, as it hasn't answered. The side that offers has a line for it even if the
+        // other one turned that down.
+        function isHeard() {
+          const agreed = media.audio && media.audio.currentDirection;
+          return !!media.audio && (!agreed || agreed.indexOf('send') === 0);
+        }
+        // Sends the microphone, as the step [number]. If it's turned off or on again while the user is asked, that counts, and so does an answer
+        // that comes meanwhile.
+        function startMicrophone(number, echoCancellation) {
+          const turn = ++turns;
+          const line = media.audio;
+          const check = () => {
+            if (turn !== turns) throw 'It was turned off, or on again, meanwhile';
+            if (!isHeard()) throw 'The other side takes no audio';
+          };
+          const checked = (track) => { try { check(); } catch (e) { track.stop(); throw e; } };
+          new Promise((done) => {
+            check();
+            done(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: echoCancellation } }));
+          }).then((stream) => {
+            const track = stream.getAudioTracks()[0];
+            checked(track);
+            return line.sender.replaceTrack(track).then(() => {
+              checked(track);
+              if (microphone) microphone.stop();
+              microphone = track;
+              track.onmute = track.onunmute = tellMicrophone;
+              // the system took it, which stop() doesn't tell
+              track.onended = () => { if (microphone === track) stopMicrophone(); };
+              tellMicrophone();
+              post('accepted', '', number);
+            });
+          }).catch((e) => post('rejected', e, number));
+        }
+        function stopMicrophone() {
+          turns++;
+          if (media.audio) media.audio.sender.replaceTrack(null).catch(() => {});
+          if (!microphone) return;
+          microphone.stop();
+          microphone = null;
+          tellMicrophone();
         }
         // what's after the first offer and answer, one step after another
         let steps = Promise.resolve();
@@ -383,6 +445,7 @@ internal object PeerPage {
         // goes on after the other side's description replaced [before]
         function taken(before) {
           forget(before, theirs);
+          if (microphone && !isHeard()) stopMicrophone();
           remind($REMIND_S);
           settle();
         }
@@ -530,6 +593,8 @@ internal object PeerPage {
         function shut() {
           const finish = () => { if (pc) pc.close(); post('shut'); };
           ending = true;
+          // nobody expects to be heard after closing, though what was sent before may take a while
+          stopMicrophone();
           held.clear();
           const first = channels.get($MAIN);
           if (first && first.closing && first.c.readyState === 'connecting') drop(first);
@@ -567,13 +632,14 @@ internal object PeerPage {
         }
         """.trimIndent()
 
-    /** The page that runs [start] as soon as it loads, which is [offer] or [answer] */
-    fun html(start: String): String =
+    /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
+    fun html(config: PeerConfig, start: String): String =
         """
         |<!doctype html>
         |<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
         |<script>
         |$SCRIPT
+        |${if (config.video == Media.NONE) "" else VideoScript.SCRIPT}
         |$start
         |</script>
         """.trimMargin()
@@ -607,7 +673,7 @@ internal object PeerPage {
     }
 
     /** The script that opens the channel [key] */
-    fun open(key: Int, channel: ChannelConfig): String = "open($key, ${quote(channel.label)}, ${options(channel)})"
+    fun open(key: Int, channel: ChannelConfig): String = "openChannel($key, ${quote(channel.label)}, ${options(channel)})"
 
     /** The script that sends [text], [size] bytes long, in the channel [key] */
     fun send(key: Int, text: String, size: Int): String = "send($key, ${quote(text)}, $size)"
@@ -620,6 +686,15 @@ internal object PeerPage {
 
     /** The script that plays the other side's audio at [volume], from 0 to 1 */
     fun volume(volume: Double): String = "setVolume($volume)"
+
+    /** The script that sends the microphone as step [number], which posts `accepted` or `rejected`, and `microphone` whenever its state changes */
+    fun startMicrophone(number: Int, echoCancellation: Boolean): String = "startMicrophone($number, $echoCancellation)"
+
+    /** The script that stops sending the microphone and lets go of it */
+    const val STOP_MICROPHONE = "stopMicrophone()"
+
+    /** The script that says whether the system gives the page silence instead of the microphone */
+    fun silence(isSilenced: Boolean): String = "silence($isSilenced)"
 
     /** The script that posts a `stats` event as the answer to [question], a number from 1 */
     fun stats(question: Int): String = "stats($question)"
@@ -659,7 +734,15 @@ internal object PeerPage {
     private fun start(config: PeerConfig): String {
         val seconds = config.restartTimeout.toDouble(DurationUnit.SECONDS)
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
-        return if (config.audio == Media.RECEIVE) patience + "wants = { audio: 'recvonly' }; " else patience
+        val wants =
+            listOf("audio" to config.audio, "video" to config.video).mapNotNull { (kind, media) ->
+                when (media) {
+                    Media.NONE -> null
+                    Media.RECEIVE -> "$kind: 'recvonly'"
+                    Media.SEND_AND_RECEIVE -> "$kind: 'sendrecv'"
+                }
+            }
+        return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them */

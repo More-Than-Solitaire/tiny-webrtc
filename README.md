@@ -13,7 +13,7 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026.
 
-**Use something else** if you need video, to send audio, connections that go on in the background, or a platform without a web view, such as tvOS.
+**Use something else** if you need to send video, connections that go on in the background, or a platform without a web view, such as tvOS.
 DitchOoM/webrtc is a good choice for data channels there.
 
 ## Install
@@ -173,24 +173,45 @@ peer.incomingChannels.collect { channel ->
   one if there are no others.
 - `incomingChannels` keeps channels, and what's sent in them, until you collect them. `close()` those you don't want.
 
-### Playing audio
+### Audio
 
 *Not in 0.2.0: this comes with the next version.*
 
-Data channels are all there is by default. To play the audio the other side sends too, ask for it before connecting:
+Data channels are all there is by default. For audio too, say so before connecting:
 
 ```kotlin
-val peer = webRtc.connect(PeerConfig(audio = Media.RECEIVE))
-peer.volume = 0.5 // at any time, from 0 to 1
+val peer = webRtc.connect(PeerConfig(audio = Media.SEND_AND_RECEIVE)) // or RECEIVE, only to listen
+peer.volume = 0.5 // of what the other side sends, at any time, from 0 to 1
 ```
 
-- **Both sides need it in the first offer and answer.** With this library on the other side, that side has to ask for it as well. Audio you don't ask
-  for is turned down, so it isn't sent for nothing. The offer grows by 1 to 2 KB.
-- It plays by itself as soon as it comes, and needs no permission. `peer.stats().audio` tells how loud it is and whether it's playing.
+```kotlin
+// once there's an offer or answer, and the user has let the app use the microphone
+try {
+    peer.startMicrophone() // returns once it's sent
+} catch (ex: PeerConnectionException) {
+    println("Not heard: ${ex.message}") // the connection goes on without it
+}
+peer.microphone.collect { println(it) } // ON, SILENCED by the system, or OFF
+peer.stopMicrophone()
+```
+
+- **Both sides need audio in the first offer and answer.** With this library on the other side, that side has to ask for it as well. Audio you don't
+  ask for is turned down, so it isn't sent for nothing. The offer grows by 1 to 2 KB.
+- **The microphone starts and stops at any time**, without a new offer. If the other side takes no audio, `startMicrophone()` throws, or the
+  microphone stops when that side answers.
+- **Permissions are up to your app**, and only the microphone needs any. On Android, add `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` to the manifest, and
+  ask the user for the first before `startMicrophone()`. On iOS, add `NSMicrophoneUsageDescription` to the `Info.plist`; iOS asks the user itself.
+- **It's for apps on screen.** In the background, Android gives silence instead of the microphone after some seconds, and `microphone` is `SILENCED`
+  until your app is back (from Android 10 on). iOS can end it: then it's `OFF`, and your app has to start it again.
 - **Other apps' sound is up to your app.** On Android, ask for [audio focus](https://developer.android.com/media/optimize/audio-focus) if music
   should pause meanwhile, and set `volume` to 0 when another app gets it: the web view does neither.
+- An open microphone puts an Android phone in call mode, which can change its volume and speaker. `startMicrophone(echoCancellation = false)` doesn't,
+  but the other side may hear itself.
+- **On iOS, an open microphone gives away the device's address**: offers made meanwhile, such as for an ICE restart, have its real one, which is hidden
+  otherwise. [Only TURN servers](#only-turn-servers) keeps it from the other side.
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
 - **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
+- `peer.stats().audio` tells how loud the other side is, and whether it's playing.
 - In web views from 2019, such as Chrome 74 on an emulator, audio can stay silent though it arrives, as it does in any web page there. Then
   `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
@@ -224,6 +245,37 @@ val config = PeerConfig(iceServers = listOf(turnServer), iceTransportPolicy = Ic
 If none of the servers works, `createOffer()` or `acceptOffer()` throws once WebRTC has given up on them, and the connection closes with that
 `failure`. With `trickle`, you have the offer or answer by then, so watch the `state`.
 
+### Showing video
+
+A connection can take one video from the other side, which can be a web page or another WebRTC app. Say so before connecting:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(video = Media.RECEIVE))
+```
+
+`peer.remoteVideo` has the video once the other side has said that it sends one. `VideoView` shows it, on Android and in UIKit:
+
+```kotlin
+val view = VideoView(context) // on iOS: VideoView()
+peer.remoteVideo.collect { view.track = it } // on the main thread
+```
+
+In SwiftUI, put it in a view of your own. `TinyVideo` is only a name:
+
+```swift
+struct TinyVideo: UIViewRepresentable {
+    let track: VideoTrack?
+    func makeUIView(context: Context) -> VideoView { VideoView() }
+    func updateUIView(_ view: VideoView, context: Context) { view.track = track }
+}
+```
+
+- **Views come and go freely.** Moving, hiding or removing one does nothing to the connection, and several can show the same video.
+- `track.size` is the size of the picture, or null while none come, so you can show something else until then.
+- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
+- The video is still received while no view shows it.
+- Your app can't send video yet. **Sharing the screen isn't possible**, as neither system's web view can capture it.
+
 ## Good to know
 
 - **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
@@ -237,7 +289,7 @@ If none of the servers works, `createOffer()` or `acceptOffer()` throws once Web
 - Android's WebView sends Google anonymous usage statistics. To turn that off for your app, add this to the `<application>` of your manifest:
   `<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />`
 
-The page has no address, a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
+The page has no address (one that can use the microphone has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
 and what the other side sends, is never run as a script.
 
 ## Tested on

@@ -4,10 +4,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -49,7 +53,10 @@ class PagePeerConnectionTest {
             this.listener = listener
         }
 
-        override fun refusal(device: Device): String? = null
+        /** Why the app can't use a device, or null if it can */
+        var refusal: String? = null
+
+        override fun refusal(device: Device): String? = refusal
 
         override fun run(script: String) {
             scripts += script
@@ -409,8 +416,8 @@ class PagePeerConnectionTest {
         val after = peer.openChannel(ChannelConfig(label = "after"))
         assertEquals(
             listOf(
-                """open(1, "\"\u003c/script>", { ordered: false, maxPacketLifeTime: 5, protocol: "v1" })""",
-                """open(2, "after", { ordered: true, protocol: "" })""",
+                """openChannel(1, "\"\u003c/script>", { ordered: false, maxPacketLifeTime: 5, protocol: "v1" })""",
+                """openChannel(2, "after", { ordered: true, protocol: "" })""",
             ),
             page.scripts,
         )
@@ -431,7 +438,7 @@ class PagePeerConnectionTest {
     fun aChannelClosedBeforeThePageIsReadyStillClosesThere() = runTest {
         peer.openChannel(ChannelConfig(label = "early")).close()
         offered()
-        assertEquals(listOf("""open(1, "early", { ordered: true, protocol: "" })""", "closeChannel(1)"), page.scripts)
+        assertEquals(listOf("""openChannel(1, "early", { ordered: true, protocol: "" })""", "closeChannel(1)"), page.scripts)
     }
 
     @Test
@@ -608,7 +615,7 @@ class PagePeerConnectionTest {
             assertTrue(channel.incoming.toList().isEmpty())
         }
         assertTrue(peer.incomingChannels.toList().isEmpty())
-        assertEquals(listOf("""open(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
+        assertEquals(listOf("""openChannel(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
     }
 
     @Test
@@ -753,6 +760,82 @@ class PagePeerConnectionTest {
         assertEquals("setVolume(0.0)", page.scripts.last())
         for (wrong in listOf(-0.1, 1.1, Double.NaN)) assertFailsWith<IllegalArgumentException> { peer.volume = wrong }
         assertEquals(0.0, peer.volume)
+    }
+
+    /** Runs [block] with a connection that can send the microphone and has made its offer */
+    private fun talking(block: suspend TestScope.(FakePage, PagePeerConnection) -> Unit) = runTest {
+        val page = FakePage()
+        val peer = PagePeerConnection(page, PeerConfig(audio = Media.SEND_AND_RECEIVE))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "v=0 a=candidate:1")
+        page.posts("described")
+        page.posts("gathered")
+        offer.await().getOrThrow()
+        block(page, peer)
+        peer.close()
+    }
+
+    @Test
+    fun theMicrophoneIsOnOnceThePageSendsIt() = talking { page, peer ->
+        assertEquals(setOf(Device.MICROPHONE), page.setup!!.devices)
+        assertEquals("https://tiny-webrtc.invalid/", page.setup!!.address)
+        assertTrue("wants = { audio: 'sendrecv' }; offer(" in page.html)
+
+        val started = start { peer.startMicrophone() }
+        assertEquals("startMicrophone(1, true)", page.scripts.last())
+        assertFalse(started.isCompleted)
+        page.posts("microphone", "ON")
+        page.posts("accepted", channel = 1)
+        started.await().getOrThrow()
+        assertEquals(MicrophoneState.ON, peer.microphone.value)
+        page.posts("microphone", "SILENCED")
+        assertEquals(MicrophoneState.SILENCED, peer.microphone.value)
+        peer.stopMicrophone()
+        assertEquals("stopMicrophone()", page.scripts.last())
+    }
+
+    @Test
+    fun aMicrophoneThatCantBeUsedLeavesTheConnection() = talking { page, peer ->
+        page.refusal = "No permission"
+        val asked = page.scripts.size
+        assertEquals("No permission", assertFailsWith<PeerConnectionException> { peer.startMicrophone() }.message)
+        assertEquals(asked, page.scripts.size)
+
+        page.refusal = null
+        val refused = start { peer.startMicrophone(echoCancellation = false) }
+        assertEquals("startMicrophone(1, false)", page.scripts.last())
+        page.posts("rejected", "NotAllowedError", channel = 1)
+        assertEquals("NotAllowedError", refused.await().exceptionOrNull()!!.message)
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+    }
+
+    @Test
+    fun aMicrophoneNobodyWaitsForIsStopped() = talking { page, peer ->
+        val waiting = launch { peer.startMicrophone() }
+        runCurrent()
+        waiting.cancelAndJoin()
+        assertEquals("stopMicrophone()", page.scripts.last())
+    }
+
+    @Test
+    fun closingTurnsTheMicrophoneOff() = talking { page, peer ->
+        page.posts("microphone", "ON")
+        val started = start { peer.startMicrophone() }
+        peer.close()
+        assertEquals(MicrophoneState.OFF, peer.microphone.value)
+        assertTrue(started.await().exceptionOrNull() is PeerConnectionException)
+        page.posts("microphone", "ON")
+        assertEquals(MicrophoneState.OFF, peer.microphone.value)
+    }
+
+    @Test
+    fun theMicrophoneTakesAConnectionThatAskedForIt() = runTest {
+        peer.stopMicrophone()
+        assertTrue(page.scripts.isEmpty())
+        offered()
+        assertFailsWith<IllegalStateException> { peer.startMicrophone() }
+        val early = PagePeerConnection(FakePage(), PeerConfig(audio = Media.SEND_AND_RECEIVE))
+        assertFailsWith<IllegalStateException> { early.startMicrophone() }
     }
 
     @Test

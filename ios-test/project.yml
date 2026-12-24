@@ -19,6 +19,8 @@ targets:
       path: Info.plist
       properties:
         UILaunchScreen: {}
+        # without it a web page has no camera, not even WebKit's made-up one that the tests use
+        NSCameraUsageDescription: Checks that a web page can use the camera
         # only for the tests, which stop the microphone as soon as it's there
         NSMicrophoneUsageDescription: Checks that a web page can use the microphone
         UIApplicationSceneManifest:
