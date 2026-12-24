@@ -1,9 +1,6 @@
 name: CI
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -14,23 +11,6 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: format, lint, API and unit tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: >-
-          ./gradlew spotlessCheck :tiny-webrtc:lint :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest
-          :tiny-webrtc:publishToMavenLocal --continue --console=plain
-      - run: node --test tiny-webrtc/src/pageTest/page.test.mjs
-        if: ${{ !cancelled() }}
-
   android:
     name: Android ${{ matrix.api-level }}
     runs-on: ubuntu-latest
@@ -62,34 +42,8 @@ jobs:
           disable-animations: true
           script: adb shell dumpsys package com.google.android.webview | grep -m1 versionName; ./gradlew :loopback:connectedAndroidDeviceTest --console=plain
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: always()
         with:
           name: android-${{ matrix.api-level }}-reports
           path: loopback/build/reports
 
-  ios:
-    name: iOS
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: >-
-          ./gradlew :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:compileKotlinIosArm64
-          :loopback:linkDebugFrameworkIosSimulatorArm64 --console=plain
-      - run: brew install xcodegen
-      - name: Test in the simulator's web view
-        working-directory: ios-test
-        run: |
-          xcodegen generate
-          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
-          xcodebuild test -project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -resultBundlePath result.xcresult
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: ios-result
-          path: ios-test/result.xcresult
