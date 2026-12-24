@@ -34,7 +34,6 @@ function silence(is) {
 // that comes meanwhile.
 function startMicrophone(number, echoCancellation) {
   const turn = ++turns;
-  const line = media.audio;
   const check = () => {
     if (turn !== turns) throw 'It was turned off, or on again, meanwhile';
     if (!isReceived('audio')) throw 'The other side takes no audio';
@@ -46,7 +45,7 @@ function startMicrophone(number, echoCancellation) {
   }).then((stream) => {
     const track = stream.getAudioTracks()[0];
     checked(track);
-    return line.sender.replaceTrack(track).then(() => {
+    return transmit('audio', track).then(() => {
       checked(track);
       if (microphone) microphone.stop();
       microphone = track;
@@ -60,7 +59,7 @@ function startMicrophone(number, echoCancellation) {
 }
 function stopMicrophone() {
   turns++;
-  if (media.audio) media.audio.sender.replaceTrack(null).catch(() => {});
+  transmit('audio', null).catch(() => {});
   if (!microphone) return;
   microphone.stop();
   microphone = null;

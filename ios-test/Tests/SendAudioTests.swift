@@ -24,6 +24,12 @@ final class SendAudioWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testIsHeardInALineOfItsOwn() async throws {
+        try skipOnADevice()
+        try await inWebPage { try await tests.isHeardInALineOfItsOwn(page: $0) }
+    }
+
+    @MainActor
     func testKeepsTheAddressWithOnlyTurnServers() async throws {
         try skipOnADevice()
         try await inWebPage { try await tests.keepsTheAddressWithOnlyTurnServers(page: $0) }

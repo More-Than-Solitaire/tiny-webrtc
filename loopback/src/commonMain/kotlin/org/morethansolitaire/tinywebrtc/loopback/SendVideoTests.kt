@@ -52,6 +52,24 @@ class SendVideoTests(private val webRtc: TinyWebRtc) {
         within("its video") { sender.remoteVideo.first { it != null }!! }.hasPictures()
     }
 
+    /** Is seen by a page that receives in another line than the one it sends its own pictures in, which come */
+    @Throws(Exception::class)
+    suspend fun isSeenInALineOfItsOwn(page: WebPage) {
+        val peer = webRtc.connect(PeerConfig(video = VideoConfig(camera = true)))
+        try {
+            page.runSoon(TALKING_PAGE)
+            page.runSoon("makeApart(picture()); ''")
+            page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
+            within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+            within("the camera") { peer.startCamera(CameraConfig(width = 640, height = 480)) }
+            page.gets("video")
+            within("the page's video") { peer.remoteVideo.first { it != null }!! }.hasPictures()
+            check(peer.camera.value == CameraState.ON) { "It's ${peer.camera.value}" }
+        } finally {
+            peer.close()
+        }
+    }
+
     /** Doesn't even open the camera for another side that takes no video, and goes on with the channel */
     @Throws(Exception::class)
     suspend fun refusesACameraNobodyTakes() = filming(null) { sender, viewer ->

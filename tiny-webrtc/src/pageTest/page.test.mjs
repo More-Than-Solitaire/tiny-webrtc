@@ -12,10 +12,14 @@ const SCRIPT = script('peer', 'PeerPage') + '\n' + script('audio', 'PeerPage');
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
 
-/** An SDP as far as the script reads it; `restarts` says how often ICE did, and `media` has the kind of each line but the channels' */
+/** An SDP as far as the script reads it; `restarts` says how often ICE did, and `media` has the kind of each line but the channels', and
+ * after it what the other side does with it if that's not both */
 function description({ id = 'them', version = 2, restarts = 0, print = id, setup = 'actpass', media = [] } = {}) {
   return ['v=0', `o=- ${id} ${version} IN IP4 127.0.0.1`, `a=ice-ufrag:${id}${restarts}`, `a=fingerprint:sha-256 ${print}`, `a=setup:${setup}`,
-    ...media.map((kind) => `m=${kind}`), ''].join('\r\n');
+    ...media.flatMap((line, mid) => {
+      const [kind, direction = 'sendrecv'] = line.split(' ');
+      return [`m=${kind}`, `a=mid:${mid}`, `a=${direction}`];
+    }), ''].join('\r\n');
 }
 
 /** What WebRTC does with offers and answers, all found at once; `rollsBack` is false in web views from before 2020 */
@@ -34,8 +38,8 @@ class Signaling {
 
   getTransceivers() { return this.lines; }
 
-  addTransceiver(kind, { direction }) {
-    const line = { direction, receiver: { track: { kind } }, sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; } } };
+  addTransceiver(kind, { direction }, mid = null) {
+    const line = { mid, direction, receiver: { track: { kind } }, sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; } } };
     this.lines.push(line);
     return line;
   }
@@ -51,13 +55,15 @@ class Signaling {
 
   async setLocalDescription(it) { this.set('local', it); }
 
-  /** Has a track arrive for each new line the other side has, before this is done */
+  /** Has a track arrive for each new line the other side sends in, before this is done */
   async setRemoteDescription(it) {
     this.set('remote', it);
-    const kinds = it.sdp?.match(/^m=.*$/gm) ?? [];
-    for (const kind of kinds.slice(this.lines.length)) {
-      const line = this.addTransceiver(kind.slice(2), { direction: 'recvonly' });
-      this.ontrack({ transceiver: line, track: line.receiver.track });
+    const all = it.sdp?.split(/^m=/m).slice(1) ?? [];
+    const added = all.slice(this.lines.length).map((text) => {
+      return [this.addTransceiver(/^\w+/.exec(text)[0], { direction: 'recvonly' }, /^a=mid:(.*)$/m.exec(text)[1].trim()), text];
+    });
+    for (const [line, text] of added) {
+      if (/^a=send/m.test(text)) this.ontrack({ transceiver: line, track: line.receiver.track });
     }
   }
 
@@ -900,6 +906,44 @@ test('the first line of a kind that is wanted is taken, and it plays', async () 
   assert.equal(lines(page), 'video inactive, audio recvonly, audio inactive');
   assert.equal(page.plays.srcObject.tracks.length, 1);
   assert.equal(page.plays.srcObject.tracks[0], page.js('media.audio.receiver.track'));
+});
+
+test('a side with a line for each direction is heard in one and hears the other, in any order', async () => {
+  for (const [first, second, expected] of [
+    ['sendonly', 'recvonly', 'audio recvonly, audio sendonly'], ['recvonly', 'sendonly', 'audio sendonly, audio recvonly'],
+    ['sendonly', 'sendrecv', 'audio recvonly, audio sendonly'], ['sendonly', 'sendonly', 'audio sendrecv, audio inactive'],
+  ]) {
+    const page = await answers({ audio: 'sendrecv' }, `audio ${first}`, `audio ${second}`);
+    assert.equal(lines(page), expected);
+    assert.equal(page.plays.srcObject.tracks[0], page.js(`pc.lines[${first === 'recvonly' ? 1 : 0}].receiver.track`));
+  }
+  assert.equal(lines(await answers({ audio: 'recvonly' }, 'audio sendonly', 'audio recvonly')), 'audio recvonly, audio inactive');
+});
+
+test('the microphone moves to the line the other side listens in now, and back if that offer is refused', async () => {
+  const page = await answers({ audio: 'sendrecv' }, 'audio sendonly', 'audio recvonly');
+  page.js('startMicrophone(1, true)');
+  const track = page.asked[0]();
+  await page.run(20);
+  const sent = () => [...page.js('pc.lines.map((it) => it.sender.track)')];
+  assert.deepEqual(sent(), [null, track]);
+  const offers = (number, ...media) => {
+    page.js(`answerAgain(${number}, ${JSON.stringify(description({ version: number + 2, media }))})`);
+    return page.run(20);
+  };
+  // more people come, and it stays where it is
+  await offers(1, 'audio sendonly', 'audio recvonly', 'audio recvonly');
+  assert.deepEqual(sent(), [null, track, null]);
+  page.js("var works = pc.createAnswer; pc.createAnswer = () => Promise.reject('No')");
+  await offers(2, 'audio sendonly', 'audio inactive', 'audio recvonly');
+  assert.ok(page.types(2).includes('rejected'));
+  assert.deepEqual(sent(), [null, track, null]);
+  page.js('pc.createAnswer = works');
+  await offers(3, 'audio sendonly', 'audio inactive', 'audio recvonly');
+  assert.deepEqual(sent(), [null, null, track]);
+  page.js('stopMicrophone()');
+  await page.run(20);
+  assert.deepEqual(sent(), [null, null, null]);
 });
 
 test("a kind without a player yet doesn't stop the others", async () => {

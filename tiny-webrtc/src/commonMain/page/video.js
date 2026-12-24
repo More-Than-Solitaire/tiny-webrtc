@@ -93,7 +93,6 @@ function closeCamera() {
 // meanwhile.
 function openCamera(constraints) {
   const take = busy = ++takes;
-  const line = media.video;
   const check = () => {
     if (take !== takes) throw 'It was turned off, or on again, meanwhile';
     if (!isReceived('video')) throw 'The other side takes no video';
@@ -107,7 +106,7 @@ function openCamera(constraints) {
   }).then((stream) => {
     const track = stream.getVideoTracks()[0];
     checked(track);
-    return line.sender.replaceTrack(track).then(() => {
+    return transmit('video', track).then(() => {
       checked(track);
       busy = null;
       camera = track;
@@ -137,7 +136,7 @@ function startCamera(number, constraints) {
 function stopCamera() {
   takes++;
   busy = wanted = null;
-  if (media.video) media.video.sender.replaceTrack(null).catch(() => {});
+  transmit('video', null).catch(() => {});
   closeCamera();
   tellCamera();
 }

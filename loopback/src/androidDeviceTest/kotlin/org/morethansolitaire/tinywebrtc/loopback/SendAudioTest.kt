@@ -44,6 +44,12 @@ class SendAudioTest {
     }
 
     @Test
+    fun isHeardInALineOfItsOwn() {
+        assumeEmulator()
+        inWebPage { tests.isHeardInALineOfItsOwn(it) }
+    }
+
+    @Test
     fun keepsTheAddressWithOnlyTurnServers() {
         assumeEmulator()
         inWebPage { tests.keepsTheAddressWithOnlyTurnServers(it) }

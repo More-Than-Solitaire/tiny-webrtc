@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { functionOf, names, script } from './script.mjs';
 
-/** The main script's function that says whether the other side takes what this one sends, which the camera uses too */
-const RECEIVED = functionOf('peer', 'isReceived');
+/** The main script's functions that send a track, and say whether the other side takes it, which the camera uses too */
+const SENDING = functionOf('peer', 'isReceived') + functionOf('peer', 'transmit');
 
 /** The script, as it ships */
 const SCRIPT = script('video', 'VideoScript');
@@ -40,6 +40,7 @@ class Page {
       setups: {},
       extras: { answered: [], closing: [], stats: [] },
       ending: false,
+      sent: {},
       media: { video: { sender: { replaceTrack: async (track) => { page.sent = track; } } } },
       navigator: {
         mediaDevices: {
@@ -59,7 +60,7 @@ class Page {
       MediaStream: class {},
       pc: { getStats: async () => new Map([['video', { type: 'inbound-rtp', kind: 'video', framesDecoded: page.pictures }], ['audio', { type: 'inbound-rtp', kind: 'audio' }]]) },
     });
-    vm.runInContext(RECEIVED + SCRIPT, this.context);
+    vm.runInContext(SENDING + SCRIPT, this.context);
   }
 
   js(script) {
