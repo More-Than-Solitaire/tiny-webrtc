@@ -53,13 +53,24 @@ internal class PageMedia(private val page: ScriptPage, private val hasEnded: () 
 
     /** Follows what the other side sends, from the [value] of a `tracks` event: the kind, and then the number, mid and stream id of each */
     private fun tracks(value: String) {
-        val all = value.split('\n').drop(1).chunked(3) { (name, mid, streamId) -> Triple(name, mid, streamId.ifEmpty { null }) }
-        if (value.startsWith("audio")) {
-            val before = remoteAudios.value.associateBy { it.name }
-            remoteAudios.value = all.map { (name, mid, streamId) -> before[name] ?: AudioTrack(page, name, mid, streamId) }
+        val parts = value.split('\n')
+        // not chunked(), which adds 7 KB to an app
+        val starts = 1 until parts.size step 3
+        if (parts[0] == "audio") {
+            val before = remoteAudios.value
+            remoteAudios.value =
+                starts.map { i ->
+                    before.find { it.name == parts[i] }
+                        ?: AudioTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null })
+                }
         } else {
-            val before = remoteVideos.value.associateBy { it.name }
-            video(all.map { (name, mid, streamId) -> before[name] ?: VideoTrack(page, name, mid, streamId) })
+            val before = remoteVideos.value
+            video(
+                starts.map { i ->
+                    before.find { it.name == parts[i] }
+                        ?: VideoTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null })
+                },
+            )
         }
     }
 
@@ -67,7 +78,7 @@ internal class PageMedia(private val page: ScriptPage, private val hasEnded: () 
     private fun video(now: List<VideoTrack>) {
         val before = remoteVideos.getAndUpdate { now }
         remoteVideo.value = now.firstOrNull()
-        (before - now.toSet()).forEach { it.resized(null) }
+        before.forEach { if (it !in now) it.resized(null) }
     }
 
     /** Follows the size of either side's video, from the [value] of a `video` event */
