@@ -2,7 +2,7 @@
 // the videos there are, by name, which is the number of one that arrives: a stream, and whether it may be shown yet
 const videos = new Map();
 players.video = {
-  start: (it, isReused) => follow(String(it.key), it.line.receiver.track, () => pictures(it.line), isReused),
+  start: (it, isReused) => follow(String(it.key), it.line.receiver.track, (element) => pictures(it.line, element), isReused),
   end: (it) => endVideo(String(it.key)),
 };
 extras.answered.push(checkCamera);
@@ -13,8 +13,11 @@ setups.video = (line) => {
   const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
   if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => !/h265/i.test(codec.mimeType)));
 };
-// how many pictures of the other side there were in a line; Chrome 74 has the same number twice
-function pictures(line) {
+// How many pictures of the other side there were in a line, whose video is in [element]. Chrome's elements count them, which costs nothing,
+// while the stats of nine videos keep an old device busy. Those of Chrome 74 have the same number twice.
+function pictures(line, element) {
+  const counted = element.webkitDecodedFrameCount;
+  if (typeof counted === 'number') return Promise.resolve(counted);
   return line.receiver.getStats().then((stats) => {
     let count = 0;
     stats.forEach((s) => { if (s.type === 'inbound-rtp') count += s.framesDecoded || 0; });
@@ -56,7 +59,7 @@ function follow(name, track, count, isReused) {
   let before = isReused ? null : 0, misses = $MISSES, told, first;
   const look = () => {
     if (videos.get(name) !== video) return element.remove();
-    count().then((now) => {
+    count(element).then((now) => {
       if (videos.get(name) !== video) return element.remove();
       if (before === null) first = before = now;
       if (!video.isReady && now > first + 1) {
