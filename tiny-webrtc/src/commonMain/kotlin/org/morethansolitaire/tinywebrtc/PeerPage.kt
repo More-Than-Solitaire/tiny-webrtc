@@ -134,10 +134,46 @@ internal object PeerPage {
           held.clear();
           all.forEach((make) => make());
         }
+        // Tells the app about a candidate of this side, or that there are no more if it's null. A web view may say that too with an empty
+        // one, for each part of the SDP, and the app needs it once.
+        function found(candidate) {
+          // join leaves out what's null or undefined
+          const say = (index, ufrag, mid, text) => post('candidate', [index, ufrag, mid, text].join('\n'));
+          if (candidate && candidate.candidate) say(candidate.sdpMLineIndex, candidate.usernameFragment, candidate.sdpMid, candidate.candidate);
+          if (candidate) return;
+          // says whose candidates end, as a later description of this side has its own
+          const line = (name) => (new RegExp('^a=' + name + ':(.*)$', 'm').exec(pc.localDescription.sdp) || [])[1];
+          say(0, line('ice-ufrag'), line('mid'), '');
+        }
+        // the other side's candidates that came before its description, as functions that add them
+        let early = [];
+        // Adds a candidate of the other side, which the app calls [number], now or once there's a description it can belong to
+        function addCandidate(number, candidate) {
+          const added = (e) => post('added', number + '\n' + (e || ''));
+          // Chrome 74 refuses the news that there are no more, and no web view needs it
+          const refused = (e) => added(candidate.candidate ? e : '');
+          const add = () => {
+            const sdp = pc.remoteDescription.sdp;
+            const has = (text, line) => text.split(/\r?\n/).indexOf(line) >= 0;
+            // Chrome takes one of another description without a word, and never uses it
+            const ufrag = candidate.usernameFragment;
+            if (ufrag && !has(sdp, 'a=ice-ufrag:' + ufrag)) return refused('It belongs to another description');
+            // the mid decides where it belongs, but Chrome 74 goes by the index, and by 0 if there's none
+            const index = sdp.split(/^m=/m).slice(1).findIndex((part) => has(part, 'a=mid:' + candidate.sdpMid));
+            if (index >= 0) candidate.sdpMLineIndex = index;
+            new Promise((done) => done(pc.addIceCandidate(candidate))).then(() => added(), refused);
+          };
+          if (pc.remoteDescription) add(); else early.push(add);
+        }
+        // adds the candidates that waited for the other side's description
+        function addEarly() {
+          early.forEach((add) => add());
+          early = [];
+        }
         function connect(configuration) {
           pc = new RTCPeerConnection(configuration);
           const describe = () => { if (pc.localDescription) post('sdp', pc.localDescription.sdp + (offering ? '$MAIN_IS_FIRST\r\n' : '')); };
-          pc.onicecandidate = describe;
+          pc.onicecandidate = (e) => { describe(); found(e.candidate); };
           pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { describe(); post('gathered'); } };
           pc.onconnectionstatechange = () => post('link', pc.connectionState);
           pc.ondatachannel = (e) => arrive(e.channel);
@@ -160,7 +196,7 @@ internal object PeerPage {
         }
         function accept(sdp) {
           theirs = sdp;
-          pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => post('accepted'), (e) => post('rejected', e));
+          pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => { post('accepted'); addEarly(); }, (e) => post('rejected', e));
         }
         function send(key, data, size) {
           const it = channels.get(key);
@@ -273,6 +309,18 @@ internal object PeerPage {
     /** The script that applies the other side's answer [sdp] */
     fun accept(sdp: String): String = "accept(${quote(sdp)})"
 
+    /** The script that adds the other side's [candidate], and calls it [number] when it posts `added` */
+    fun add(number: Int, candidate: IceCandidate): String {
+        val init =
+            listOfNotNull(
+                "candidate: ${quote(candidate.candidate)}",
+                candidate.sdpMid?.let { "sdpMid: ${quote(it)}" },
+                candidate.sdpMLineIndex?.let { "sdpMLineIndex: $it" },
+                candidate.usernameFragment?.let { "usernameFragment: ${quote(it)}" },
+            )
+        return "addCandidate($number, ${init.joinToString(prefix = "{ ", postfix = " }")})"
+    }
+
     /** The script that opens the channel [key] */
     fun open(key: Int, channel: ChannelConfig): String = "open($key, ${quote(channel.label)}, ${options(channel)})"
 
@@ -305,6 +353,15 @@ internal object PeerPage {
             maxPacketLifeTimeMs = lifeTime.toIntOrNull(),
             protocol = texts.drop(length.toInt()),
         )
+    }
+
+    /**
+     * This side's candidate in the [value] of a `candidate` event: the index, username fragment and mid, each empty if it has none, and
+     * then the candidate.
+     */
+    fun candidate(value: String): IceCandidate {
+        val (index, ufrag, mid, candidate) = value.split('\n', limit = 4)
+        return IceCandidate(candidate, mid.ifEmpty { null }, index.toIntOrNull(), ufrag.ifEmpty { null })
     }
 
     /** The `RTCConfiguration` of [config] */
