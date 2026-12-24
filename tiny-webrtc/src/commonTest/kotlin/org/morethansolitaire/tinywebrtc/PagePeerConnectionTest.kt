@@ -127,6 +127,48 @@ class PagePeerConnectionTest {
     }
 
     @Test
+    fun aWebViewThatFindsNoAddressFailsTheConnection() = runTest {
+        for (offers in listOf(true, false)) {
+            val page = FakePage()
+            val peer = PagePeerConnection(page, PeerConfig())
+            val from = currentTime
+            val description = start { if (offers) peer.createOffer() else peer.acceptOffer("offer") }
+            page.posts("sdp", "v=0")
+            page.posts("described")
+            val failure = description.await().exceptionOrNull() as PeerConnectionException
+            assertEquals(62_000, currentTime - from)
+            assertTrue("no address" in failure.message!!, failure.message)
+            assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+            assertEquals(failure, peer.failure)
+        }
+    }
+
+    @Test
+    fun aWebViewThatNeverAnswersFailsTheConnectionAlsoWhenTrickling() = runTest {
+        for (trickle in listOf(true, false)) {
+            val page = FakePage()
+            val peer = PagePeerConnection(page, PeerConfig(trickle = trickle))
+            val failure = start { peer.createOffer() }.await().exceptionOrNull() as PeerConnectionException
+            assertTrue("no offer or answer" in failure.message!!, failure.message)
+            assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        }
+    }
+
+    @Test
+    fun aLaterOfferWaitsForTheNetworkAsLongAsItTakes() = runTest {
+        offered()
+        page.posts("link", "disconnected")
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "v=0", channel = 1)
+        page.posts("described", channel = 1)
+        delay(600_000)
+        assertFalse(offer.isCompleted)
+        page.posts("sdp", "v=0 a=candidate:1", channel = 1)
+        assertEquals("v=0 a=candidate:1", offer.await().getOrThrow())
+        assertNull(peer.failure)
+    }
+
+    @Test
     fun anOfferWithNoCandidatesToFindIsStillMade() = runTest {
         val offer = start { peer.createOffer() }
         page.posts("sdp", "offer")
@@ -696,7 +738,7 @@ class PagePeerConnectionTest {
         page.posts("sdp", "offer a=candidate:1")
         page.posts("described")
         // only the announced one is opened after that
-        assertEquals(listOf("""open(2, "announced", { ordered: true, protocol: "" })"""), page.scripts)
+        assertEquals(listOf("""openChannel(2, "announced", { ordered: true, protocol: "" })"""), page.scripts)
         page.posts("open", "1000", channel = 1)
         assertEquals(PeerConnectionState.OPEN, late.state.value)
         assertEquals(65_534, late.config.id)

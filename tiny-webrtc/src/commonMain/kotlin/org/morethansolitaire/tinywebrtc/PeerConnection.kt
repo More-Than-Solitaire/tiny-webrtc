@@ -112,7 +112,8 @@ public interface PeerConnection {
      * [trickle][PeerConfig.trickle]. On a connection that has one, it makes a new offer, which leaves the channels as they are; until it's
      * answered, this returns the same offer again, with the candidates found since. If the other side's offer comes first, it waits
      * until that's answered.
-     * @throws PeerConnectionException if the web view or WebRTC fails, or the connection is closed meanwhile
+     * @throws PeerConnectionException if the web view or WebRTC fails, or finds no address for this side within a minute, both of which close a
+     * connection that has no offer yet; or if the connection is closed meanwhile
      */
     public suspend fun createOffer(): String
 
