@@ -117,7 +117,7 @@ whether the wait helps.
 **Before Chrome 80, a channel with an agreed id can lose what was sent last**, without a word, if the line lets nothing through for 9 seconds or longer while
 it closes. After 10 seconds, the page takes it that the other side never opened the channel. Newer web views wait 25 seconds, with which messages arrived
 after 9 and 12 seconds in Chrome 69 and 74 too. But Chrome 69 seems to lock up more often if closing takes longer (see below): with all of 0.4.1's waits,
-7 of 12 full test runs on Android 9 failed or didn't end, with only this one 3 of 12, and with 0.4.0 none of 8. An app that can't connect any more is the
+7 of 12 full test runs on Android 9 failed or didn't end, with only this one 3 of 12, and with 0.4.0 2 of 18. An app that can't connect any more is the
 greater harm, so closing is as it was in 0.4.0 there.
 
 **Closing can get stuck in Chrome 69 and 74** when packets get lost: no channel ever hears that it closed. All messages arrive, but the other side only
