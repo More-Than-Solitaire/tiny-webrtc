@@ -843,6 +843,33 @@ class PagePeerConnectionTest {
         assertEquals("", page.html)
     }
 
+    @Test
+    fun anAnnouncedChannelHasALimitForBothTexts() = runTest {
+        offered()
+        val longest = ChannelConfig(label = "l".repeat(65_000), protocol = "p".repeat(524))
+        peer.openChannel(longest)
+        PeerConfig(channel = longest)
+        val before = page.scripts.size
+        // the second has two bytes in each letter
+        for (long in listOf(
+            ChannelConfig(label = "l".repeat(65_000), protocol = "p".repeat(525)),
+            ChannelConfig(label = "é".repeat(32_763)),
+        )) {
+            assertFailsWith<IllegalArgumentException> { peer.openChannel(long) }
+            assertFailsWith<IllegalArgumentException> { PeerConfig(channel = long) }
+        }
+        assertEquals(before, page.scripts.size)
+        // those the other side doesn't hear of can have more, and so can its own
+        val agreed = ChannelConfig(label = "l".repeat(65_535), protocol = "p".repeat(65_535), id = 1)
+        PagePeerConnection(
+            page,
+            PeerConfig(channel = agreed),
+        ).openChannel(ChannelConfig(label = "l".repeat(65_535), protocol = "p", id = 2))
+        page.arrives(-1, label = "l".repeat(65_535), protocol = "p".repeat(65_535))
+        page.posts("open", "1000", channel = -1)
+        assertEquals(65_535, peer.incomingChannels.first().config.protocol.length)
+    }
+
     // the next two are from web-platform-tests too
 
     /** RTCPeerConnection-createDataChannel.html: "createDataChannel with id -1 should throw TypeError", 65535 and 65536 */

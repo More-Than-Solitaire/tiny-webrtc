@@ -472,6 +472,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     }
 
     override fun openChannel(config: ChannelConfig): DataChannel {
+        config.checkAnnounced()
         val key = opened.updateAndGet { it + 1 }
         val channel = add(key, config)
         if (config.id != null && end.value == null) {

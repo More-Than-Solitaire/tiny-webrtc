@@ -184,7 +184,7 @@ public interface PeerConnection {
      *
      * One with an [id][ChannelConfig.id] isn't announced: both sides open it, before the first [createOffer] or [acceptOffer].
      * @throws IllegalStateException if it has an id and there was an offer or answer already
-     * @throws IllegalArgumentException if another channel has its id
+     * @throws IllegalArgumentException if another channel has its id, or if it has none and its [label][ChannelConfig.label] and protocol are too long
      */
     public fun openChannel(config: ChannelConfig): DataChannel
 

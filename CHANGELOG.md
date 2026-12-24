@@ -25,6 +25,8 @@ Apps and libraries that use it have to be compiled again.
   minute before they send it again. Until now it only gave them 30 seconds.
 - The library is smaller, though it can do more: an app that only uses data channels gets 103 KB of it (106 KB in 0.2.1), and one with audio, video,
   the microphone and the camera 125 KB. R8 leaves out what an app doesn't ask for in its `PeerConfig`.
+- `openChannel` and `PeerConfig` refuse a channel whose label and protocol have over 65,524 bytes together, unless it has an `id`. Until now the
+  other side never heard of it if it had an old web view.
 
 ## 0.2.1 (2026-12-23)
 

@@ -33,7 +33,7 @@ class UpstreamTest {
 
     @Test
     fun followsTheOtherSidesMaximum() {
-        assumeWebView(72, "splits messages over 64 KB if the other side announces more")
+        assumeWebView(72, "takes 64 KB at a time, and this test tells the other side that it takes more")
         runBlocking { upstream.followsTheOtherSidesMaximum() }
     }
 
