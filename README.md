@@ -347,9 +347,11 @@ peer.stats().audioTracks // how loud each one is
   free. To choose, ask your server to only send those you want.
 - **Many servers offer no data channel.** `peer.state` is `OPEN` once you're connected then, though `send` returns false. Some, such as Janus,
   offer one that only opens when somebody sends in it. If you don't need any, `PeerConfig(channel = null, …)` never waits for one.
-- **When the server closes the connection**, `peer.state` is `CLOSED` at once. Without a data channel, old web views, such as Chrome 74, only notice once
-  the link is lost, some 15 to 30 seconds later, and then with a `failure`; so does every web view if the server is just gone. A `restartTimeout` comes
-  on top of that.
+- **When the server closes the connection**, `peer.state` is `CLOSED` at once if there's a data channel, and usually at once without one. Only a single
+  packet tells it then, and if that gets lost, this side notices once the link is lost, some 16 seconds later, and with a `failure`. So do old web views,
+  such as Chrome 74, every time, and all of them if the server is just gone. A `restartTimeout` comes on top of that.
+- **When your app closes a connection without a data channel on iOS**, its web view often doesn't send that packet at all. If the other side has to know
+  at once, tell it the way you send your offers.
 - `remoteVideo` is the first of all, and `volume` is for all voices together.
 - **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
 - An offer with over 100 lines is refused, whatever is in it, as it would keep the device busy for seconds.
