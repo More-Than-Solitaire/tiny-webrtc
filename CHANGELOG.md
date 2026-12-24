@@ -4,6 +4,8 @@
 
 - Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, and `stats().audio` tells how loud it
   is and whether it plays. It hasn't been tried on a real iPhone.
+- `PeerConfig(audio = Media.SEND_AND_RECEIVE)` can send the microphone too: `startMicrophone` and `stopMicrophone` work at any time without a new
+  offer, and `microphone` tells whether it's on, off, or silenced by the system. Only an app that uses this needs permissions.
 - Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
   or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer. It hasn't been tried on a real iPhone.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.

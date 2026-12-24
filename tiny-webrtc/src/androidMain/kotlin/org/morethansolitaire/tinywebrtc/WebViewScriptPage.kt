@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -39,6 +41,8 @@ private class WebViewScriptPage(private val app: Context) :
             web?.destroy()
             web = null
             endWindows()
+            recordings?.stop()
+            recordings = null
         }
 
     /** The pages this one opened, or will; only used on the main thread */
@@ -46,6 +50,9 @@ private class WebViewScriptPage(private val app: Context) :
 
     /** Those of [windows] that aren't open yet, in the order the page opens them; only used on the main thread */
     private val opening = ArrayDeque<VideoWindow>()
+
+    /** What tells when Android silences the microphone, while there's a page that may use it; null in Android 9 and before, which don't say */
+    private var recordings: Recordings? = null
 
     /** Whether [close] was called; only used on the main thread */
     private var closed = false
@@ -156,7 +163,48 @@ private class WebViewScriptPage(private val app: Context) :
                         Device.CAMERA -> PermissionRequest.RESOURCE_VIDEO_CAPTURE
                     }
                 }
-            if (allowed.containsAll(request.resources.asList())) request.grant(request.resources) else request.deny()
+            if (!allowed.containsAll(request.resources.asList())) return request.deny()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
+                val before = recordings
+                before?.stop()
+                recordings = Recordings(app.getSystemService(AudioManager::class.java), before?.own.orEmpty())
+            }
+            request.grant(request.resources)
+        }
+    }
+
+    /**
+     * Tells the page whether Android silences its microphone. It has to be made just before the page opens that, with the ids of what it
+     * records already, if anything.
+     */
+    @TargetApi(Build.VERSION_CODES.Q)
+    private inner class Recordings(private val audio: AudioManager, before: Set<Int>) : AudioManager.AudioRecordingCallback() {
+        /** The recordings of other apps, which are those there were before; Android doesn't say whose they are */
+        private val others = audio.activeRecordingConfigurations.map { it.clientAudioSessionId }.toSet() - before
+
+        /** The ids of the page's own recordings, as of the last change */
+        var own = before
+            private set
+
+        /** What the page was told last */
+        private var silenced = false
+
+        init {
+            audio.registerAudioRecordingCallback(this, main)
+        }
+
+        override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+            val page = configs.filter { it.clientAudioSessionId !in others }
+            own = page.map { it.clientAudioSessionId }.toSet()
+            val now = page.isNotEmpty() && page.all { it.isClientSilenced }
+            if (now != silenced) web?.evaluateJavascript(PeerPage.silence(now), null)
+            silenced = now
+        }
+
+        /** Tells the page nothing more */
+        fun stop() {
+            audio.unregisterAudioRecordingCallback(this)
+            if (silenced) web?.evaluateJavascript(PeerPage.silence(false), null)
         }
     }
 

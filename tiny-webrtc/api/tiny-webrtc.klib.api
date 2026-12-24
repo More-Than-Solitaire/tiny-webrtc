@@ -20,12 +20,25 @@ final enum class org.morethansolitaire.tinywebrtc/IceTransportPolicy : kotlin/En
 final enum class org.morethansolitaire.tinywebrtc/Media : kotlin/Enum<org.morethansolitaire.tinywebrtc/Media> { // org.morethansolitaire.tinywebrtc/Media|null[0]
     enum entry NONE // org.morethansolitaire.tinywebrtc/Media.NONE|null[0]
     enum entry RECEIVE // org.morethansolitaire.tinywebrtc/Media.RECEIVE|null[0]
+    enum entry SEND_AND_RECEIVE // org.morethansolitaire.tinywebrtc/Media.SEND_AND_RECEIVE|null[0]
 
     final val entries // org.morethansolitaire.tinywebrtc/Media.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<org.morethansolitaire.tinywebrtc/Media> // org.morethansolitaire.tinywebrtc/Media.entries.<get-entries>|<get-entries>#static(){}[0]
 
     final fun valueOf(kotlin/String): org.morethansolitaire.tinywebrtc/Media // org.morethansolitaire.tinywebrtc/Media.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<org.morethansolitaire.tinywebrtc/Media> // org.morethansolitaire.tinywebrtc/Media.values|values#static(){}[0]
+}
+
+final enum class org.morethansolitaire.tinywebrtc/MicrophoneState : kotlin/Enum<org.morethansolitaire.tinywebrtc/MicrophoneState> { // org.morethansolitaire.tinywebrtc/MicrophoneState|null[0]
+    enum entry OFF // org.morethansolitaire.tinywebrtc/MicrophoneState.OFF|null[0]
+    enum entry ON // org.morethansolitaire.tinywebrtc/MicrophoneState.ON|null[0]
+    enum entry SILENCED // org.morethansolitaire.tinywebrtc/MicrophoneState.SILENCED|null[0]
+
+    final val entries // org.morethansolitaire.tinywebrtc/MicrophoneState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.morethansolitaire.tinywebrtc/MicrophoneState> // org.morethansolitaire.tinywebrtc/MicrophoneState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.morethansolitaire.tinywebrtc/MicrophoneState // org.morethansolitaire.tinywebrtc/MicrophoneState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.morethansolitaire.tinywebrtc/MicrophoneState> // org.morethansolitaire.tinywebrtc/MicrophoneState.values|values#static(){}[0]
 }
 
 final enum class org.morethansolitaire.tinywebrtc/PeerConnectionState : kotlin/Enum<org.morethansolitaire.tinywebrtc/PeerConnectionState> { // org.morethansolitaire.tinywebrtc/PeerConnectionState|null[0]
@@ -96,6 +109,8 @@ abstract interface org.morethansolitaire.tinywebrtc/PeerConnection { // org.more
         abstract fun <get-incomingChannels>(): kotlinx.coroutines.flow/Flow<org.morethansolitaire.tinywebrtc/DataChannel> // org.morethansolitaire.tinywebrtc/PeerConnection.incomingChannels.<get-incomingChannels>|<get-incomingChannels>(){}[0]
     abstract val maxMessageSize // org.morethansolitaire.tinywebrtc/PeerConnection.maxMessageSize|{}maxMessageSize[0]
         abstract fun <get-maxMessageSize>(): kotlin/Long // org.morethansolitaire.tinywebrtc/PeerConnection.maxMessageSize.<get-maxMessageSize>|<get-maxMessageSize>(){}[0]
+    abstract val microphone // org.morethansolitaire.tinywebrtc/PeerConnection.microphone|{}microphone[0]
+        abstract fun <get-microphone>(): kotlinx.coroutines.flow/StateFlow<org.morethansolitaire.tinywebrtc/MicrophoneState> // org.morethansolitaire.tinywebrtc/PeerConnection.microphone.<get-microphone>|<get-microphone>(){}[0]
     abstract val offers // org.morethansolitaire.tinywebrtc/PeerConnection.offers|{}offers[0]
         abstract fun <get-offers>(): kotlinx.coroutines.flow/Flow<kotlin/String> // org.morethansolitaire.tinywebrtc/PeerConnection.offers.<get-offers>|<get-offers>(){}[0]
     abstract val remoteVideo // org.morethansolitaire.tinywebrtc/PeerConnection.remoteVideo|{}remoteVideo[0]
@@ -113,9 +128,11 @@ abstract interface org.morethansolitaire.tinywebrtc/PeerConnection { // org.more
     abstract fun restartIce() // org.morethansolitaire.tinywebrtc/PeerConnection.restartIce|restartIce(){}[0]
     abstract fun send(kotlin/ByteArray): kotlin/Boolean // org.morethansolitaire.tinywebrtc/PeerConnection.send|send(kotlin.ByteArray){}[0]
     abstract fun send(kotlin/String): kotlin/Boolean // org.morethansolitaire.tinywebrtc/PeerConnection.send|send(kotlin.String){}[0]
+    abstract fun stopMicrophone() // org.morethansolitaire.tinywebrtc/PeerConnection.stopMicrophone|stopMicrophone(){}[0]
     abstract suspend fun acceptAnswer(kotlin/String) // org.morethansolitaire.tinywebrtc/PeerConnection.acceptAnswer|acceptAnswer(kotlin.String){}[0]
     abstract suspend fun acceptOffer(kotlin/String): kotlin/String // org.morethansolitaire.tinywebrtc/PeerConnection.acceptOffer|acceptOffer(kotlin.String){}[0]
     abstract suspend fun createOffer(): kotlin/String // org.morethansolitaire.tinywebrtc/PeerConnection.createOffer|createOffer(){}[0]
+    abstract suspend fun startMicrophone(kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc/PeerConnection.startMicrophone|startMicrophone(kotlin.Boolean){}[0]
     abstract suspend fun stats(): org.morethansolitaire.tinywebrtc/ConnectionStats // org.morethansolitaire.tinywebrtc/PeerConnection.stats|stats(){}[0]
 }
 
