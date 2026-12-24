@@ -231,6 +231,9 @@ If none of the servers works, `createOffer()` or `acceptOffer()` throws once Web
   window, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
+- **Web views from 2018**, such as the Chrome 69 that Android 9 came with, have a few limits more. Messages over 64 KB can arrive in pieces if the
+  other side has a newer web view, so send smaller ones. A channel whose label and protocol have more than 64 KB together never gets to the other
+  side. Audio you didn't ask for is still received, though not played.
 - **Devices on the same network** may not find each other without a STUN or TURN server. As in a browser, the web view can hide the device's
   address behind an mDNS name, which some networks don't pass on.
 - **Android 17**: apps that target it need the `ACCESS_LOCAL_NETWORK` permission to talk to devices on the local network.

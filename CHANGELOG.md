@@ -5,6 +5,9 @@
 - Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
   `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.
+- In web views from before Chrome 72, such as the one Android 9 came with, the app is told when the link is lost. Until now such a connection never
+  closed, and never asked for an ICE restart.
+- When both sides make a new offer at once, that works in web views from before Chrome 70 too.
 
 ## 0.2.0 (2026-12-23)
 
