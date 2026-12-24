@@ -2,9 +2,11 @@
 
 ## 0.4.0 (2026-12-24)
 
-Group calls. Like all audio and video, they **haven't been tried on a real iPhone**, only in the simulator.
+Group calls, tried with the servers Janus and LiveKit, and calls without a data channel. Like all audio and video, they **haven't been tried on a real
+iPhone**, only in the simulator. For apps that only use data channels, there's a fix for messages that got lost right after connecting.
 
-Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
+Apps and libraries that use it have to be compiled again. What implements `PeerConnection` itself has to change, and so does what reads
+`PeerConfig.channel`, as it can be null.
 
 - Several videos and voices of the other side at once, as servers of group calls send them: `AudioConfig.maxIncoming` and `VideoConfig.maxIncoming` say how
   many to take, and `PeerConnection.remoteAudios` and `remoteVideos` have them. Each has the `mid` and `streamId` that say whose it is, and each
