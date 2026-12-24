@@ -99,7 +99,8 @@ a channel with something in it 1.5 seconds after it opened at the earliest, and 
 tenth packet lost on purpose, is 9 of 8,615 channels, 2 of them without a word; with 2% lost it was none of 10,800.
 
 **A channel that closes loses what WebRTC hasn't sent yet**, and before Chrome 125 up to 2 MB of that aren't in the buffered amount. So the page waits there
-until nothing has gone out for 3 seconds, as WebRTC can be silent that long when packets get lost. It does the same on iOS, whose web view doesn't say
+until nothing has gone out for 3 seconds, as WebRTC can be silent that long when packets get lost. Closing right after sending
+5 MB on a congested line lost some of it in 97 of 171 tries in Chrome 124, and now in none of 127. It does the same on iOS, whose web view doesn't say
 which WebRTC it has. Whether it loses anything there hasn't been measured, nor whether the wait helps.
 
 **Closing can get stuck in Chrome 69 and 74** when packets get lost: no channel ever hears that it closed. All messages arrive, but the other side only
