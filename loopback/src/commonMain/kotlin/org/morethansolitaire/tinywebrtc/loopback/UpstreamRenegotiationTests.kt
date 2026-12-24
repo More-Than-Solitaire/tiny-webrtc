@@ -1,7 +1,11 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.ChannelConfig
@@ -9,6 +13,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * [UpstreamTests] of new offers and ICE restarts. `negotiationneeded` is [PeerConnection.offers] here. Each throws if it fails.
@@ -189,26 +194,48 @@ class UpstreamRenegotiationTests(private val webRtc: TinyWebRtc, private val new
         val network = newNetwork()
         try {
             sides { first, second ->
-                val offering = Side(first)
-                val answering = Side(second)
-                use(network, offering, answering)
-                first.acceptAnswer(answering.arriving(second.acceptOffer(offering.arriving(first.createOffer()))))
-                second.checkConnected(first)
-                val other = first.openChannel(ChannelConfig(label = "other")).opened()
-                val incoming = second.nextChannel()
+                telling(first, second) {
+                    val offering = Side(first)
+                    val answering = Side(second)
+                    use(network, offering, answering)
+                    first.acceptAnswer(answering.arriving(second.acceptOffer(offering.arriving(first.createOffer()))))
+                    second.checkConnected(first)
+                    val other = first.openChannel(ChannelConfig(label = "other")).opened()
+                    val incoming = second.nextChannel()
 
-                network.isDown = true
-                check(first.send("hello second") && other.send("hello third")) { "Not sent" }
-                within("the link to go") { first.state.first { it == PeerConnectionState.INTERRUPTED } }
-                first.restartIce()
-                first.acceptAnswer(answering.arriving(second.acceptOffer(offering.arriving(first.createOffer()))))
-                network.isDown = false
-                check(second.nextText() == "hello second" && incoming.nextText() == "hello third") { "Not what was sent" }
-                within("the link") { first.state.first { it == PeerConnectionState.OPEN } }
-                second.checkConnected(first)
+                    network.isDown = true
+                    check(first.send("hello second") && other.send("hello third")) { "Not sent" }
+                    within("the link to go") { first.state.first { it == PeerConnectionState.INTERRUPTED } }
+                    first.restartIce()
+                    first.acceptAnswer(answering.arriving(second.acceptOffer(offering.arriving(first.createOffer()))))
+                    network.isDown = false
+                    check(second.nextText() == "hello second" && incoming.nextText() == "hello third") { "Not what was sent" }
+                    within("the link") { first.state.first { it == PeerConnectionState.OPEN } }
+                    second.checkConnected(first)
+                }
             }
         } finally {
             network.close()
+        }
+    }
+
+    /** Runs [block], and has what it throws say which states both sides went through, when, and why they closed */
+    private suspend fun telling(first: PeerConnection, second: PeerConnection, block: suspend () -> Unit) = coroutineScope {
+        val start = TimeSource.Monotonic.markNow()
+        val states = MutableStateFlow(emptyList<String>())
+        val watching =
+            listOf("first" to first, "second" to second).map { (name, side) ->
+                launch { side.state.collect { state -> states.update { it + "$name $state at ${start.elapsedNow()}" } } }
+            }
+        try {
+            block()
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            val failures = "first: ${first.failure?.message}, second: ${second.failure?.message}"
+            throw IllegalStateException("$ex. States: ${states.value.joinToString()}. Failures: $failures", ex)
+        } finally {
+            watching.forEach { it.cancel() }
         }
     }
 }
