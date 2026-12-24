@@ -48,7 +48,10 @@ public interface PeerConnection {
     /** Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it */
     public val failure: PeerConnectionException?
 
-    /** The main channel, which is [PeerConfig.channel] of the side that makes the offer; it can be closed before the others */
+    /**
+     * The main channel, which is [PeerConfig.channel] of the side that makes the offer, or of each side if it has an
+     * [id][ChannelConfig.id]; it can be closed before the others
+     */
     public val channel: DataChannel
 
     /**
@@ -100,7 +103,8 @@ public interface PeerConnection {
      * [trickle][PeerConfig.trickle]. If both sides made one, the offer of the side that made the connection's first one counts: that side
      * refuses the other's, and the other's is taken back, and made again if it's still needed.
      * @throws PeerConnectionException if the offer isn't one, is out of date or doesn't count, which closes a connection that has none yet, and
-     * otherwise leaves it as it is, with nothing to send; or if the web view or WebRTC fails, or the connection is closed meanwhile
+     * otherwise leaves it as it is, with nothing to send; or if the web view or WebRTC fails, or the connection is closed meanwhile. Also if
+     * the first offer has channels with other [ids][ChannelConfig.id]: open the same and call this again.
      */
     public suspend fun acceptOffer(offer: String): String
 
@@ -139,6 +143,10 @@ public interface PeerConnection {
     /**
      * Opens another channel, before or after connecting, which the other side gets from [incomingChannels]. It's the app's
      * to use once its state is [PeerConnectionState.OPEN]. If the connection is closed, so is the channel.
+     *
+     * One with an [id][ChannelConfig.id] isn't announced: both sides open it, before the first [createOffer] or [acceptOffer].
+     * @throws IllegalStateException if it has an id and there was an offer or answer already
+     * @throws IllegalArgumentException if another channel has its id
      */
     public fun openChannel(config: ChannelConfig): DataChannel
 

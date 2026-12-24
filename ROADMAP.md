@@ -4,10 +4,9 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **Negotiated channels**: channels with an id both sides agreed on, for other WebRTC libraries that need them | Android and iOS: yes, it's only script |
-| 2 | **Sending audio** | Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-audio-takes) |
-| 3 | **Showing video** | No: the app has to show the web view, so this needs a view for Compose, Android and UIKit |
-| 4 | **Sending video**: the camera, then the screen | Android: the camera should work hidden, with `CAMERA`, but there's no `getDisplayMedia` in a WebView. iOS: WebKit may mute the camera of a page that isn't visible, so count on a visible one; screen capture isn't there either |
+| 1 | **Sending audio** | Android: yes. iOS: yes in the simulator; not tried on an iPhone. See [below](#what-audio-takes) |
+| 2 | **Showing video** | No: the app has to show the web view, so this needs a view for Compose, Android and UIKit |
+| 3 | **Sending video**: the camera, then the screen | Android: the camera should work hidden, with `CAMERA`, but there's no `getDisplayMedia` in a WebView. iOS: WebKit may mute the camera of a page that isn't visible, so count on a visible one; screen capture isn't there either |
 
 ## What audio takes
 

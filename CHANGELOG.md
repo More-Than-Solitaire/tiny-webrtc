@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Apps and libraries that use it have to be compiled again.
+
+- Channels with an id both sides agreed on, as other WebRTC libraries may need ("negotiated" channels): `ChannelConfig.id`, for `openChannel`
+  and `PeerConfig.channel`. Both sides open them before the first offer or answer.
+- When `createOffer`, `acceptOffer` or `acceptAnswer` throws because the connection failed, the state of every channel is `CLOSED` by then.
 - Audio from the other side plays with `PeerConfig(audio = Media.RECEIVE)`. `PeerConnection.volume` sets how loud, though iOS can only mute it, and
   `stats().audio` tells how loud it is and whether it plays. It hasn't been tried on a real iPhone.
 - Audio and video in the other side's offer are turned down unless the app asked for them. Until now they were received, and nobody heard or saw them.

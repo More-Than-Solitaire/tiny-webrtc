@@ -139,8 +139,10 @@ final class org.morethansolitaire.tinywebrtc/AudioStats { // org.morethansolitai
 }
 
 final class org.morethansolitaire.tinywebrtc/ChannelConfig { // org.morethansolitaire.tinywebrtc/ChannelConfig|null[0]
-    constructor <init>(kotlin/String = ..., kotlin/Boolean = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/String = ...) // org.morethansolitaire.tinywebrtc/ChannelConfig.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Int?;kotlin.Int?;kotlin.String){}[0]
+    constructor <init>(kotlin/String = ..., kotlin/Boolean = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/String = ..., kotlin/Int? = ...) // org.morethansolitaire.tinywebrtc/ChannelConfig.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Int?;kotlin.Int?;kotlin.String;kotlin.Int?){}[0]
 
+    final val id // org.morethansolitaire.tinywebrtc/ChannelConfig.id|{}id[0]
+        final fun <get-id>(): kotlin/Int? // org.morethansolitaire.tinywebrtc/ChannelConfig.id.<get-id>|<get-id>(){}[0]
     final val label // org.morethansolitaire.tinywebrtc/ChannelConfig.label|{}label[0]
         final fun <get-label>(): kotlin/String // org.morethansolitaire.tinywebrtc/ChannelConfig.label.<get-label>|<get-label>(){}[0]
     final val maxPacketLifeTimeMs // org.morethansolitaire.tinywebrtc/ChannelConfig.maxPacketLifeTimeMs|{}maxPacketLifeTimeMs[0]

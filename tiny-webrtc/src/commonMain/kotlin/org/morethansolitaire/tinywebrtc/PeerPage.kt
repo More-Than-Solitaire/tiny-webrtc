@@ -20,13 +20,28 @@ internal object PeerPage {
     const val RESTART = "restartIce()"
 
     /**
-     * The line in this library's offers that says the main channel has the lowest id. Offers of others can't be relied on for that, and
+     * The line in this library's offers that says the main channel has the lowest id that's left. Offers of others can't be relied on for that, and
      * WebRTC skips lines it doesn't know.
      */
     private const val MAIN_IS_FIRST = "a=tiny-webrtc-main-is-first"
 
+    /**
+     * What starts the line in this library's offers with the ids that both sides have to agree on, as [ids] writes them. Without it, one
+     * side could send in a channel the other never opened, where WebRTC loses everything without a word.
+     */
+    private const val IDS = "a=tiny-webrtc-ids:"
+
     /** What starts the line in this library's answers that says which offer they're for, as an SDP can't */
     private const val ANSWERS = "a=tiny-webrtc-answers:"
+
+    /**
+     * How long the other side has to close a channel whose id was agreed on too, in s, before this side takes it that it never opened it;
+     * longer than it takes to notice that the link is down
+     */
+    private const val GIVE_UP_S = 10
+
+    /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back */
+    private const val GIVE_UP_LATE_S = 30
 
     /** How long after the link went down the side that made the first offer is asked for an ICE restart, in s; WebRTC may get it back before */
     private const val FIRST_ASKS_S = 2
@@ -111,10 +126,28 @@ internal object PeerPage {
             post('bytes', text, key);
           };
         }
+        // the ids of the channels that aren't announced, and the line that tells the other side about them
+        const agreed = [];
+        let ids = '';
+        // Opens the channels whose ids both sides agreed on, each a key, a label and options. That's before there's any description, as WebRTC
+        // drops what comes for one that isn't open yet, without telling either side.
+        function agree(all) {
+          (all || []).forEach((it) => {
+            if (it[0] === $MAIN) main = true;
+            use(pc.createDataChannel(it[1], it[2]), it[0]);
+            agreed.push(it[2].id);
+          });
+        }
+        // the lowest id WebRTC has for a channel of the side that uses [id]: one has the even ones, and the other the odd ones
+        function lowest(id) {
+          let it = id % 2;
+          while (agreed.indexOf(it) >= 0) it += 2;
+          return it;
+        }
         // Takes a channel the other side opened. Its main one comes first, unless the network lost it and was quicker with another; ids start
-        // at 0 or 1 and go up.
+        // at the lowest there is and go up.
         function arrive(c) {
-          const overtook = c.id > 1 && theirs.indexOf('$MAIN_IS_FIRST') >= 0;
+          const overtook = c.id > lowest(c.id) && theirs.indexOf('$MAIN_IS_FIRST') >= 0;
           const key = main || overtook ? --arrived : $MAIN;
           if (key === $MAIN) main = true;
           // Chrome 74 has another name for the lifetime, and 65535 for no limit
@@ -167,7 +200,7 @@ internal object PeerPage {
           const own = pc.localDescription;
           if (!own) return;
           const answers = own.type === 'answer' ? '$ANSWERS' + origin(theirs).join(' ') + '\r\n' : '';
-          say('sdp', own.sdp + (offering ? '$MAIN_IS_FIRST\r\n' : '') + answers);
+          say('sdp', own.sdp + (offering ? '$MAIN_IS_FIRST\r\n' + ids : '') + answers);
           if (complete.indexOf(ufrags(own.sdp)[0]) >= 0) say('gathered');
         }
         // Takes note that the step [number] made this side's description, or that it's about the one [others] made. Steps that still look for
@@ -242,19 +275,22 @@ internal object PeerPage {
           };
           return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
         }
-        function offer(configuration, label, options) {
+        function offer(configuration, label, options, line, others) {
           offering = main = true;
+          ids = line || '';
           try {
             const describe = connect(configuration);
+            agree(others);
             use(pc.createDataChannel(label, options), $MAIN);
             addMedia();
             pc.createOffer().then(describe).catch(fail);
           } catch (e) { fail(e); }
         }
-        function answer(configuration, sdp) {
+        function answer(configuration, sdp, all) {
           theirs = sdp;
           try {
             const describe = connect(configuration);
+            agree(all);
             pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(createAnswer).then(describe).catch(fail);
           } catch (e) { fail(e); }
         }
@@ -519,9 +555,10 @@ internal object PeerPage {
           if (!it || it.closing) return it && it.gone;
           it.closing = true;
           if (it.c.readyState !== 'connecting') {
-            if (it.used) finishClosing(it); else it.c.close();
-          } else if (key === $MAIN && offering && !ending) {
-            // The other side would take the next channel for the main one, so this one still opens, and closes then. The app needn't wait for it.
+            if (it.used) finishClosing(it); else close(it);
+          } else if (!ending && (it.c.negotiated || (key === $MAIN && offering))) {
+            // The other side would go on sending in a channel whose id both know, or take the next one for the main one. So this one still opens,
+            // and closes then. The app needn't wait for it.
             post('closed', '', key);
           } else {
             drop(it);
@@ -530,8 +567,22 @@ internal object PeerPage {
         }
         // closes a channel once what waits in it is out
         function finishClosing(it) {
-          const close = () => it.c.close();
-          drained(it).then(close, close);
+          const done = () => close(it);
+          drained(it).then(done, done);
+        }
+        // Closes a channel that's open. If its id was agreed on, the other side may never have opened it, and then WebRTC waits forever for
+        // that side to close it too.
+        function close(it) {
+          it.c.close();
+          if (it.c.negotiated) giveUp(it, $GIVE_UP_S);
+        }
+        // Ends a channel after [seconds] with a link. Without one, what was sent last may still be on its way, and old web views can take long
+        // to try it again once the link is back.
+        function giveUp(it, seconds) {
+          later(1000).then(() => {
+            if (channels.get(it.key) !== it) return;
+            if (seconds > 1) giveUp(it, lost() ? $GIVE_UP_LATE_S : seconds - 1); else it.end();
+          });
         }
         // closes a channel that hasn't opened, which some web views don't tell
         function drop(it) {
@@ -542,8 +593,7 @@ internal object PeerPage {
           const finish = () => { if (pc) pc.close(); post('shut'); };
           ending = true;
           held.clear();
-          const first = channels.get($MAIN);
-          if (first && first.closing && first.c.readyState === 'connecting') drop(first);
+          channels.forEach((it) => { if (it.closing && it.c.readyState === 'connecting') drop(it); });
           // again, for channels that arrive meanwhile
           const next = () => (channels.size > 0 ? Promise.all(Array.from(channels.keys(), closeChannel)).then(next) : finish());
           if (pc) onLink(() => { if (linkState() === 'failed') finish(); });
@@ -589,12 +639,30 @@ internal object PeerPage {
         |</script>
         """.trimMargin()
 
-    /** The script that makes the main channel and an offer */
-    fun offer(config: PeerConfig): String =
-        start(config) + "offer(${configuration(config)}, ${quote(config.channel.label)}, ${options(config.channel)})"
+    /** The script that makes the main channel, the [agreed] ones, and an offer */
+    fun offer(config: PeerConfig, agreed: Map<Int, ChannelConfig>): String {
+        val main = "${quote(config.channel.label)}, ${options(config.channel)}"
+        return start(config) + "offer(${configuration(config)}, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
+    }
 
-    /** The script that answers the other side's offer [sdp] */
-    fun answer(config: PeerConfig, sdp: String): String = start(config) + "answer(${configuration(config)}, ${quote(sdp)})"
+    /** The script that opens the [agreed] channels and answers the other side's offer [sdp] */
+    fun answer(config: PeerConfig, sdp: String, agreed: Map<Int, ChannelConfig>): String =
+        start(config) + "answer(${configuration(config)}, ${quote(sdp)}, ${channels(agreed)})"
+
+    /** What the page's script takes for the channels [agreed], by what the app calls them */
+    private fun channels(agreed: Map<Int, ChannelConfig>): String =
+        agreed.entries.joinToString(prefix = "[", postfix = "]") { (key, channel) ->
+            "[$key, ${quote(channel.label)}, ${options(channel)}]"
+        }
+
+    /** The ids of the channels [agreed]: that of the main one, or `-` if it's announced, and then the others in order */
+    fun ids(agreed: Map<Int, ChannelConfig>): String =
+        (listOf(agreed[MAIN]?.id ?: "-") + (agreed - MAIN).values.mapNotNull { it.id }.sorted()).joinToString(" ")
+
+    /** The [ids] of the side that made [offer], or null if it doesn't say, as it's not from this library, or from its first versions */
+    fun ids(offer: String): String? = offer.lineSequence().firstOrNull { it.startsWith(IDS) }?.removePrefix(IDS)?.trim()
+        // version 0.2 has no channels with an id
+        ?: if (MAIN_IS_FIRST in offer) ids(emptyMap()) else null
 
     /** The script that makes a new offer as step [number], which posts `sdp`, `described` and `gathered`, or `undone` or `rejected` */
     fun offerAgain(number: Int): String = "offerAgain($number)"
@@ -725,6 +793,7 @@ internal object PeerPage {
         channel.maxRetransmits?.let { "maxRetransmits: $it" },
         channel.maxPacketLifeTimeMs?.let { "maxPacketLifeTime: $it" },
         "protocol: ${quote(channel.protocol)}",
+        channel.id?.let { "negotiated: true, id: $it" },
     ).joinToString(prefix = "{ ", postfix = " }")
 
     /** [text] as a JavaScript string that can't end itself, its line or, with `<`, the page's script element */

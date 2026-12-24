@@ -6,8 +6,9 @@ public final class org/morethansolitaire/tinywebrtc/AudioStats {
 
 public final class org/morethansolitaire/tinywebrtc/ChannelConfig {
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;ZLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;ZLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/Integer;)V
+	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getId ()Ljava/lang/Integer;
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun getMaxPacketLifeTimeMs ()Ljava/lang/Integer;
 	public final fun getMaxRetransmits ()Ljava/lang/Integer;
