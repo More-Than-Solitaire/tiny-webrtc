@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-24)
+
+An app can send its own pictures as the video, and so share the screen on Android. Like all audio and video, that **hasn't been tried on a real iPhone**, only
+in the simulator.
 
 Code that uses `VideoConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
 
