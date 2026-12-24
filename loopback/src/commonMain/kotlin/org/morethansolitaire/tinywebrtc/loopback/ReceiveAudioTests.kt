@@ -136,7 +136,8 @@ private suspend fun PeerConnection.arrives(): Boolean {
 
 /**
  * A page that sends a tone at 1% of full volume and answers messages in capitals, but plays nothing. [WebPage.next] gets its offer or answer
- * from `sdp`, and `count()` puts the number of audio packets it got in `packets`.
+ * from `sdp`, and `count(kind)` puts the number of audio or video packets it got in `packets`. `makeApart(track)` offers a line that only sends that
+ * track, and after it one that only receives, as servers do; `picture()` is a track with video.
  */
 internal val TALKING_PAGE =
     """
@@ -168,11 +169,24 @@ internal val TALKING_PAGE =
     function take(offer) {
       pc.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => { add(); return pc.createAnswer(); }).then(describe).catch(failed);
     }
-    function count() {
+    function picture() {
+      var canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), turn = 0;
+      canvas.width = canvas.height = 128;
+      setInterval(() => { pen.fillStyle = turn++ % 2 ? '#f00' : '#00f'; pen.fillRect(0, 0, 128, 128); }, 100);
+      return canvas.captureStream(10).getVideoTracks()[0];
+    }
+    function makeApart(track) {
+      pc = new RTCPeerConnection({ sdpSemantics: 'unified-plan' });
+      use(pc.createDataChannel('data'));
+      pc.addTransceiver(track, { direction: 'sendonly' });
+      pc.addTransceiver(track.kind, { direction: 'recvonly' });
+      pc.createOffer().then(describe).catch(failed);
+    }
+    function count(kind) {
       packets = '';
       pc.getStats().then((stats) => {
         let sum = 0;
-        stats.forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'audio') sum += s.packetsReceived; });
+        stats.forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === kind) sum += s.packetsReceived; });
         packets = String(sum);
       }).catch(failed);
     }
