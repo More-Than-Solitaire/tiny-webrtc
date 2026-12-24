@@ -14,10 +14,7 @@ class RenegotiationTest {
     fun channelsGoOnThroughNewOffers() = runBlocking { tests.channelsGoOnThroughNewOffers() }
 
     @Test(timeout = 180_000)
-    fun bothSidesOfferAtOnce() {
-        assumeWebView(72, "can't take back its own offer for the other side's")
-        runBlocking { tests.bothSidesOfferAtOnce() }
-    }
+    fun bothSidesOfferAtOnce() = runBlocking { tests.bothSidesOfferAtOnce() }
 
     @Test(timeout = 180_000)
     fun anIceRestartGetsTheLinkBack() = runBlocking { tests.anIceRestartGetsTheLinkBack() }

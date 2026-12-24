@@ -308,12 +308,15 @@ internal object PeerPage {
         }
         // whether the next offer has to restart ICE, and whether the one that waits for its answer does; null if none does
         let restart = false, asked = null;
+        // this side's SDP from before the offer that waits for its answer, which web views only tell from Chrome 70 on
+        let agreedOn = '';
         // Makes a new offer. One that waits for its answer goes out again as it is, as it may not have got there.
         function offerAgain(number) {
           step(number, () => {
             if (pc.signalingState === 'have-local-offer') return made(number, current);
             const restarts = restart;
             restart = false;
+            agreedOn = pc.localDescription.sdp;
             return pc.createOffer({ iceRestart: restarts }).then((it) => pc.setLocalDescription(it)).then(() => {
               asked = { restarts: restarts };
               made(number);
@@ -399,7 +402,7 @@ internal object PeerPage {
           }).catch((e) => {
             if (asked) throw e;
             // Web views from before 2020 can't take one back. The other side's last description answers it just as well, as nothing changes with it.
-            const active = /^a=setup:active/m.test(pc.currentLocalDescription.sdp);
+            const active = /^a=setup:active/m.test(agreedOn);
             const answer = theirs.replace(/^a=setup:actpass/gm, 'a=setup:' + (active ? 'passive' : 'active'));
             return pc.setRemoteDescription({ type: 'answer', sdp: answer });
           });

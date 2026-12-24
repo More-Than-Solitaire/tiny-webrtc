@@ -84,8 +84,6 @@ class Signaling {
     }
     if (this.localDescription) this.restarts = Number(/\d+$/.exec(ufrag(this.localDescription.sdp))[0]);
   }
-
-  get currentLocalDescription() { return this.signalingState === 'have-local-offer' ? this.stable.local : this.localDescription; }
 }
 
 const ufrag = (sdp) => /^a=ice-ufrag:(.*)$/m.exec(sdp)?.[1] ?? '';

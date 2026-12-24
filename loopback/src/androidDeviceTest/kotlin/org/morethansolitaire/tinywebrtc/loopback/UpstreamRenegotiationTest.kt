@@ -30,10 +30,7 @@ class UpstreamRenegotiationTest {
     fun theOtherSidesRestartIsEnough() = runBlocking { upstream.theOtherSidesRestartIsEnough() }
 
     @Test(timeout = 180_000)
-    fun offersMadeAtOnce() {
-        assumeWebView(72, "can't take back its own offer for the other side's")
-        runBlocking { upstream.offersMadeAtOnce() }
-    }
+    fun offersMadeAtOnce() = runBlocking { upstream.offersMadeAtOnce() }
 
     @Test(timeout = 180_000)
     fun aChannelIsUsableAfterARestart() = runBlocking { upstream.aChannelIsUsableAfterARestart() }
