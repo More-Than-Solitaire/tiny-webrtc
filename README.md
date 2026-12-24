@@ -7,7 +7,7 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.1.1 | **0.06 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.2.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -20,7 +20,7 @@ DitchOoM/webrtc is a good choice for data channels there.
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.1.1")
+    implementation("org.morethansolitaire:tiny-webrtc:0.2.0")
 }
 ```
 
@@ -173,6 +173,8 @@ peer.incomingChannels.collect { channel ->
 - `incomingChannels` keeps channels, and what's sent in them, until you collect them. `close()` those you don't want.
 
 ### Audio
+
+*Not in 0.2.0: this comes with the next version.*
 
 Data channels are all there is by default. For audio too, say so before connecting:
 

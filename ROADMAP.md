@@ -29,6 +29,8 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
   Android 15 and a minute on Android 10, and the page isn't told: its track stays `live` and not `muted`. It works again in the foreground.
 - **Audio focus** is left to the app: today's web view never asks for it, and plays on when another app has it. The one of 2019 takes it.
 - **An open microphone puts an Android phone in call mode**, which can change the volume and the speaker in use, unless echo cancellation is off.
+- **On iOS, a page can send the microphone and play the other side at once.** In the background, iOS ended the microphone's track within seconds in one
+  run, even with the `audio` background mode, and left it `live` in two others. Then it has to be opened again.
 - **On iOS, one page plays at a time**, unless both set `navigator.audioSession.type` to `ambient` or `transient`: otherwise iOS pauses one. It matters
   to an app with two connections. The app's own audio session made no difference, and its own sound wasn't interrupted.
 - **On iOS, a page with the microphone open gives out the device's real address** in its candidates. Without it, that's hidden behind an mDNS name.
