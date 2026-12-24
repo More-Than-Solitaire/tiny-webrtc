@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Closing right after sending a lot lost messages on a bad line, and nobody was told: up to 2 MB per channel, on iOS and in Android web views before
+  Chrome 125. Now a channel closes only once nothing has gone out for 3 seconds there, so the other side hears that much later that it closed. The app
+  that closes it doesn't wait for that.
+- A channel with an agreed id could lose its last messages without a word when it closed while the line let nothing through for 9 seconds or longer.
+  It now has 25 seconds instead of 10. That's also how long it takes until such a channel closes if the other side never opened it.
+
 ## 0.4.0 (2026-12-24)
 
 Group calls, tried with the servers Janus and LiveKit, and calls without a data channel. Like all audio and video, they **haven't been tried on a real
