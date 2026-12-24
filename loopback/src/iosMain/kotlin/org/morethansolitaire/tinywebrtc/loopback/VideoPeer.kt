@@ -1,5 +1,10 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.ComposeUIViewController
 import kotlinx.coroutines.flow.first
 import org.morethansolitaire.tinywebrtc.Media
 import org.morethansolitaire.tinywebrtc.PeerConfig
@@ -8,7 +13,9 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
+import org.morethansolitaire.tinywebrtc.compose.Video
 import platform.UIKit.UIView
+import platform.UIKit.UIViewController
 
 /** A connection that [wants] the video of a web page or not, in steps Swift can call. Each throws if it fails or takes a minute. */
 class VideoPeer(wants: Boolean) {
@@ -58,6 +65,12 @@ class VideoPeer(wants: Boolean) {
     suspend fun view(): UIView {
         val track = track()
         return VideoView().also { it.track = track }
+    }
+
+    /** A controller that shows the video with Compose, once there is one */
+    fun compose(): UIViewController = ComposeUIViewController(configure = { enforceStrictPlistSanityCheck = false }) {
+        val track by peer.remoteVideo.collectAsState()
+        Video(track, Modifier.fillMaxSize())
     }
 
     /** Has [view], which [view] returned, fill all of itself */

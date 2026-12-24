@@ -7,5 +7,6 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <application>
         <activity android:name="org.morethansolitaire.tinywebrtc.loopback.VideoActivity" android:exported="false" />
+        <activity android:name="org.morethansolitaire.tinywebrtc.loopback.ComposeActivity" android:exported="false" />
     </application>
 </manifest>
