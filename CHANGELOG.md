@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-24)
+
+Two fixes for audio and video. Apps that only use data channels don't need this version.
 
 - On Android, views that come at the same time, such as those for the other side's video and the own camera, always show their own video. Until now
   one could stay empty, and later ones could then show each other's.
