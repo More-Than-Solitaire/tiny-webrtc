@@ -79,6 +79,12 @@ public interface PeerConnection {
     public val candidates: Flow<IceCandidate>
 
     /**
+     * The video of the other side, or null if it hasn't said that it sends any, if [PeerConfig.video] is [Media.NONE] or once the
+     * connection is closed. It can send later, or stop for a while: [VideoTrack.size] says whether there are pictures.
+     */
+    public val remoteVideo: StateFlow<VideoTrack?>
+
+    /**
      * New offers for the other side's [acceptOffer], to send as they come; it gets nothing before the first one is answered. Each is made
      * with [createOffer] when the connection needs it: for an ICE restart, as [restartIce] was called or the link has been down for some
      * seconds, or again if it isn't answered. They're only made while this is collected, by one collector. It ends once the connection is

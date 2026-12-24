@@ -1,0 +1,160 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import android.os.Build
+import android.widget.FrameLayout
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.Timeout
+import org.morethansolitaire.tinywebrtc.Media
+import org.morethansolitaire.tinywebrtc.PeerConfig
+import org.morethansolitaire.tinywebrtc.PeerConnection
+import org.morethansolitaire.tinywebrtc.PeerConnectionState
+import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoScale
+import org.morethansolitaire.tinywebrtc.VideoSize
+import org.morethansolitaire.tinywebrtc.VideoTrack
+import org.morethansolitaire.tinywebrtc.VideoView
+
+/** The other side's video, which a web page sends, in the views of an app */
+class VideoViewTest {
+    /** For each test, as a web view that doesn't answer mustn't hold up the others */
+    @get:Rule
+    val limit: Timeout = Timeout.seconds(180)
+
+    /** The screens the views are on */
+    @get:Rule
+    val screens = Screens()
+
+    /** The app */
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /** The page on the other side, whose picture is 160 by 120 */
+    private val page = VideoWeb(context)
+
+    /** The connections to close after the test */
+    private val peers = mutableListOf<PeerConnection>()
+
+    @After
+    fun closeAll() {
+        peers.forEach { it.close() }
+        page.close()
+    }
+
+    @Test
+    fun showsTheOtherSidesVideoWhereverItsViewsAre() = runBlocking<Unit> {
+        val peer = answering()
+        val track = track(peer)
+        assertEquals(VideoSize(160, 120), within("pictures") { track.size.first { it != null } })
+        val first = screens.activity()
+        val view = screens.onMain { VideoView(first).also { it.track = track } }
+        screens.onMain { first.root.addView(view, Screens.BOX) }
+        assertShows(first)
+        // a second one of the same video, on another screen
+        val second = screens.activity()
+        screens.onMain { second.root.addView(VideoView(second).also { it.track = track }, Screens.BOX) }
+        assertShows(second)
+        screens.onMain {
+            first.root.removeView(view)
+            assertEquals(0, view.childCount)
+            second.root.removeAllViews()
+            second.root.addView(view, Screens.BOX)
+        }
+        assertShows(second)
+        page.ask("say(0)")
+        assertEquals("0", peer.nextText())
+        screens.onMain { view.track = null }
+        assertEquals(0, screens.onMain { view.childCount })
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+    }
+
+    @Test
+    fun keepsThePicturesShape() = runBlocking<Unit> {
+        val track = track(answering())
+        val screen = screens.activity()
+        // twice as wide as the picture, which leaves a quarter free on either side
+        val wide = FrameLayout.LayoutParams(240, 90).apply { topMargin = Screens.BOX.topMargin }
+        val view = screens.onMain { VideoView(screen).also { it.track = track } }
+        screens.onMain { screen.root.addView(view, wide) }
+        assertShows(screen, "????", wide)
+        val middle = FrameLayout.LayoutParams(120, 90).apply {
+            topMargin = wide.topMargin
+            leftMargin = 60
+        }
+        assertShows(screen, VideoPage.CORNERS, middle)
+        screens.onMain { view.scale = VideoScale.FILL }
+        assertShows(screen, VideoPage.CORNERS, wide)
+    }
+
+    @Test
+    fun getsVideoAsTheSideThatOffers() = runBlocking<Unit> {
+        page.ask(PICTURE)
+        val peer = connect(PeerConfig(video = Media.RECEIVE))
+        val answer = page.askText("answer(${JSONObject.quote(peer.createOffer())}, ['p'])")
+        peer.acceptAnswer(answer)
+        assertEquals(VideoSize(160, 120), within("pictures") { track(peer).size.first { it != null } })
+    }
+
+    @Test
+    fun saysWhenPicturesStopAndEnd() = runBlocking<Unit> {
+        val peer = answering()
+        val track = track(peer)
+        within("pictures") { track.size.first { it != null } }
+        page.ask("stop('p')")
+        within("the pictures to stop") { track.size.first { it == null } }
+        assertEquals(track, peer.remoteVideo.value)
+        val screen = screens.activity()
+        val view = screens.onMain { VideoView(screen).also { it.track = track } }
+        screens.onMain { screen.root.addView(view, Screens.BOX) }
+        peer.close()
+        within("the video to end") { peer.remoteVideo.first { it == null } }
+    }
+
+    @Test
+    fun takesNoVideoItDidNotAskFor() = runBlocking<Unit> {
+        val peer = answering(Media.NONE)
+        page.ask("say(0)")
+        assertEquals("0", peer.nextText())
+        assertNull(peer.remoteVideo.value)
+        assertEquals("inactive", page.ask("pc.getTransceivers()[0].currentDirection"))
+    }
+
+    /** Fails unless [screen] gets to show a picture with these [corners] in [box] */
+    private suspend fun assertShows(
+        screen: VideoActivity,
+        corners: String = VideoPage.CORNERS,
+        box: FrameLayout.LayoutParams = Screens.BOX,
+    ) {
+        assumeTrue("Android can't tell what's on the screen", Build.VERSION.SDK_INT >= 26)
+        screens.assertShows(screen, corners, box)
+    }
+
+    /** A connection with this [config], which closes after the test */
+    private fun connect(config: PeerConfig): PeerConnection = TinyWebRtc(context).connect(config).also { peers += it }
+
+    /** An open connection that answered the page, which sends its picture */
+    private suspend fun answering(video: Media = Media.RECEIVE): PeerConnection {
+        page.ask(PICTURE)
+        val peer = connect(PeerConfig(video = video))
+        val answer = peer.acceptOffer(page.askText("offer(['p'])"))
+        page.ask("accept(${JSONObject.quote(answer)})")
+        page.ask("opened()")
+        within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+        return peer
+    }
+
+    /** The other side's video */
+    private suspend fun track(peer: PeerConnection): VideoTrack = within("the video") { peer.remoteVideo.first { it != null }!! }
+
+    private companion object {
+        /** The script that makes the page's picture */
+        const val PICTURE = "picture('p', 0, 160, 120, 15)"
+    }
+}

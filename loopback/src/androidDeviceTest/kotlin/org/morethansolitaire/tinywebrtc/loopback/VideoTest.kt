@@ -47,16 +47,14 @@ class VideoTest {
     private val pages = mutableListOf<VideoWeb>()
 
     /** The screens to close after the test */
-    private val activities = mutableListOf<VideoActivity>()
+    @get:Rule
+    val screens = Screens()
 
     @After
-    fun closeAll() {
-        pages.forEach { it.close() }
-        activities.forEach { it.finish() }
-    }
+    fun closePages() = pages.forEach { it.close() }
 
     @Test
-    fun movesBetweenWindowsWithoutLosingAMessage() = runBlocking {
+    fun movesBetweenWindowsWithoutLosingAMessage() = runBlocking<Unit> {
         assumeTrue("Android can't tell what's on the screen", Build.VERSION.SDK_INT >= 26)
         val (sender, viewer) = page() to page()
         sender.ask("picture('p', 0, 320, 240, 15)")
@@ -72,14 +70,14 @@ class VideoTest {
                     }
                 }
             repeat(2) {
-                val activity = activity()
-                onMain { activity.root.addView(viewer.web, BOX) }
-                assertShows(activity, VideoPage.CORNERS)
-                onMain { viewer.web.visibility = View.GONE }
+                val activity = screens.activity()
+                screens.onMain { activity.root.addView(viewer.web, Screens.BOX) }
+                screens.assertShows(activity, VideoPage.CORNERS)
+                screens.onMain { viewer.web.visibility = View.GONE }
                 assertDecodes(viewer)
-                onMain { viewer.web.visibility = View.VISIBLE }
-                assertShows(activity, VideoPage.CORNERS)
-                onMain { activity.root.removeView(viewer.web) }
+                screens.onMain { viewer.web.visibility = View.VISIBLE }
+                screens.assertShows(activity, VideoPage.CORNERS)
+                screens.onMain { activity.root.removeView(viewer.web) }
                 assertDecodes(viewer)
             }
             talk.cancel()
@@ -90,33 +88,39 @@ class VideoTest {
     }
 
     @Test
-    fun showsEachVideoInAViewOfItsOwn() = runBlocking {
+    fun showsEachVideoInAViewOfItsOwn() = runBlocking<Unit> {
         assumeTrue("Android can't tell what's on the screen", Build.VERSION.SDK_INT >= 26)
         val (sender, viewer) = page() to page()
         repeat(2) { sender.ask("picture('p$it', $it, 320, 240, 15)") }
         connect(sender, "['p0', 'p1']", viewer)
-        val screens = listOf(activity(), activity())
+        val shown = listOf(screens.activity(), screens.activity())
         // on the second screen, which is in front, one below the other
-        val boxes = listOf(BOX, FrameLayout.LayoutParams(BOX.width, BOX.height).apply { topMargin = BOX.topMargin + BOX.height })
+        val boxes = listOf(
+            Screens.BOX,
+            FrameLayout.LayoutParams(Screens.BOX.width, Screens.BOX.height).apply {
+                topMargin =
+                    Screens.BOX.topMargin + Screens.BOX.height
+            },
+        )
         repeat(2) {
             viewer.ask("openView('v$it')")
-            onMain { screens[1].root.addView(viewer.views[it], boxes[it]) }
+            screens.onMain { shown[1].root.addView(viewer.views[it], boxes[it]) }
             assertEquals("playing", viewer.ask("show('remote$it', 'v$it')"))
         }
-        assertShows(screens[1], "rgbw", boxes[0])
-        assertShows(screens[1], "gbwr", boxes[1])
+        screens.assertShows(shown[1], "rgbw", boxes[0])
+        screens.assertShows(shown[1], "gbwr", boxes[1])
         // ending one leaves the other and the connection alone
-        onMain {
-            screens[1].root.removeView(viewer.views[0])
+        screens.onMain {
+            shown[1].root.removeView(viewer.views[0])
             viewer.views.removeAt(0).destroy()
         }
         assertDecodes(viewer)
-        assertShows(screens[1], "gbwr", boxes[1])
+        screens.assertShows(shown[1], "gbwr", boxes[1])
         assertEquals("connecting,connected", viewer.askObject("heard()").getString("links"))
     }
 
     @Test
-    fun startsWithoutANewOffer() = runBlocking {
+    fun startsWithoutANewOffer() = runBlocking<Unit> {
         val sides = listOf(page(), page())
         val offer = sides[0].askText("offerLater()")
         val answer = sides[1].askText("answerLater(${JSONObject.quote(offer)})")
@@ -130,7 +134,7 @@ class VideoTest {
     }
 
     @Test
-    fun opensTheCameraInNoWindow() = runBlocking {
+    fun opensTheCameraInNoWindow() = runBlocking<Unit> {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
         assertEquals("no mediaDevices", page(maySee = true).ask("camera('c')"))
         assertEquals("NotAllowedError", page(VideoPage.ADDRESS, maySee = false).ask("camera('c')"))
@@ -142,7 +146,7 @@ class VideoTest {
     }
 
     @Test
-    fun sendsAnEmulatorsCameraInNoWindow() = runBlocking {
+    fun sendsAnEmulatorsCameraInNoWindow() = runBlocking<Unit> {
         assumeTrue("Only for a camera that's made up", Build.HARDWARE == "ranchu")
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
         val (sender, viewer) = page(VideoPage.ADDRESS, maySee = true) to page()
@@ -152,7 +156,7 @@ class VideoTest {
     }
 
     @Test
-    fun sendsPicturesTheAppMakes() = runBlocking {
+    fun sendsPicturesTheAppMakes() = runBlocking<Unit> {
         val (sender, viewer) = page() to page()
         sender.ask("screenOf('s', 180, 320)")
         connect(sender, "['s']", viewer)
@@ -177,15 +181,6 @@ class VideoTest {
     /** A new page, which closes after the test */
     private fun page(address: String? = null, maySee: Boolean? = null): VideoWeb = VideoWeb(context, address, maySee).also { pages += it }
 
-    /** A new screen, which closes after the test */
-    private fun activity(): VideoActivity {
-        val intent = Intent(
-            context,
-            VideoActivity::class.java,
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-        return (instrumentation.startActivitySync(intent) as VideoActivity).also { activities += it }
-    }
-
     /** Connects two pages, the first of which sends the pictures [names], a JavaScript array */
     private suspend fun connect(sender: VideoWeb, names: String, viewer: VideoWeb) {
         val offer = sender.askText("offer($names)")
@@ -193,13 +188,6 @@ class VideoTest {
         sender.ask("accept(${JSONObject.quote(answer)})")
         sender.ask("opened()")
         viewer.ask("opened()")
-    }
-
-    /** What [block] returns on the main thread */
-    private suspend fun <T> onMain(block: () -> T): T {
-        val done = CompletableDeferred<T>()
-        Handler(context.mainLooper).post { done.complete(block()) }
-        return done.await()
     }
 
     /** Fails unless more video is decoded in [page] */
@@ -210,48 +198,5 @@ class VideoTest {
             delay(100)
         }
         throw AssertionError("No more video is decoded after $before frames")
-    }
-
-    /** Fails unless the screen gets to show a picture with these [corners] in [box] */
-    private suspend fun assertShows(activity: VideoActivity, corners: String, box: FrameLayout.LayoutParams = BOX) {
-        var seen = ""
-        repeat(100) {
-            seen = seen(activity, box)
-            if (seen == corners) return
-            delay(100)
-        }
-        throw AssertionError("The screen shows $seen instead of $corners")
-    }
-
-    /** The colors on the screen at the corners of [box], as in [VideoPage.CORNERS] */
-    private suspend fun seen(activity: VideoActivity, box: FrameLayout.LayoutParams): String {
-        val at = IntArray(2)
-        val bitmap = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
-        val thread = HandlerThread("copy").apply { start() }
-        val copied = CompletableDeferred<Int>()
-        onMain { activity.root.getLocationInWindow(at) }
-        val from = android.graphics.Rect(at[0] + box.leftMargin, at[1] + box.topMargin, 0, 0)
-        from.right = from.left + box.width
-        from.bottom = from.top + box.height
-        PixelCopy.request(activity.window, from, bitmap, { copied.complete(it) }, Handler(thread.looper))
-        val result = copied.await()
-        thread.quit()
-        if (result != PixelCopy.SUCCESS) return "nothing ($result)"
-        return listOf(.2 to .25, .8 to .25, .2 to .75, .8 to .75).joinToString("") { (x, y) ->
-            val color = bitmap.getPixel((box.width * x).toInt(), (box.height * y).toInt())
-            val (r, g, b) = listOf(Color.red(color), Color.green(color), Color.blue(color)).map { it > 150 }
-            when {
-                r && g && b -> "w"
-                r && !g && !b -> "r"
-                g && !r && !b -> "g"
-                b && !r && !g -> "b"
-                else -> "?"
-            }
-        }
-    }
-
-    private companion object {
-        /** Where a video goes, in pixels: below a phone's status bar, and with room for another below it on an emulator's small screen */
-        val BOX = FrameLayout.LayoutParams(160, 120).apply { topMargin = 200 }
     }
 }

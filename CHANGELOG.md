@@ -22,6 +22,8 @@
 - `PeerConnection.stats` tells the kind of route in use, the round trip time, and the bytes sent and received, in all and per channel.
 - `PeerConfig.iceTransportPolicy` can be `RELAY`, to use only TURN servers and never show the other side the device's address. The connection
   fails if none of them works.
+- Video from the other side: with `PeerConfig.video` set to `Media.RECEIVE`, `PeerConnection.remoteVideo` has it, and a `VideoView` on Android
+  or in UIKit shows it. Without it, nothing changes: no new permission, and no video in the offer.
 
 ## 0.1.1 (2026-12-23)
 

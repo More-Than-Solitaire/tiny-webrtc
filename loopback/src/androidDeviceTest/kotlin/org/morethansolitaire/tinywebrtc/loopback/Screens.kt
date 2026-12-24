@@ -1,0 +1,87 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.PixelCopy
+import android.widget.FrameLayout
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import org.junit.rules.ExternalResource
+
+/** The screens of a test, which close after it, and what's to be seen on them; it takes Android 8 to see that */
+class Screens : ExternalResource() {
+    /** What runs the tests */
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    /** The app the screens are in */
+    private val context = instrumentation.targetContext
+
+    /** The screens there are */
+    private val activities = mutableListOf<VideoActivity>()
+
+    override fun after() = activities.forEach { it.finish() }
+
+    /** A new screen, which closes after the test */
+    fun activity(): VideoActivity {
+        val intent = Intent(
+            context,
+            VideoActivity::class.java,
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        return (instrumentation.startActivitySync(intent) as VideoActivity).also { activities += it }
+    }
+
+    /** What [block] returns on the main thread */
+    suspend fun <T> onMain(block: () -> T): T {
+        val done = CompletableDeferred<T>()
+        Handler(context.mainLooper).post { done.complete(block()) }
+        return done.await()
+    }
+
+    /** Fails unless the screen gets to show a picture with these [corners] in [box] */
+    suspend fun assertShows(activity: VideoActivity, corners: String, box: FrameLayout.LayoutParams = BOX) {
+        var seen = ""
+        repeat(100) {
+            seen = seen(activity, box)
+            if (seen == corners) return
+            delay(100)
+        }
+        throw AssertionError("The screen shows $seen instead of $corners")
+    }
+
+    /** The colors on the screen at the corners of [box], as in [VideoPage.CORNERS] */
+    private suspend fun seen(activity: VideoActivity, box: FrameLayout.LayoutParams): String {
+        val at = IntArray(2)
+        val bitmap = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
+        val thread = HandlerThread("copy").apply { start() }
+        val copied = CompletableDeferred<Int>()
+        onMain { activity.root.getLocationInWindow(at) }
+        val from = Rect(at[0] + box.leftMargin, at[1] + box.topMargin, 0, 0)
+        from.right = from.left + box.width
+        from.bottom = from.top + box.height
+        PixelCopy.request(activity.window, from, bitmap, { copied.complete(it) }, Handler(thread.looper))
+        val result = copied.await()
+        thread.quit()
+        if (result != PixelCopy.SUCCESS) return "nothing ($result)"
+        return listOf(.2 to .25, .8 to .25, .2 to .75, .8 to .75).joinToString("") { (x, y) ->
+            val color = bitmap.getPixel((box.width * x).toInt(), (box.height * y).toInt())
+            val (r, g, b) = listOf(Color.red(color), Color.green(color), Color.blue(color)).map { it > 150 }
+            when {
+                r && g && b -> "w"
+                r && !g && !b -> "r"
+                g && !r && !b -> "g"
+                b && !r && !g -> "b"
+                else -> "?"
+            }
+        }
+    }
+
+    companion object {
+        /** Where a video goes, in pixels: below a phone's status bar, and with room for another below it on an emulator's small screen */
+        val BOX = FrameLayout.LayoutParams(160, 120).apply { topMargin = 200 }
+    }
+}

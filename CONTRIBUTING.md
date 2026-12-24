@@ -24,7 +24,7 @@ tests works on Windows, Linux and macOS.
 ```
 ./gradlew spotlessApply                          # format
 ./gradlew :tiny-webrtc:testAndroidHostTest       # tests that don't need a web view
-node --test tiny-webrtc/src/pageTest/page.test.mjs # tests of the page's script on a fake slow network
+node --test tiny-webrtc/src/pageTest/*.test.mjs # tests of the page's script on a fake slow network
 ./gradlew :loopback:connectedAndroidDeviceTest   # tests in the web view of a connected Android device
 ./gradlew :tiny-webrtc:compileKotlinIosArm64     # compile for iOS
 ./gradlew :tiny-webrtc:checkKotlinAbi            # fails if the public API changed; updateKotlinAbi accepts the change

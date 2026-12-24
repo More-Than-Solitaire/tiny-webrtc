@@ -88,6 +88,10 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** What [stats] waits for, by the number of its question */
     private val asked = MutableStateFlow(mapOf<Int, CompletableDeferred<ConnectionStats>>())
 
+    /** Backs [remoteVideo] */
+    private val _remoteVideo = MutableStateFlow<VideoTrack?>(null)
+    override val remoteVideo: StateFlow<VideoTrack?> = _remoteVideo.asStateFlow()
+
     /** Follows the page */
     private val listener =
         object : ScriptPageListener {
@@ -130,6 +134,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "channel" -> arrive(event)
 
+                    "video" -> video(event.value)
+
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels()))
 
                     // one that isn't there any more failed, or the connection ended
@@ -139,6 +145,20 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
             override fun onGone(reason: String) = end(PeerConnectionException(reason))
         }
+
+    /** Follows the other side's video, from the [value] of a `video` event */
+    private fun video(value: String) {
+        val track = _remoteVideo.value ?: VideoTrack(page, VideoScript.REMOTE)
+        track.resized(VideoScript.size(value))
+        _remoteVideo.value = track
+        // it may have ended before it could see this track
+        if (end.value != null) endVideo()
+    }
+
+    /** Ends the video for good */
+    private fun endVideo() {
+        _remoteVideo.getAndUpdate { null }?.resized(null)
+    }
 
     /** Follows what happened in [channel] */
     private fun onChannel(channel: PageDataChannel, event: PeerPage.Event) {
@@ -250,6 +270,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         needed.close()
         channels.value.values.forEach { it.end(failure) }
         arrived.close()
+        endVideo()
         trickled.close()
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
@@ -302,7 +323,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun start(): Boolean = started.compareAndSet(expect = false, update = true)
 
     /** Loads the page, which starts with [script] */
-    private fun load(script: String) = page.load(PeerPage.html(script), PageSetup(plays = config.audio != Media.NONE), listener)
+    private fun load(script: String) = page.load(
+        PeerPage.html(config, script),
+        PageSetup(plays = config.audio != Media.NONE || config.video != Media.NONE, opens = config.video != Media.NONE),
+        listener,
+    )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
     private suspend fun Step.ready() {

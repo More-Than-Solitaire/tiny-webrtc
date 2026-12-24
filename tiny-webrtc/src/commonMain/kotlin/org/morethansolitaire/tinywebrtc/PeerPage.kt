@@ -557,13 +557,14 @@ internal object PeerPage {
         }
         """.trimIndent()
 
-    /** The page that runs [start] as soon as it loads, which is [offer] or [answer] */
-    fun html(start: String): String =
+    /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
+    fun html(config: PeerConfig, start: String): String =
         """
         |<!doctype html>
         |<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
         |<script>
         |$SCRIPT
+        |${if (config.video == Media.NONE) "" else VideoScript.SCRIPT}
         |$start
         |</script>
         """.trimMargin()
@@ -649,7 +650,14 @@ internal object PeerPage {
     private fun start(config: PeerConfig): String {
         val seconds = config.restartTimeout.toDouble(DurationUnit.SECONDS)
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
-        return if (config.audio == Media.RECEIVE) patience + "wants = { audio: 'recvonly' }; " else patience
+        val wants =
+            listOf("audio" to config.audio, "video" to config.video).mapNotNull { (kind, media) ->
+                when (media) {
+                    Media.NONE -> null
+                    Media.RECEIVE -> "$kind: 'recvonly'"
+                }
+            }
+        return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them */

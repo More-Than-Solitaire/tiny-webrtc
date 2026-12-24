@@ -13,7 +13,7 @@ gives you its data channels as a small coroutine API, so your app doesn't have t
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026.
 
-**Use something else** if you need audio or video, connections that go on in the background, or a platform without a web view, such as tvOS.
+**Use something else** if you need to send audio or video, connections that go on in the background, or a platform without a web view, such as tvOS.
 DitchOoM/webrtc is a good choice for data channels there.
 
 ## Install
@@ -198,6 +198,37 @@ val config = PeerConfig(iceServers = listOf(turnServer), iceTransportPolicy = Ic
 
 If none of the servers works, `createOffer()` or `acceptOffer()` throws once WebRTC has given up on them, and the connection closes with that
 `failure`.
+
+### Showing video
+
+A connection can take one video from the other side, which can be a web page or another WebRTC app. Say so before connecting:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(video = Media.RECEIVE))
+```
+
+`peer.remoteVideo` has the video once the other side has said that it sends one. `VideoView` shows it, on Android and in UIKit:
+
+```kotlin
+val view = VideoView(context) // on iOS: VideoView()
+peer.remoteVideo.collect { view.track = it } // on the main thread
+```
+
+In SwiftUI, put it in a view of your own. `TinyVideo` is only a name:
+
+```swift
+struct TinyVideo: UIViewRepresentable {
+    let track: VideoTrack?
+    func makeUIView(context: Context) -> VideoView { VideoView() }
+    func updateUIView(_ view: VideoView, context: Context) { view.track = track }
+}
+```
+
+- **Views come and go freely.** Moving, hiding or removing one does nothing to the connection, and several can show the same video.
+- `track.size` is the size of the picture, or null while none come, so you can show something else until then.
+- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
+- The video is still received while no view shows it.
+- Your app can't send video yet. **Sharing the screen isn't possible**, as neither system's web view can capture it.
 
 ## Good to know
 
