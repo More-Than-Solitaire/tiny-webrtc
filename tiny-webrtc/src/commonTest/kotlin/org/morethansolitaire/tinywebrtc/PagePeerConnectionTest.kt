@@ -35,16 +35,22 @@ class PagePeerConnectionTest {
         /** What [load] was given; empty before */
         var html = ""
 
+        /** What [load] was given; null before */
+        var setup: PageSetup? = null
+
         /** Each script run, in order */
         val scripts = mutableListOf<String>()
 
         /** The delay of each [close], in ms */
         val closed = mutableListOf<Long>()
 
-        override fun load(html: String, listener: ScriptPageListener) {
+        override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
             this.html = html
+            this.setup = setup
             this.listener = listener
         }
+
+        override fun refusal(device: Device): String? = null
 
         override fun run(script: String) {
             scripts += script
@@ -839,6 +845,48 @@ class PagePeerConnectionTest {
         page.posts("link", "disconnected")
         page.posts("stats", "\n\n\n\n\n0 1 1\n1 1 1\n2 1 1", channel = 1)
         assertEquals(setOf(peer.channel), stats.await().getOrThrow().channels.keys)
+    }
+
+    @Test
+    fun statsHaveTheOtherSidesAudio() = runTest {
+        offered()
+        for ((number, line) in listOf("audio 0.25 true", "audio  false").withIndex()) {
+            val stats = start { peer.stats() }
+            page.posts("stats", "host\nhost\n\n\n\n0 10 20\n$line", channel = number + 1)
+            with(stats.await().getOrThrow()) {
+                assertEquals(if (number == 0) 0.25 to true else 0.0 to false, audio!!.level to audio.isPlaying)
+                assertEquals(setOf(peer.channel), channels.keys)
+            }
+        }
+    }
+
+    @Test
+    fun onlyAConnectionThatWantsAudioGetsAnyOfIt() = runTest {
+        offered()
+        assertFalse(page.setup!!.plays)
+        assertFalse("wants = {" in page.html.substringAfterLast("function "))
+
+        val listening = FakePage()
+        val listener = PagePeerConnection(listening, PeerConfig(audio = Media.RECEIVE))
+        val offer = start { listener.createOffer() }
+        assertTrue(listening.setup!!.plays)
+        // it opens nothing, so it needs no address
+        assertNull(listening.setup!!.address)
+        assertTrue("wants = { audio: 'recvonly' }; offer(" in listening.html)
+        listener.close()
+        assertTrue(offer.await().isFailure)
+    }
+
+    @Test
+    fun theVolumeCanBeSetAtAnyTime() = runTest {
+        peer.volume = 0.5
+        assertTrue(page.scripts.isEmpty())
+        offered()
+        assertTrue("setVolume(0.5)" in page.scripts)
+        peer.volume = 0.0
+        assertEquals("setVolume(0.0)", page.scripts.last())
+        for (wrong in listOf(-0.1, 1.1, Double.NaN)) assertFailsWith<IllegalArgumentException> { peer.volume = wrong }
+        assertEquals(0.0, peer.volume)
     }
 
     @Test

@@ -21,9 +21,10 @@ const SCRIPT = (() => {
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
 
-/** An SDP as far as the script reads it; `restarts` says how often ICE did */
-function description({ id = 'them', version = 2, restarts = 0, print = id, setup = 'actpass' } = {}) {
-  return ['v=0', `o=- ${id} ${version} IN IP4 127.0.0.1`, `a=ice-ufrag:${id}${restarts}`, `a=fingerprint:sha-256 ${print}`, `a=setup:${setup}`, ''].join('\r\n');
+/** An SDP as far as the script reads it; `restarts` says how often ICE did, and `media` has the kind of each line but the channels' */
+function description({ id = 'them', version = 2, restarts = 0, print = id, setup = 'actpass', media = [] } = {}) {
+  return ['v=0', `o=- ${id} ${version} IN IP4 127.0.0.1`, `a=ice-ufrag:${id}${restarts}`, `a=fingerprint:sha-256 ${print}`, `a=setup:${setup}`,
+    ...media.map((kind) => `m=${kind}`), ''].join('\r\n');
 }
 
 /** What WebRTC does with offers and answers, all found at once; `rollsBack` is false in web views from before 2020 */
@@ -37,6 +38,15 @@ class Signaling {
   restarts = 0;
   /** What there was before the offer under way */
   stable = {};
+  lines = [];
+
+  getTransceivers() { return this.lines; }
+
+  addTransceiver(kind, { direction }) {
+    const line = { direction, receiver: { track: { kind } } };
+    this.lines.push(line);
+    return line;
+  }
 
   async createOffer({ iceRestart = false } = {}) {
     return { type: 'offer', sdp: description({ id: 'us', version: ++this.version, restarts: this.restarts + (iceRestart ? 1 : 0) }) };
@@ -49,7 +59,15 @@ class Signaling {
 
   async setLocalDescription(it) { this.set('local', it); }
 
-  async setRemoteDescription(it) { this.set('remote', it); }
+  /** Has a track arrive for each new line the other side has, before this is done */
+  async setRemoteDescription(it) {
+    this.set('remote', it);
+    const kinds = it.sdp?.match(/^m=.*$/gm) ?? [];
+    for (const kind of kinds.slice(this.lines.length)) {
+      const line = this.addTransceiver(kind.slice(2), { direction: 'recvonly' });
+      this.ontrack({ transceiver: line, track: line.receiver.track });
+    }
+  }
 
   set(side, { type, sdp }) {
     const offered = this.signalingState === `have-${side}-offer`;
@@ -107,6 +125,12 @@ class Page {
         ]);
         close() {}
       },
+      document: { addEventListener: (type, block) => { if (type === 'visibilitychange') page.shown = block; } },
+      Audio: class {
+        paused = true;
+        async play() { this.paused = false; page.plays = this; }
+      },
+      MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
       Uint8Array,
       atob,
       btoa,
@@ -755,6 +779,111 @@ for (const [name, id] of [['an old', 'datachannelid'], ['a new', 'dataChannelIde
     }), ['host', 'srflx', '0.025', '500', '0', '0 10 20', '1 30 40']);
   });
 }
+
+test("stats have the other side's audio, in old web views too", async () => {
+  for (const old of [false, true]) {
+    const page = await connected();
+    page.js("wants = { audio: 'recvonly' }; playAudio({})");
+    const lines = await answered(page, {
+      in: old ? { type: 'inbound-rtp', mediaType: 'audio' } : { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5 },
+      mine: { type: 'track', kind: 'audio', remoteSource: false, audioLevel: 0.9 },
+      theirs: old ? { type: 'track', kind: 'audio', remoteSource: true, audioLevel: 0.5 } : { type: 'media-source', kind: 'audio', audioLevel: 0.9 },
+    });
+    assert.equal(lines.at(-1), 'audio 0.5 true');
+  }
+});
+
+/** What the lines of the page's connection are, as kind and direction */
+const lines = (page) => page.js("pc.getTransceivers().map((it) => it.receiver.track.kind + ' ' + it.direction).join(', ')");
+
+/** A page that wants `wants` and has answered an offer with a line for each of `media` */
+async function answers(wants, ...media) {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify(wants)}; answer({}, ${JSON.stringify(description({ media }))})`);
+  await page.run(20);
+  assert.ok(page.types(0).includes('described'), JSON.stringify(page.posts));
+  return page;
+}
+
+test('an offer has a line for each kind of media that is wanted, and none otherwise', async () => {
+  for (const [wants, expected] of [['{}', ''], ["{ video: 'sendrecv', audio: 'recvonly' }", 'audio recvonly, video sendrecv']]) {
+    const page = new Page();
+    page.js(`wants = ${wants}; offer({}, 'main', {})`);
+    await page.run(20);
+    assert.equal(lines(page), expected);
+  }
+});
+
+test("media that isn't wanted is turned down, and doesn't play", async () => {
+  const page = await answers({}, 'audio', 'video');
+  assert.equal(lines(page), 'audio inactive, video inactive');
+  assert.equal(page.plays, undefined);
+});
+
+test('the first line of a kind that is wanted is taken, and it plays', async () => {
+  const page = await answers({ audio: 'recvonly' }, 'video', 'audio', 'audio');
+  assert.equal(lines(page), 'video inactive, audio recvonly, audio inactive');
+  assert.equal(page.plays.srcObject.tracks.length, 1);
+  assert.equal(page.plays.srcObject.tracks[0], page.js('media.audio.receiver.track'));
+});
+
+test("a kind without a player yet doesn't stop the others", async () => {
+  const page = await answers({ video: 'recvonly', audio: 'recvonly' }, 'video', 'audio');
+  assert.equal(lines(page), 'video recvonly, audio recvonly');
+  assert.equal(page.plays.srcObject.tracks.length, 1);
+});
+
+test('the level on iOS is what arrives, and 0 while nothing plays', async () => {
+  for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.5], [0, false, 0], [1, true, 0]]) {
+    const page = await connected();
+    page.context.webkit = { messageHandlers: { TinyWebRtcBridge: { postMessage: page.context.TinyWebRtcBridge.post } } };
+    page.js(`TinyWebRtcBridge = undefined; playAudio({}); setVolume(${volume}); audio.paused = ${paused}`);
+    const answer = await answered(page, { in: { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5 } });
+    assert.equal(answer.at(-1), `audio ${level} ${!paused}`);
+  }
+});
+
+test('a web view that knows no lines still answers', async () => {
+  const page = new Page();
+  page.js('RTCPeerConnection.prototype.getTransceivers = undefined');
+  page.js(`answer({}, ${JSON.stringify(description())})`);
+  await page.run(20);
+  assert.ok(page.types(0).includes('described'));
+});
+
+test('old web views are asked for lines only if there is media', async () => {
+  for (const [wants, semantics] of [['{}', undefined], ["{ audio: 'recvonly' }", 'unified-plan']]) {
+    const page = new Page();
+    page.js(`wants = ${wants}; var made = { iceServers: [] }; offer(made, 'main', {})`);
+    assert.equal(page.js('made.sdpSemantics'), semantics);
+  }
+});
+
+test("the volume set before there's any audio counts, and what the system paused plays again when the app is back", async () => {
+  const page = await connected();
+  page.shown();
+  page.js('setVolume(0.25)');
+  page.js('playAudio({})');
+  assert.equal(page.plays.volume, 0.25);
+  page.plays.paused = true;
+  page.shown();
+  assert.equal(page.plays.paused, false);
+});
+
+test('a channel is drained though media goes on', async () => {
+  const page = await connected();
+  const channel = page.open(1, 'other');
+  let media = 0;
+  page.context.report = async () => new Map(Object.entries({
+    pair: { type: 'candidate-pair', bytesSent: media * 1.1, bytesReceived: 0 },
+    out: { type: 'outbound-rtp', bytesSent: media, headerBytesSent: media / 10 },
+  }));
+  page.js('pc.getStats = report');
+  page.send(1, 10);
+  page.js('closeChannel(1)');
+  await page.run(2_000, { every: () => { media += 5_000; } });
+  assert.equal(channel.readyState, 'closed');
+});
 
 test('stats a web view leaves out are empty', async () => {
   assert.deepEqual(await answered(await connected(), {}), ['', '', '', '', '']);

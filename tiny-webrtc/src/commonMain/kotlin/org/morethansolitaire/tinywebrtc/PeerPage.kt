@@ -258,6 +258,8 @@ internal object PeerPage {
           all.forEach((add) => add());
         }
         function connect(configuration) {
+          // web views from before 2019 only have a line for each kind of media if they're asked to, and newer ones don't know this
+          if (Object.keys(wants).length > 0) configuration.sdpSemantics = 'unified-plan';
           pc = new RTCPeerConnection(configuration);
           pc.onicecandidate = (e) => { describe(); found(e.candidate); };
           pc.onicegatheringstatechange = () => {
@@ -267,6 +269,10 @@ internal object PeerPage {
           };
           pc.onconnectionstatechange = linked;
           pc.ondatachannel = (e) => arrive(e.channel);
+          pc.ontrack = (e) => {
+            const play = players[e.track.kind];
+            if (inUse(e.transceiver) && play) play(e.track);
+          };
           return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
         }
         function offer(configuration, label, options, line, others) {
@@ -276,6 +282,7 @@ internal object PeerPage {
             const describe = connect(configuration);
             agree(others);
             use(pc.createDataChannel(label, options), $MAIN);
+            addMedia();
             pc.createOffer().then(describe).catch(fail);
           } catch (e) { fail(e); }
         }
@@ -284,8 +291,50 @@ internal object PeerPage {
           try {
             const describe = connect(configuration);
             agree(all);
-            pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => pc.createAnswer()).then(describe).catch(fail);
+            pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(createAnswer).then(describe).catch(fail);
           } catch (e) { fail(e); }
+        }
+        // what this side does with each kind of media, as the direction of its line in the SDP; a kind it does nothing with isn't in here
+        let wants = {};
+        // the line in use for each kind, as a transceiver
+        const media = {};
+        // what takes the track that arrives in each of them
+        const players = { audio: playAudio };
+        // adds a line for each kind that's wanted, always in this order, after the one of the channels
+        function addMedia() {
+          ['audio', 'video'].forEach((kind) => { if (wants[kind]) media[kind] = pc.addTransceiver(kind, { direction: wants[kind] }); });
+        }
+        // Whether [line] is the one in use for its kind, which is the first there is, if that's wanted. One of an offer that was taken back is gone.
+        function inUse(line) {
+          const kind = line.receiver.track.kind;
+          if (wants[kind] && pc.getTransceivers().indexOf(media[kind]) < 0) media[kind] = line;
+          return media[kind] === line;
+        }
+        // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
+        function createAnswer() {
+          // web views from before 2018 have neither
+          const lines = pc.getTransceivers ? pc.getTransceivers() : [];
+          lines.forEach((line) => { if (!line.stopped) line.direction = inUse(line) ? wants[line.receiver.track.kind] : 'inactive'; });
+          return pc.createAnswer();
+        }
+        let audio, volume = 1;
+        function playAudio(track) {
+          audio = audio || new Audio();
+          audio.srcObject = new MediaStream([track]);
+          setVolume(volume);
+          resume();
+        }
+        // plays what arrives, again if the system paused it; if it can't now, there's another try when the app is back on screen
+        function resume() {
+          if (audio && audio.paused) audio.play().catch(() => {});
+        }
+        document.addEventListener('visibilitychange', resume);
+        // plays the other side's audio at [level], from 0 to 1; iOS leaves the volume to the user and forgets what it's set to, but can mute
+        function setVolume(level) {
+          volume = level;
+          if (!audio) return;
+          audio.volume = level;
+          audio.muted = level === 0;
         }
         // what's after the first offer and answer, one step after another
         let steps = Promise.resolve();
@@ -321,7 +370,7 @@ internal object PeerPage {
             return (own ? undo(sdp) : Promise.resolve()).then(() => {
               theirs = sdp;
               return pc.setRemoteDescription({ type: 'offer', sdp: sdp });
-            }).then(() => pc.createAnswer()).then((it) => pc.setLocalDescription(it)).then(() => {
+            }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
               // new candidates are what this side wanted too
               if (ufrags(sdp)[0] !== ufrags(before)[0]) restart = false;
               made(number);
@@ -450,11 +499,16 @@ internal object PeerPage {
           largest = Math.max(largest, size);
         }
         const later = (ms) => new Promise((done) => setTimeout(done, ms));
-        // how many bytes the connection has sent and received
+        // how many bytes the connection has sent and received, but for media
         function traffic() {
           return pc.getStats().then((stats) => {
             const bytes = { sent: 0, received: 0 };
-            stats.forEach((s) => { if (s.type === 'candidate-pair') { bytes.sent += s.bytesSent || 0; bytes.received += s.bytesReceived || 0; } });
+            stats.forEach((s) => {
+              // media is never quiet, and says nothing about the channels
+              const sign = { 'candidate-pair': 1, 'outbound-rtp': -1, 'inbound-rtp': -1 }[s.type] || 0;
+              bytes.sent += sign * ((s.bytesSent || 0) + (s.headerBytesSent || 0));
+              bytes.received += sign * ((s.bytesReceived || 0) + (s.headerBytesReceived || 0));
+            });
             return bytes;
           });
         }
@@ -535,14 +589,16 @@ internal object PeerPage {
           next();
         }
         // Posts how the connection is doing as the answer to [question]: both ends of the route, the round trip in seconds, bytes sent and
-        // received, and a line with those of each channel; empty for what isn't known. Goes past post, as running out of memory for this
-        // loses no message.
+        // received, a line with those of each channel, and one with how loud the other side's audio is and whether it's playing; empty for what
+        // isn't known. Goes past post, as running out of memory for this loses no message.
         function stats(question) {
           const known = (n) => (typeof n === 'number' ? n : '');
           pc.getStats().then((all) => {
-            let transport = {};
+            let transport = {}, level;
             const lines = [];
             all.forEach((s) => {
+              // Chrome 74 has the level with the track
+              if ((s.type === 'inbound-rtp' || (s.type === 'track' && s.remoteSource)) && s.kind === 'audio' && known(s.audioLevel) !== '') level = s.audioLevel;
               if (s.type === 'transport') transport = s;
               // one that's closed can have the id of another, and one that's open for the app can still be connecting here
               if (s.type !== 'data-channel' || s.state === 'closing' || s.state === 'closed') return;
@@ -553,6 +609,9 @@ internal object PeerPage {
             const pair = all.get(transport.selectedCandidatePairId) || {};
             const kind = (id) => (all.get(id) || {}).candidateType || '';
             const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
+            // iOS says how loud it arrives, and others how loud it's played
+            if (audio && !window.$BRIDGE_NAME) level = audio.paused || audio.muted ? 0 : level;
+            if (audio) lines.push(['audio', known(level), !audio.paused].join(' '));
             return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
           }).catch(() => '').then((text) => tell('stats', text, question));
         }
@@ -572,12 +631,12 @@ internal object PeerPage {
     /** The script that makes the main channel, the [agreed] ones, and an offer */
     fun offer(config: PeerConfig, agreed: Map<Int, ChannelConfig>): String {
         val main = "${quote(config.channel.label)}, ${options(config.channel)}"
-        return patience(config) + "offer(${configuration(config)}, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
+        return start(config) + "offer(${configuration(config)}, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
     }
 
     /** The script that opens the [agreed] channels and answers the other side's offer [sdp] */
     fun answer(config: PeerConfig, sdp: String, agreed: Map<Int, ChannelConfig>): String =
-        patience(config) + "answer(${configuration(config)}, ${quote(sdp)}, ${channels(agreed)})"
+        start(config) + "answer(${configuration(config)}, ${quote(sdp)}, ${channels(agreed)})"
 
     /** What the page's script takes for the channels [agreed], by what the app calls them */
     private fun channels(agreed: Map<Int, ChannelConfig>): String =
@@ -627,6 +686,9 @@ internal object PeerPage {
     /** The script that closes the channel [key] once what waits in it is out */
     fun close(key: Int): String = "closeChannel($key)"
 
+    /** The script that plays the other side's audio at [volume], from 0 to 1 */
+    fun volume(volume: Double): String = "setVolume($volume)"
+
     /** The script that posts a `stats` event as the answer to [question], a number from 1 */
     fun stats(question: Int): String = "stats($question)"
 
@@ -661,10 +723,11 @@ internal object PeerPage {
         return IceCandidate(candidate, mid.ifEmpty { null }, index.toIntOrNull(), ufrag.ifEmpty { null })
     }
 
-    /** The start of a script that gives a failed link the time [config] has for it, or nothing if it has none */
-    private fun patience(config: PeerConfig): String {
+    /** The start of a script that makes a connection, which gives a failed link the time [config] has for it, and says what media it wants */
+    private fun start(config: PeerConfig): String {
         val seconds = config.restartTimeout.toDouble(DurationUnit.SECONDS)
-        return if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
+        val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
+        return if (config.audio == Media.RECEIVE) patience + "wants = { audio: 'recvonly' }; " else patience
     }
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them */
@@ -681,6 +744,10 @@ internal object PeerPage {
                 val channel = channels[key?.toInt()]
                 if (channel == null || sent == null || received == null) null else channel to ChannelStats(sent, received)
             }.toMap(),
+            audio =
+            lines.firstOrNull { it.startsWith("audio ") }?.split(' ')?.let { (_, level, isPlaying) ->
+                AudioStats(level.toDoubleOrNull() ?: 0.0, isPlaying.toBoolean())
+            },
         )
     }
 

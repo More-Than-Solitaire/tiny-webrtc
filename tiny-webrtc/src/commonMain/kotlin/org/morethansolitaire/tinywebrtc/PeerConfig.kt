@@ -27,7 +27,18 @@ public class PeerConfig(
     public val restartTimeout: Duration = Duration.ZERO,
     /** Which ways to the other side may be used */
     public val iceTransportPolicy: IceTransportPolicy = IceTransportPolicy.ALL,
+    /** What to do with audio; there's none unless the side that makes the first offer asks for it too */
+    public val audio: Media = Media.NONE,
 )
+
+/** What a [PeerConnection] does with a kind of media, which is decided before it connects */
+public enum class Media {
+    /** Nothing; what the other side has is turned down */
+    NONE,
+
+    /** Plays what the other side sends */
+    RECEIVE,
+}
 
 /** Which ways to the other side a [PeerConnection] may use */
 public enum class IceTransportPolicy {
