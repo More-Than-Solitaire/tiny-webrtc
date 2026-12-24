@@ -337,7 +337,8 @@ peer.stats().audioTracks // how loud each one is
   `track.streamId` from it, as LiveKit does.
 - **People come and go with new offers of the server**, for `acceptOffer`. Once that returns, both lists are up to date.
 - **A track is never somebody else's later.** If a server gives the line of someone who left to the next one, that's a new track, and the views of the
-  old one go empty.
+  old one go empty. The server has to stop sending the one before it offers the line to the next: pictures that still come after that would be shown
+  under the new name.
 - **Who gets a place is up to the server.** If it offers more than you take, the first ones get one, and nothing arrives for the others until one is
   free. To choose, ask your server to only send those you want.
 - `remoteVideo` is the first of all, and `volume` is for all voices together.

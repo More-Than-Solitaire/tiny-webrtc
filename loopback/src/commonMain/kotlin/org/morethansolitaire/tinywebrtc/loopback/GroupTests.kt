@@ -101,6 +101,41 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         check(stage.seen(0) != corners(0) && stage.seen(0) != corners(1)) { "The old view still shows ${stage.seen(0)}" }
     }
 
+    /**
+     * Has the app [leave] the screen, for longer than it takes to notice that no pictures come, and [comeBack]: every video goes on by itself,
+     * also that of somebody who has another's line and whose pictures start while the app is away, or after that
+     */
+    @Throws(Exception::class)
+    suspend fun goesOnAfterTheBackground(page: WebPage, stage: Stage, leave: suspend () -> Unit, comeBack: suspend () -> Unit) =
+        inACall(page, people = 3) { peer ->
+            page.runSoon("sit(0, 'anna', 0, 0.1); sit(1, 'ben', 1, 0.1); sit(2, 'ben 2', 1, 0.1); ''")
+            page.negotiate(peer)
+            peer.remoteVideos.value.forEach { if (it.streamId != "anna") it.hasSize(1) }
+            page.runSoon("sit(1, 'cleo', 2, 0.1, true); sit(2, 'dora', 3, 0.1, true); ''")
+            page.negotiate(peer)
+            peer.has("anna", "cleo", "dora")
+            val (anna, cleo, dora) = peer.remoteVideos.value
+            listOf(anna, cleo, dora).forEachIndexed { i, track -> stage.show(track, i) }
+            stage.shows(corners(0), 0)
+            leave()
+            delay(2.seconds)
+            page.runSoon("start(1); ''")
+            delay(5.seconds)
+            val away = listOf(anna, cleo, dora).map { it.size.value }
+            comeBack()
+            page.runSoon("start(2); ''")
+            try {
+                stage.shows(corners(0), 0)
+                stage.shows(corners(2), 1)
+                stage.shows(corners(3), 2)
+                anna.hasSize(0)
+                cleo.hasSize(2)
+                dora.hasSize(3)
+            } catch (ex: IllegalStateException) {
+                throw IllegalStateException("${ex.message}; in the background, the sizes were $away", ex)
+            }
+        }
+
     /** Shows the videos of so many [people], nine at most, and plays their voices, all at once */
     @Throws(Exception::class)
     suspend fun takesAWholeCall(page: WebPage, stage: Stage, people: Int = 9) = inACall(page, people) { peer ->

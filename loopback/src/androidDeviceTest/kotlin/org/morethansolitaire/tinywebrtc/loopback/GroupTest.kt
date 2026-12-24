@@ -30,6 +30,12 @@ class GroupTest {
     fun showsNobodyUnderAnothersName() = inWebPage { tests.showsNobodyUnderAnothersName(it, Screen()) }
 
     @Test
+    fun goesOnAfterTheBackground() = inWebPage {
+        val screen = Screen()
+        tests.goesOnAfterTheBackground(it, screen, leave = { screens.leave() }, comeBack = { screens.comeBack(screen.activity) })
+    }
+
+    @Test
     fun takesAWholeCall() {
         // on slow machines, the emulators of Android 9 and 10 fall behind with nine voices, which the page also has to make and send
         inWebPage { tests.takesAWholeCall(it, Screen(), if (webViewVersion() < 80) 4 else 9) }
@@ -38,7 +44,7 @@ class GroupTest {
     /** A new screen of the app */
     private inner class Screen : Stage {
         /** The app's screen */
-        private val activity = screens.activity()
+        val activity = screens.activity()
 
         /** The view in each place that has one */
         private val views = mutableMapOf<Int, VideoView>()

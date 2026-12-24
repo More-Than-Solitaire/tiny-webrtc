@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.ParcelFileDescriptor
 import android.view.PixelCopy
 import android.view.View
 import android.widget.FrameLayout
@@ -38,6 +39,17 @@ class Screens : ExternalResource() {
     private fun <T : Activity> open(type: Class<T>): T {
         val intent = Intent(context, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         return type.cast(instrumentation.startActivitySync(intent))!!.also { activities += it }
+    }
+
+    /** Leaves the app, as the home button does */
+    fun leave() {
+        val output = instrumentation.uiAutomation.executeShellCommand("input keyevent HOME")
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+    }
+
+    /** Comes back to [screen], as a tap on the app's icon does */
+    suspend fun comeBack(screen: Activity) = onMain {
+        screen.startActivity(Intent(screen, screen.javaClass).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     /** What [block] returns on the main thread */
