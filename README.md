@@ -305,7 +305,7 @@ struct TinyVideo: UIViewRepresentable {
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
 - **Web views from 2018**, such as the Chrome 69 that Android 9 came with, have a few limits more. Messages over 64 KB can arrive in pieces if the
   other side has a newer web view, so send smaller ones. A channel whose label and protocol have more than 64 KB together never gets to the other
-  side. Audio you didn't ask for is still received, though not played.
+  side. Audio or video you didn't ask for is still received, though not played or shown.
 - **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find
   the device's addresses. That's so with Chrome 83, which Android 11 emulators have, and not with Chrome 91. `createOffer()` and `acceptOffer()` then
   throw after about a minute. Phones update their web view, but a device without Google Play may not.
