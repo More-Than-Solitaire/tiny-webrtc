@@ -54,8 +54,8 @@ private class WebViewScriptPage(private val app: Context) :
     /** The pages this one opened, or will; only used on the main thread */
     private val windows = mutableListOf<VideoWindow>()
 
-    /** Those of [windows] that aren't open yet, in the order the page opens them; only used on the main thread */
-    private val opening = ArrayDeque<VideoWindow>()
+    /** Those of [windows] that aren't open yet, with the script that opens each; the page is at the first; only used on the main thread */
+    private val opening = ArrayDeque<Pair<VideoWindow, String>>()
 
     /** What tells when the app leaves the screen, while there's a page that may use the camera */
     private var presence: Presence? = null
@@ -99,10 +99,27 @@ private class WebViewScriptPage(private val app: Context) :
 
     override fun open(window: VideoWindow, script: String) {
         windows.removeAll { it.isClosed }
-        val web = web ?: return
+        if (web == null) return
         windows += window
-        opening += window
-        web.evaluateJavascript(script, null)
+        opening += window to script
+        if (opening.size == 1) openFirst()
+    }
+
+    /**
+     * Has the page open the first of [opening]. One at a time, as Android drops a page that's opened while another still waits for its
+     * WebView, and tells nobody: the ones after it would be in each other's views.
+     */
+    private fun openFirst() {
+        while (opening.firstOrNull()?.first?.isClosed == true) opening.removeFirst()
+        val (_, script) = opening.firstOrNull() ?: return
+        web?.evaluateJavascript(script) { isOpening -> if (isOpening != "true") fillFirst() }
+    }
+
+    /** Has the page fill the one it opened, once that has its WebView or got none, and goes on with the next of [opening] */
+    private fun fillFirst() {
+        web?.evaluateJavascript(VideoScript.FILL, null)
+        opening.removeFirstOrNull()
+        openFirst()
     }
 
     /** Ends the pages this one opened, which show nothing without it */
@@ -150,7 +167,7 @@ private class WebViewScriptPage(private val app: Context) :
     private inner class Doorkeeper(private val setup: PageSetup) : WebChromeClient() {
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             // its view may be gone already
-            val window = opening.removeFirstOrNull()?.takeUnless { it.isClosed }
+            val window = opening.firstOrNull()?.first?.takeUnless { it.isClosed }
             val opened = window?.let { newWebView(plays = true).apply { webViewClient = WindowClient(it) } }
             if (opened != null) {
                 (resultMsg.obj as WebView.WebViewTransport).webView = opened
@@ -159,8 +176,7 @@ private class WebViewScriptPage(private val app: Context) :
             // after the message, which gives the page its WebView
             main.post {
                 opened?.let(window::opened)
-                // also for a page that gets none, so that the page's list and this one stay the same
-                web?.evaluateJavascript(VideoScript.FILL, null)
+                fillFirst()
             }
             return opened != null
         }

@@ -43,6 +43,9 @@ class VideoWeb(private val context: Context, private val address: String? = null
     /** The WebViews the page opened, in that order; only used on the main thread */
     val views = mutableListOf<WebView>()
 
+    /** Whether the app gives the pages this one opens no WebView */
+    @Volatile var refusesViews = false
+
     /** The page's WebView; only used on the main thread, once [ask] has returned */
     lateinit var web: WebView
 
@@ -127,6 +130,7 @@ class VideoWeb(private val context: Context, private val address: String? = null
         }
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (refusesViews) return false
             val opened = view()
             views += opened
             (resultMsg.obj as WebView.WebViewTransport).webView = opened

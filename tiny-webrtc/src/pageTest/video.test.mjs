@@ -265,6 +265,27 @@ test('a page that shows the camera goes on with it after a pause', async () => {
   assert.ok(page.js("shown.length === 1 && shown[0].element.srcObject === videos.get('local')"));
 });
 
+test('a page for a video is filled however long it takes to come, unless its view is gone', async () => {
+  const page = new Page();
+  const body = [];
+  page.context.window = { open: () => page.context.view };
+  page.context.view = { closed: false };
+  assert.equal(page.js("show('local', 'cover')"), true);
+  page.js('fill()');
+  await page.run(5000, 0);
+  const element = page.context.document.createElement();
+  page.context.view.document = { createElement: () => element, head: { appendChild() {} }, body: { appendChild: (it) => body.push(it) } };
+  await page.run(200, 0);
+  assert.equal(body.length, 1);
+  page.context.view = { closed: true };
+  page.js("show('local', 'cover'); fill()");
+  page.context.view = null;
+  assert.equal(page.js("show('local', 'cover')"), false);
+  page.js('fill()');
+  await page.run(200, 0);
+  assert.equal(page.timers.length, 0);
+});
+
 test('H.265 is left out, where a web view has it and lets a page choose', () => {
   const page = new Page();
   const codecs = ['H264', 'rtx', 'H265', 'VP8'].map((name) => ({ mimeType: 'video/' + name }));
