@@ -19,10 +19,11 @@ jobs:
         run: |
           VERSION=$(sed -n 's/^VERSION_NAME=//p' tiny-webrtc/gradle.properties)
           [ "$GITHUB_REF_NAME" = "v$VERSION" ] || { echo "::error::The tag is $GITHUB_REF_NAME, but VERSION_NAME is $VERSION"; exit 1; }
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
+      # setup-java would download Java for a Mac, and can't when Adoptium's server is down
+      - name: Use the Mac's own Java 21
+        run: |
+          [ -x "$JAVA_HOME_21_arm64/bin/java" ] || { echo "::error::This image has no Java 21 any more (JAVA_HOME_21_arm64). Use actions/setup-java again."; exit 1; }
+          echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
       # no cache: what's signed is built from the tag alone
       - run: ./gradlew :tiny-webrtc:testAndroidHostTest :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:publishToMavenCentral :tiny-webrtc-compose:publishToMavenCentral --no-build-cache --no-configuration-cache --console=plain
         env:
