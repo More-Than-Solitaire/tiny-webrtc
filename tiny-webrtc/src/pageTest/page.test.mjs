@@ -34,6 +34,7 @@ class Signaling {
   remoteDescription = null;
   signalingState = 'stable';
   connectionState = 'new';
+  iceConnectionState = 'new';
   version = 1;
   restarts = 0;
   /** What there was before the offer under way */
@@ -101,8 +102,9 @@ class Page {
   sent = 0;
   channels = [];
 
-  /** `rate` is in bytes a second, `overhead` what the network adds to each byte */
-  constructor({ rate = Infinity, overhead = 0.03 } = {}) {
+  /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE */
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false } = {}) {
+    this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
     const page = this;
@@ -118,6 +120,11 @@ class Page {
       },
       setTimeout: (block, ms) => page.timers.push({ at: page.now + ms, block }),
       RTCPeerConnection: class extends Signaling {
+        constructor() {
+          super();
+          if (page.onlyIce) delete this.connectionState;
+        }
+
         createDataChannel = (label) => page.channel(label);
         getStats = async () => new Map([
           ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
@@ -375,8 +382,8 @@ const sdpOf = (posts) => posts.filter((it) => it.type === 'sdp').at(-1).value;
 const outcome = (posts) => (posts.at(-1).type === 'rejected' ? posts.at(-1).value : posts.at(-1).type);
 
 /** A page with a link, that made the first offer or answered it; `patience` is in s */
-async function linked({ offers, patience = 0 }) {
-  const page = new Page();
+async function linked({ offers, patience = 0, onlyIce = false }) {
+  const page = new Page({ onlyIce });
   page.js(`patience = ${patience}`);
   if (offers) {
     page.js("offer({}, 'main', {})");
@@ -391,7 +398,11 @@ async function linked({ offers, patience = 0 }) {
 }
 
 /** Has WebRTC say that the link is in this state */
-const link = (page, state) => page.js(`pc.connectionState = '${state}'; pc.onconnectionstatechange()`);
+const link = (page, state) => {
+  const ice = { connecting: 'checking', connected: 'completed' }[state] ?? state;
+  page.js(`pc.iceConnectionState = '${ice}'; if (pc.oniceconnectionstatechange) pc.oniceconnectionstatechange()`);
+  if (!page.onlyIce) page.js(`pc.connectionState = '${state}'; pc.onconnectionstatechange()`);
+};
 
 /** When the page asked for an offer, in s after `start` */
 const asked = (page, start = 0) => page.asks.filter((at) => at >= start).map((at) => Math.round((at - start) / 1000));
@@ -543,9 +554,12 @@ test('an ICE restart waits until the offer under way is answered', async () => {
   assert.equal(ufrag(sdpOf(await step(page, 'offerAgain', 4))), 'us1');
 });
 
-for (const [offers, seconds] of [[true, 2], [false, 6]]) {
-  test(`the side that ${offers ? 'offered' : 'answered'} first is asked for an ICE restart after ${seconds} s without a link`, async () => {
-    const page = await linked({ offers });
+/** What tests of a web view that only knows the state of ICE are called */
+const views = [[false, ''], [true, ', in an old web view']];
+
+for (const [offers, seconds, [onlyIce, where]] of views.flatMap((view) => [[true, 2, view], [false, 6, view]])) {
+  test(`the side that ${offers ? 'offered' : 'answered'} first is asked for an ICE restart after ${seconds} s without a link${where}`, async () => {
+    const page = await linked({ offers, onlyIce });
     let start = page.now;
     link(page, 'disconnected');
     await page.run(1_500);
@@ -570,29 +584,44 @@ for (const [offers, seconds] of [[true, 2], [false, 6]]) {
   });
 }
 
-test('a link that failed has the time the app gives an ICE restart', async () => {
-  const states = (page) => page.posts.filter((it) => it.type === 'link').map((it) => it.value);
-  const impatient = await linked({ offers: true });
-  link(impatient, 'failed');
-  assert.deepEqual(states(impatient), ['connected', 'failed']);
+for (const [onlyIce, where] of views) {
+  test(`a link that failed has the time the app gives an ICE restart${where}`, async () => {
+    const states = (page) => page.posts.filter((it) => it.type === 'link').map((it) => it.value);
+    const impatient = await linked({ offers: true, onlyIce });
+    link(impatient, 'failed');
+    assert.deepEqual(states(impatient), ['connected', 'failed']);
 
-  const page = await linked({ offers: true, patience: 20 });
-  link(page, 'disconnected');
-  link(page, 'failed');
-  await page.run(15_000);
-  // trying again doesn't start it anew, but getting there does
-  link(page, 'connecting');
-  link(page, 'failed');
-  await page.run(3_000);
-  link(page, 'connected');
-  await page.run(30_000);
-  assert.deepEqual(states(page), ['connected', 'disconnected', 'disconnected', 'connecting', 'disconnected', 'connected']);
-  link(page, 'failed');
-  await page.run(18_000);
-  assert.equal(states(page).at(-1), 'disconnected');
-  await page.run(3_000);
-  assert.equal(states(page).at(-1), 'failed');
-});
+    const page = await linked({ offers: true, patience: 20, onlyIce });
+    link(page, 'disconnected');
+    link(page, 'failed');
+    await page.run(15_000);
+    // trying again doesn't start it anew, but getting there does
+    link(page, 'connecting');
+    link(page, 'failed');
+    await page.run(3_000);
+    link(page, 'connected');
+    await page.run(30_000);
+    assert.deepEqual(states(page), ['connected', 'disconnected', 'disconnected', 'connecting', 'disconnected', 'connected']);
+    link(page, 'failed');
+    await page.run(18_000);
+    assert.equal(states(page).at(-1), 'disconnected');
+    await page.run(3_000);
+    assert.equal(states(page).at(-1), 'failed');
+  });
+
+  test(`closing does not wait for a link that failed${where}`, async () => {
+    const page = await linked({ offers: true, onlyIce });
+    page.channels[0].open();
+    // the other side never closes it
+    page.channels[0].close = () => {};
+    page.js('shut()');
+    link(page, 'disconnected');
+    await page.run(1_000);
+    assert.ok(!page.types(0).includes('shut'));
+    link(page, 'failed');
+    assert.ok(page.types(0).includes('shut'));
+  });
+}
 
 test('the app gets each candidate, and once that there are no more', async () => {
   const page = await offering();

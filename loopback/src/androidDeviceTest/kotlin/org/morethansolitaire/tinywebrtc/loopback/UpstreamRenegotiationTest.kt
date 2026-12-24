@@ -42,8 +42,5 @@ class UpstreamRenegotiationTest {
     fun aChannelIsUsableAtEachStep() = runBlocking { upstream.aChannelIsUsableAtEachStep() }
 
     @Test(timeout = 180_000)
-    fun dataSentInAnOutageArrives() {
-        assumeWebView(72, "doesn't tell when the link is gone")
-        runBlocking { upstream.dataSentInAnOutageArrives() }
-    }
+    fun dataSentInAnOutageArrives() = runBlocking { upstream.dataSentInAnOutageArrives() }
 }

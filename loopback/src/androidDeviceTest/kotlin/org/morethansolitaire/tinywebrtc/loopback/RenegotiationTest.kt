@@ -20,22 +20,13 @@ class RenegotiationTest {
     }
 
     @Test(timeout = 180_000)
-    fun anIceRestartGetsTheLinkBack() {
-        assumeWebView(72, "doesn't tell when the link is gone")
-        runBlocking { tests.anIceRestartGetsTheLinkBack() }
-    }
+    fun anIceRestartGetsTheLinkBack() = runBlocking { tests.anIceRestartGetsTheLinkBack() }
 
     @Test(timeout = 180_000)
-    fun aFailedLinkCanComeBack() {
-        assumeWebView(72, "doesn't tell when the link is gone")
-        runBlocking { tests.aFailedLinkCanComeBack() }
-    }
+    fun aFailedLinkCanComeBack() = runBlocking { tests.aFailedLinkCanComeBack() }
 
     @Test(timeout = 180_000)
-    fun aLinkThatIsGoneClosesTheConnection() {
-        assumeWebView(72, "doesn't tell when the link is gone")
-        runBlocking { tests.aLinkThatIsGoneClosesTheConnection() }
-    }
+    fun aLinkThatIsGoneClosesTheConnection() = runBlocking { tests.aLinkThatIsGoneClosesTheConnection() }
 
     @Test(timeout = 180_000)
     fun refusesWhatIsOutOfDate() = runBlocking { tests.refusesWhatIsOutOfDate() }

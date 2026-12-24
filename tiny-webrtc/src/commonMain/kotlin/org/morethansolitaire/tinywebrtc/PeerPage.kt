@@ -234,7 +234,7 @@ internal object PeerPage {
             complete.push(ufrags(pc.localDescription.sdp)[0]);
             describe();
           };
-          pc.onconnectionstatechange = linked;
+          onLink(linked);
           pc.ondatachannel = (e) => arrive(e.channel);
           pc.ontrack = (e) => {
             const play = players[e.track.kind];
@@ -415,16 +415,24 @@ internal object PeerPage {
         // how long an ICE restart has to get a failed link back, how long it's been trying, and how long until the app is asked for an
         // offer, all in s
         let patience = 0, failed = 0, reminder = 0, watching = false;
+        // The state of the link. Web views from before 2019, such as Chrome 69, only tell that of ICE, which has other names for two of them.
+        function linkState() {
+          return pc.connectionState || { checking: 'connecting', completed: 'connected' }[pc.iceConnectionState] || pc.iceConnectionState;
+        }
+        // has [follow] run whenever that changes, and nothing else
+        function onLink(follow) {
+          if (pc.connectionState) pc.onconnectionstatechange = follow; else pc.oniceconnectionstatechange = follow;
+        }
         // follows the link
         function linked() {
-          const state = pc.connectionState;
+          const state = linkState();
           if (state === 'connected') failed = 0;
           if (state === 'failed' && patience > 0) failed = failed || 1;
           post('link', failed && state === 'failed' ? 'disconnected' : state);
           // the side that offered first goes first, so that they needn't both
           if (lost() && !asked) remind(offering ? $FIRST_ASKS_S : $OTHER_ASKS_S);
         }
-        const lost = () => pc.connectionState === 'disconnected' || pc.connectionState === 'failed';
+        const lost = () => linkState() === 'disconnected' || linkState() === 'failed';
         // Asks the app for an offer in [seconds], and again and again, for as long as the link is down or an offer isn't answered. Counts the
         // seconds the page runs, as the system may have paused it.
         function remind(seconds) {
@@ -535,7 +543,7 @@ internal object PeerPage {
           if (first && first.closing && first.c.readyState === 'connecting') drop(first);
           // again, for channels that arrive meanwhile
           const next = () => (channels.size > 0 ? Promise.all(Array.from(channels.keys(), closeChannel)).then(next) : finish());
-          if (pc) pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') finish(); };
+          if (pc) onLink(() => { if (linkState() === 'failed') finish(); });
           next();
         }
         // Posts how the connection is doing as the answer to [question]: both ends of the route, the round trip in seconds, bytes sent and
