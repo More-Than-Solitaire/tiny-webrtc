@@ -1,7 +1,8 @@
 public final class org/morethansolitaire/tinywebrtc/AudioConfig {
 	public fun <init> ()V
-	public fun <init> (Z)V
-	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZI)V
+	public synthetic fun <init> (ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMaxIncoming ()I
 	public final fun getMicrophone ()Z
 }
 
@@ -9,6 +10,13 @@ public final class org/morethansolitaire/tinywebrtc/AudioStats {
 	public fun <init> (DZ)V
 	public final fun getLevel ()D
 	public final fun isPlaying ()Z
+}
+
+public final class org/morethansolitaire/tinywebrtc/AudioTrack {
+	public final fun getMid ()Ljava/lang/String;
+	public final fun getStreamId ()Ljava/lang/String;
+	public final fun getVolume ()D
+	public final fun setVolume (D)V
 }
 
 public final class org/morethansolitaire/tinywebrtc/CameraConfig {
@@ -58,9 +66,10 @@ public final class org/morethansolitaire/tinywebrtc/ChannelStats {
 
 public final class org/morethansolitaire/tinywebrtc/ConnectionStats {
 	public fun <init> ()V
-	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/AudioStats;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/AudioStats;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/AudioStats;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/AudioStats;Ljava/util/Map;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAudio ()Lorg/morethansolitaire/tinywebrtc/AudioStats;
+	public final fun getAudioTracks ()Ljava/util/Map;
 	public final fun getBytesReceived ()Ljava/lang/Long;
 	public final fun getBytesSent ()Ljava/lang/Long;
 	public final fun getChannels ()Ljava/util/Map;
@@ -159,7 +168,9 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun getMaxMessageSize ()J
 	public abstract fun getMicrophone ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getOffers ()Lkotlinx/coroutines/flow/Flow;
+	public abstract fun getRemoteAudios ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getRemoteVideo ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getRemoteVideos ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getVolume ()D
 	public abstract fun openChannel (Lorg/morethansolitaire/tinywebrtc/ChannelConfig;)Lorg/morethansolitaire/tinywebrtc/DataChannel;
@@ -216,9 +227,10 @@ public final class org/morethansolitaire/tinywebrtc/TinyWebRtc$DefaultImpls {
 
 public final class org/morethansolitaire/tinywebrtc/VideoConfig {
 	public fun <init> ()V
-	public fun <init> (Z)V
-	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZI)V
+	public synthetic fun <init> (ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCamera ()Z
+	public final fun getMaxIncoming ()I
 }
 
 public final class org/morethansolitaire/tinywebrtc/VideoScale : java/lang/Enum {
@@ -243,7 +255,9 @@ public final class org/morethansolitaire/tinywebrtc/VideoSize {
 }
 
 public final class org/morethansolitaire/tinywebrtc/VideoTrack {
+	public final fun getMid ()Ljava/lang/String;
 	public final fun getSize ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getStreamId ()Ljava/lang/String;
 }
 
 public final class org/morethansolitaire/tinywebrtc/VideoView : android/widget/FrameLayout {

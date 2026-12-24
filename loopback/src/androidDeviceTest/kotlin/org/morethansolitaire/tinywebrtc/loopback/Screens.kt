@@ -59,7 +59,7 @@ class Screens : ExternalResource() {
     }
 
     /** The colors on the screen at the corners of [box], as in [VideoPage.CORNERS] */
-    private suspend fun seen(activity: Activity, box: FrameLayout.LayoutParams): String {
+    suspend fun seen(activity: Activity, box: FrameLayout.LayoutParams): String {
         val at = IntArray(2)
         val bitmap = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
         val thread = HandlerThread("copy").apply { start() }

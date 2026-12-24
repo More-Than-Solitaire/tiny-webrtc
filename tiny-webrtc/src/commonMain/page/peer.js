@@ -196,8 +196,7 @@ function addEarly() {
   all.forEach((add) => add());
 }
 function connect(configuration) {
-  // web views from before 2019 only have a line for each kind of media if they're asked to, and newer ones don't know this
-  if (Object.keys(wants).length > 0) configuration.sdpSemantics = 'unified-plan';
+  each('connecting', configuration);
   pc = new RTCPeerConnection(configuration);
   pc.onicecandidate = (e) => { describe(); found(e.candidate); };
   pc.onicegatheringstatechange = () => {
@@ -207,100 +206,43 @@ function connect(configuration) {
   };
   onLink(linked);
   pc.ondatachannel = (e) => arrive(e.channel);
-  pc.ontrack = (e) => {
-    const play = players[e.track.kind];
-    pickLines();
-    if (e.transceiver === incoming[e.track.kind] && play) play(e.track);
-  };
-  return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
 }
 function offer(configuration, label, options, line, others) {
   offering = main = true;
   ids = line || '';
   try {
-    const describe = connect(configuration);
+    connect(configuration);
     agree(others);
     use(pc.createDataChannel(label, options), $MAIN);
-    addMedia();
-    pc.createOffer().then(describe).catch(fail);
+    each('offering');
+    pc.createOffer().then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
   } catch (e) { fail(e); }
 }
 function answer(configuration, sdp, all) {
+  const refusal = stale(sdp);
+  if (refusal) return fail(refusal);
   theirs = sdp;
   try {
-    const describe = connect(configuration);
+    connect(configuration);
     agree(all);
-    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(createAnswer).then(describe).catch(fail);
+    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
+      each('answered');
+      made($MAIN);
+    }).catch(fail);
   } catch (e) { fail(e); }
 }
-// what this side does with each kind of media, as the direction of its line in the SDP; a kind it does nothing with isn't in here
-let wants = {};
-// the line for each kind that this side sends in, as a transceiver, and the one it receives in; servers often have one for each direction
-const media = {}, incoming = {};
-// the track of each kind that's sent, or null
-const sent = {};
-// what takes the track that arrives in each of them
-const players = {};
-// what each kind's line needs before it's offered or answered, if anything
-const setups = {};
-// what the scripts for audio and video do besides: after an answer, when the connection closes, and for the stats, a line for the app or nothing
-const extras = { answered: [], closing: [], stats: [] };
-// adds a line for each kind that's wanted, always in this order, after the one of the channels
-function addMedia() {
-  ['audio', 'video'].forEach((kind) => {
-    if (!wants[kind]) return;
-    media[kind] = incoming[kind] = pc.addTransceiver(kind, { direction: wants[kind] });
-    if (setups[kind]) setups[kind](media[kind]);
-  });
-}
-// the lines for media; web views from before 2018 have none
-const transceivers = () => (pc.getTransceivers ? pc.getTransceivers() : []);
-// whether the other side wants to do that in a line, `send` or `recv`, by its last description; only the text says it before the answer
-function does(line, what) {
-  const its = theirs.split(/^m=/m).find((it) => it.split(/\r?\n/).indexOf('a=mid:' + line.mid) >= 0);
-  const direction = /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(its || '');
-  return !direction || direction[1].indexOf(what) >= 0;
-}
-// Decides which lines are in use: for each kind that's wanted, the one there was for as long as the other side goes on with it, and else the
-// first that does. One of an offer that was taken back is gone.
-function pickLines() {
-  Object.keys(wants).forEach((kind) => {
-    const lines = transceivers().filter((it) => !it.stopped && it.receiver.track.kind === kind);
-    [[media, 'recv'], [incoming, 'send']].forEach(([used, what]) => {
-      const all = lines.filter((it) => it === used[kind]).concat(lines);
-      used[kind] = all.find((it) => does(it, what)) || all[0];
-    });
-  });
-}
-// sends [track] from now on, or nothing if it's null
-function transmit(kind, track) {
-  sent[kind] = track;
-  return media[kind] ? media[kind].sender.replaceTrack(track) : Promise.resolve();
-}
-// goes on sending in the lines that are in use now
-function moveTracks() {
-  Object.keys(sent).forEach((kind) => transceivers().forEach((it) => {
-    if (it.receiver.track.kind !== kind || it.stopped) return;
-    it.sender.replaceTrack(it === media[kind] ? sent[kind] : null).catch(() => {});
-  }));
-}
+// What the script for media (media.js) and those after it do besides: before the connection is made, with its configuration; before the first
+// offer; with the other side's next description, which one that returns a reason refuses; before an answer, with all the lines for media;
+// once an answer is in place, or was refused after all; when the connection closes; and for the stats, a promise of lines for the app
+const extras = { connecting: [], offering: [], checking: [], answering: [], answered: [], refused: [], closing: [], stats: [] };
+const each = (when, what) => extras[when].forEach((it) => it(what));
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
-  pickLines();
-  transceivers().forEach((line) => {
-    if (line.stopped) return;
-    const kind = line.receiver.track.kind;
-    const receives = line === incoming[kind], sends = line === media[kind] && wants[kind] === 'sendrecv';
-    line.direction = receives ? (sends ? 'sendrecv' : 'recvonly') : sends ? 'sendonly' : 'inactive';
-    if ((receives || sends) && setups[kind]) setups[kind](line);
-  });
+  // web views from before 2018 have neither
+  const lines = pc.getTransceivers ? pc.getTransceivers() : [];
+  lines.forEach((line) => { if (!line.stopped) line.direction = 'inactive'; });
+  each('answering', lines);
   return pc.createAnswer();
-}
-// Whether the other side takes this side's audio or video, or may still, as it hasn't answered. The side that offers has a line for it
-// even if the other one turned that down.
-function isReceived(kind) {
-  const agreed = media[kind] && media[kind].currentDirection;
-  return !!media[kind] && (!agreed || agreed.indexOf('send') === 0);
 }
 // what's after the first offer and answer, one step after another
 let steps = Promise.resolve();
@@ -335,25 +277,19 @@ function answerAgain(number, sdp) {
       forget(sdp, theirs);
       throw refusal;
     }
-    const before = theirs, used = [Object.assign({}, media), Object.assign({}, incoming)];
+    const before = theirs;
     return (own ? undo(sdp) : Promise.resolve()).then(() => {
       theirs = sdp;
       return pc.setRemoteDescription({ type: 'offer', sdp: sdp });
     }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       // new candidates are what this side wanted too
       if (ufrags(sdp)[0] !== ufrags(before)[0]) restart = false;
+      each('answered');
       made(number);
       taken(before);
     }, (e) => {
       theirs = before;
-      const refuse = () => {
-        // the lines this offer would have had in use were never agreed on
-        [media, incoming].forEach((it, i) => Object.assign(it, used[i]));
-        pickLines();
-        moveTracks();
-        settle();
-        throw e;
-      };
+      const refuse = () => { each('refused'); settle(); throw e; };
       return pc.signalingState === 'have-remote-offer' ? pc.setRemoteDescription({ type: 'rollback' }).then(refuse, refuse) : refuse();
     });
   });
@@ -371,6 +307,7 @@ function accept(number, sdp) {
     theirs = sdp;
     return pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
       asked = null;
+      each('answered');
       post('accepted', '', number);
       taken(before);
     }, (e) => { theirs = before; throw e; });
@@ -386,6 +323,7 @@ function stale(sdp) {
   // some don't count their versions, so only one that went down says something
   const then = origin(theirs), now = origin(sdp);
   if (now[0] === then[0] && Number(now[1]) < Number(then[1])) return 'It was made before the last one';
+  return extras.checking.map((it) => it(sdp)).find((it) => it);
 }
 // refuses the candidates of the other side's description [sdp], unless they belong to [kept] too
 function forget(sdp, kept) {
@@ -395,8 +333,6 @@ function forget(sdp, kept) {
 // goes on after the other side's description replaced [before]
 function taken(before) {
   forget(before, theirs);
-  moveTracks();
-  extras.answered.forEach((it) => it());
   remind($REMIND_S);
   settle();
 }
@@ -582,7 +518,7 @@ function shut() {
   const finish = () => { if (pc) pc.close(); post('shut'); };
   ending = true;
   // nobody expects to be heard or seen after closing, though what was sent before may take a while
-  extras.closing.forEach((it) => it());
+  each('closing');
   held.clear();
   channels.forEach((it) => { if (it.closing && it.c.readyState === 'connecting') drop(it); });
   // again, for channels that arrive meanwhile
@@ -591,8 +527,7 @@ function shut() {
   next();
 }
 // Posts how the connection is doing as the answer to [question]: both ends of the route, the round trip in seconds, bytes sent and
-// received, a line with those of each channel, and one with how loud the other side's audio is and whether it's playing; empty for what
-// isn't known. Goes past post, as running out of memory for this loses no message.
+// received, a line with those of each channel, and what audio.js has; empty for what isn't known. Goes past post, as running out of memory for this loses no message.
 function stats(question) {
   const known = (n) => (typeof n === 'number' ? n : '');
   pc.getStats().then((all) => {
@@ -609,7 +544,7 @@ function stats(question) {
     const pair = all.get(transport.selectedCandidatePairId) || {};
     const kind = (id) => (all.get(id) || {}).candidateType || '';
     const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
-    extras.stats.forEach((it) => { const line = it(all); if (line) lines.push(line); });
-    return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
+    const start = route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines);
+    return Promise.all(extras.stats.map((it) => it())).then((more) => start.concat(...more).join('\n'));
   }).catch(() => '').then((text) => tell('stats', text, question));
 }

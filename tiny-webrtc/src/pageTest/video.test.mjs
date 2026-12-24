@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { functionOf, names, script } from './script.mjs';
 
-/** The main script's functions that send a track, and say whether the other side takes it, which the camera uses too */
-const SENDING = functionOf('peer', 'isReceived') + functionOf('peer', 'transmit');
+/** The functions of the script for media that send a track, and say whether the other side takes it, which the camera uses too */
+const SENDING = functionOf('media', 'isReceived') + functionOf('media', 'transmit');
 
 /** The script, as it ships */
 const SCRIPT = script('video', 'VideoScript');
@@ -38,7 +38,7 @@ class Page {
     this.context = vm.createContext({
       players: {},
       setups: {},
-      extras: { answered: [], closing: [], stats: [] },
+      extras: { answered: [], closing: [] },
       ending: false,
       sent: {},
       media: { video: { sender: { replaceTrack: async (track) => { page.sent = track; } } } },
@@ -58,7 +58,8 @@ class Page {
       later: (ms) => new Promise((done) => page.timers.push({ at: page.now + ms, done })),
       document: { createElement: () => element, body: { appendChild() {} } },
       MediaStream: class {},
-      pc: { getStats: async () => new Map([['video', { type: 'inbound-rtp', kind: 'video', framesDecoded: page.pictures }], ['audio', { type: 'inbound-rtp', kind: 'audio' }]]) },
+      /** A line the other side sends in */
+      line: { receiver: { track: {}, getStats: async () => new Map([['video', { type: 'inbound-rtp', framesDecoded: page.pictures }], ['more', { type: 'codec' }]]) } },
     });
     vm.runInContext(SENDING + SCRIPT, this.context);
   }
@@ -85,17 +86,17 @@ class Page {
 /** A page that gets a video of the other side */
 function receiving() {
   const page = new Page();
-  page.js('players.video({})');
+  page.js('players.video.start({ key: 1, line }, false)');
   return page;
 }
 
 test('a video is told at once, and its size once there are pictures', async () => {
   const page = receiving();
   await page.run(2000, 0);
-  assert.deepEqual(page.posts, ['video remote']);
+  assert.deepEqual(page.posts, ['video 1']);
   page.size = [640, 480];
   await page.run(2000, 30);
-  assert.deepEqual(page.posts, ['video remote', 'video remote 640 480']);
+  assert.deepEqual(page.posts, ['video 1', 'video 1 640 480']);
 });
 
 test('one that is turned says its new size', async () => {
@@ -104,7 +105,7 @@ test('one that is turned says its new size', async () => {
   await page.run(1000, 30);
   page.size = [480, 640];
   await page.run(1000, 30);
-  assert.deepEqual(page.posts.slice(-2), ['video remote 640 480', 'video remote 480 640']);
+  assert.deepEqual(page.posts.slice(-2), ['video 1 640 480', 'video 1 480 640']);
 });
 
 test('pictures that stop for 3 seconds are told, and that they come back', async () => {
@@ -112,11 +113,11 @@ test('pictures that stop for 3 seconds are told, and that they come back', async
   page.size = [640, 480];
   await page.run(2000, 30);
   await page.run(2000, 0);
-  assert.equal(page.posts.at(-1), 'video remote 640 480');
+  assert.equal(page.posts.at(-1), 'video 1 640 480');
   await page.run(2000, 0);
-  assert.equal(page.posts.at(-1), 'video remote');
+  assert.equal(page.posts.at(-1), 'video 1');
   await page.run(1000, 30);
-  assert.equal(page.posts.at(-1), 'video remote 640 480');
+  assert.equal(page.posts.at(-1), 'video 1 640 480');
 });
 
 test('one picture a second, as of a screen where nothing moves, is not a stop', async () => {
@@ -125,7 +126,24 @@ test('one picture a second, as of a screen where nothing moves, is not a stop', 
   await page.run(500, 10);
   const before = page.posts.length;
   for (let i = 0; i < 10; i++) { await page.run(100, 10); await page.run(900, 0); }
-  assert.deepEqual(page.posts.slice(before), ['video remote 1280 720'].slice(before > 1 ? 1 : 0));
+  assert.deepEqual(page.posts.slice(before), ['video 1 1280 720'].slice(before > 1 ? 1 : 0));
+});
+
+test('a video whose line somebody else had is only shown, and has a size, once there are pictures of its own', async () => {
+  const page = receiving();
+  page.size = [640, 480];
+  page.js("var element = { play: async () => {} }; shown.push({ name: '1', element, view: { closed: false } }, { name: '2', element: { play: async () => {} }, view: { closed: false } })");
+  await page.run(1000, 30);
+  const shows = () => page.js('shown[1].element.srcObject || null');
+  page.js("players.video.end({ key: 1 }); players.video.start({ key: 2, line }, true)");
+  // the old view goes empty
+  assert.equal(page.js('element.srcObject'), null);
+  await page.run(3000, 0);
+  assert.equal(shows(), null);
+  assert.equal(page.posts.at(-1), 'video 2');
+  await page.run(1000, 30);
+  assert.equal(shows(), page.js("videos.get('2').stream"));
+  assert.equal(page.posts.at(-1), 'video 2 640 480');
 });
 
 const settle = () => new Promise(setImmediate);
@@ -262,7 +280,7 @@ test('a page that shows the camera goes on with it after a pause', async () => {
   await settle();
   page.asked.shift()();
   await settle();
-  assert.ok(page.js("shown.length === 1 && shown[0].element.srcObject === videos.get('local')"));
+  assert.ok(page.js("shown.length === 1 && shown[0].element.srcObject === videos.get('local').stream"));
 });
 
 test('H.265 is left out, where a web view has it and lets a page choose', () => {
@@ -367,7 +385,7 @@ test('a camera the app is changing to when it leaves is the one that opens when 
 });
 
 test('no two scripts, which can be in one page, have a function or variable of the same name', () => {
-  const all = ['peer', 'audio', 'video'].flatMap(names);
+  const all = ['peer', 'media', 'audio', 'video'].flatMap(names);
   assert.ok(all.length > 80);
   assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
 });

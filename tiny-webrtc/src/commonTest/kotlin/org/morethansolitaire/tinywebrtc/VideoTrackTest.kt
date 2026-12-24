@@ -58,43 +58,113 @@ class VideoTrackTest {
         return peer
     }
 
+    /** Has the page post [text] */
+    private fun posts(text: String) = page.listener!!.onPosted(text)
+
     @Test
     fun hasTheOtherSidesVideoUntilItCloses() = runTest {
         val peer = offering(VideoConfig())
         assertNull(peer.remoteVideo.value)
-        page.listener!!.onPosted("video 0\nremote\n")
+        posts("tracks 0\nvideo\n1\n0\n")
         val track = assertNotNull(peer.remoteVideo.value)
+        assertNull(track.streamId)
         assertNull(track.size.value)
-        page.listener!!.onPosted("video 0\nremote\n640 480")
+        posts("video 0\n1\n640 480")
         assertEquals(VideoSize(640, 480), track.size.value)
-        page.listener!!.onPosted("video 0\nremote\n")
+        posts("video 0\n1\n")
         assertNull(track.size.value)
-        page.listener!!.onPosted("video 0\nremote\n480 640")
+        posts("video 0\n1\n480 640")
         assertSame(track, peer.remoteVideo.value)
         peer.close()
         assertNull(peer.remoteVideo.value)
         assertNull(track.size.value)
         // the page still ends
-        page.listener!!.onPosted("video 0\nremote\n640 480")
+        posts("tracks 0\nvideo\n2\n0\n")
+        posts("video 0\n1\n640 480")
         assertNull(peer.remoteVideo.value)
+        assertTrue(peer.remoteVideos.value.isEmpty())
+    }
+
+    @Test
+    fun followsSeveralVideos() = runTest {
+        val peer = offering(VideoConfig(maxIncoming = 9))
+        assertContains(page.html, "wants = { video: { most: 9, sends: false } }")
+        posts("tracks 0\nvideo\n1\n0\nanna\n2\nv 1\n<ben>")
+        val (anna, ben) = peer.remoteVideos.value
+        assertEquals(listOf("0", "anna", "v 1", "<ben>"), listOf(anna.mid, anna.streamId, ben.mid, ben.streamId))
+        posts("video 0\n1\n640 480")
+        posts("video 0\n2\n320 240")
+        assertEquals(VideoSize(640, 480) to VideoSize(320, 240), anna.size.value to ben.size.value)
+        // somebody else gets the first line
+        posts("tracks 0\nvideo\n3\n0\ncleo\n2\nv 1\n<ben>")
+        val (cleo, same) = peer.remoteVideos.value
+        assertSame(ben, same)
+        assertSame(cleo, peer.remoteVideo.value)
+        assertEquals("cleo", cleo.streamId)
+        assertNull(anna.size.value)
+        // what the page still says about a video that ended changes nothing
+        posts("video 0\n1\n640 480")
+        assertNull(anna.size.value ?: cleo.size.value)
+        posts("tracks 0\nvideo")
+        assertTrue(peer.remoteVideos.value.isEmpty())
+        assertNull(peer.remoteVideo.value ?: ben.size.value)
+    }
+
+    @Test
+    fun followsSeveralVoices() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(audio = AudioConfig(maxIncoming = 32)))
+        val offer = async(start = CoroutineStart.UNDISPATCHED) { peer.createOffer() }
+        listOf("sdp 0\na=candidate:", "described 0\n", "gathered 0\n").forEach(::posts)
+        offer.await()
+        posts("open 0\n1000")
+        posts("tracks 0\naudio\n1\n0\nanna\n2\n1\nben")
+        val (anna, ben) = peer.remoteAudios.value
+        ben.volume = 0.25
+        assertEquals("setVoice(2, 0.25)", page.scripts.last())
+        assertFailsWith<IllegalArgumentException> { anna.volume = 1.5 }
+        assertEquals(1.0 to 0.25, anna.volume to ben.volume)
+        val stats = async(start = CoroutineStart.UNDISPATCHED) { peer.stats() }
+        // the last one ended meanwhile
+        posts("stats 1\nhost\nhost\n\n\n\n0 10 20\naudio 1  false\naudio 2 0.25 true\naudio 3 1 true")
+        with(stats.await()) {
+            assertEquals(
+                listOf(0.0 to false, 0.25 to true),
+                listOf(anna, ben).map {
+                    audioTracks[it]!!.level to audioTracks[it]!!.isPlaying
+                },
+            )
+            assertEquals(2, audioTracks.size)
+            assertSame(audioTracks[anna], audio)
+            assertEquals(setOf(peer.channel), channels.keys)
+        }
+        peer.close()
+        assertTrue(peer.remoteAudios.value.isEmpty())
+    }
+
+    @Test
+    fun receivesOneToThirtyTwo() {
+        for (many in listOf(0, 33)) {
+            assertFailsWith<IllegalArgumentException> { VideoConfig(maxIncoming = many) }
+            assertFailsWith<IllegalArgumentException> { AudioConfig(maxIncoming = many) }
+        }
     }
 
     @Test
     fun onlyLoadsWhatVideoNeedsWithVideo() = runTest {
         offering(null)
-        assertFalse("window.open" in page.html || "video: '" in page.html)
+        assertFalse("window.open" in page.html || "video: {" in page.html || "wants" in page.html)
         assertFalse(page.setup!!.opens || page.setup!!.plays)
         offering(VideoConfig())
         assertContains(page.html, "window.open")
-        assertContains(page.html, "wants = { video: 'recvonly' }")
+        assertContains(page.html, "wants = { video: { most: 1, sends: false } }")
         assertTrue(page.setup!!.opens && page.setup!!.plays)
         assertNull(page.setup!!.address)
     }
 
     @Test
     fun showsAVideoInTheShapeTheAppChose() {
-        assertEquals("show('remote', 'contain')", VideoScript.show("remote", VideoScale.FIT))
-        assertEquals("show('remote', 'cover')", VideoScript.show("remote", VideoScale.FILL))
+        assertEquals("show('1', 'contain')", VideoScript.show("1", VideoScale.FIT))
+        assertEquals("show('1', 'cover')", VideoScript.show("1", VideoScale.FILL))
     }
 
     /** A connection that can send its camera and has made its offer */

@@ -10,6 +10,10 @@ public class VideoTrack internal constructor(
     internal val page: ScriptPage,
     /** What the page calls it */
     internal val name: String,
+    /** The `mid` of its line in the SDP, by which some servers say whose video it is; empty for this side's camera */
+    public val mid: String = "",
+    /** The id of its stream in the other side's SDP, which other servers make from whose video it is, or null if it has none */
+    public val streamId: String? = null,
 ) {
     /** Backs [size] */
     private val _size = MutableStateFlow<VideoSize?>(null)

@@ -44,13 +44,28 @@ public class PeerConfig(
 public class AudioConfig(
     /** Whether it can also send the microphone, once the app starts it with [PeerConnection.startMicrophone] */
     public val microphone: Boolean = false,
-)
+    /** How many [tracks][PeerConnection.remoteAudios] it plays at once, from 1 to 32; the others in an offer are turned down, so nothing arrives for them */
+    public val maxIncoming: Int = 1,
+) {
+    init {
+        checkIncoming(maxIncoming)
+    }
+}
 
 /** Has a [PeerConnection] receive the other side's video, for the app to show */
 public class VideoConfig(
     /** Whether it can also send the camera, once the app starts it with [PeerConnection.startCamera] */
     public val camera: Boolean = false,
-)
+    /** How many [videos][PeerConnection.remoteVideos] it receives at once, from 1 to 32; the others in an offer are turned down, so nothing arrives for them */
+    public val maxIncoming: Int = 1,
+) {
+    init {
+        checkIncoming(maxIncoming)
+    }
+}
+
+/** Throws an [IllegalArgumentException] if a connection can't receive that [many] tracks of a kind */
+private fun checkIncoming(many: Int) = require(many in 1..32) { "maxIncoming must be from 1 to 32, and it's $many" }
 
 /** Which ways to the other side a [PeerConnection] may use */
 public enum class IceTransportPolicy {

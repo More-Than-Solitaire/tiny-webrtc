@@ -1,26 +1,45 @@
-// Goes after peer.js in the pages of connections with audio
-players.audio = playAudio;
+// Goes after media.js in the pages of connections with audio
+players.audio = { start: playVoice, end: endVoice };
 extras.answered.push(() => { if (microphone && !isReceived('audio')) stopMicrophone(); });
 extras.closing.push(stopMicrophone);
 extras.stats.push(audioStats);
-let audio, volume = 1;
-function playAudio(track) {
-  audio = audio || new Audio();
-  audio.srcObject = new MediaStream([track]);
-  setVolume(volume);
+// what the other side's tracks play in, by the number of each: an element, how loud the app wants it, and the line; and how loud all are
+const voices = new Map();
+let volume = 1;
+function playVoice(track) {
+  const it = { audio: new Audio(), volume: 1, line: track.line };
+  it.audio.srcObject = new MediaStream([track.line.receiver.track]);
+  voices.set(track.key, it);
+  adjust(it);
   resume();
+}
+function endVoice(track) {
+  const it = voices.get(track.key);
+  voices.delete(track.key);
+  it.audio.pause();
+  it.audio.srcObject = null;
 }
 // plays what arrives, again if the system paused it; if it can't now, there's another try when the app is back on screen
 function resume() {
-  if (audio && audio.paused) audio.play().catch(() => {});
+  voices.forEach((it) => { if (it.audio.paused) it.audio.play().catch(() => {}); });
 }
 document.addEventListener('visibilitychange', resume);
-// plays the other side's audio at [level], from 0 to 1; iOS leaves the volume to the user and forgets what it's set to, but can mute
+// iOS leaves the volume to the user and forgets what it's set to, but can mute
+function adjust(it) {
+  it.audio.volume = volume * it.volume;
+  it.audio.muted = volume * it.volume === 0;
+}
+// plays all of the other side's audio at [level], from 0 to 1
 function setVolume(level) {
   volume = level;
-  if (!audio) return;
-  audio.volume = level;
-  audio.muted = level === 0;
+  voices.forEach(adjust);
+}
+// plays the track [key] at [level] of that, from 0 to 1
+function setVoice(key, level) {
+  const it = voices.get(key);
+  if (!it) return;
+  it.volume = level;
+  adjust(it);
 }
 // the microphone's track while it's sent, whether the system gives it silence, which the page isn't told, and how often it was turned
 // on or off
@@ -65,16 +84,20 @@ function stopMicrophone() {
   microphone = null;
   tellMicrophone();
 }
-// how loud the other side's audio is and whether it's playing, from the stats [all]; nothing if there's none
-function audioStats(all) {
-  if (!audio) return;
-  let level = '';
-  all.forEach((s) => {
-    // Chrome 74 has the level with the track
-    const isTheirs = s.type === 'inbound-rtp' || (s.type === 'track' && s.remoteSource);
-    if (isTheirs && s.kind === 'audio' && typeof s.audioLevel === 'number') level = s.audioLevel;
-  });
-  // iOS says how loud it arrives, and others how loud it's played
-  if (!window.$BRIDGE_NAME && (audio.paused || audio.muted)) level = 0;
-  return ['audio', level, !audio.paused].join(' ');
+// how loud each of the other side's tracks is and whether it's playing, a line for each
+function audioStats() {
+  return Promise.all(Array.from(voices.keys(), (key) => {
+    const it = voices.get(key);
+    return it.line.receiver.getStats().then((all) => {
+      let level = '';
+      all.forEach((s) => {
+        // Chrome 74 has the level with the track
+        const isTheirs = s.type === 'inbound-rtp' || (s.type === 'track' && s.remoteSource);
+        if (isTheirs && typeof s.audioLevel === 'number') level = s.audioLevel;
+      });
+      // iOS says how loud it arrives, and others how loud it's played
+      if (!window.$BRIDGE_NAME && (it.audio.paused || it.audio.muted)) level = 0;
+      return ['audio', key, level, !it.audio.paused].join(' ');
+    });
+  }));
 }
