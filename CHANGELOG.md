@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-24)
+
+Two fixes for audio and video. Apps that only use data channels don't need this version.
 
 Code that uses `AudioConfig` or `VideoConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
 
