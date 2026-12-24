@@ -58,8 +58,9 @@ class SendAudioTests(private val webRtc: TinyWebRtc) {
     suspend fun keepsTheAddressWithOnlyTurnServers(page: WebPage) {
         val offer = offerWithTheMicrophoneOpen(page, IceTransportPolicy.RELAY)
         check("a=candidate:" !in offer) { "It has an address: $offer" }
-        // TEMPORARY, for what README.md says
-        println("ADDRESSES " + offerWithTheMicrophoneOpen(page, IceTransportPolicy.ALL).lines().filter { "a=candidate:" in it })
+        // without that, it's there: Android always gives it, and iOS while the microphone is open
+        val other = offerWithTheMicrophoneOpen(page, IceTransportPolicy.ALL)
+        check(other.lines().any { "a=candidate:" in it && ".local " !in it }) { "It has no address either: $other" }
     }
 
     /** What a new offer has in it for an ICE restart after the microphone was opened, with the candidates of 2 seconds */
