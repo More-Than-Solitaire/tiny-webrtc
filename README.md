@@ -208,7 +208,7 @@ peer.stopMicrophone()
 - **On iOS, an open microphone gives away the device's address**: offers made meanwhile, such as for an ICE restart, have its real one, which is hidden
   otherwise. [Only TURN servers](#only-turn-servers) keeps it from the other side.
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
-- An older iOS may leave the volume to the user. `volume = 0.0` still mutes it there.
+- **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
 - `peer.stats().audio` tells how loud the other side is, and whether it's playing.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 

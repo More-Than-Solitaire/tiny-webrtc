@@ -291,7 +291,7 @@ internal object PeerPage {
           if (audio && audio.paused) audio.play().catch(() => {});
         }
         document.addEventListener('visibilitychange', resume);
-        // plays the other side's audio at [level], from 0 to 1; an older iOS only lets the user do that, but it can be muted
+        // plays the other side's audio at [level], from 0 to 1; iOS leaves the volume to the user and forgets what it's set to, but can mute
         function setVolume(level) {
           volume = level;
           if (!audio) return;
@@ -603,7 +603,7 @@ internal object PeerPage {
             const kind = (id) => (all.get(id) || {}).candidateType || '';
             const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
             // iOS says how loud it arrives, and others how loud it's played
-            if (audio && !window.$BRIDGE_NAME) level = audio.paused || audio.muted ? 0 : level * audio.volume;
+            if (audio && !window.$BRIDGE_NAME) level = audio.paused || audio.muted ? 0 : level;
             if (audio) lines.push(['audio', known(level), !audio.paused].join(' '));
             return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
           }).catch(() => '').then((text) => tell('stats', text, question));

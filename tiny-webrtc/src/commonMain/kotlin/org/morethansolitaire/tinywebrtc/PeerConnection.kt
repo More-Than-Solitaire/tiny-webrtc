@@ -155,7 +155,8 @@ public interface PeerConnection {
     public fun openChannel(config: ChannelConfig): DataChannel
 
     /**
-     * How loud the other side's audio is played, from 0, which mutes it, to 1, which is as loud as it comes and what it starts with.
+     * How loud the other side's audio is played, from 0, which mutes it, to 1, which is as loud as it comes and what it starts with. iOS
+     * leaves that to the user, so there anything above 0 is like 1.
      * @throws IllegalArgumentException when it's set to anything else
      */
     public var volume: Double
