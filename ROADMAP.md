@@ -33,6 +33,7 @@ the simulator** (iOS 26.2).
 - **On iOS, one page plays at a time**, unless both set `navigator.audioSession.type` to `ambient` or `transient`: otherwise iOS pauses one. It matters
   to an app with two connections. The app's own audio session made no difference, and its own sound wasn't interrupted.
 - **On iOS, a page with the microphone open gives out the device's real address** in its candidates. Without it, that's hidden behind an mDNS name.
+- **The volume** of the page's audio element can be set on both. Older versions of iOS are known to ignore that, but not `muted`.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
   with gaps of seconds, but a test can keep an app awake that iOS would pause.
 
