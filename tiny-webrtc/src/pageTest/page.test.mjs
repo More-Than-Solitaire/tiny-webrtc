@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { names, script } from './script.mjs';
 
-/** The page's script, as it ships */
-const SCRIPT = script('peer', 'PeerPage');
+/** The page's script, as it ships, with that for audio */
+const SCRIPT = script('peer', 'PeerPage') + '\n' + script('audio', 'PeerPage');
 
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
@@ -93,7 +93,7 @@ class Page {
   asked = [];
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE */
-  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false } = {}) {
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT } = {}) {
     this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
@@ -146,7 +146,7 @@ class Page {
     };
     context.window = context;
     this.context = vm.createContext(context);
-    this.js(SCRIPT);
+    this.js(code);
   }
 
   js(script) {
@@ -433,7 +433,8 @@ test('a channel with an id that closes while the link is down waits for it, as i
   page.js("pc.connectionState = 'disconnected'");
   await page.run(60_000);
   page.js("pc.connectionState = 'connected'");
-  await page.run(25_000);
+  // WebRTC can wait 60 s before it tries again
+  await page.run(62_000);
   assert.ok(!page.types(1).includes('closed'));
   // the other side closes it too
   agreed.onclose();
@@ -990,7 +991,7 @@ test('an answer that turns the audio down stops the microphone, also one that is
 
 test('an answer, and the answer this side gives, has the camera look whether anyone still sees it', async () => {
   const { page } = await talking();
-  page.js("var looks = 0; var checkCamera = () => { looks++; }; offerAgain(1)");
+  page.js("var looks = 0; extras.answered.push(() => { looks++; }); offerAgain(1)");
   await page.run(20);
   page.js(`accept(2, ${JSON.stringify(description())})`);
   await page.run(20);
@@ -1055,4 +1056,20 @@ test('stats that fail are answered too', async () => {
 test("no function of the page takes the name of one of the browser's that it uses", () => {
   assert.ok(names('peer').length > 50);
   assert.deepEqual(names('peer').filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
+});
+
+test('a page without the scripts for audio and video connects, tells its stats and closes', async () => {
+  const page = new Page({ code: script('peer', 'PeerPage') });
+  page.js("offer({}, 'main', {})");
+  await page.run(20);
+  page.js(`accept(1, ${JSON.stringify(description())})`);
+  await page.run(20);
+  page.channels[0].open();
+  page.js('stats(2)');
+  await page.run(20);
+  assert.ok(page.types(1).includes('accepted') && page.types(2).includes('stats'));
+  page.js('shut()');
+  await page.run(1_000);
+  assert.ok(page.types(0).includes('shut'));
+  assert.ok(!page.types(0).includes('failed'));
 });

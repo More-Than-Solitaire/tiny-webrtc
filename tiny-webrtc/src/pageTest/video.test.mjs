@@ -38,6 +38,7 @@ class Page {
     this.context = vm.createContext({
       players: {},
       setups: {},
+      extras: { answered: [], closing: [], stats: [] },
       ending: false,
       media: { video: { sender: { replaceTrack: async (track) => { page.sent = track; } } } },
       navigator: {
@@ -364,7 +365,8 @@ test('a camera the app is changing to when it leaves is the one that opens when 
   assert.equal(page.sent, again);
 });
 
-test('no function of this script has the name of one of the main script, which it would replace', () => {
-  assert.ok(names('peer').length > 50 && names('video').length > 10);
-  assert.deepEqual(names('video').filter((name) => names('peer').includes(name)), []);
+test('no two scripts, which can be in one page, have a function or variable of the same name', () => {
+  const all = ['peer', 'audio', 'video'].flatMap(names);
+  assert.ok(all.length > 80);
+  assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
 });

@@ -96,11 +96,20 @@ class PagePeerConnectionTest {
 
     @Test
     fun thePageShipsWithoutComments() {
-        val page = PeerPage.html(PeerConfig(video = VideoConfig(camera = true)), "start()")
-        val lines = page.lines()
-        assertTrue("function tell(type, value, key) {" in lines && "function openCamera(constraints) {" in lines, "A script is missing")
-        assertEquals(emptyList(), lines.filter { it.trim().startsWith("//") || it.startsWith(" ") })
+        val page = PeerPage.html(PeerConfig(audio = AudioConfig(), video = VideoConfig()), "start()")
+        val scripts =
+            listOf("function tell(type, value, key) {", "function playAudio(track) {", "function openCamera(constraints) {", "start()")
+        assertEquals(scripts, page.lines().filter { it in scripts })
+        assertEquals(emptyList(), page.lines().filter { it.trim().startsWith("//") || it.startsWith(" ") })
         assertFalse(Regex("[$][A-Z]") in page, "A constant isn't filled in")
+    }
+
+    @Test
+    fun aPageOnlyHasTheScriptsItNeeds() {
+        fun has(config: PeerConfig) = PeerPage.html(config, "").let { ("playAudio" in it) to ("openCamera" in it) }
+        assertEquals(false to false, has(PeerConfig()))
+        assertEquals(true to false, has(PeerConfig(audio = AudioConfig(microphone = true))))
+        assertEquals(false to true, has(PeerConfig(video = VideoConfig(camera = true))))
     }
 
     @Test
@@ -937,14 +946,22 @@ class PagePeerConnectionTest {
 
     @Test
     fun theVolumeCanBeSetAtAnyTime() = runTest {
-        peer.volume = 0.5
-        assertTrue(page.scripts.isEmpty())
-        offered()
-        assertTrue("setVolume(0.5)" in page.scripts)
-        peer.volume = 0.0
-        assertEquals("setVolume(0.0)", page.scripts.last())
-        for (wrong in listOf(-0.1, 1.1, Double.NaN)) assertFailsWith<IllegalArgumentException> { peer.volume = wrong }
-        assertEquals(0.0, peer.volume)
+        for (audio in listOf(AudioConfig(), null)) {
+            val page = FakePage()
+            val peer = PagePeerConnection(page, PeerConfig(audio = audio))
+            peer.volume = 0.5
+            assertTrue(page.scripts.isEmpty())
+            val offer = start { peer.createOffer() }
+            page.posts("sdp", "v=0 a=candidate:1")
+            page.posts("described")
+            page.posts("gathered")
+            offer.await().getOrThrow()
+            peer.volume = 0.0
+            // a page without audio has nothing to set it for
+            assertEquals(if (audio == null) emptyList() else listOf("setVolume(0.5)", "setVolume(0.0)"), page.scripts)
+            for (wrong in listOf(-0.1, 1.1, Double.NaN)) assertFailsWith<IllegalArgumentException> { peer.volume = wrong }
+            assertEquals(0.0, peer.volume)
+        }
     }
 
     /** Runs [block] with a connection that can send the microphone and has made its offer */

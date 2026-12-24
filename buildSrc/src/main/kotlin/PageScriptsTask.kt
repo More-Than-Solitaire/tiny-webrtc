@@ -42,7 +42,7 @@ abstract class PageScriptsTask : DefaultTask() {
 
     private companion object {
         /** The Kotlin object whose constants each script uses, as `$NAME` */
-        val OWNERS = mapOf("peer.js" to "PeerPage", "video.js" to "VideoScript")
+        val OWNERS = mapOf("peer.js" to "PeerPage", "audio.js" to "PeerPage", "video.js" to "VideoScript")
 
         /** A Kotlin constant in a script */
         val CONSTANT = Regex("""\$([A-Z][A-Z_]*)""")

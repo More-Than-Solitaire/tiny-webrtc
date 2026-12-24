@@ -507,7 +507,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         set(value) {
             require(value in 0.0..1.0) { "volume must be from 0 to 1, and it's $value" }
             field = value
-            run(PeerPage.volume(value))
+            // without audio, the page has nothing to set it for
+            if (config.audio != null) run(PeerPage.volume(value))
         }
 
     /** Backs [camera] */
@@ -536,7 +537,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     // before there's a page, there's no camera to stop
     override fun stopCamera() {
-        if (waiting.value == null) page.run(VideoScript.STOP_CAMERA)
+        if (config.video != null && waiting.value == null) page.run(VideoScript.STOP_CAMERA)
     }
 
     /** Backs [microphone] */
@@ -561,7 +562,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     // before there's a page, there's no microphone to stop
     override fun stopMicrophone() {
-        if (waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
+        if (config.audio != null && waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
     }
 
     override suspend fun stats(): ConnectionStats {

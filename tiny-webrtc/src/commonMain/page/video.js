@@ -1,6 +1,8 @@
 // the videos there are, by name
 const videos = new Map();
 players.video = (track) => follow('$REMOTE', track, pictures);
+extras.answered.push(checkCamera);
+extras.closing.push(stopCamera);
 // Leaves out H.265, for both sides. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a whole
 // picture, without which the others can't be shown. Web views from before 2020 can't leave out a codec, and don't have this one.
 setups.video = (line) => {
