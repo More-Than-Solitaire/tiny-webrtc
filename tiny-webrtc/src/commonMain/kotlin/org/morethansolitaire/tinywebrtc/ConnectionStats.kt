@@ -34,12 +34,15 @@ public class ChannelStats(
     public val bytesReceived: Long,
 )
 
-/** How messages get to the other side, as far as the web view can tell */
+/** How messages get to the other side, as far as this side's web view can tell; the other side can see it differently */
 public enum class Route {
-    /** Straight to the other device's own address: on the same network, or with IPv6 maybe across the internet */
+    /**
+     * Straight to the other device, with no sign of a router that changes addresses (NAT). That's mostly on the same network, but not
+     * for sure: with IPv6 there's no NAT across the internet either, and web views, above all on iOS, don't always notice one.
+     */
     DIRECT,
 
-    /** Straight to the other device, but through a router that changes addresses (NAT), so mostly across the internet */
+    /** Straight to the other device, through a router that changes addresses (NAT), so mostly across the internet */
     THROUGH_NAT,
 
     /** Through a TURN server, of either side */

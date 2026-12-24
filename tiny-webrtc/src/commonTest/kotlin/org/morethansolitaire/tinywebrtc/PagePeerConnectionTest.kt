@@ -641,6 +641,36 @@ class PagePeerConnectionTest {
         assertEquals(listOf(30_000L, 30_000L), page.closed)
     }
 
+    @Test
+    fun withoutATurnServerThatWorksATricklingSideFailsToo() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        assertEquals("offer", offer.await().getOrThrow())
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("candidate", "0\nufrag\n0\n")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertContains(assertNotNull(peer.failure).message!!, "TURN")
+        // it ends, with only the news that there are no more
+        assertEquals(listOf(""), peer.candidates.toList().map { it.candidate })
+    }
+
+    @Test
+    fun aTricklingSideWithATurnServerGoesOn() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        offer.await().getOrThrow()
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("candidate", "0\nufrag\n0\ncandidate:1")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        assertNull(peer.failure)
+    }
+
     /** Fails unless nothing is known in [stats] */
     private fun assertUnknown(stats: ConnectionStats) {
         assertEquals(listOf(null, null, null, null), listOf(stats.route, stats.roundTripTime, stats.bytesSent, stats.bytesReceived))
@@ -743,7 +773,9 @@ class PagePeerConnectionTest {
                 Triple("host", "prflx", Route.DIRECT),
                 Triple("host", "srflx", Route.THROUGH_NAT),
                 Triple("srflx", "host", Route.THROUGH_NAT),
-                Triple("prflx", "host", Route.THROUGH_NAT),
+                // what iOS says about a connection within one device
+                Triple("prflx", "host", Route.DIRECT),
+                Triple("prflx", "prflx", Route.DIRECT),
                 Triple("srflx", "prflx", Route.THROUGH_NAT),
                 Triple("relay", "prflx", Route.RELAYED),
                 Triple("host", "relay", Route.RELAYED),

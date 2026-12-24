@@ -666,7 +666,8 @@ for (const [name, id] of [['an old', 'datachannelid'], ['a new', 'dataChannelIde
       // its id is the main channel's now
       closed: { type: 'data-channel', state: 'closed', [id]: 1, bytesSent: 9, bytesReceived: 9 },
       main: { type: 'data-channel', state: 'open', [id]: 1, bytesSent: 10, bytesReceived: 20 },
-      other: { type: 'data-channel', state: 'open', [id]: 3, bytesSent: 30, bytesReceived: 40 },
+      // the web view says it's open before WebRTC does
+      other: { type: 'data-channel', state: 'connecting', [id]: 3, bytesSent: 30, bytesReceived: 40 },
     }), ['host', 'srflx', '0.025', '500', '0', '0 10 20', '1 30 40']);
   });
 }
