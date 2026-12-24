@@ -27,7 +27,7 @@ const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
 const channels = new Map();
 // what opens the app's channels that can't be made yet
 const held = new Map();
-let pc, theirs = '', offering = false, named = false, main = false, ending = false, arrived = 0, largest = 0;
+let pc, theirs = '', offering = false, named = false, main = false, ending = false, arrived = 0, largest = 0, handed = 0;
 // the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
 function described() {
   const size = /^a=max-message-size:(\d+)/m.exec(theirs);
@@ -475,29 +475,34 @@ function put(it, data, size) {
 // counts a message, and those among the last 3 MB of its channel at least
 function count(it, size) {
   it.taken += size;
+  handed += size;
   it.recent += size;
   it.count++;
   if (it.recent > 3e6) { it.before = it.count; it.recent = it.count = 0; }
   largest = Math.max(largest, size);
 }
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
-// how many bytes the connection has sent and received, but for media
+// how many bytes the connection has sent and received, but for media, and whether it has some; and how many the app gave it for its channels
 function traffic() {
   return pc.getStats().then((stats) => {
-    const bytes = { sent: 0, received: 0 };
+    const bytes = { sent: 0, received: 0, media: false, handed: handed };
     stats.forEach((s) => {
       // media is never quiet, and says nothing about the channels
       const sign = { 'candidate-pair': 1, 'outbound-rtp': -1, 'inbound-rtp': -1 }[s.type] || 0;
+      if (sign < 0) bytes.media = true;
       bytes.sent += sign * ((s.bytesSent || 0) + (s.headerBytesSent || 0));
       bytes.received += sign * ((s.bytesReceived || 0) + (s.headerBytesReceived || 0));
     });
     return bytes;
   });
 }
-// Waits until nothing more of a channel goes out. One that's closed before loses what was sent last, even with nothing buffered any
-// more: the last message in Chrome 159, and up to 2 MB before Chrome 125. [since] is what the connection had sent when the buffer
-// was empty. Says `sending` as long as something goes out, however slowly.
-function drained(it, since) {
+// For how many quarters of a second nothing may go out until there's nothing left. WebRTC throws away what a channel that closes hasn't sent yet. Before Chrome 125,
+// and in WebKit for all this page knows, that's up to 2 MB that aren't in the buffered amount. They can wait for a lost packet, which WebRTC only
+// sends again every 3 s if it keeps getting lost.
+const lull = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]) >= 125 ? 1 : 13;
+// Waits until nothing more of a channel goes out. [since] is what the connection had sent when the buffer was empty, [quiet] its traffic when
+// it fell silent, and [quarters] for how long it's been. Says `sending` as long as something goes out, however slowly.
+function drained(it, since, quiet, quarters) {
   if (it.c.readyState !== 'open') return Promise.resolve();
   if (it.early) return later(10).then(() => drained(it));
   if (it.c.bufferedAmount > 0) {
@@ -517,6 +522,14 @@ function drained(it, since) {
       post('sending');
       return drained(it, from);
     }
+    if (lull === 1 || !it.used) return;
+    // A packet that's sent again is too little for the above. It can't be told from media or from what other channels send, and isn't worth a
+    // `sending`, as it would go on forever if the other side hangs.
+    const start = quiet || before;
+    const again = !after.media && after.handed === start.handed && after.sent - start.sent > 1000 + after.received - start.received;
+    if (again) return drained(it, from);
+    const silent = (quarters || 0) + 1;
+    if (silent < lull) return drained(it, from, start, silent);
   }));
 }
 // closes a channel once what waits in it is out, and returns when it's gone

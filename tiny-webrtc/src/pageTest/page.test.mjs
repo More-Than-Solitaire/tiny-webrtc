@@ -98,8 +98,9 @@ class Page {
   channels = [];
   asked = [];
 
-  /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE */
-  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT } = {}) {
+  /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
+   * the version, and before 125 the buffered amount leaves out what `HIDDEN` says */
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 74 } = {}) {
     this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
@@ -130,6 +131,7 @@ class Page {
       },
       /** `asked` has a function for each time the page wanted the microphone, which gives it or, with a reason, refuses it */
       navigator: {
+        userAgent: `Mozilla/5.0 AppleWebKit/537.36 Version/4.0 Chrome/${chrome}.0.0.0 Mobile Safari/537.36`,
         mediaDevices: {
           getUserMedia: ({ audio }) => new Promise((done, refuse) => {
             page.asked.push((reason) => {
@@ -267,6 +269,64 @@ for (const rate of [500_000, 1_000_000, 1_100_000, 4_000_000]) {
     assert.equal(page.channels[0].lost, 0);
   });
 }
+
+/** Has the network lose a packet, and what's sent again too, so that nothing goes out but a packet after each of `waits`, in ms */
+async function stall(page, waits) {
+  const { rate } = page;
+  page.rate = 0;
+  for (const wait of waits) {
+    await page.run(wait);
+    page.sent += 1_200;
+  }
+  page.rate = rate;
+}
+
+for (const waits of [[400], [1_500], [400, 800, 1_600, 3_000, 3_000]]) {
+  test(`a channel that closes waits for what an old web view sends again after ${waits.join(', ')} ms`, async () => {
+    const page = await connected({ rate: 1_000_000 });
+    for (let i = 0; i < 30; i++) page.send(0, 50_000);
+    await page.run(200);
+    page.js('shut()');
+    await stall(page, waits);
+    await page.run(20_000, { done: () => page.types(0).includes('shut') });
+    assert.ok(page.types(0).includes('shut'));
+    assert.equal(page.channels[0].lost, 0);
+  });
+}
+
+test('a page whose other side hangs does not ask for more time, though it sends the same packet again and again', async () => {
+  const page = await connected({ rate: 1_000_000 });
+  for (let i = 0; i < 30; i++) page.send(0, 50_000);
+  await page.run(200);
+  page.js('shut()');
+  await stall(page, [400]);
+  page.rate = 0;
+  const before = page.types(0).filter((it) => it === 'sending').length;
+  for (let i = 0; i < 10; i++) { await page.run(3_000); page.sent += 1_200; }
+  assert.equal(page.types(0).filter((it) => it === 'sending').length, before);
+});
+
+for (const [chrome, least, most] of [[124, 3_000, 4_500], [125, 0, 1_000]]) {
+  test(`a channel closes ${least} to ${most} ms after its last message in Chrome ${chrome}`, async () => {
+    const page = await connected({ chrome });
+    await page.run(5_000);
+    page.send(0, 10);
+    const start = page.now;
+    page.js('closeChannel(0)');
+    await page.run(10_000, { done: () => page.channels[0].closedAt });
+    const took = page.channels[0].closedAt - start;
+    assert.ok(took >= least && took <= most, `It took ${took} ms`);
+  });
+}
+
+test('a channel closes though another sends a little all the time', async () => {
+  const page = await connected();
+  const other = page.open(1, 'other');
+  page.send(1, 10);
+  page.js('closeChannel(1)');
+  await page.run(10_000, { done: () => other.lost !== null, every: () => { if (page.now % 100 === 0) page.send(0, 200); } });
+  assert.equal(other.lost, 0);
+});
 
 test('small messages are out before their channel closes, next to one that sends large ones without end', async () => {
   const page = await connected({ rate: 20_000_000 });
@@ -517,7 +577,7 @@ test('nothing follows a message the app has no memory for but the failure', asyn
 });
 
 test('an empty message is waited for', async () => {
-  const page = await connected();
+  const page = await connected({ chrome: 125 });
   page.open(1, 'other');
   await page.run(2_000);
   page.send(1, 0);
@@ -529,7 +589,7 @@ test('an empty message is waited for', async () => {
 });
 
 test('a channel with a message closes only once the other side is most likely ready for it', async () => {
-  const page = await connected();
+  const page = await connected({ chrome: 125 });
   // however long the connection has been there
   await page.run(5_000);
   page.open(1, 'used');
@@ -892,7 +952,7 @@ test("what's sent in the other side's channel before WebRTC has really opened it
   page.js('closeChannel(0)');
   await page.run(30);
   channel.really = 'open';
-  await page.run(1_000);
+  await page.run(4_000);
   assert.deepEqual(channel.taken, ['first', 'second']);
   assert.equal(channel.readyState, 'closed');
   assert.equal(channel.lost, 0);
@@ -1280,7 +1340,7 @@ test('a channel is drained though media goes on', async () => {
   page.js('pc.getStats = report');
   page.send(1, 10);
   page.js('closeChannel(1)');
-  await page.run(2_000, { every: () => { media += 5_000; } });
+  await page.run(5_000, { every: () => { media += 5_000; } });
   assert.equal(channel.readyState, 'closed');
 });
 
