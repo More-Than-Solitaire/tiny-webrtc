@@ -1,7 +1,9 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlin.io.encoding.Base64
+import kotlin.math.ceil
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
 
 /** The page [PagePeerConnection] runs, and the scripts it takes */
 internal object PeerPage {
@@ -14,13 +16,31 @@ internal object PeerPage {
     /** The script that sends what waits, closes the channels and then the connection, and posts `shut` */
     const val CLOSE = "shut()"
 
+    /** The script that asks for new ICE candidates, and posts `needed` once an offer can get them */
+    const val RESTART = "restartIce()"
+
     /**
      * The line in this library's offers that says the main channel has the lowest id. Offers of others can't be relied on for that, and
      * WebRTC skips lines it doesn't know.
      */
     private const val MAIN_IS_FIRST = "a=tiny-webrtc-main-is-first"
 
-    /** Something the page posted: what happened, in which channel (or [MAIN] if it's about none), and what it's about */
+    /** What starts the line in this library's answers that says which offer they're for, as an SDP can't */
+    private const val ANSWERS = "a=tiny-webrtc-answers:"
+
+    /** How long after the link went down the side that made the first offer is asked for an ICE restart, in s; WebRTC may get it back before */
+    private const val FIRST_ASKS_S = 2
+
+    /** How long after the link went down the other side is asked, in s, in case the first one's offer can't get there */
+    private const val OTHER_ASKS_S = 6
+
+    /** How long until a side is asked again, in s, if its offer isn't answered or the link is still down */
+    private const val REMIND_S = 15
+
+    /**
+     * Something the page posted: what happened, in which channel or step ([MAIN], which is also the first step, if it's about neither), and
+     * what it's about
+     */
     class Event(val type: String, val channel: Int, val value: String)
 
     /** What the scripts below call */
@@ -135,6 +155,29 @@ internal object PeerPage {
           held.clear();
           all.forEach((make) => make());
         }
+        // the numbers the app gave to the steps that made this side's description, which want to know about it
+        let current = [];
+        const say = (type, value) => current.forEach((number) => post(type, value, number));
+        // the username fragments whose candidates are all found; an offer that keeps them has nothing to look for
+        const complete = [];
+        // the id of an SDP's session, and its version, which goes up with each description a side makes
+        const origin = (sdp) => (/^o=\S+ (\S+) (\S+)/m.exec(sdp) || []).slice(1);
+        // tells the app this side's description, with the candidates found so far
+        function describe() {
+          const own = pc.localDescription;
+          if (!own) return;
+          const answers = own.type === 'answer' ? '$ANSWERS' + origin(theirs).join(' ') + '\r\n' : '';
+          say('sdp', own.sdp + (offering ? '$MAIN_IS_FIRST\r\n' : '') + answers);
+          if (complete.indexOf(ufrags(own.sdp)[0]) >= 0) say('gathered');
+        }
+        // Takes note that the step [number] made this side's description, or that it's about the one [others] made. Steps that still look for
+        // candidates of the description before it would wait forever.
+        function made(number, others) {
+          if (!others) say('undone');
+          current = (others || []).concat(number);
+          describe();
+          say('described');
+        }
         // Tells the app about a candidate of this side, or that there are no more if it's null. A web view may say that too with an empty
         // one, for each part of the SDP, and the app needs it once.
         function found(candidate) {
@@ -146,7 +189,10 @@ internal object PeerPage {
           const line = (name) => (new RegExp('^a=' + name + ':(.*)$', 'm').exec(pc.localDescription.sdp) || [])[1];
           say(0, line('ice-ufrag'), line('mid'), '');
         }
-        // the other side's candidates that came before its description, as functions that add them
+        const ufrags = (sdp) => sdp.match(/^a=ice-ufrag:.*$/gm) || [];
+        // those of the other side's earlier descriptions, and of offers of it that weren't taken
+        const past = [];
+        // the other side's candidates that came before the description they belong to, as functions that add them
         let early = [];
         // Adds a candidate of the other side, which the app calls [number], now or once there's a description it can belong to
         function addCandidate(number, candidate) {
@@ -154,31 +200,41 @@ internal object PeerPage {
           // Chrome 74 refuses the news that there are no more, and no web view needs it
           const refused = (e) => added(candidate.candidate ? e : '');
           const add = () => {
+            if (!pc.remoteDescription) return early.push(add);
             const sdp = pc.remoteDescription.sdp;
             const has = (text, line) => text.split(/\r?\n/).indexOf(line) >= 0;
-            // Chrome takes one of another description without a word, and never uses it
-            const ufrag = candidate.usernameFragment;
-            if (ufrag && !has(sdp, 'a=ice-ufrag:' + ufrag)) return refused('It belongs to another description');
+            // Chrome takes one of another description without a word, and never uses it. It's only in the text for a page that leaves it out.
+            const ufrag = candidate.usernameFragment || (/ ufrag (\S+)/.exec(candidate.candidate) || [])[1];
+            const line = 'a=ice-ufrag:' + ufrag;
+            if (ufrag && !has(sdp, line)) {
+              if (past.indexOf(line) < 0) return early.push(add);
+              return refused('It belongs to an earlier description, or to one that was refused');
+            }
             // the mid decides where it belongs, but Chrome 74 goes by the index, and by 0 if there's none
             const index = sdp.split(/^m=/m).slice(1).findIndex((part) => has(part, 'a=mid:' + candidate.sdpMid));
             if (index >= 0) candidate.sdpMLineIndex = index;
             new Promise((done) => done(pc.addIceCandidate(candidate))).then(() => added(), refused);
           };
-          if (pc.remoteDescription) add(); else early.push(add);
+          // one that doesn't say which description it belongs to means the one that's on its way in
+          steps.then(add);
         }
-        // adds the candidates that waited for the other side's description
+        // adds the candidates that waited for the description there is now, and refuses those that wait for none
         function addEarly() {
-          early.forEach((add) => add());
+          const all = early;
           early = [];
+          all.forEach((add) => add());
         }
         function connect(configuration) {
           pc = new RTCPeerConnection(configuration);
-          const describe = () => { if (pc.localDescription) post('sdp', pc.localDescription.sdp + (offering ? '$MAIN_IS_FIRST\r\n' : '')); };
           pc.onicecandidate = (e) => { describe(); found(e.candidate); };
-          pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { describe(); post('gathered'); } };
-          pc.onconnectionstatechange = () => post('link', pc.connectionState);
+          pc.onicegatheringstatechange = () => {
+            if (pc.iceGatheringState !== 'complete' || !pc.localDescription) return;
+            complete.push(ufrags(pc.localDescription.sdp)[0]);
+            describe();
+          };
+          pc.onconnectionstatechange = linked;
           pc.ondatachannel = (e) => arrive(e.channel);
-          return (description) => pc.setLocalDescription(description).then(() => { describe(); post('described'); });
+          return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
         }
         function offer(configuration, label, options) {
           offering = main = true;
@@ -195,9 +251,149 @@ internal object PeerPage {
             pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => pc.createAnswer()).then(describe).catch(fail);
           } catch (e) { fail(e); }
         }
-        function accept(sdp) {
-          theirs = sdp;
-          pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => { post('accepted'); addEarly(); }, (e) => post('rejected', e));
+        // what's after the first offer and answer, one step after another
+        let steps = Promise.resolve();
+        // Runs a step, which the app calls [number]. One that fails leaves the connection as it was.
+        function step(number, run) {
+          steps = steps.then(run).catch((e) => post('rejected', e, number));
+        }
+        // whether the next offer has to restart ICE, and whether the one that waits for its answer does; null if none does
+        let restart = false, asked = null;
+        // Makes a new offer. One that waits for its answer goes out again as it is, as it may not have got there.
+        function offerAgain(number) {
+          step(number, () => {
+            if (pc.signalingState === 'have-local-offer') return made(number, current);
+            const restarts = restart;
+            restart = false;
+            return pc.createOffer({ iceRestart: restarts }).then((it) => pc.setLocalDescription(it)).then(() => {
+              asked = { restarts: restarts };
+              made(number);
+              remind($REMIND_S);
+            }, (e) => { restart = restart || restarts; throw e; });
+          });
+        }
+        // Answers a new offer. When both sides made one, each has to know which counts without asking: that of the side that offered first.
+        function answerAgain(number, sdp) {
+          step(number, () => {
+            const own = pc.signalingState === 'have-local-offer';
+            const refusal = stale(sdp) || (own && offering && 'This side made an offer too, and that one counts');
+            if (refusal) {
+              forget(sdp, theirs);
+              throw refusal;
+            }
+            const before = theirs;
+            return (own ? undo(sdp) : Promise.resolve()).then(() => {
+              theirs = sdp;
+              return pc.setRemoteDescription({ type: 'offer', sdp: sdp });
+            }).then(() => pc.createAnswer()).then((it) => pc.setLocalDescription(it)).then(() => {
+              // new candidates are what this side wanted too
+              if (ufrags(sdp)[0] !== ufrags(before)[0]) restart = false;
+              made(number);
+              taken(before);
+            }, (e) => {
+              theirs = before;
+              const refuse = () => { settle(); throw e; };
+              return pc.signalingState === 'have-remote-offer' ? pc.setRemoteDescription({ type: 'rollback' }).then(refuse, refuse) : refuse();
+            });
+          });
+        }
+        function accept(number, sdp) {
+          step(number, () => {
+            const before = theirs;
+            const offered = (/^$ANSWERS(.*)$/m.exec(sdp) || [])[1];
+            let refusal = stale(sdp);
+            if (pc.signalingState !== 'have-local-offer') refusal = 'There is no offer it could answer';
+            // it would leave the two sides with candidates that don't fit
+            else if (offered && offered !== origin(pc.localDescription.sdp).join(' ')) refusal = 'It answers another offer';
+            else if (asked && asked.restarts && ufrags(sdp)[0] === ufrags(before)[0]) refusal = 'It answers an earlier offer';
+            if (refusal) throw refusal;
+            theirs = sdp;
+            return pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
+              asked = null;
+              post('accepted', '', number);
+              taken(before);
+            }, (e) => { theirs = before; throw e; });
+          });
+        }
+        // Why [sdp] can't follow the other side's last description, or undefined if WebRTC may take it. WebRTC would take both, and lose the
+        // connection.
+        function stale(sdp) {
+          const prints = (it) => it.match(/^a=fingerprint:.*$/gm) || [];
+          const known = prints(theirs);
+          const its = prints(sdp);
+          if (known.length > 0 && its.length > 0 && !its.some((it) => known.indexOf(it) >= 0)) return 'It belongs to another connection';
+          // some don't count their versions, so only one that went down says something
+          const then = origin(theirs), now = origin(sdp);
+          if (now[0] === then[0] && Number(now[1]) < Number(then[1])) return 'It was made before the last one';
+        }
+        // refuses the candidates of the other side's description [sdp], unless they belong to [kept] too
+        function forget(sdp, kept) {
+          ufrags(sdp).forEach((it) => { if (ufrags(kept).indexOf(it) < 0) past.push(it); });
+          addEarly();
+        }
+        // goes on after the other side's description replaced [before]
+        function taken(before) {
+          forget(before, theirs);
+          remind($REMIND_S);
+          settle();
+        }
+        // Takes back this side's offer, as the other side's [sdp] counts. That one is tried on another connection first: once this
+        // side's is gone, there's no way back from a bad one.
+        function undo(sdp) {
+          const trial = new RTCPeerConnection();
+          return trial.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
+            if (asked.restarts) restart = true;
+            asked = null;
+            say('undone');
+            current = [];
+            return pc.setLocalDescription({ type: 'rollback' });
+          }).catch((e) => {
+            if (asked) throw e;
+            // Web views from before 2020 can't take one back. The other side's last description answers it just as well, as nothing changes with it.
+            const active = /^a=setup:active/m.test(pc.currentLocalDescription.sdp);
+            const answer = theirs.replace(/^a=setup:actpass/gm, 'a=setup:' + (active ? 'passive' : 'active'));
+            return pc.setRemoteDescription({ type: 'answer', sdp: answer });
+          });
+        }
+        // asks the app for an offer if one is needed and can be made
+        function settle() {
+          if (restart && !ending && pc.signalingState === 'stable') post('needed');
+        }
+        function restartIce() {
+          restart = true;
+          settle();
+        }
+        // how long an ICE restart has to get a failed link back, how long it's been trying, and how long until the app is asked for an
+        // offer, all in s
+        let patience = 0, failed = 0, reminder = 0, watching = false;
+        // follows the link
+        function linked() {
+          const state = pc.connectionState;
+          if (state === 'connected') failed = 0;
+          if (state === 'failed' && patience > 0) failed = failed || 1;
+          post('link', failed && state === 'failed' ? 'disconnected' : state);
+          // the side that offered first goes first, so that they needn't both
+          if (lost() && !asked) remind(offering ? $FIRST_ASKS_S : $OTHER_ASKS_S);
+        }
+        const lost = () => pc.connectionState === 'disconnected' || pc.connectionState === 'failed';
+        // Asks the app for an offer in [seconds], and again and again, for as long as the link is down or an offer isn't answered. Counts the
+        // seconds the page runs, as the system may have paused it.
+        function remind(seconds) {
+          reminder = seconds;
+          if (watching) return;
+          watching = true;
+          const tick = () => later(1000).then(() => {
+            watching = !ending && (lost() || asked !== null || failed > 0);
+            if (!watching) return;
+            if (failed > 0 && failed++ >= patience) return post('link', 'failed');
+            if ((lost() || asked) && --reminder <= 0) {
+              reminder = $REMIND_S;
+              if (!asked) restart = true;
+              post('needed');
+            }
+            tick();
+          });
+          tick();
         }
         function send(key, data, size) {
           const it = channels.get(key);
@@ -324,13 +520,20 @@ internal object PeerPage {
         """.trimMargin()
 
     /** The script that makes the main channel and an offer */
-    fun offer(config: PeerConfig): String = "offer(${configuration(config)}, ${quote(config.channel.label)}, ${options(config.channel)})"
+    fun offer(config: PeerConfig): String =
+        patience(config) + "offer(${configuration(config)}, ${quote(config.channel.label)}, ${options(config.channel)})"
 
     /** The script that answers the other side's offer [sdp] */
-    fun answer(config: PeerConfig, sdp: String): String = "answer(${configuration(config)}, ${quote(sdp)})"
+    fun answer(config: PeerConfig, sdp: String): String = patience(config) + "answer(${configuration(config)}, ${quote(sdp)})"
 
-    /** The script that applies the other side's answer [sdp] */
-    fun accept(sdp: String): String = "accept(${quote(sdp)})"
+    /** The script that makes a new offer as step [number], which posts `sdp`, `described` and `gathered`, or `undone` or `rejected` */
+    fun offerAgain(number: Int): String = "offerAgain($number)"
+
+    /** The script that answers the other side's new offer [sdp] as step [number], which posts what [offerAgain] does */
+    fun answerAgain(number: Int, sdp: String): String = "answerAgain($number, ${quote(sdp)})"
+
+    /** The script that applies the other side's answer [sdp] as step [number], which posts `accepted` or `rejected` */
+    fun accept(number: Int, sdp: String): String = "accept($number, ${quote(sdp)})"
 
     /** The script that adds the other side's [candidate], and calls it [number] when it posts `added` */
     fun add(number: Int, candidate: IceCandidate): String {
@@ -388,6 +591,12 @@ internal object PeerPage {
     fun candidate(value: String): IceCandidate {
         val (index, ufrag, mid, candidate) = value.split('\n', limit = 4)
         return IceCandidate(candidate, mid.ifEmpty { null }, index.toIntOrNull(), ufrag.ifEmpty { null })
+    }
+
+    /** The start of a script that gives a failed link the time [config] has for it, or nothing if it has none */
+    private fun patience(config: PeerConfig): String {
+        val seconds = config.restartTimeout.toDouble(DurationUnit.SECONDS)
+        return if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
     }
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them */

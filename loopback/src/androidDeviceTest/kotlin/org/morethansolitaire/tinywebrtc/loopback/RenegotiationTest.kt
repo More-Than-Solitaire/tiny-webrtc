@@ -1,0 +1,39 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.morethansolitaire.tinywebrtc.TinyWebRtc
+
+/** [RenegotiationTests] in the device's WebView, with a time limit each, in ms */
+class RenegotiationTest {
+    /** The tests, with the library under test */
+    private val tests = RenegotiationTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), ::UdpNetwork)
+
+    @Test(timeout = 180_000)
+    fun channelsGoOnThroughNewOffers() = runBlocking { tests.channelsGoOnThroughNewOffers() }
+
+    @Test(timeout = 180_000)
+    fun bothSidesOfferAtOnce() = runBlocking { tests.bothSidesOfferAtOnce() }
+
+    @Test(timeout = 180_000)
+    fun anIceRestartGetsTheLinkBack() = runBlocking { tests.anIceRestartGetsTheLinkBack() }
+
+    @Test(timeout = 180_000)
+    fun aFailedLinkCanComeBack() = runBlocking { tests.aFailedLinkCanComeBack() }
+
+    @Test(timeout = 180_000)
+    fun aLinkThatIsGoneClosesTheConnection() = runBlocking { tests.aLinkThatIsGoneClosesTheConnection() }
+
+    @Test(timeout = 180_000)
+    fun refusesWhatIsOutOfDate() = runBlocking { tests.refusesWhatIsOutOfDate() }
+
+    @Test(timeout = 180_000)
+    fun candidatesOfTwoDescriptionsCanMix() = runBlocking { tests.candidatesOfTwoDescriptionsCanMix() }
+
+    @Test(timeout = 180_000)
+    fun aWebPageThatOffersFirstCanRenegotiate() = inWebPage { tests.aWebPageCanRenegotiate(it, isFirst = true) }
+
+    @Test(timeout = 180_000)
+    fun aWebPageThatAnswersFirstCanRenegotiate() = inWebPage { tests.aWebPageCanRenegotiate(it, isFirst = false) }
+}

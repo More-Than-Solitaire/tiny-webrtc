@@ -106,11 +106,12 @@ class UpstreamTrickleTests(private val webRtc: TinyWebRtc) {
                 "neither" to IceCandidate(good.candidate),
                 "sdpMid" to IceCandidate(good.candidate, sdpMid = "invalid", sdpMLineIndex = 0),
                 "sdpMLineIndex" to IceCandidate(good.candidate, sdpMLineIndex = 2),
-                "usernameFragment" to IceCandidate(good.candidate, good.sdpMid, good.sdpMLineIndex, usernameFragment = "invalid"),
                 "candidate" to IceCandidate("(Invalid) candidate \r\n string", good.sdpMid, good.sdpMLineIndex),
             )
         // one that waits for the description is refused just the same
         val early = bad.mapValues { answering.addCandidate(it.value) }
+        // this one may belong to a description that's still to come, so it's only refused once there can't be one
+        val unknown = answering.addCandidate(IceCandidate(good.candidate, good.sdpMid, good.sdpMLineIndex, usernameFragment = "invalid"))
         val answer = answering.acceptOffer(offer)
         val late = bad.mapValues { answering.addCandidate(it.value) }
         for (steps in listOf(early, late)) {
@@ -120,6 +121,9 @@ class UpstreamTrickleTests(private val webRtc: TinyWebRtc) {
         answering.take(all)
         offering.acceptAnswer(answer)
         answering.checkConnected(offering)
+        check(!unknown.isCompleted) { "It took a candidate of another description" }
+        answering.close()
+        failure { unknown.await() }
     }
 
     /** WPT RTCPeerConnection-addIceCandidate.html: "addIceCandidate after close should reject with InvalidStateError" */

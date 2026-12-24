@@ -10,6 +10,13 @@
 - Trickle ICE: with `PeerConfig.trickle`, `createOffer` and `acceptOffer` return at once and `PeerConnection.candidates` has this side's ICE
   candidates as they're found. `addCandidate` takes the other side's one by one, at any time and with or without `trickle`. An `IceCandidate` has the
   fields of a browser's `RTCIceCandidateInit`.
+- New offers and answers on an open connection, from either side, which leave its channels as they are. `createOffer` and `acceptOffer` can be
+  called again, and when both sides make an offer at once, that of the side that made the first one counts. In 0.1, a second offer threw an
+  `IllegalStateException`.
+- ICE restart, to get a connection back after the network changed: `PeerConnection.offers` has the offers for it when they're needed,
+  `restartIce` asks for one at once, and `PeerConfig.restartTimeout` is how long it can take once the link has failed.
+- `acceptOffer` and `acceptAnswer` refuse what is out of date, is for another offer or comes from another connection, and leave the
+  connection as it is.
 - What's sent the moment the other side's channel arrives isn't lost any more in web views like Chrome 124, which drop it without an error. In
   0.1.1, that could happen to the first message of the side that answers.
 - `PeerConnection.stats` tells the kind of route in use, the round trip time, and the bytes sent and received, in all and per channel.

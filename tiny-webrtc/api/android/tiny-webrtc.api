@@ -79,12 +79,13 @@ public final class org/morethansolitaire/tinywebrtc/Message$Text : org/morethans
 
 public final class org/morethansolitaire/tinywebrtc/PeerConfig {
 	public fun <init> ()V
-	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZJLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/ChannelConfig;JZJLorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getChannel ()Lorg/morethansolitaire/tinywebrtc/ChannelConfig;
 	public final fun getGatheringTimeout-UwyO8pc ()J
 	public final fun getIceServers ()Ljava/util/List;
 	public final fun getIceTransportPolicy ()Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;
+	public final fun getRestartTimeout-UwyO8pc ()J
 	public final fun getTrickle ()Z
 }
 
@@ -101,8 +102,10 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun getIncoming ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getIncomingChannels ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getMaxMessageSize ()J
+	public abstract fun getOffers ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun openChannel (Lorg/morethansolitaire/tinywebrtc/ChannelConfig;)Lorg/morethansolitaire/tinywebrtc/DataChannel;
+	public abstract fun restartIce ()V
 	public abstract fun send (Ljava/lang/String;)Z
 	public abstract fun send ([B)Z
 	public abstract fun stats (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
