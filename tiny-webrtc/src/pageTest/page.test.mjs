@@ -212,7 +212,7 @@ class Page {
 
   /** Opens a channel as the app does, and gives WebRTC's side of it */
   open(key, label) {
-    this.js(`open(${key}, '${label}', {})`);
+    this.js(`openChannel(${key}, '${label}', {})`);
     const channel = this.channels.find((it) => it.label === label);
     channel.open();
     return channel;
@@ -274,7 +274,7 @@ test('a channel closes though another is never quiet', async () => {
   assert.ok(other.closedAt - start < 5_000, `It took ${other.closedAt - start} ms`);
 });
 
-for (const [name, first, second] of [['before', 'closeChannel(0)', "open(1, 'files', {})"], ['after', "open(1, 'files', {})", 'closeChannel(0)']]) {
+for (const [name, first, second] of [['before', 'closeChannel(0)', "openChannel(1, 'files', {})"], ['after', "openChannel(1, 'files', {})", 'closeChannel(0)']]) {
   test(`a main channel closed ${name} another is opened still opens first, and then closes`, async () => {
     const page = await offering();
     page.js(first);
@@ -666,7 +666,8 @@ for (const [name, id] of [['an old', 'datachannelid'], ['a new', 'dataChannelIde
       // its id is the main channel's now
       closed: { type: 'data-channel', state: 'closed', [id]: 1, bytesSent: 9, bytesReceived: 9 },
       main: { type: 'data-channel', state: 'open', [id]: 1, bytesSent: 10, bytesReceived: 20 },
-      other: { type: 'data-channel', state: 'open', [id]: 3, bytesSent: 30, bytesReceived: 40 },
+      // the web view says it's open before WebRTC does
+      other: { type: 'data-channel', state: 'connecting', [id]: 3, bytesSent: 30, bytesReceived: 40 },
     }), ['host', 'srflx', '0.025', '500', '0', '0 10 20', '1 30 40']);
   });
 }
@@ -718,6 +719,22 @@ test('the first line of a kind that is wanted is taken, and it plays', async () 
   assert.equal(page.plays.srcObject.tracks[0], page.js('media.audio.receiver.track'));
 });
 
+test("a kind without a player yet doesn't stop the others", async () => {
+  const page = await answers({ video: 'recvonly', audio: 'recvonly' }, 'video', 'audio');
+  assert.equal(lines(page), 'video recvonly, audio recvonly');
+  assert.equal(page.plays.srcObject.tracks.length, 1);
+});
+
+test('the level on iOS follows the volume, and is 0 while nothing plays', async () => {
+  for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.25], [0, false, 0], [1, true, 0]]) {
+    const page = await connected();
+    page.context.webkit = { messageHandlers: { TinyWebRtcBridge: { postMessage: page.context.TinyWebRtcBridge.post } } };
+    page.js(`TinyWebRtcBridge = undefined; playAudio({}); setVolume(${volume}); audio.paused = ${paused}`);
+    const answer = await answered(page, { in: { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5 } });
+    assert.equal(answer.at(-1), `audio ${level} ${!paused}`);
+  }
+});
+
 test('a web view that knows no lines still answers', async () => {
   const page = new Page();
   page.js('RTCPeerConnection.prototype.getTransceivers = undefined');
@@ -762,4 +779,10 @@ test('stats that fail are answered too', async () => {
   page.js('pc.getStats = report; stats(7)');
   await page.run(20);
   assert.deepEqual(page.posts.at(-1), { type: 'stats', key: 7, value: '' });
+});
+
+test("no function of the page takes the name of one of the browser's that it uses", () => {
+  const names = Array.from(SCRIPT.matchAll(/^ {8}(?:function|const|let) (\w+)/gm), ([, name]) => name);
+  assert.ok(names.length > 50);
+  assert.deepEqual(names.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
 });

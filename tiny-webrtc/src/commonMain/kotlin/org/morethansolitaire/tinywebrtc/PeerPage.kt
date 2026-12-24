@@ -143,7 +143,8 @@ internal object PeerPage {
             if (state === 'connecting' || (!state && tries > 0)) return later(10).then(() => reallyOpen(id, tries - 1));
           });
         }
-        function open(key, label, options) {
+        // not `open`, which would replace the browser's own
+        function openChannel(key, label, options) {
           const make = () => { try { use(pc.createDataChannel(label, options), key); } catch (e) { post('refused', e, key); } };
           const first = channels.get($MAIN);
           // a channel that's made between the offer and the connection can take the lowest id before the main one has its own
@@ -234,7 +235,10 @@ internal object PeerPage {
           };
           pc.onconnectionstatechange = linked;
           pc.ondatachannel = (e) => arrive(e.channel);
-          pc.ontrack = (e) => { if (inUse(e.transceiver)) players[e.track.kind](e.track); };
+          pc.ontrack = (e) => {
+            const play = players[e.track.kind];
+            if (inUse(e.transceiver) && play) play(e.track);
+          };
           return (description) => pc.setLocalDescription(description).then(() => made($MAIN));
         }
         function offer(configuration, label, options) {
@@ -288,10 +292,12 @@ internal object PeerPage {
           if (audio && audio.paused) audio.play().catch(() => {});
         }
         document.addEventListener('visibilitychange', resume);
-        // plays the other side's audio at [level], from 0 to 1
+        // plays the other side's audio at [level], from 0 to 1; an older iOS only lets the user do that, but it can be muted
         function setVolume(level) {
           volume = level;
-          if (audio) audio.volume = level;
+          if (!audio) return;
+          audio.volume = level;
+          audio.muted = level === 0;
         }
         // what's after the first offer and answer, one step after another
         let steps = Promise.resolve();
@@ -543,7 +549,8 @@ internal object PeerPage {
               // Chrome 74 has the level with the track
               if ((s.type === 'inbound-rtp' || (s.type === 'track' && s.remoteSource)) && s.kind === 'audio' && known(s.audioLevel) !== '') level = s.audioLevel;
               if (s.type === 'transport') transport = s;
-              if (s.type !== 'data-channel' || s.state !== 'open') return;
+              // one that's closed can have the id of another, and one that's open for the app can still be connecting here
+              if (s.type !== 'data-channel' || s.state === 'closing' || s.state === 'closed') return;
               // Chrome 74 has another name for the id
               const id = s.dataChannelIdentifier === undefined ? s.datachannelid : s.dataChannelIdentifier;
               channels.forEach((it) => { if (it.c.id === id) lines.push([it.key, known(s.bytesSent), known(s.bytesReceived)].join(' ')); });
@@ -551,6 +558,8 @@ internal object PeerPage {
             const pair = all.get(transport.selectedCandidatePairId) || {};
             const kind = (id) => (all.get(id) || {}).candidateType || '';
             const route = [kind(pair.localCandidateId), kind(pair.remoteCandidateId), known(pair.currentRoundTripTime)];
+            // iOS says how loud it arrives, and others how loud it's played
+            if (audio && !window.$BRIDGE_NAME) level = audio.paused || audio.muted ? 0 : level * audio.volume;
             if (audio) lines.push(['audio', known(level), !audio.paused].join(' '));
             return route.concat(known(transport.bytesSent), known(transport.bytesReceived), lines).join('\n');
           }).catch(() => '').then((text) => tell('stats', text, question));
@@ -598,7 +607,7 @@ internal object PeerPage {
     }
 
     /** The script that opens the channel [key] */
-    fun open(key: Int, channel: ChannelConfig): String = "open($key, ${quote(channel.label)}, ${options(channel)})"
+    fun open(key: Int, channel: ChannelConfig): String = "openChannel($key, ${quote(channel.label)}, ${options(channel)})"
 
     /** The script that sends [text], [size] bytes long, in the channel [key] */
     fun send(key: Int, text: String, size: Int): String = "send($key, ${quote(text)}, $size)"
@@ -687,11 +696,11 @@ internal object PeerPage {
 
         local == "relay" || remote == "relay" -> Route.RELAYED
 
-        // A remote `prflx` is an address the other side didn't tell. That's no sign of NAT when this side has none: web views hide a
-        // device's own address behind an mDNS name, which not every network passes on.
-        local == "host" && (remote == "host" || remote == "prflx") -> Route.DIRECT
+        // an address that a STUN server saw, and that the device doesn't have itself
+        local == "srflx" || remote == "srflx" -> Route.THROUGH_NAT
 
-        else -> Route.THROUGH_NAT
+        // `prflx`, an address neither side told, is no sign of NAT: iOS has it even in a connection within one device
+        else -> Route.DIRECT
     }
 
     /** The `RTCConfiguration` of [config] */

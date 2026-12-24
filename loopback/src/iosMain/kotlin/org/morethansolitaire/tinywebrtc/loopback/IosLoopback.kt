@@ -36,8 +36,8 @@ fun iosRenegotiationTests(): RenegotiationTests = RenegotiationTests(TinyWebRtc(
 /** [UpstreamRenegotiationTests] in iOS's web view, for Swift */
 fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenegotiationTests(TinyWebRtc(), ::PosixNetwork)
 
-/** [AudioTests] in iOS's web view, for Swift */
-fun iosAudioTests(): AudioTests = AudioTests(TinyWebRtc())
+/** [ReceiveAudioTests] in iOS's web view, for Swift */
+fun iosReceiveAudioTests(): ReceiveAudioTests = ReceiveAudioTests(TinyWebRtc())
 
 /** The page in [web], which has to be in a window, for Swift */
 fun iosWebPage(web: WKWebView): WebPage = object : WebPage {

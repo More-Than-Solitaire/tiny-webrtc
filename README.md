@@ -172,6 +172,23 @@ peer.incomingChannels.collect { channel ->
   one if there are no others.
 - `incomingChannels` keeps channels, and what's sent in them, until you collect them. `close()` those you don't want.
 
+### Playing audio
+
+Data channels are all there is by default. To play the audio the other side sends too, ask for it before connecting:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(audio = Media.RECEIVE))
+peer.volume = 0.5 // at any time, from 0 to 1
+```
+
+- **Both sides need it in the first offer and answer.** With this library on the other side, that side has to ask for it as well. Audio you don't ask
+  for is turned down, so it isn't sent for nothing. The offer grows by 1 to 2 KB.
+- It plays by itself as soon as it comes, and needs no permission. `peer.stats().audio` tells how loud it is and whether it's playing.
+- **Other apps' sound is up to your app.** On Android, ask for [audio focus](https://developer.android.com/media/optimize/audio-focus) if music
+  should pause meanwhile, and set `volume` to 0 when another app gets it: the web view does neither.
+- **On iOS, only one connection plays at a time**: iOS pauses the others.
+- **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
+
 ### Stats
 
 `peer.stats()` tells how the connection is doing at that moment:
@@ -182,11 +199,13 @@ stats.route                          // DIRECT, THROUGH_NAT or RELAYED (through 
 stats.roundTripTime                  // such as 25.milliseconds
 stats.bytesSent                      // with everything WebRTC adds, and bytesReceived
 stats.channels[files]?.bytesSent     // of the messages in one channel, and bytesReceived
+stats.audio?.level                   // how loud the other side's audio is played, from 0 to 1
 ```
 
 - **`null` means not known**: there's no connection yet or any more, or the web view doesn't say. A channel that isn't open isn't in `channels`.
 - It never throws because of the connection, and never waits longer than 10 seconds, so you can ask at any time.
-- `DIRECT` is mostly the same network, but with IPv6 it can be across the internet.
+- `RELAYED` and `THROUGH_NAT` are certain. `DIRECT` means there's no sign of NAT, so it's mostly the same network; but with IPv6 it can be
+  across the internet, and web views, above all on iOS, don't always notice NAT.
 
 ### Only TURN servers
 
@@ -197,7 +216,7 @@ val config = PeerConfig(iceServers = listOf(turnServer), iceTransportPolicy = Ic
 ```
 
 If none of the servers works, `createOffer()` or `acceptOffer()` throws once WebRTC has given up on them, and the connection closes with that
-`failure`.
+`failure`. With `trickle`, you have the offer or answer by then, so watch the `state`.
 
 ### Showing video
 

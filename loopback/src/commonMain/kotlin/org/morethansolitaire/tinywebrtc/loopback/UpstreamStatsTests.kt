@@ -1,13 +1,13 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import org.morethansolitaire.tinywebrtc.ChannelStats
 import org.morethansolitaire.tinywebrtc.ConnectionStats
 import org.morethansolitaire.tinywebrtc.IceTransportPolicy
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
-import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -30,13 +30,16 @@ class UpstreamStatsTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** Fails unless [step] of a connection that may only use TURN servers, and has none, ends it with a failure */
-    private suspend fun findsNoCandidates(step: suspend (PeerConnection) -> Unit) {
-        val peer = webRtc.connect(PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY))
+    /** Fails unless [step] of a connection that may only use TURN servers, and has none, ends it with a failure, trickling or not */
+    private suspend fun findsNoCandidates(step: suspend (PeerConnection) -> Unit) = listOf(false, true).forEach { trickle ->
+        val peer = webRtc.connect(PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = trickle))
         try {
-            failure { step(peer) }
-            check(peer.state.value == PeerConnectionState.CLOSED) { "It should have closed" }
+            // one that trickles has a description before it knows that there are no candidates
+            if (trickle) runCatching { within("the description") { step(peer) } } else failure { step(peer) }
+            peer.closed()
             check("TURN" in peer.failure?.message.orEmpty()) { "It failed for something else: ${peer.failure}" }
+            val candidates = within("the end of the candidates") { peer.candidates.toList() }
+            check(candidates.all { it.isLast }) { "It found ${candidates.map { it.candidate }}" }
         } finally {
             peer.close()
         }
@@ -82,7 +85,8 @@ class UpstreamStatsTests(private val webRtc: TinyWebRtc) {
     @Throws(Exception::class)
     suspend fun aChannelStartsWithNothing() = webRtc.connected { offering, answering ->
         listOf(offering, answering).forEach { side ->
-            val stats = side.stats()
+            // what a web view says can be from just before the channel opened
+            val stats = side.statsWhen("the channel") { it.channels.isNotEmpty() }
             check(stats.channels.keys == setOf(side.channel)) { "There are ${stats.channels.size} channels" }
             with(side.count(stats)) { check(bytesSent == 0L && bytesReceived == 0L) { "Sent $bytesSent and received $bytesReceived" } }
         }
@@ -94,6 +98,7 @@ class UpstreamStatsTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun countsTheBytesOfMessages() = webRtc.connected { offering, answering ->
+        listOf(offering, answering).forEach { side -> side.statsWhen("the channel") { side.channel in it.channels } }
         val messages = listOf("hello", "世界你好").flatMap { listOf(Message.Text(it), Message.Binary(it.encodeToByteArray())) }
         var each = 0L
         messages.forEach { message ->

@@ -409,8 +409,8 @@ class PagePeerConnectionTest {
         val after = peer.openChannel(ChannelConfig(label = "after"))
         assertEquals(
             listOf(
-                """open(1, "\"\u003c/script>", { ordered: false, maxPacketLifeTime: 5, protocol: "v1" })""",
-                """open(2, "after", { ordered: true, protocol: "" })""",
+                """openChannel(1, "\"\u003c/script>", { ordered: false, maxPacketLifeTime: 5, protocol: "v1" })""",
+                """openChannel(2, "after", { ordered: true, protocol: "" })""",
             ),
             page.scripts,
         )
@@ -431,7 +431,7 @@ class PagePeerConnectionTest {
     fun aChannelClosedBeforeThePageIsReadyStillClosesThere() = runTest {
         peer.openChannel(ChannelConfig(label = "early")).close()
         offered()
-        assertEquals(listOf("""open(1, "early", { ordered: true, protocol: "" })""", "closeChannel(1)"), page.scripts)
+        assertEquals(listOf("""openChannel(1, "early", { ordered: true, protocol: "" })""", "closeChannel(1)"), page.scripts)
     }
 
     @Test
@@ -608,7 +608,7 @@ class PagePeerConnectionTest {
             assertTrue(channel.incoming.toList().isEmpty())
         }
         assertTrue(peer.incomingChannels.toList().isEmpty())
-        assertEquals(listOf("""open(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
+        assertEquals(listOf("""openChannel(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
     }
 
     @Test
@@ -639,6 +639,36 @@ class PagePeerConnectionTest {
         page.posts("closed")
         page.posts("sent", "2", channel = 1)
         assertEquals(listOf(30_000L, 30_000L), page.closed)
+    }
+
+    @Test
+    fun withoutATurnServerThatWorksATricklingSideFailsToo() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        assertEquals("offer", offer.await().getOrThrow())
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        page.posts("candidate", "0\nufrag\n0\n")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertContains(assertNotNull(peer.failure).message!!, "TURN")
+        // it ends, with only the news that there are no more
+        assertEquals(listOf(""), peer.candidates.toList().map { it.candidate })
+    }
+
+    @Test
+    fun aTricklingSideWithATurnServerGoesOn() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(iceTransportPolicy = IceTransportPolicy.RELAY, trickle = true))
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "offer")
+        page.posts("described")
+        offer.await().getOrThrow()
+        page.posts("sdp", "offer a=candidate:1")
+        page.posts("candidate", "0\nufrag\n0\ncandidate:1")
+        page.posts("gathered")
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        assertNull(peer.failure)
     }
 
     /** Fails unless nothing is known in [stats] */
@@ -743,7 +773,9 @@ class PagePeerConnectionTest {
                 Triple("host", "prflx", Route.DIRECT),
                 Triple("host", "srflx", Route.THROUGH_NAT),
                 Triple("srflx", "host", Route.THROUGH_NAT),
-                Triple("prflx", "host", Route.THROUGH_NAT),
+                // what iOS says about a connection within one device
+                Triple("prflx", "host", Route.DIRECT),
+                Triple("prflx", "prflx", Route.DIRECT),
                 Triple("srflx", "prflx", Route.THROUGH_NAT),
                 Triple("relay", "prflx", Route.RELAYED),
                 Triple("host", "relay", Route.RELAYED),
