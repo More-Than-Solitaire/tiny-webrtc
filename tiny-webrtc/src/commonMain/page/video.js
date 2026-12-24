@@ -118,6 +118,8 @@ function fill() {
 // The camera's track while it's open, how the app wants it while it's on, how often it was turned on or off, which of these times is still
 // opening it, if any, and whether the app isn't on screen
 let camera = null, wanted = null, takes = 0, busy = null, away = false;
+// the track with the app's own pictures while they're sent instead (pictures.js), or null
+let drawing = null;
 const tellCamera = () => post('camera', !wanted ? 'OFF' : camera && !camera.muted ? 'ON' : 'PAUSED');
 // lets go of the camera, which leaves what the app wants as it is
 function closeCamera() {
@@ -142,6 +144,8 @@ function openCamera(constraints) {
   }).then((stream) => {
     const track = stream.getVideoTracks()[0];
     checked(track);
+    // it takes the place of the app's pictures
+    drawing = null;
     return transmit('video', track).then(() => {
       checked(track);
       busy = null;
@@ -172,7 +176,7 @@ function startCamera(number, constraints) {
 function stopCamera() {
   takes++;
   busy = wanted = null;
-  transmit('video', null).catch(() => {});
+  transmit('video', drawing).catch(() => {});
   closeCamera();
   tellCamera();
 }

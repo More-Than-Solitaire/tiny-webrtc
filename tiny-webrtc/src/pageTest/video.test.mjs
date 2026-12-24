@@ -9,7 +9,7 @@ import { functionOf, names, script } from './script.mjs';
 const SENDING = functionOf('media', 'isReceived') + functionOf('media', 'transmit');
 
 /** The script, as it ships */
-const SCRIPT = script('video', 'VideoScript');
+const SCRIPT = script('video', 'VideoScript') + '\n' + script('pictures', 'VideoScript');
 
 /** A page with video, whose other side sent so many `pictures` so far */
 class Page {
@@ -55,14 +55,30 @@ class Page {
           }),
         },
       },
-      post: (type, value, number) => page.posts.push([type, value.replace('\n', ' ').trim(), number].filter((it) => it !== undefined && it !== '').join(' ')),
+      post: (type, value, number) => page.posts.push([type, String(value).replace('\n', ' ').trim(), number].filter((it) => it !== undefined && it !== '').join(' ')),
       later: (ms) => new Promise((done) => page.timers.push({ at: page.now + ms, done })),
-      document: { createElement: () => { page.made++; return element; }, body: { appendChild() {} } },
+      document: { createElement: (name) => { if (name === 'canvas') return page.canvas(); page.made++; return element; }, body: { appendChild() {} } },
       MediaStream: class {},
+      window: {},
+      performance: { now: () => page.now },
+      /** `data` has the size of the picture after its type, or nothing if it isn't one */
+      Image: class {
+        async decode() {
+          [this.naturalWidth, this.naturalHeight] = this.src.split(',')[1].split('x').map(Number);
+          if (!this.naturalHeight) throw new Error('No picture');
+        }
+      },
       /** A line the other side sends in */
       line: { receiver: { track: {}, getStats: async () => new Map([['video', { type: 'inbound-rtp', framesDecoded: page.pictures }], ['more', { type: 'codec' }]]) } },
     });
     vm.runInContext(SENDING + SCRIPT, this.context);
+  }
+
+  /** Something to draw on, whose track counts what was drawn */
+  canvas() {
+    const canvas = { captureStream: () => ({ getVideoTracks: () => [canvas.track] }), track: { drawn: [], stopped: false, stop() { this.stopped = true; } } };
+    canvas.getContext = () => ({ canvas, drawImage: () => canvas.track.drawn.push(`${canvas.width}x${canvas.height}`) });
+    return canvas;
   }
 
   js(script) {
@@ -309,6 +325,115 @@ test('a page for a video is filled however long it takes to come, unless its vie
   assert.equal(page.timers.length, 0);
 });
 
+test('pictures are sent instead of the camera, one after another, and the last one stays', async () => {
+  const { page, track } = await filming();
+  page.js("drawPicture(2, 2, '320x240')");
+  await page.run(200, 0);
+  assert.ok(track.stopped);
+  assert.deepEqual(page.told.slice(2), ['camera OFF', 'accepted 2']);
+  const pictures = page.sent;
+  assert.equal(pictures.contentHint, 'detail');
+  page.js("drawPicture(3, 2, '240x320')");
+  await page.run(50, 0);
+  assert.equal(pictures.drawn.at(-1), '240x320');
+  // again and again at first, to get it through the encoder, and then each second, as the other side takes it after 3 that there are none
+  let before = pictures.drawn.length;
+  await page.run(1100, 0);
+  assert.ok(pictures.drawn.length - before >= 9, `${pictures.drawn.length - before}`);
+  await page.run(1000, 0);
+  before = pictures.drawn.length;
+  await page.run(5000, 0);
+  assert.equal(pictures.drawn.length - before, 5);
+  assert.ok(pictures.drawn.slice(1).every((it, i, all) => i < all.indexOf('240x320') || it === '240x320'));
+  // stopping a camera that's off, or ending a series before this one, leaves them
+  page.js('stopCamera(); stopPictures(1)');
+  assert.equal(page.sent, pictures);
+  before = pictures.drawn.length;
+  page.js('stopPictures(2)');
+  await page.run(3000, 0);
+  assert.deepEqual([page.sent, pictures.stopped, pictures.drawn.length], [null, true, before]);
+});
+
+test('iOS is asked to keep the size of the pictures in another way, and only for as long as they are sent', async () => {
+  for (const isIos of [true, false]) {
+    const page = new Page();
+    page.context.window = isIos ? { webkit: {} } : {};
+    page.js("media.video.sender.getParameters = () => ({ encodings: [] }); media.video.sender.setParameters = async (it) => { media.set = it; }");
+    page.js("drawPicture(1, 1, '320x240')");
+    await page.run(200, 0);
+    assert.equal(page.js('media.set && media.set.degradationPreference'), isIos ? 'maintain-resolution' : undefined);
+    assert.ok(page.told.includes('accepted 1'));
+    page.js('stopPictures(1)');
+    await page.run(100, 0);
+    if (!isIos) continue;
+    assert.equal(page.js('media.set.degradationPreference'), 'balanced');
+    // also when the camera takes over
+    page.js("drawPicture(2, 2, '320x240')");
+    await page.run(200, 0);
+    assert.equal(page.js('media.set.degradationPreference'), 'maintain-resolution');
+    page.js('startCamera(3, {})');
+    await settle();
+    page.asked.shift()();
+    await page.run(1500, 0);
+    assert.equal(page.js('media.set.degradationPreference'), 'balanced');
+  }
+});
+
+test('what started last is sent, and the other is told that it is over', async () => {
+  const page = new Page();
+  page.js("drawPicture(1, 1, '320x240'); drawPicture(2, 2, '320x240')");
+  await page.run(200, 0);
+  const second = page.sent;
+  page.js("drawPicture(3, 1, '320x240')");
+  await page.run(100, 0);
+  assert.ok(page.told.includes('undone 3'));
+  // the pictures go on while the camera opens, and if it can't
+  page.js('startCamera(4, {})');
+  await settle();
+  assert.equal(page.sent, second);
+  page.asked.shift()('NotAllowedError');
+  await settle();
+  assert.equal(page.sent, second);
+  page.js('startCamera(5, {})');
+  await settle();
+  const camera = page.asked.shift()();
+  await settle();
+  page.js("drawPicture(6, 2, '320x240'); stopPictures(2)");
+  await page.run(100, 0);
+  assert.ok(page.told.includes('undone 6'));
+  assert.equal(page.sent, camera);
+});
+
+test('closing ends the pictures at once, also those that were only being read, though messages still go out', async () => {
+  const page = new Page();
+  page.js("drawPicture(1, 1, '320x240')");
+  await page.run(200, 0);
+  const pictures = page.sent;
+  page.js("drawPicture(2, 1, '320x240'); ending = true; extras.closing.forEach((it) => it())");
+  await settle();
+  const before = pictures.drawn.length;
+  await page.run(3000, 0);
+  assert.deepEqual([page.sent, pictures.stopped, pictures.drawn.length], [null, true, before]);
+  // the first of a series, whose picture is read after that
+  const late = new Page();
+  late.js("drawPicture(1, 1, '320x240'); ending = true; extras.closing.forEach((it) => it())");
+  await late.run(200, 0);
+  assert.equal(late.sent, null);
+  assert.ok(late.told.includes('undone 1'));
+});
+
+test('a picture that is none, is too large or that nobody could see changes nothing', async () => {
+  const { page, track } = await filming();
+  page.js("drawPicture(2, 2, 'x'); drawPicture(3, 3, '5000x4000')");
+  await page.run(100, 0);
+  page.js("media.video.currentDirection = 'recvonly'; drawPicture(4, 4, '320x240')");
+  await page.run(100, 0);
+  assert.deepEqual(page.told.slice(2), [
+    'rejected Error: No picture 2', 'rejected A picture can have 16 megapixels at most, and it has 5000 by 4000 3', 'rejected The other side takes no video 4',
+  ]);
+  assert.equal(page.sent, track);
+});
+
 test('H.265 is left out, where a web view has it and lets a page choose', () => {
   const page = new Page();
   const codecs = ['H264', 'rtx', 'H265', 'VP8'].map((name) => ({ mimeType: 'video/' + name }));
@@ -411,7 +536,7 @@ test('a camera the app is changing to when it leaves is the one that opens when 
 });
 
 test('no two scripts, which can be in one page, have a function or variable of the same name', () => {
-  const all = ['peer', 'media', 'audio', 'video'].flatMap(names);
+  const all = ['peer', 'media', 'audio', 'video', 'pictures'].flatMap(names);
   assert.ok(all.length > 80);
   assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
 });

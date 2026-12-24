@@ -324,7 +324,56 @@ peer.stopCamera()
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
 - **Video hasn't been tried on a real iPhone**, only in the simulator, whose camera is made up.
-- **Sharing the screen isn't possible**, as neither system's web view can capture it.
+
+### The app's own pictures
+
+Instead of the camera, an app can send pictures of its own, such as a drawing, the camera with a filter, or the screen. It takes no permission:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(video = VideoConfig(pictures = true)))
+// once there's an offer or answer
+launch { peer.sendPictures { nextPictureAsJpegOrPng() } } // cancel it to stop
+```
+
+- **Your function is asked for each picture**, up to 30 times a second, and can take as long as it likes: the last one stays meanwhile. A mid-range phone sent 28
+  a second at 720 by 1280, and 13 at 1080 by 2400.
+- They can change their size at any time, as when a phone is turned. They arrive as large as they are, up to 16 megapixels, and rather fewer of them.
+- **Of the camera and the pictures, what starts last is sent**, and the other ends. `localVideo` only has the camera.
+- **One that stays, such as a slide**, is sent again by itself. In the iOS simulator it took up to 4 seconds to arrive, as the encoder there waits for more; on
+  an Android phone 0.2.
+- `sendPictures` throws if something isn't a picture. When the connection closes, it returns.
+
+**To share the screen on Android**, the app asks the user and runs a foreground service, as
+[Android's guide](https://developer.android.com/media/grow/media-projection) says. What it then gets goes to `sendPictures`, also while another app is on
+the screen:
+
+```kotlin
+val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+val changes = Channel<Unit>(Channel.CONFLATED)
+reader.setOnImageAvailableListener({ changes.trySend(Unit) }, Handler(Looper.getMainLooper()))
+projection.createVirtualDisplay("call", width, height, densityDpi, 0, reader.surface, null, null)
+
+peer.sendPictures {
+    var jpeg: ByteArray? = null
+    while (jpeg == null) {
+        changes.receive() // nothing comes while nothing on the screen moves
+        jpeg = reader.acquireLatestImage()?.use(::toJpeg)
+    }
+    jpeg
+}
+
+fun toJpeg(image: Image): ByteArray {
+    val plane = image.planes[0]
+    val row = plane.rowStride / plane.pixelStride // can be longer than the picture is wide
+    val all = Bitmap.createBitmap(row, image.height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(plane.buffer) }
+    val bytes = ByteArrayOutputStream()
+    Bitmap.createBitmap(all, 0, 0, image.width, image.height).compress(Bitmap.CompressFormat.JPEG, 80, bytes)
+    return bytes.toByteArray()
+}
+```
+
+On iOS an app can only send its own screen, as the system stops the web view while another app is in front. To send the screen and the camera at once, use a
+connection for each.
 
 ### Group calls
 

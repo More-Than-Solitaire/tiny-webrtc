@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
@@ -229,6 +230,55 @@ class VideoTrackTest {
         started.cancel()
         started.join()
         assertEquals("stopCamera()", page.scripts.last())
+    }
+
+    @Test
+    fun onlyAnAppWithPicturesHasAPageThatCanDrawThem() = runTest {
+        for (video in listOf(null, VideoConfig(), VideoConfig(camera = true))) {
+            val html = PeerPage.html(PeerConfig(video = video), "")
+            assertContains(html, "content=\"default-src 'none'; script-src 'unsafe-inline'\">")
+            assertFalse("drawPicture" in html)
+        }
+        offering(VideoConfig(pictures = true))
+        // nothing that leads anywhere
+        assertContains(page.html, "content=\"default-src 'none'; script-src 'unsafe-inline'; img-src data:\">")
+        assertContains(page.html, "wants = { video: { most: 1, sends: true } }")
+        // no permission of the app, and no address
+        assertTrue(!page.setup!!.camera && page.setup!!.address == null)
+        assertFailsWith<IllegalStateException> { offering(VideoConfig(camera = true)).sendPictures { ByteArray(1) } }
+    }
+
+    @Test
+    fun sendsPicturesUntilSomethingElseIsSent() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(video = VideoConfig(pictures = true)))
+        val offer = async(start = CoroutineStart.UNDISPATCHED) { peer.createOffer() }
+        listOf("sdp 0\na=candidate:", "described 0\n", "gathered 0\n").forEach(::posts)
+        offer.await()
+        var given = 0
+        suspend fun CoroutineScope.sending() = async {
+            runCatching { peer.sendPictures { byteArrayOf((++given).toByte()) } }
+        }.also { testScheduler.runCurrent() }
+        val first = sending()
+        assertEquals("drawPicture(1, 1, 'AQ==')", page.scripts.last())
+        // the next one only once there's room
+        assertEquals(1, given)
+        posts("accepted 1\n")
+        testScheduler.runCurrent()
+        assertEquals("drawPicture(2, 1, 'Ag==')", page.scripts.last())
+        posts("undone 2\n")
+        assertTrue(first.await().isSuccess)
+        assertEquals("stopPictures(1)", page.scripts.last())
+        val second = sending()
+        posts("rejected 3\nNo picture")
+        assertEquals("No picture", second.await().exceptionOrNull()?.message)
+        val third = sending()
+        third.cancel()
+        testScheduler.runCurrent()
+        assertEquals("stopPictures(4)", page.scripts.last())
+        val last = sending()
+        posts("accepted 5\n")
+        peer.close()
+        assertTrue(last.await().isSuccess)
     }
 
     @Test

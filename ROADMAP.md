@@ -5,8 +5,8 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 | | What | In a hidden web view? |
 |---|---|---|
 | 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265 and the background | They work in the simulator, which has a made-up camera |
-| 2 | **Several cameras or pictures of one's own at once** | Android and iOS: should, with a new offer for each. Several of the other side work |
-| 3 | **Sharing the screen** | No: neither web view can capture it. See [below](#what-video-takes) |
+| 2 | **Sound of the app's own**, such as that of a video it plays | Android and iOS: should, through Web Audio; nothing was tried yet |
+| | **Several cameras at once** | No: see [below](#what-video-takes) |
 
 ## What audio takes
 
@@ -86,8 +86,15 @@ iOS **only in the simulator** (iOS 26.2).
 - **iOS's encoder for H.264** keeps pictures back: when a line gets another source with `replaceTrack`, up to 8 pictures of the one before are sent
   first. That matters to whoever forwards such a line to somebody else; in the simulator it happened in about half the tries, and not to VP8.
 - **Lines that are turned down cost time too**: 100 took a computer 0.4 s, and 400 took 3.6 s.
-- **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. An app can draw
-  its own pictures into the page as JPEGs and send that, of which 8 to 19 a second arrived at 720 by 1280. That's enough for slides, not for a game.
+- **Several cameras or lines of one's own** aren't worth it. On iOS, the web view ends the first camera's track when a second one opens
+  ([WebKit bug 238492](https://bugs.webkit.org/show_bug.cgi?id=238492)), and on Android, two at once are [up to who makes the
+  phone](https://source.android.com/docs/core/camera/concurrent-streaming): one of 2026 from Samsung can't. A screen beside the camera can go over a
+  second connection.
+- **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. So the app captures it
+  and hands over pictures, as JPEGs in the script's text that an `<img>` decodes. That was faster than decoding them in the script, or fetching them from
+  the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only
+  Chrome has that. With `contentHint` set to `detail`, WebRTC keeps the size, at the same rate; without it, a phone sent 1080 by 2400 as 720 by 1600. iOS
+  doesn't follow that, but `degradationPreference`.
 - **H.265 on iOS never worked.** With two videos in the simulator, the web view sometimes changed one from H.264 to H.265, in 3 of 25 tries. That
   encoder never made a key frame, however often the other side asked, so the video never showed, and restarting it didn't help. The library leaves
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.

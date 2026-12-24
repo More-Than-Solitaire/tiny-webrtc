@@ -56,6 +56,9 @@ fun iosPageTests(): PageTests = PageTests(TinyWebRtc())
 /** [NoChannelTests] with the library under test; a web view that closes often doesn't tell the other one here (see ROADMAP.md) */
 fun iosNoChannelTests(): NoChannelTests = NoChannelTests(TinyWebRtc(), ::PosixNetwork, noticeLate = true)
 
+/** [SendPicturesTests] with the library under test */
+fun iosSendPicturesTests(): SendPicturesTests = SendPicturesTests(TinyWebRtc())
+
 /** [GroupTests] with the library under test */
 fun iosGroupTests(): GroupTests = GroupTests(TinyWebRtc())
 

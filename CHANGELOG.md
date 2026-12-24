@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Code that uses `VideoConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
+
+- `PeerConnection.sendPictures` sends the app's own pictures instead of the camera, such as those of the screen, with
+  `PeerConfig(video = VideoConfig(pictures = true))`. It takes no permission.
+
 ## 0.4.1 (2026-12-24)
 
 Two fixes for messages that got lost without a word when something closed on a bad line.

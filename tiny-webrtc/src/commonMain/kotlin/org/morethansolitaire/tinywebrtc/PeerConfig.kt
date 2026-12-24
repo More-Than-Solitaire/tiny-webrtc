@@ -63,6 +63,8 @@ public class VideoConfig(
     public val camera: Boolean = false,
     /** How many [videos][PeerConnection.remoteVideos] it receives at once, from 1 to 32; the others in an offer are turned down, so nothing arrives for them */
     public val maxIncoming: Int = 1,
+    /** Whether it can also send the app's own pictures, with [PeerConnection.sendPictures], which takes no permission */
+    public val pictures: Boolean = false,
 ) {
     init {
         checkIncoming(maxIncoming)

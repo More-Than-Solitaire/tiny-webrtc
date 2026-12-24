@@ -4,15 +4,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -519,6 +522,42 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                 stopCamera()
                 throw ex
             }
+        }
+    }
+
+    override suspend fun sendPictures(next: suspend () -> ByteArray) {
+        check(config.video?.pictures == true) { "Pictures need PeerConfig(video = VideoConfig(pictures = true))" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        coroutineScope {
+            val sending = launch { draw(next) }
+            // next() can take long, and nobody needs what it gives then
+            val watching = launch {
+                state.first { it == PeerConnectionState.CLOSED }
+                sending.cancel()
+            }
+            sending.join()
+            watching.cancel()
+        }
+    }
+
+    /** Sends what [next] gives, one after another, until something else is sent or the connection closes */
+    private suspend fun draw(next: suspend () -> ByteArray) {
+        var series: Int? = null
+        try {
+            while (true) {
+                val picture = next()
+                val step =
+                    during { number, step ->
+                        val first = series ?: number.also { series = it }
+                        run(VideoScript.draw(number, first, picture))
+                        step.described.await()
+                    }
+                if (step.undone) return
+            }
+        } catch (ex: PeerConnectionException) {
+            if (end.value == null) throw ex
+        } finally {
+            series?.let { run(VideoScript.stopPictures(it)) }
         }
     }
 

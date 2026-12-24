@@ -1,5 +1,7 @@
 package org.morethansolitaire.tinywebrtc
 
+import kotlin.io.encoding.Base64
+
 /** What [PeerPage]'s script needs for video, which only the pages of connections with video have */
 internal object VideoScript {
     /** What the page calls the video this side sends; that of the other side has a number */
@@ -37,6 +39,15 @@ internal object VideoScript {
         val sizes = "width: { ideal: ${config.width} }, height: { ideal: ${config.height} }, frameRate: { ideal: ${config.frameRate} }"
         return "startCamera($number, { facingMode: '$facing', $sizes })"
     }
+
+    /**
+     * The script that sends the [picture], a JPEG or PNG, as step [number], and posts `accepted` once there's room for the next, `undone` if something
+     * else is sent by now, or `rejected`. [series] is the number of the first step of all that belong together.
+     */
+    fun draw(number: Int, series: Int, picture: ByteArray): String = "drawPicture($number, $series, '${Base64.encode(picture)}')"
+
+    /** The script that ends a [series] of pictures, unless something else is sent by now */
+    fun stopPictures(series: Int): String = "stopPictures($series)"
 
     /** The script that stops sending the camera and lets go of it */
     const val STOP_CAMERA = "stopCamera()"

@@ -152,6 +152,7 @@ abstract interface org.morethansolitaire.tinywebrtc/PeerConnection { // org.more
     abstract suspend fun acceptAnswer(kotlin/String) // org.morethansolitaire.tinywebrtc/PeerConnection.acceptAnswer|acceptAnswer(kotlin.String){}[0]
     abstract suspend fun acceptOffer(kotlin/String): kotlin/String // org.morethansolitaire.tinywebrtc/PeerConnection.acceptOffer|acceptOffer(kotlin.String){}[0]
     abstract suspend fun createOffer(): kotlin/String // org.morethansolitaire.tinywebrtc/PeerConnection.createOffer|createOffer(){}[0]
+    abstract suspend fun sendPictures(kotlin.coroutines/SuspendFunction0<kotlin/ByteArray>) // org.morethansolitaire.tinywebrtc/PeerConnection.sendPictures|sendPictures(kotlin.coroutines.SuspendFunction0<kotlin.ByteArray>){}[0]
     abstract suspend fun startCamera(org.morethansolitaire.tinywebrtc/CameraConfig = ...) // org.morethansolitaire.tinywebrtc/PeerConnection.startCamera|startCamera(org.morethansolitaire.tinywebrtc.CameraConfig){}[0]
     abstract suspend fun startMicrophone(kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc/PeerConnection.startMicrophone|startMicrophone(kotlin.Boolean){}[0]
     abstract suspend fun stats(): org.morethansolitaire.tinywebrtc/ConnectionStats // org.morethansolitaire.tinywebrtc/PeerConnection.stats|stats(){}[0]
@@ -318,12 +319,14 @@ final class org.morethansolitaire.tinywebrtc/PeerConnectionException : kotlin/Ex
 }
 
 final class org.morethansolitaire.tinywebrtc/VideoConfig { // org.morethansolitaire.tinywebrtc/VideoConfig|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ...) // org.morethansolitaire.tinywebrtc/VideoConfig.<init>|<init>(kotlin.Boolean;kotlin.Int){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc/VideoConfig.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 
     final val camera // org.morethansolitaire.tinywebrtc/VideoConfig.camera|{}camera[0]
         final fun <get-camera>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/VideoConfig.camera.<get-camera>|<get-camera>(){}[0]
     final val maxIncoming // org.morethansolitaire.tinywebrtc/VideoConfig.maxIncoming|{}maxIncoming[0]
         final fun <get-maxIncoming>(): kotlin/Int // org.morethansolitaire.tinywebrtc/VideoConfig.maxIncoming.<get-maxIncoming>|<get-maxIncoming>(){}[0]
+    final val pictures // org.morethansolitaire.tinywebrtc/VideoConfig.pictures|{}pictures[0]
+        final fun <get-pictures>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/VideoConfig.pictures.<get-pictures>|<get-pictures>(){}[0]
 }
 
 final class org.morethansolitaire.tinywebrtc/VideoSize { // org.morethansolitaire.tinywebrtc/VideoSize|null[0]
