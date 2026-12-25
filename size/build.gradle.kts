@@ -25,8 +25,10 @@ android {
         create("without")
         // data channels only
         create("data")
-        // all it can do
+        // audio and video, and all they can do but encrypt
         create("everything")
+        // the same, encrypted
+        create("encrypted")
     }
     lint {
         // the library's own lint looks at what matters
@@ -39,6 +41,7 @@ dependencies {
     implementation(libs.coroutines.android)
     "dataImplementation"(project(":tiny-webrtc"))
     "everythingImplementation"(project(":tiny-webrtc"))
+    "encryptedImplementation"(project(":tiny-webrtc"))
 }
 
 // writes today's sizes to sizes.properties
@@ -63,6 +66,7 @@ androidComponents {
                 "without" -> without = apk
                 "data" -> data = apk
                 "everything" -> everything = apk
+                "encrypted" -> encrypted = apk
             }
         }
     }

@@ -8,6 +8,7 @@ const PORT = 8100;
 createServer((socket) => {
   const send = (it) => socket.write(JSON.stringify(it) + '\n');
   let senders, server, listener, withData, text = '';
+  const clients = {};
   /** Each gets the request, and gives what's in the answer to it */
   const actions = {
     async start({ kind, data }) {
@@ -26,7 +27,9 @@ createServer((socket) => {
     note: ({ text: note }) => console.log('NOTE', note),
     answer: ({ sdp }) => listener.answer(sdp),
     whose: ({ mid, streamId }) => ({ name: listener.whose(mid, streamId) ?? null }),
-    publish: async ({ name, sdp }) => ({ sdp: await server.publish(name, sdp, (own) => send({ own })) }),
+    publish: async ({ name, sdp, isEncrypted }) => ({ sdp: await server.publish(name, sdp, (own) => send({ own }), isEncrypted) }),
+    joinEncrypting: async ({ name, number, secret, codec }) => { clients[name] = await server.joinEncrypting(name, number, { secret, codec }); },
+    sees: ({ name, who }) => clients[name].sees(who),
     echo: async ({ sdp }) => ({ sdp: await server.echo(sdp) }),
   };
   let last = Promise.resolve();
@@ -36,15 +39,15 @@ createServer((socket) => {
     text = lines.pop();
     for (const line of lines) {
       const it = JSON.parse(line);
-      if (!['whose', 'note'].includes(it.do)) console.log('>', line.slice(0, 160));
+      if (!['whose', 'note', 'sees'].includes(it.do)) console.log('>', line.slice(0, 160));
       const run = async () => {
         try { send({ done: it.id, ...await actions[it.do](it) }); } catch (e) { console.log(e.stack); send({ done: it.id, error: String(e.message ?? e) }); }
       };
       // an answer mustn't wait for what has the server make the offer
-      if (it.do === 'answer' || it.do === 'whose') run(); else last = last.then(run);
+      if (['answer', 'whose', 'sees'].includes(it.do)) run(); else last = last.then(run);
     }
   });
-  const end = () => { listener?.close(); server?.close(); senders?.close(); };
+  const end = () => { Object.values(clients).forEach((it) => it.close()); listener?.close(); server?.close(); senders?.close(); };
   socket.on('close', end);
   socket.on('error', () => {});
 // for this computer only, which an emulator calls 10.0.2.2: whoever gets here can use the servers

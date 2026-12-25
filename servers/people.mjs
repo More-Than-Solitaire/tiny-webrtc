@@ -4,6 +4,7 @@ import { createHmac } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { encryptingClient } from './client.mjs';
 
 export const later = (ms) => new Promise((done) => setTimeout(done, ms));
 export async function until(what, check, ms = 20_000) {
@@ -11,8 +12,8 @@ export async function until(what, check, ms = 20_000) {
   throw new Error(`Waited ${ms} ms for ${what}`);
 }
 
-/** A page in a headless Chrome, whose script `run` runs */
-export async function chrome(html = '') {
+/** A page in a headless Chrome, at `address` or none, whose script `run` runs */
+export async function chrome(html = '', address = null) {
   const it = spawn(process.env.CHROME || 'google-chrome', ['--headless=new', '--mute-audio', '--no-sandbox', '--no-first-run', '--autoplay-policy=no-user-gesture-required',
     '--disable-features=WebRtcHideLocalIpsWithMdns', '--remote-debugging-port=0', '--user-data-dir=' + mkdtempSync(join(tmpdir(), 'chrome-')), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let text = '';
@@ -25,6 +26,7 @@ export async function chrome(html = '') {
   ws.onmessage = (m) => { const r = JSON.parse(m.data); waiting.get(r.id)?.(r); waiting.delete(r.id); if (r.method === 'Runtime.exceptionThrown') console.log('PAGE', JSON.stringify(r.params).slice(0, 500)); };
   const call = (method, params) => new Promise((done) => { waiting.set(++number, done); ws.send(JSON.stringify({ id: number, method, params })); });
   await call('Runtime.enable', {});
+  if (address) await call('Page.navigate', { url: address });
   const run = async (expression) => {
     const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (r.result?.exceptionDetails) throw new Error(`${expression.slice(0, 80)}: ${JSON.stringify(r.result.exceptionDetails).slice(0, 600)}`);
@@ -133,7 +135,7 @@ export async function liveKit(url, room, identity, onMessage, subscribes = false
  * - `join(name, number, options)` and `leave(name)`: a person of that page comes or goes
  * - `listen(onOffer, onCandidate)`: a listener that hands on the server's offers and candidates, and takes an `answer`. `update()` has it take
  *   everybody who's there, and `whose(mid, streamId)` is the name of who sends in a line, as this server tells it
- * - `publish(name, sdp, onCandidate)`: the answer to the offer of somebody who isn't in that page, and has a line for sound and one for video
+ * - `publish(name, sdp, onCandidate, isEncrypted)`: the answer to the offer of somebody who isn't in that page, and has a line for sound and one for video
  */
 export const servers = {
   async janus(senders) {
@@ -189,7 +191,7 @@ export const servers = {
   async livekit(senders) {
     const url = 'ws://127.0.0.1:7880', room = 'call-' + Date.now(), sessions = {}, identities = {};
     const learn = (m) => { for (const p of m.update?.participants ?? []) identities[p.sid] = p.identity; };
-    const publish = async (name, sdp, onCandidate, tracks) => {
+    const publish = async (name, sdp, onCandidate, tracks, isEncrypted) => {
       let published = 0, answered;
       const answer = new Promise((done) => { answered = done; });
       const it = sessions[name] = await liveKit(url, room, name, (m) => {
@@ -200,7 +202,7 @@ export const servers = {
       });
       // until it has taken the first message, and speaks JSON
       await later(300);
-      for (const track of tracks) it.send({ addTrack: track });
+      for (const track of tracks) it.send({ addTrack: isEncrypted ? { ...track, encryption: 'GCM' } : track });
       await until(name + "'s tracks to be taken", () => published === tracks.length);
       it.send({ offer: { type: 'offer', sdp } });
       return answer;
@@ -220,10 +222,12 @@ export const servers = {
         await senders.run(`people['${name}'].pc.close()`);
       },
       // LiveKit is told of each track by its id in the offer
-      publish: (name, sdp, onCandidate) => publish(name, sdp, onCandidate, sdp.split(/^m=/m).slice(1).filter((it) => /^(audio|video)/.test(it)).map((it) => {
+      publish: (name, sdp, onCandidate, isEncrypted) => publish(name, sdp, onCandidate, sdp.split(/^m=/m).slice(1).filter((it) => /^(audio|video)/.test(it)).map((it) => {
         const cid = /^a=msid:\S+ (\S+)/m.exec(it)[1];
         return it.startsWith('audio') ? { cid, name: 'voice', type: 'AUDIO', source: 'MICROPHONE' } : { cid, name: 'pictures', type: 'VIDEO', source: 'CAMERA', width: 640, height: 480 };
-      })),
+      }), isEncrypted),
+      /** Somebody with LiveKit's own client, who encrypts: see client.mjs */
+      joinEncrypting: (name, number, options) => encryptingClient(url, room, name, number, options),
       async listen(onOffer, onCandidate) {
         let id;
         const it = await liveKit(url, room, 'listener', (m) => {

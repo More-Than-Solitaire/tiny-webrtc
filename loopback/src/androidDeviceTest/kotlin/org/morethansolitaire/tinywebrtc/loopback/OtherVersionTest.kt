@@ -45,7 +45,7 @@ class OtherVersionTest {
             val number = AtomicInteger()
             val pages: () -> ScriptPage = { if ((number.getAndIncrement() % 2 == 0) == isFirstHere) here.newPage() else ComputerPage() }
             try {
-                test(PageWebRtc(true, pages))
+                test(PageWebRtc(isSupported = true, newPage = pages))
             } catch (ex: Exception) {
                 throw IllegalStateException(
                     "With the offer from ${if (isFirstHere) "Chrome ${webViewVersion()}" else "the computer"}: ${ex.message}",

@@ -4,8 +4,39 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, and whether the app's own sound fits its pictures if they come from Android | They work in the simulator, which has a made-up camera |
+| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, whether the app's own sound fits its pictures if they come from Android, and encrypting audio and video, which stays off on iOS until then | They work in the simulator, which has a made-up camera |
 | | **Several cameras at once** | No: see [below](#what-video-takes) |
+
+## What encrypting takes
+
+The library can encrypt audio and video from device to device, in `cryptor.js` and `encryption.js`. This was found out in December 2026, with the web views below.
+
+- **Two ways to get at the frames**: `RTCRtpScriptTransform` is the standard, and all that iOS has. Chrome 109 to 124 only have `createEncodedStreams`, Chrome 159 has both,
+  and Chrome 69 and 74 have neither. Chrome 91 has it too, but loses the frames that come back from a worker, without a word, so older ones than 109 are refused. iOS needs a worker, which the page's rules allow with `worker-src blob:`.
+- **`RTCRtpScriptTransform` lets frames out as they are for a while after it's set**, and again once it's taken away. In WebKit, setting it only starts a chain: the
+  worker makes the transformer, the page hears of that and tells the worker to start, and only then do frames go through. That's normally milliseconds, longer if the
+  worker is busy, and for ever if it's gone. So no offer or answer goes out before the worker said that it runs each line and then answered twice. Chrome sends
+  and plays nothing meanwhile if the connection has `encodedInsertableStreams: true` too, also in the newest one. iOS ignores that, so there the library's own guard is
+  all there is.
+- **Left for iOS: an offer that doesn't start with a codec this can encrypt.** When iOS answers, `setCodecPreferences` limits what it says it takes, but it sends what
+  the offer has first: H.264 to a side whose answer had only VP8, in 15 of 15 tries in the simulator. If that's so for sound too, which wasn't tried, an offer that
+  starts with G.722 instead of Opus would end the call with a `failure`, and so would one that starts with AV1. Nothing would get out unencrypted. The offer's
+  codecs would have to be put in order before the web view gets it.
+- **A transform only gets the source a line's SDP names** (`a=ssrc`). A server could send plain sound or pictures from another one in the same line, and WebRTC played
+  or decoded them, in all web views and with both ways. If a line has no source yet when it gets its transform, WebRTC keeps it for all that nobody named, and goes on doing that once
+  one is named. So the offer goes to the web view without the sources of new lines first, and as it is once the worker has the lines. Taking them out for good would leave
+  servers that don't write the line's `mid` into each packet with no way to tell several voices apart.
+- **Whether that worked is read from WebRTC's own text**, `remoteDescription.sdp`, not from the server's. A script and WebRTC read some descriptions differently: of two
+  `a=mid` in a line, WebRTC takes the last, and it doesn't end a line at a lone CR or at U+2028, as a regular expression does. With each of these, a server could make a
+  new line look like one that's covered, and plain sound from it was played. So an offer is refused if a line that isn't covered still names a source in WebRTC's text, on
+  the connection that descriptions are tried on first, so that the real one goes on as it was. The numbers of the codecs come from `getParameters()` for the same reason. Odd
+  line breaks and several `a=mid` are refused at once too, but nothing relies on that. **Whoever changes this: never decide from the server's text what's safe to play.**
+- **Dropping the first frames can stop a phone's video for good**: it sent 3 and no more, not even with another track. So a track waits for the first key.
+- **Chrome reads a number from a key frame of H.264 before it's decrypted**, and drops the frame if that's wrong. It can be past the bytes that stay readable, so
+  such a frame is encrypted again until it's right by chance, as LiveKit does it.
+- **WebRTC repeats the last frame** when it has nothing to send and tries what the network takes. The same encrypted frame comes several times then.
+- **The IV is random**, 12 bytes for each frame, which NIST SP 800-38D (8.3) allows for 2^32 frames with one key, on all devices together. LiveKit makes it from the
+  line's number, the time and a counter; as it's sent with the frame, both understand each other.
 
 ## What audio takes
 

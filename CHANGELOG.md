@@ -2,13 +2,36 @@
 
 ## Unreleased
 
+- In web views from 2019, the first message of a channel could come before the channel was `OPEN`, so an app couldn't answer it at once.
+
+## 0.7.0 (2026-12-25)
+
+An app can encrypt the audio and video of a call from device to device, so that a server in between can't hear or see them. Everybody in the call has the same
+secret, and what can't be decrypted with it isn't played. It's LiveKit's format, so people with LiveKit's own client can be in the same call.
+
+It's **off by default**, and **nobody independent of this project has reviewed it**, so an app that uses it says `@OptIn(UnreviewedEncryption::class)`. Connections
+with it are refused **on iOS**, until it was tried on a real iPhone, and in **web views before Chrome 109**: they close with a `failure`, and nothing is sent unencrypted.
+
+- `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` switches it on. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a
+  call. `isDecrypted` of `AudioTrack` and `VideoTrack` tells whether this side has the right key, and `keyIndex` which one that was. Data channels aren't covered;
+  the README says what else isn't.
+- **For code that implements the interfaces itself**, such as a fake in tests: `PeerConnection` has two new functions without a default, `setEncryptionKey` and
+  `removeEncryptionKey`, which need the `@OptIn` too. One that doesn't encrypt can throw in both.
+- Code that makes a `PeerConfig` has to be compiled again, but not changed.
+
+Fixes besides:
+
 - On iOS, a connection could stop without a word, still `OPEN`, if it was made while a window was in front that the app only had for a while, such as that
   of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the app's first window now, and moves
   to another if that one goes. If there's none, also when you connect before your app shows its first, it waits for one.
 - The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
   to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
   as before.
-- In web views from 2019, the first message of a channel could come before the channel was `OPEN`, so an app couldn't answer it at once.
+- On Android, a connection that began right after the app's last one ended could fail at once with "The system ended the WebView": Android may end the
+  process of the last web view when the new one already uses it. Now its page loads again, once, if it hadn't started
+  to work yet. Nothing the app asked for meanwhile is lost.
+- An offer or answer that changes which side starts the encryption that every connection has, as only a broken server sends it, had a connection refuse every later one too. Now it's
+  refused before WebRTC sees it, and the next good one is taken.
 
 ## 0.6.2 (2026-12-25)
 
