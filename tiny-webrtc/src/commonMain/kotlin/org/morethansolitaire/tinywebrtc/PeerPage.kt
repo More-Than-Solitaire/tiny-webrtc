@@ -77,7 +77,7 @@ internal object PeerPage {
      */
     const val MOST_FRAMES = 268435456
 
-    /** How long what encrypts can take to start, in ms, before the connection fails */
+    /** How long what encrypts can take to say that a line's frames go through it, in ms, before the connection fails */
     const val WORKER_MS = 20000
 
     /** How long after the link went down the other side is asked, in s, in case the first one's offer can't get there */

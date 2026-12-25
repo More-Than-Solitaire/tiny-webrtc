@@ -125,8 +125,7 @@ function offer(configuration, label, options, line, others) {
     connect(configuration);
     agree(others);
     if (named) use(pc.createDataChannel(label, options), $MAIN);
-    each('offering');
-    pc.createOffer().then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
+    Promise.all(each('offering')).then(() => pc.createOffer()).then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
   } catch (e) { fail(e); }
 }
 function answer(configuration, sdp, all) {
@@ -154,8 +153,7 @@ function createAnswer() {
   // web views from before 2018 have neither
   const lines = pc.getTransceivers ? pc.getTransceivers() : [];
   lines.forEach((line) => { if (!line.stopped) line.direction = 'inactive'; });
-  each('answering', lines);
-  return pc.createAnswer();
+  return Promise.all(each('answering', lines)).then(() => pc.createAnswer());
 }
 // what's after the first offer and answer, one step after another
 let steps = Promise.resolve();

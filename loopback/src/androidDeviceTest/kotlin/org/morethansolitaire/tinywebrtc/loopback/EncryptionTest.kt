@@ -43,6 +43,12 @@ class EncryptionTest {
     fun decodesNothingPlainWhileLinesMove() = encrypting { tests.decodesNothingPlainWhileLinesMove() }
 
     @Test
+    fun sendsNothingPlainWhileTheWorkerIsBusy() = encrypting { tests.sendsNothingPlainWhileTheWorkerIsBusy() }
+
+    @Test
+    fun withoutWaitingOnlyTheWebViewHelps() = encrypting { tests.withoutWaitingOnlyTheWebViewHelps(isStrict = true) }
+
+    @Test
     fun aServerHearsWhatIsNotEncrypted() = encrypting { tests.aServerHearsWhatIsNotEncrypted() }
 
     @Test

@@ -1,14 +1,16 @@
 // Goes after cryptor.js and the scripts for media in the pages of connections that encrypt it. What this can't encrypt isn't sent, and what it can't
 // decrypt isn't played, whatever goes wrong.
-let worker = null, started = false;
+let worker = null;
 // The tracks that wait for the first key, by what sends them, or null once there's one. A phone whose first pictures were dropped instead never
 // sent any more.
 let kept = new Map();
-// The lines whose frames go through the worker, by the names they have there; and what sends or receives in them in web views that don't have
-// the standard's way yet
-const guarded = new Map(), piped = new WeakSet();
-const isGuarded = (end) => !!end.transform || piped.has(end);
+// the lines whose frames go through the worker, by the names they have there
+const guarded = new Map();
 const nameOf = (line) => Array.from(guarded.keys()).find((it) => guarded.get(it) === line);
+// What sends or receives through the worker for sure, and what's called once that's known of others. That a transform is set isn't enough: in
+// Safari, frames go out as they are until it got to the worker, back to the page and to the worker again.
+const sure = new WeakSet(), confirmed = new Map();
+const isGuarded = (end) => sure.has(end) && (!window.RTCRtpScriptTransform || !!end.transform);
 // LiveKit's format has nothing for AV1
 if (setups.video) without = /h265|av1/i;
 extras.connecting.push((configuration) => {
@@ -20,11 +22,10 @@ extras.connecting.push((configuration) => {
   // one step after another, as a key takes a while to make
   const code = 'const it = (' + cryptor + ')((...all) => postMessage(all)); let last = Promise.resolve();'
     + 'onmessage = (e) => { last = last.then(() => it[e.data[0]](...e.data.slice(1))).catch((x) => postMessage(["failed", "", String(x)])); };'
-    + 'onrtctransform = (e) => it.run(e.transformer.options[0], e.transformer.options[1], e.transformer); postMessage(["started"]);';
+    + 'onrtctransform = (e) => it.run(...e.transformer.options, e.transformer);';
   worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
   worker.onmessage = (e) => heard(e.data[0], e.data[1], e.data[2]);
   worker.onerror = () => heard('failed', '', 'its worker did');
-  later($WORKER_MS).then(() => { if (!started && !ending) heard('failed', '', "its worker didn't start"); });
 });
 extras.offering.push(guardLines);
 extras.answering.push(guardLines);
@@ -39,8 +40,12 @@ extras.answered.push(() => {
 extras.closing.push(() => worker.terminate());
 // hears the worker
 function heard(what, name, detail) {
-  if (what === 'started') started = true;
-  else if (what === 'ready') {
+  if (what === 'running') worker.postMessage(['echo', name, 1]);
+  else if (what === 'echo') {
+    // The worker says that a line runs before Safari goes on with it. By the first answer after that, the page has told the worker to go on, and by
+    // the second, the worker has.
+    if (detail > 0) worker.postMessage(['echo', name, detail - 1]); else confirmed.get(name)();
+  } else if (what === 'ready') {
     const all = kept;
     kept = null;
     if (all) all.forEach((track, sender) => sender.replaceTrack(track).catch(() => {}));
@@ -51,24 +56,29 @@ function heard(what, name, detail) {
   // A line that can't go on sending, which nobody would see otherwise. One that just ended can say so before the web view does, during a step.
   else steps.then(() => { if (!guarded.get(name).stopped && !ending) fail('Encrypting failed: ' + detail); });
 }
-// has everything that's sent and received in each line go through the worker, before any of it is
+// Has everything that's sent and received in each line go through the worker, and says when that's sure. No offer or answer goes out before, and
+// without one, WebRTC neither sends nor receives in a new line.
 function guardLines() {
-  pc.getTransceivers().forEach((line) => {
-    if (line.stopped || nameOf(line)) return;
+  return Promise.all(pc.getTransceivers().filter((line) => !line.stopped && !nameOf(line)).map((line) => {
     const name = String(guarded.size + 1);
-    guard(line.sender, name, true);
-    guard(line.receiver, name, false);
     guarded.set(name, line);
-  });
+    return Promise.all([guard(line.sender, name, true), guard(line.receiver, name, false)]);
+  }));
 }
 function guard(end, name, encrypts) {
-  if (window.RTCRtpScriptTransform) {
-    end.transform = new RTCRtpScriptTransform(worker, [name, encrypts]);
-    return;
+  const both = name + (encrypts ? ' sends' : ' receives');
+  if (window.RTCRtpScriptTransform) end.transform = new RTCRtpScriptTransform(worker, [name, encrypts, both]);
+  else {
+    const streams = end.createEncodedStreams();
+    worker.postMessage(['run', name, encrypts, both, { readable: streams.readable, writable: streams.writable }], [streams.readable, streams.writable]);
   }
-  const streams = end.createEncodedStreams();
-  worker.postMessage(['run', name, encrypts, { readable: streams.readable, writable: streams.writable }], [streams.readable, streams.writable]);
-  piped.add(end);
+  later($WORKER_MS).then(() => { if (!sure.has(end) && !ending) heard('failed', '', "its worker didn't take a line"); });
+  return new Promise((done) => {
+    confirmed.set(both, () => {
+      sure.add(end);
+      done();
+    });
+  });
 }
 // Every track this page sends goes this way, so that no script has to think of it
 const setTrack = window.RTCRtpSender && RTCRtpSender.prototype.replaceTrack;

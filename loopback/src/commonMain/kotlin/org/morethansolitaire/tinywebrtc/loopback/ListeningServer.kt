@@ -99,8 +99,8 @@ internal class ListeningServer(private val page: ScriptPage) {
     /** A new offer that turns off the lines there were, and has others take their place */
     suspend fun offerOtherLines(): String = ask("offerOtherLines()")
 
-    /** A new offer that ends the line all others share their way with, and has another one for sound instead */
-    suspend fun offerWithoutTheFirstLine(): String = ask("offerWithoutTheFirstLine()")
+    /** A new offer that ends the line for this [kind], audio or video, and has another one instead; that for audio is the one all share their way with */
+    suspend fun offerInPlaceOf(kind: String): String = ask("offerInPlaceOf('$kind')")
 
     /** Has it send [what]: `encrypted`, `plain`, `foreign`, which is with a key nobody has, `broken`, which is anything at all, or `nothing` */
     suspend fun sends(what: String) = ask("spy.postMessage({ sends: '$what' })")
@@ -247,9 +247,9 @@ internal class ListeningServer(private val page: ScriptPage) {
               for (const line of pc.getTransceivers()) { if (!line.stopped) line.direction = 'inactive'; }
               return offerLines(['audio', 'video']);
             }
-            async function offerWithoutTheFirstLine() {
-              pc.getTransceivers()[0].stop();
-              return offerLines(['audio']);
+            async function offerInPlaceOf(kind) {
+              pc.getTransceivers().find((line) => !line.stopped && line.receiver.track.kind === kind).stop();
+              return offerLines([kind]);
             }
             async function offerLines(kinds) {
               for (const kind of kinds) { const line = pc.addTransceiver(kind); prefer(line); await send(line); }

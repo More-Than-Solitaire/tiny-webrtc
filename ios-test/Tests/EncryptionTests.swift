@@ -18,6 +18,12 @@ final class EncryptionWebRtcTests: XCTestCase {
     func testDecodesNothingPlainWhileLinesMove() async throws { try await tests.decodesNothingPlainWhileLinesMove() }
 
     @MainActor
+    func testSendsNothingPlainWhileTheWorkerIsBusy() async throws { try await tests.sendsNothingPlainWhileTheWorkerIsBusy() }
+
+    @MainActor
+    func testWithoutWaitingOnlyTheWebViewHelps() async throws { try await tests.withoutWaitingOnlyTheWebViewHelps(isStrict: false) }
+
+    @MainActor
     func testAServerHearsWhatIsNotEncrypted() async throws { try await tests.aServerHearsWhatIsNotEncrypted() }
 
     @MainActor

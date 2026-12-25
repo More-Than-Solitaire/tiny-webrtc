@@ -62,7 +62,7 @@ class Cryptor {
     if (!this.lines.has(name)) {
       const line = { out: [] };
       const readable = new ReadableStream({ start: (to) => { line.in = to; } });
-      this.it.run(name, encrypts, { readable, writable: new WritableStream({ write: (frame) => { line.out.push(new Uint8Array(frame.data)); } }) });
+      this.it.run(name, encrypts, name, { readable, writable: new WritableStream({ write: (frame) => { line.out.push(new Uint8Array(frame.data)); } }) });
       this.lines.set(name, line);
     }
     const line = this.lines.get(name);
@@ -251,6 +251,8 @@ class Page {
   told = [];
   workers = [];
   timers = [];
+  /** What the worker has to say that it runs, by the names it was given: a line and which way */
+  runs = [];
 
   constructor({ has = {}, change = (code) => code } = {}) {
     const page = this;
@@ -264,7 +266,7 @@ class Page {
       RTCRtpSender: Sender, URL: { createObjectURL: (it) => it }, Blob: class { constructor([text]) { this.text = text; } },
       Worker: class {
         constructor(code) { if (has.worker === false) throw new Error('No workers'); this.code = code.text; page.workers.push(this); }
-        postMessage(it, moved) { page.told.push(it); if (moved) page.moved = moved; }
+        postMessage(it, moved) { page.told.push(it); if (moved) page.moved = moved; if (it[0] === 'run') page.runs.push(it[3]); }
         terminate() { this.isOver = true; }
       },
       RTCPeerConnection: class {
@@ -277,7 +279,7 @@ class Page {
       MediaStream: class {}, Audio: class { play() { return Promise.resolve(); } pause() {} }, document: { addEventListener() {}, createElement: () => ({ play: () => Promise.resolve() }) }, addEventListener() {},
       navigator: { userAgent: 'Chrome/159.0' }, atob, btoa, Uint8Array,
     };
-    if (has.transform !== false) context.RTCRtpScriptTransform = class { constructor(worker, options) { this.options = options; } };
+    if (has.transform !== false) context.RTCRtpScriptTransform = class { constructor(worker, options) { this.options = options; page.runs.push(options[2]); } };
     context.window = context;
     vm.createContext(context);
     this.context = context;
@@ -287,11 +289,25 @@ class Page {
 
   run(code) { return vm.runInContext(code, this.context); }
 
-  /** Makes the first offer as far as the lines, and says that the worker started */
+  /** Makes the first offer as far as the lines, which the worker takes */
   offers() {
     this.run('connect({}); each("offering")');
-    this.hears('started');
+    this.takes();
     return this;
+  }
+
+  /** Has the worker say that it runs all it was given, and answer everything */
+  takes() {
+    this.runs.splice(0).forEach((it) => this.hears('running', it));
+    while (this.answers());
+  }
+
+  /** Has the worker answer what it was asked, and returns how much that was */
+  answers() {
+    const all = this.told.filter(([what]) => what === 'echo');
+    this.told = this.told.filter(([what]) => what !== 'echo');
+    all.forEach(([, name, left]) => this.hears('echo', name, left));
+    return all.length;
   }
 
   hears(...what) { this.workers.at(-1).onmessage({ data: what }); }
@@ -307,9 +323,40 @@ test('has every line go through the worker before anything can be sent in it', a
     // the other side's lines, before the answer to its offer
     page.pc.addTransceiver('video');
     page.run('theirs = ""; each("answering", pc.getTransceivers())');
+    page.takes();
     assert.ok(isGuarded(page.pc.lines[2].sender) && isGuarded(page.pc.lines[2].receiver));
     // each of them only once, as web views refuse a second time
     assert.equal(page.told.filter(([what]) => what === 'run').length, has.transform === false ? 6 : 0);
+  }
+});
+
+test('makes no offer or answer before the worker takes every line, which it only does with its second answer', async () => {
+  for (const has of [{}, { transform: false }]) {
+    for (const [what, when] of [['offering', []], ['answering', ['1 sends', '1 receives', '2 sends', '2 receives']]]) {
+      const page = new Page({ has });
+      if (what === 'answering') {
+        page.offers();
+        page.pc.addTransceiver('audio');
+      } else page.run('connect({})');
+      const line = page.run(`waited = false; theirs = ''; Promise.all(each('${what}', pc.getTransceivers())).then(() => { waited = true; }); pc.getTransceivers().slice(-1)[0]`);
+      const isReady = async () => { await soon(); return page.context.waited; };
+      const tries = () => line.sender.replaceTrack({ kind: 'audio' }).then(() => true, () => false);
+      assert.ok(page.runs.every((it) => !when.includes(it)) && page.runs.length === (what === 'offering' ? 4 : 2));
+      const [last, ...others] = page.runs.splice(0).reverse();
+      others.forEach((it) => page.hears('running', it));
+      while (page.answers());
+      assert.equal(await isReady(), false);
+      page.hears('running', last);
+      assert.equal(await isReady(), false);
+      assert.equal(page.answers(), 1);
+      // Safari has only told the worker to go on by now
+      assert.equal(await isReady(), false);
+      page.hears('ready');
+      if (last.endsWith('sends')) assert.equal(await tries(), false);
+      assert.equal(page.answers(), 1);
+      assert.equal(await isReady(), true);
+      assert.equal(await tries(), true);
+    }
   }
 });
 
@@ -354,14 +401,14 @@ test('fails in a web view that can not encrypt, before there is an offer', () =>
 test('fails if the worker does not start, ends or can not go on sending', () => {
   const timeout = (page) => page.timers.filter((it) => it.ms === 20000).forEach((it) => it.block());
   for (const [what, breaks] of [
-    ["didn't start", async (page) => { timeout(page); await later(1); }],
+    ["didn't take a line", async (page) => { timeout(page); await later(1); }],
     ['its worker did', (page) => page.workers[0].onerror()],
     ['No key', (page) => page.hears('failed', '', 'No key')],
     ['No codec', (page) => page.hears('broken', '1', 'No codec')],
   ]) test(what, async () => {
     const page = new Page();
     page.run('connect({}); each("offering")');
-    if (what !== "didn't start") page.hears('started');
+    if (what !== "didn't take a line") page.takes();
     await breaks(page);
     await soon();
     assert.match(page.posts.at(-1), new RegExp(`^failed Encrypting failed: .*${what}`));
@@ -428,10 +475,11 @@ test('has a worker whose code runs by itself', async () => {
   vm.runInNewContext(page.workers[0].code, worker);
   worker.onmessage({ data: ['key', 0, SECRET.slice(), true] });
   worker.onmessage({ data: ['nonsense'] });
+  worker.onmessage({ data: ['echo', '1 sends', 1] });
   worker.onmessage({ data: ['key', 1, SECRET.slice(), true] });
   for (let i = 0; i < 200 && posted.length < 4; i++) await later(5);
   // a step that fails doesn't hold up those after it
-  assert.deepEqual(posted.map(([what]) => what), ['started', 'ready', 'failed', 'ready']);
+  assert.deepEqual(posted.map(([what]) => what), ['ready', 'failed', 'echo', 'ready']);
 });
 
 test('no script sends a track in another way', () => {

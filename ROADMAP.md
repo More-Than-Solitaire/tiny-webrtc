@@ -13,8 +13,11 @@ The library can encrypt audio and video from device to device, in `cryptor.js` a
 
 - **Two ways to get at the frames**: `RTCRtpScriptTransform` is the standard, and all that iOS has. Chrome 124 only has `createEncodedStreams`, Chrome 159 has both,
   and Chrome 69 and 74 have neither. iOS needs a worker, which the page's rules allow with `worker-src blob:`.
-- **`RTCRtpScriptTransform` lets frames out as they are until it's set**, and again once it's taken away. Chrome sends and plays nothing then if the connection has
-  `encodedInsertableStreams: true` too, also in the newest one. iOS ignores that, so there the library's own guard is all there is.
+- **`RTCRtpScriptTransform` lets frames out as they are for a while after it's set**, and again once it's taken away. In WebKit, setting it only starts a chain: the
+  worker makes the transformer, the page hears of that and tells the worker to start, and only then do frames go through. That's normally milliseconds, longer if the
+  worker is busy, and for ever if it's gone. So no offer or answer goes out before the worker said that it runs each line and then answered twice. Chrome sends
+  and plays nothing meanwhile if the connection has `encodedInsertableStreams: true` too, also in the newest one. iOS ignores that, so there the library's own guard is
+  all there is.
 - **Dropping the first frames can stop a phone's video for good**: it sent 3 and no more, not even with another track. So a track waits for the first key.
 - **Chrome reads a number from a key frame of H.264 before it's decrypted**, and drops the frame if that's wrong. It can be past the bytes that stay readable, so
   such a frame is encrypted again until it's right by chance, as LiveKit does it.

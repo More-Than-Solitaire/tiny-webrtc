@@ -116,8 +116,11 @@ function cryptor(report) {
     codecs: (it) => { codecs = it; },
     // tells anew whether the frames of [name] can be decrypted
     forget: (name) => { delete states[name]; },
-    // Has the frames of a line go through, those it sends if [encrypts], and passes on nothing else. An empty one has nothing to hide.
-    run: (name, encrypts, streams) => {
+    // answers the page, once all before it is done
+    echo: (name, left) => report('echo', name, left),
+    // Has the frames of a line go through, those it sends if [encrypts], and passes on nothing else. An empty one has nothing to hide. The page
+    // knows this as [both], the line and which way.
+    run: (name, encrypts, both, streams) => {
       const tell = (isDone) => {
         if (states[name] === isDone) return;
         states[name] = isDone;
@@ -143,6 +146,7 @@ function cryptor(report) {
           });
         },
       })).pipeTo(streams.writable).catch((e) => { if (encrypts) report('broken', name, String(e)); else tell(false); });
+      report('running', both);
     },
   };
 }

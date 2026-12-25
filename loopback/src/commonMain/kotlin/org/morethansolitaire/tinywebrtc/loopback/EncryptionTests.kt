@@ -144,7 +144,7 @@ class EncryptionTests(webRtc: TinyWebRtc) {
      */
     private suspend fun moveLines(peer: PeerConnection, server: ListeningServer, meanwhile: suspend (String) -> Unit) {
         meanwhile("the start")
-        server.accept(within("the answer") { peer.acceptOffer(server.offerWithoutTheFirstLine()) })
+        server.accept(within("the answer") { peer.acceptOffer(server.offerInPlaceOf("audio")) })
         meanwhile("the end of the shared line")
         // this side's offer doesn't count, as the server made the first one
         within("the offer that doesn't count") { peer.createOffer() }
@@ -157,9 +157,13 @@ class EncryptionTests(webRtc: TinyWebRtc) {
     }
 
     /** Runs [block] with a connection without a channel, which a server made the first offer for that [sends] this */
-    private suspend fun offered(sends: String = "encrypted", block: suspend CoroutineScope.(PeerConnection, ListeningServer) -> Unit) {
+    private suspend fun offered(
+        sends: String = "encrypted",
+        library: TinyWebRtc = library(),
+        block: suspend CoroutineScope.(PeerConnection, ListeningServer) -> Unit,
+    ) {
         val server = ListeningServer(newPage())
-        val peer = library().connect(sending(EncryptionConfig(key), channel = null))
+        val peer = library.connect(sending(EncryptionConfig(key), channel = null))
         try {
             server.sends(sends)
             server.accept(within("the answer") { peer.acceptOffer(server.offer()) })
@@ -199,6 +203,70 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         sending.cancel()
     }
 
+    /** This page with each of the [changes] made, which have to be possible */
+    private fun String.changed(vararg changes: Pair<String, String>) = changes.fold(this) { page, (from, to) ->
+        check(from in page) { "There's no $from in the page" }
+        page.replace(from, to)
+    }
+
+    /** What keeps the library's worker from its work for most of the time */
+    private val busy =
+        "'onmessage = (e) =>" to "'setInterval(() => { const end = Date.now() + 300; while (Date.now() < end); }, 350); onmessage = (e) =>"
+
+    /** Has the server end the line that's sent in, and offer another, again and again with this [library]; returns what it heard all the while */
+    private suspend fun hearsOfNewLines(library: TinyWebRtc): Heard {
+        lateinit var heard: Heard
+        offered(library = library) { peer, server ->
+            val sending =
+                launch {
+                    while (true) {
+                        try {
+                            talking(peer, server) { delay(1.days) }
+                        } catch (_: PeerConnectionException) {
+                            delay(5.milliseconds)
+                        }
+                    }
+                }
+            // until it sends
+            within("the first frames") { while (server.hears(500.milliseconds).run { audio + video + plain } == 0) delay(50.milliseconds) }
+            repeat(10) { round ->
+                server.accept(within("the answer") { peer.acceptOffer(server.offerInPlaceOf(if (round % 2 == 0) "video" else "audio")) })
+                delay(400.milliseconds)
+            }
+            heard = server.hears(4.seconds)
+            check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+            sending.cancel()
+        }
+        return heard
+    }
+
+    /** No plain frame gets out of lines that come while the worker is too busy to take them at once, and they're used in the end */
+    @Throws(Exception::class)
+    suspend fun sendsNothingPlainWhileTheWorkerIsBusy() {
+        val heard = hearsOfNewLines(library { it.changed(busy) })
+        check(heard.plainEver == 0 && heard.audio > 0 && heard.video > 0) { "It heard $heard" }
+    }
+
+    /**
+     * If the library didn't wait for the worker, plain frames would get out while it's busy, unless the web view [has a rule for that itself][isStrict];
+     * without this, the test above could pass for another reason
+     */
+    @Throws(Exception::class)
+    suspend fun withoutWaitingOnlyTheWebViewHelps(isStrict: Boolean) {
+        val heard =
+            hearsOfNewLines(
+                library {
+                    it.changed(
+                        busy,
+                        "Promise.all(each('answering', lines)).then(() => pc.createAnswer())" to
+                            "(each('answering', lines), pc.createAnswer())",
+                        "sure.has(end) && " to "",
+                    )
+                },
+            )
+        check((heard.plainEver == 0) == isStrict) { "It heard $heard" }
+    }
+
     /** Not one plain frame is decoded in lines that are new or another's, though the server sends them from before the library knows the line */
     @Throws(Exception::class)
     suspend fun decodesNothingPlainWhileLinesMove() = offered(sends = "plain") { peer, server ->
@@ -236,9 +304,7 @@ class EncryptionTests(webRtc: TinyWebRtc) {
     @Throws(Exception::class)
     suspend fun withoutTheGuardOnlyTheWebViewHelps(isStrict: Boolean) {
         val unguarded = library {
-            val changed = it.replace("guard(line.sender, name, true);", "piped.add(line.sender);")
-            check(changed != it) { "Nothing was changed" }
-            changed
+            it.changed("guard(line.sender, name, true)" to "sure.add(line.sender)", "!!end.transform)" to "true)")
         }
         connected(library = unguarded) { peer, server ->
             talking(peer, server) {
