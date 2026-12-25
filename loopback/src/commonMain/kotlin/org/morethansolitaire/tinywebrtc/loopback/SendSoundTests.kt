@@ -25,9 +25,9 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Checks of the app's own sound with [webRtc]: tones that a web page gets and measures. Neither side plays anything. Only
- * [goesOnBesideTheMicrophone] opens one, which has to be made up.
+ * [goesOnBesideTheMicrophone] opens one, which has to be made up. If a tone doesn't come, [pages] says what the sound of each page there is does.
  */
-class SendSoundTests(private val webRtc: TinyWebRtc) {
+class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend () -> String = { "" }) {
     /** Sends blocks of any length at any rate, at the right pitch and without breaking off, also one that's far longer than what's under way */
     @Throws(Exception::class)
     suspend fun sendsSoundAtAnyRate(page: WebPage) = listening(page) { peer ->
@@ -290,7 +290,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc) {
                 }
             }
         } catch (ex: IllegalStateException) {
-            throw IllegalStateException("${ex.message}; it hears $last", ex)
+            throw IllegalStateException("${ex.message}; it hears $last, and its sound is ${runSoon("context.state")}. ${pages()}", ex)
         }
     }
 
