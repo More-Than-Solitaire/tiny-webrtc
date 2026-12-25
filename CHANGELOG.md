@@ -8,8 +8,8 @@ takes an `@OptIn(UnreviewedEncryption::class)`, and connections with it are refu
 Code that uses `PeerConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
 
 - `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` encrypts audio and video with a secret that everybody in the call has, in LiveKit's
-  format, and plays only what it can decrypt. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a call, and `isDecrypted` of
-  `AudioTrack` and `VideoTrack` tells whether this side has the right one. Data channels aren't covered. The README says what else isn't.
+  format, and plays only what it can decrypt. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a call; `isDecrypted` of
+  `AudioTrack` and `VideoTrack` tells whether this side has the right one, and `keyIndex` which one that was. Data channels aren't covered. The README says what else isn't.
 
 It also has fixes found with WebRTC's own tests of audio and video.
 

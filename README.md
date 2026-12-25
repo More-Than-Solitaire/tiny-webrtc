@@ -254,22 +254,36 @@ val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true), vid
 peer.remoteVideos.value.first().isDecrypted!!.collect { println(it) } // false: not encrypted, or with another secret, and not shown
 ```
 
-It encrypts audio and video so that a server in between can't hear or see them. It doesn't hide who is in the call, when, for how long, or how much is
-sent, and the first bytes of most frames stay readable. So does how loud a voice is, which WebRTC writes next to it 50 times a second, as servers use that to
-tell who's speaking. A server can still leave out or repeat frames. Everyone with the key can decrypt all of it, and
-could pass as someone else in the call. Messages in data channels aren't covered: a server they go through can read them, unless the app encrypts them
-itself. It's only as good as the way the app hands out its keys. The key has to be random, not a password someone made up, and has to change when
-somebody leaves. **Nobody independent has reviewed this**, which is why it takes an `@OptIn`.
+It encrypts audio and video so that a server in between can't hear or see them. It's only as good as the way the app hands out its keys. The key has to
+be random, not a password someone made up, and has to change when somebody leaves. **Nobody independent has reviewed this**, which is why it takes an
+`@OptIn` in Kotlin; Java shows no such warning.
+
+What it doesn't do:
+
+- **It doesn't say who somebody is.** Without the key, a server can still leave frames out or repeat them, pass one person's off as another's, send you your
+  own, and play those of an earlier call that had the same secret, and `isDecrypted` is true for all of them. Everyone with the key can decrypt all of it, and
+  could pass as someone else in the call. So take a new secret for each call. If everybody also sends with a key of their own (see below), `track.keyIndex`
+  tells whose it was, as far as you trust those who have the keys.
+- **It doesn't hide the call**: who is in it, when, for how long, and how much is sent. How large the packets of a voice are can hint at what's said.
+- **Some of it stays readable**, as WebRTC and servers need it: the codec, the size of the pictures, which of them are whole ones, which way up they are, and the
+  first bytes of most frames; in H.264 everything before the picture itself, such as its settings. So does how loud a voice is, which WebRTC writes next to it 50
+  times a second, as servers use that to tell who's speaking.
+- **Messages in data channels aren't covered**: a server they go through can read them, unless the app encrypts them itself.
+
+How it works:
 
 - **Nothing goes out or is played as it is**, whatever goes wrong: without a key nothing is sent, and if the encryption fails, the connection closes with a
-  `failure`. So it does from the start in web views that can't encrypt, such as Chrome 74. Chrome 124 can.
+  `failure`, half a minute later if the web view lost what encrypts without a word. In web views that can't encrypt, such as Chrome 74, `createOffer()` throws.
 - **Not on iOS yet**: connections with an `EncryptionConfig` close with a `failure` there, until it was tried on a real iPhone.
 - **To change the key during a call**, give everyone the next one with `peer.setEncryptionKey(EncryptionKey(next, index = 1), isUsed = false)`, which only
-  decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. There can be 16, so everybody can also
-  send with one of their own.
-- With `EncryptionConfig()`, the key can come later; what the app starts to send waits for it.
-- **One key is good for some 4 billion frames** in all, on all devices together, which is a month of 16 people talking and filming. A connection fails once it
-  encrypted a sixteenth of that with one. Better take a new secret for each call.
+  decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. Each returns once it's true: when
+  `setEncryptionKey` does, nothing is encrypted with the old key any more.
+- There can be 16 keys at once, so everybody can also send with one of their own.
+- With `EncryptionConfig()`, the key can come later; what the app starts to send waits for it. An `EncryptionKey` keeps its secret in memory for as long as your
+  app holds it, or the `PeerConfig` it's in; the hidden page overwrites it once the key is made.
+- **One secret is good for some 4 billion frames** in all, on all devices together. That's a month of 16 people talking and filming through a server, but only two
+  and a half days if they all connect to each other, as each frame is encrypted for every one of them. A connection fails once it encrypted a sixteenth of
+  that with one.
 - An encrypted frame is 30 bytes longer, which is 12 kbit/s for a voice. On a phone, a video of 1280 x 720 each way took 8% more processor time, and no longer
   to arrive.
 - **It has the format of [LiveKit](https://livekit.io)**, so people in a call with LiveKit's own apps understand each other, if those have the same secret as a text and
@@ -277,7 +291,7 @@ somebody leaves. **Nobody independent has reviewed this**, which is why it takes
   - A secret needs 16 bytes. LiveKit takes shorter ones.
   - The key is made with PBKDF2, as LiveKit does it with a text. The HKDF its JavaScript client uses for binary secrets isn't there.
   - Keys only change when the app says so. LiveKit's can also be derived from the one before ("ratcheting"), which this doesn't follow.
-  - AV1 and H.265 aren't used, as LiveKit's client for browsers can't encrypt the first either.
+  - AV1 and H.265 aren't used, as LiveKit's client for browsers can't encrypt the first either. For sound it's only Opus, as one byte of any other would be heard.
   - Frames that LiveKit's server adds unencrypted, which are silent or black, are left out. LiveKit's clients play them.
 
 ### The app's own sound

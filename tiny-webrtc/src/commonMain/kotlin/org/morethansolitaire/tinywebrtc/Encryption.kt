@@ -1,6 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
-/** Marks what encrypts audio and video between the devices, which nobody independent has reviewed yet: say so to those who rely on it */
+/** Marks what encrypts audio and video between the devices, which nobody independent has reviewed yet: say so to those who rely on it. Java shows no warning for it. */
 @RequiresOptIn("Nobody independent has reviewed this encryption yet, so don't promise anyone that it's secure.")
 @Retention(AnnotationRetention.BINARY)
 @Target(AnnotationTarget.CLASS, AnnotationTarget.CONSTRUCTOR, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY)
@@ -8,7 +8,7 @@ public annotation class UnreviewedEncryption
 
 /**
  * Has a [PeerConnection] encrypt the audio and video it sends, so that a server in between can't hear or see them, and play only
- * what it can decrypt. It has LiveKit's format, and everybody in the call needs the same keys. Old web views, such as Chrome 74, can't do it, and nor can iOS yet:
+ * what it can decrypt, which doesn't say who sent it: a server can still repeat frames, or pass one person's off as another's. It has LiveKit's format, and everybody in the call needs the same keys. Old web views, such as Chrome 74, can't do it, and nor can iOS yet:
  * there the connection closes with a [PeerConnection.failure]. Data channels aren't covered.
  */
 public class EncryptionConfig
@@ -19,8 +19,9 @@ constructor(
 )
 
 /**
- * A key for audio and video, made from a [secret], which the app hands out; this library never sends it to anyone or writes it to a log. It may be used for some
- * 4 billion frames in all calls and on all devices together, which is a month of 16 people talking and filming, and each connection stops after a sixteenth of them.
+ * A key for audio and video, made from a [secret], which the app hands out; this library never sends it to anyone or writes it to a log, and keeps it in memory for as
+ * long as this lives. A secret may be used for some 4 billion frames in all calls and on all devices together: a month of 16 people talking and filming through a
+ * server, or two and a half days if they all connect to each other. Each connection fails after a sixteenth of them.
  * @throws IllegalArgumentException if the secret is too short or there's no such index
  */
 public class EncryptionKey

@@ -73,7 +73,7 @@ internal object PeerPage {
 
     /**
      * How many frames a connection encrypts with one key. NIST SP 800-38D allows 2^32 for all that have the key together, as with more, two could get the
-     * same random IV, which would give both away; this leaves room for 16 people, and is 38 days of sound and pictures.
+     * same random IV, which would give both away; this leaves room for 16 people who send to a server, and is 38 days of sound and pictures.
      */
     const val MOST_FRAMES = 268435456
 
