@@ -30,14 +30,14 @@ android {
 // fails if a class or a method of Google's is missing that api/missing.txt doesn't have, or the other way round
 val checkSignatures by tasks.registering(SignaturesTask::class)
 
-// writes api/google.txt from Google's library: -Pgoogle=<a JAR with its classes>
+// writes api/google.txt from Google's library: -Pgoogle=<a JAR with its classes>; or api/stream.txt with -Plist=stream too
 val updateGoogleSignatures by tasks.registering(SignaturesTask::class) {
-    update = true
+    update = providers.gradleProperty("list").orElse("google")
     library = layout.file(providers.gradleProperty("google").map(::File))
 }
 
 tasks.withType<SignaturesTask>().configureEach {
-    google = file("api/google.txt")
+    lists.from("api/google.txt", "api/stream.txt")
     missing = file("api/missing.txt")
     classpath.from(androidComponents.sdkComponents.bootClasspath)
 }

@@ -510,6 +510,12 @@ public class PeerConnection {
     /** Control port allocation, including what kinds of ports are allocated. */
     @PortAllocatorFlags public int portAllocatorFlags;
 
+    /** Does nothing; Google removed it since */
+    public boolean activeResetSrtpParams;
+
+    /** Does nothing: the web view uses any port. Google has a flag of {@link #portAllocatorFlags} for it since. */
+    public boolean enableIceGatheringOnAnyAddressPorts;
+
     // TODO(deadbeef): Instead of duplicating the defaults here, we should do
     // something to pick up the defaults from C++. The Objective-C equivalent
     // of RTCConfiguration does that.

@@ -1,4 +1,4 @@
-# What tiny-webrtc-compat doesn't have of api/google.txt, on purpose. `./gradlew :tiny-webrtc-compat:checkSignatures` in CI fails if this isn't so.
+# What tiny-webrtc-compat doesn't have of api/google.txt and api/stream.txt, on purpose. `./gradlew :tiny-webrtc-compat:checkSignatures` in CI fails if this isn't so.
 # A class that's missing altogether stands for all that's in it.
 
 # For Google's own code, which has native parts to work with
@@ -258,3 +258,52 @@ public static final enum org.webrtc.RtpTransceiver$RtpTransceiverDirection exten
 public static final enum org.webrtc.VideoFrame$TextureBuffer$Type extends java.lang.Enum<org.webrtc.VideoFrame$TextureBuffer$Type>
 public static final enum org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode extends java.lang.Enum<org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode>
 public static final enum org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode extends java.lang.Enum<org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode>
+
+# Audio and video too, but only in Stream's version, or in Google's until some months ago
+public abstract interface org.webrtc.AudioTrackSink
+public abstract interface org.webrtc.audio.AudioRecordDataCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordSamplesReadyCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$WebRtcAudioTrackErrorCallback
+public boolean org.webrtc.MediaStreamTrack.isDisposed()
+public class org.webrtc.DefaultBlacklistedVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+public class org.webrtc.SimulcastVideoEncoder extends org.webrtc.WrappedNativeVideoEncoder
+public class org.webrtc.SimulcastVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public class org.webrtc.WrappedVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+public class org.webrtc.audio.LegacyAudioDeviceModule implements org.webrtc.audio.AudioDeviceModule
+public class org.webrtc.voiceengine.WebRtcAudioEffects
+public class org.webrtc.voiceengine.WebRtcAudioManager
+public class org.webrtc.voiceengine.WebRtcAudioRecord
+public class org.webrtc.voiceengine.WebRtcAudioTrack
+public final class org.webrtc.DefaultAlignedVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public final class org.webrtc.SimulcastAlignedVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public final class org.webrtc.voiceengine.WebRtcAudioUtils
+public final enum org.webrtc.ResolutionAdjustment extends java.lang.Enum<org.webrtc.ResolutionAdjustment>
+public static class org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples
+public static final enum org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode extends java.lang.Enum<org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode>
+public static final enum org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode extends java.lang.Enum<org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode>
+public void org.webrtc.RtpTransceiver.setCodecPreferences(java.util.List<org.webrtc.RtpCapabilities$CodecCapability>)
+
+# Only for PLAN_B, in Stream's version
+public boolean org.webrtc.PeerConnection.addStream(org.webrtc.MediaStream)
+public org.webrtc.RtpSender org.webrtc.PeerConnection.createSender(java.lang.String,java.lang.String)
+public void org.webrtc.PeerConnection.removeStream(org.webrtc.MediaStream)
+
+# Encryption of audio and video by the app, which only Stream's version has; it needs them first
+public abstract static interface org.webrtc.FrameCryptor$Observer
+public class org.webrtc.FrameCryptor
+public class org.webrtc.FrameCryptorFactory
+public class org.webrtc.FrameCryptorKeyProvider
+public final enum org.webrtc.FrameCryptorAlgorithm extends java.lang.Enum<org.webrtc.FrameCryptorAlgorithm>
+public static final enum org.webrtc.FrameCryptor$FrameCryptionState extends java.lang.Enum<org.webrtc.FrameCryptor$FrameCryptionState>
+
+# Native code of Stream's version that changes the sound
+public abstract interface org.webrtc.ManagedAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+public abstract static interface org.webrtc.ExternalAudioProcessingFactory$AudioProcessing
+public class org.webrtc.ExternalAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+public class org.webrtc.NativeExternalAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+
+# What Stream's own code uses
+public final class org.webrtc.WebRTCException extends java.lang.RuntimeException
+public final class org.webrtc.voiceengine.BuildInfo

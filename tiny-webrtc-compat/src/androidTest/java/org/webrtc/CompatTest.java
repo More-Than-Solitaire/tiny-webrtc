@@ -460,6 +460,24 @@ public class CompatTest {
     }
   }
 
+  /** Google removed these since, but apps for its published versions still use them */
+  @Test
+  public void anInjectedLoggerHearsWhatIsLogged() {
+    List<String> heard = new ArrayList<>();
+    Logging.enableLogToDebugOutput(Logging.Severity.LS_INFO);
+    PeerConnectionFactory.InitializationOptions.Builder options = PeerConnectionFactory.InitializationOptions
+        .builder(InstrumentationRegistry.getInstrumentation().getTargetContext());
+    PeerConnectionFactory.initialize(options
+        .setInjectableLogger((message, severity, tag) -> heard.add(severity + " " + tag + " " + message), Logging.Severity.LS_WARNING)
+        .createInitializationOptions());
+    Logging.d("CompatTest", "not worth a warning");
+    Logging.e("CompatTest", "this is");
+    // initializing again without one ends it, as in Google's library
+    PeerConnectionFactory.initialize(options.setInjectableLogger(null, null).createInitializationOptions());
+    Logging.e("CompatTest", "nobody hears this");
+    assertEquals(Collections.singletonList("LS_ERROR CompatTest this is"), heard);
+  }
+
   @Test
   public void aDisposedConnectionAnswersAsGooglesDoes() throws Exception {
     Side us = side();

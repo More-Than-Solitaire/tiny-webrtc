@@ -1,0 +1,1830 @@
+# The same of the published io.getstream:stream-webrtc-android 1.3.10, which apps use most and which still has some that Google removed since.
+# `./gradlew :tiny-webrtc-compat:updateGoogleSignatures -Pgoogle=<its classes.jar> -Plist=stream` writes this file.
+public abstract @interface org.webrtc.CalledByNative implements java.lang.annotation.Annotation
+  public abstract java.lang.String org.webrtc.CalledByNative.value()
+public abstract @interface org.webrtc.CalledByNativeUnchecked implements java.lang.annotation.Annotation
+  public abstract java.lang.String org.webrtc.CalledByNativeUnchecked.value()
+public abstract @interface org.webrtc.NetworkPreference implements java.lang.annotation.Annotation
+  public static final int org.webrtc.NetworkPreference.NEUTRAL
+  public static final int org.webrtc.NetworkPreference.NOT_PREFERRED
+public abstract @interface org.webrtc.Priority implements java.lang.annotation.Annotation
+  public static final int org.webrtc.Priority.HIGH
+  public static final int org.webrtc.Priority.LOW
+  public static final int org.webrtc.Priority.MEDIUM
+  public static final int org.webrtc.Priority.VERY_LOW
+public abstract @interface org.webrtc.VideoFrameBufferType implements java.lang.annotation.Annotation
+  public static final int org.webrtc.VideoFrameBufferType.I010
+  public static final int org.webrtc.VideoFrameBufferType.I210
+  public static final int org.webrtc.VideoFrameBufferType.I420
+  public static final int org.webrtc.VideoFrameBufferType.I420A
+  public static final int org.webrtc.VideoFrameBufferType.I422
+  public static final int org.webrtc.VideoFrameBufferType.I444
+  public static final int org.webrtc.VideoFrameBufferType.NATIVE
+  public static final int org.webrtc.VideoFrameBufferType.NV12
+public abstract class org.webrtc.WrappedNativeVideoDecoder implements org.webrtc.VideoDecoder
+  public abstract long org.webrtc.WrappedNativeVideoDecoder.createNative(long)
+  public java.lang.String org.webrtc.WrappedNativeVideoDecoder.getImplementationName()
+  public org.webrtc.VideoCodecStatus org.webrtc.WrappedNativeVideoDecoder.decode(org.webrtc.EncodedImage,org.webrtc.VideoDecoder$DecodeInfo)
+  public org.webrtc.VideoCodecStatus org.webrtc.WrappedNativeVideoDecoder.initDecode(org.webrtc.VideoDecoder$Settings,org.webrtc.VideoDecoder$Callback)
+  public org.webrtc.VideoCodecStatus org.webrtc.WrappedNativeVideoDecoder.release()
+  public org.webrtc.WrappedNativeVideoDecoder()
+public abstract class org.webrtc.WrappedNativeVideoEncoder implements org.webrtc.VideoEncoder
+  public abstract boolean org.webrtc.WrappedNativeVideoEncoder.isHardwareEncoder()
+  public abstract long org.webrtc.WrappedNativeVideoEncoder.createNative(long)
+  public java.lang.String org.webrtc.WrappedNativeVideoEncoder.getImplementationName()
+  public org.webrtc.VideoCodecStatus org.webrtc.WrappedNativeVideoEncoder.encode(org.webrtc.VideoFrame,org.webrtc.VideoEncoder$EncodeInfo)
+  public org.webrtc.VideoCodecStatus org.webrtc.WrappedNativeVideoEncoder.initEncode(org.webrtc.VideoEncoder$Settings,org.webrtc.VideoEncoder$Callback)
+  public org.webrtc.VideoCodecStatus org.webrtc.WrappedNativeVideoEncoder.release()
+  public org.webrtc.VideoCodecStatus org.webrtc.WrappedNativeVideoEncoder.setRateAllocation(org.webrtc.VideoEncoder$BitrateAllocation,int)
+  public org.webrtc.VideoEncoder$ScalingSettings org.webrtc.WrappedNativeVideoEncoder.getScalingSettings()
+  public org.webrtc.WrappedNativeVideoEncoder()
+public abstract interface org.webrtc.AddIceObserver
+  public abstract void org.webrtc.AddIceObserver.onAddFailure(java.lang.String)
+  public abstract void org.webrtc.AddIceObserver.onAddSuccess()
+public abstract interface org.webrtc.AudioDecoderFactoryFactory
+  public abstract long org.webrtc.AudioDecoderFactoryFactory.createNativeAudioDecoderFactory()
+public abstract interface org.webrtc.AudioEncoderFactoryFactory
+  public abstract long org.webrtc.AudioEncoderFactoryFactory.createNativeAudioEncoderFactory()
+public abstract interface org.webrtc.AudioProcessingFactory
+  public abstract long org.webrtc.AudioProcessingFactory.createNative()
+public abstract interface org.webrtc.AudioTrackSink
+  public abstract void org.webrtc.AudioTrackSink.onData(java.nio.ByteBuffer,int,int,int,int,long)
+public abstract interface org.webrtc.CameraEnumerator
+  public abstract boolean org.webrtc.CameraEnumerator.isBackFacing(java.lang.String)
+  public abstract boolean org.webrtc.CameraEnumerator.isFrontFacing(java.lang.String)
+  public abstract java.lang.String[] org.webrtc.CameraEnumerator.getDeviceNames()
+  public abstract java.util.List<org.webrtc.CameraEnumerationAndroid$CaptureFormat> org.webrtc.CameraEnumerator.getSupportedFormats(java.lang.String)
+  public abstract org.webrtc.CameraVideoCapturer org.webrtc.CameraEnumerator.createCapturer(java.lang.String,org.webrtc.CameraVideoCapturer$CameraEventsHandler)
+public abstract interface org.webrtc.CameraVideoCapturer implements org.webrtc.VideoCapturer
+  public abstract void org.webrtc.CameraVideoCapturer.switchCamera(org.webrtc.CameraVideoCapturer$CameraSwitchHandler)
+  public abstract void org.webrtc.CameraVideoCapturer.switchCamera(org.webrtc.CameraVideoCapturer$CameraSwitchHandler,java.lang.String)
+  public default void org.webrtc.CameraVideoCapturer.addMediaRecorderToCamera(android.media.MediaRecorder,org.webrtc.CameraVideoCapturer$MediaRecorderHandler)
+  public default void org.webrtc.CameraVideoCapturer.removeMediaRecorderFromCamera(org.webrtc.CameraVideoCapturer$MediaRecorderHandler)
+public abstract interface org.webrtc.CapturerObserver
+  public abstract void org.webrtc.CapturerObserver.onCapturerStarted(boolean)
+  public abstract void org.webrtc.CapturerObserver.onCapturerStopped()
+  public abstract void org.webrtc.CapturerObserver.onFrameCaptured(org.webrtc.VideoFrame)
+public abstract interface org.webrtc.EglBase
+  public abstract boolean org.webrtc.EglBase.hasSurface()
+  public abstract int org.webrtc.EglBase.surfaceHeight()
+  public abstract int org.webrtc.EglBase.surfaceWidth()
+  public abstract org.webrtc.EglBase$Context org.webrtc.EglBase.getEglBaseContext()
+  public abstract void org.webrtc.EglBase.createDummyPbufferSurface()
+  public abstract void org.webrtc.EglBase.createPbufferSurface(int,int)
+  public abstract void org.webrtc.EglBase.createSurface(android.graphics.SurfaceTexture)
+  public abstract void org.webrtc.EglBase.createSurface(android.view.Surface)
+  public abstract void org.webrtc.EglBase.detachCurrent()
+  public abstract void org.webrtc.EglBase.makeCurrent()
+  public abstract void org.webrtc.EglBase.release()
+  public abstract void org.webrtc.EglBase.releaseSurface()
+  public abstract void org.webrtc.EglBase.swapBuffers()
+  public abstract void org.webrtc.EglBase.swapBuffers(long)
+  public static final int org.webrtc.EglBase.EGL_OPENGL_ES2_BIT
+  public static final int org.webrtc.EglBase.EGL_OPENGL_ES3_BIT
+  public static final int org.webrtc.EglBase.EGL_RECORDABLE_ANDROID
+  public static final int[] org.webrtc.EglBase.CONFIG_PIXEL_BUFFER
+  public static final int[] org.webrtc.EglBase.CONFIG_PIXEL_RGBA_BUFFER
+  public static final int[] org.webrtc.EglBase.CONFIG_PLAIN
+  public static final int[] org.webrtc.EglBase.CONFIG_RECORDABLE
+  public static final int[] org.webrtc.EglBase.CONFIG_RGBA
+  public static final java.lang.Object org.webrtc.EglBase.lock
+  public static int org.webrtc.EglBase.getOpenGlesVersionFromConfig(int[])
+  public static org.webrtc.EglBase org.webrtc.EglBase.create()
+  public static org.webrtc.EglBase org.webrtc.EglBase.create(org.webrtc.EglBase$Context)
+  public static org.webrtc.EglBase org.webrtc.EglBase.create(org.webrtc.EglBase$Context,int[])
+  public static org.webrtc.EglBase org.webrtc.EglBase.create(org.webrtc.EglBase$EglConnection)
+  public static org.webrtc.EglBase$ConfigBuilder org.webrtc.EglBase.configBuilder()
+  public static org.webrtc.EglBase10 org.webrtc.EglBase.createEgl10(int[])
+  public static org.webrtc.EglBase10 org.webrtc.EglBase.createEgl10(javax.microedition.khronos.egl.EGLContext,int[])
+  public static org.webrtc.EglBase10 org.webrtc.EglBase.createEgl10(org.webrtc.EglBase10$Context,int[])
+  public static org.webrtc.EglBase14 org.webrtc.EglBase.createEgl14(android.opengl.EGLContext,int[])
+  public static org.webrtc.EglBase14 org.webrtc.EglBase.createEgl14(int[])
+  public static org.webrtc.EglBase14 org.webrtc.EglBase.createEgl14(org.webrtc.EglBase14$Context,int[])
+public abstract interface org.webrtc.EglBase10 implements org.webrtc.EglBase
+public abstract interface org.webrtc.EglBase14 implements org.webrtc.EglBase
+public abstract interface org.webrtc.FecControllerFactoryFactoryInterface
+  public abstract long org.webrtc.FecControllerFactoryFactoryInterface.createNative()
+public abstract interface org.webrtc.FrameDecryptor
+  public abstract long org.webrtc.FrameDecryptor.getNativeFrameDecryptor()
+public abstract interface org.webrtc.FrameEncryptor
+  public abstract long org.webrtc.FrameEncryptor.getNativeFrameEncryptor()
+public abstract interface org.webrtc.Loggable
+  public abstract void org.webrtc.Loggable.onLogMessage(java.lang.String,org.webrtc.Logging$Severity,java.lang.String)
+public abstract interface org.webrtc.ManagedAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+  public abstract boolean org.webrtc.ManagedAudioProcessingFactory.isEnabled()
+  public abstract void org.webrtc.ManagedAudioProcessingFactory.destroyNative()
+  public abstract void org.webrtc.ManagedAudioProcessingFactory.setEnabled(boolean)
+public abstract interface org.webrtc.NativeLibraryLoader
+  public abstract boolean org.webrtc.NativeLibraryLoader.load(java.lang.String)
+public abstract interface org.webrtc.NativePeerConnectionFactory
+  public abstract long org.webrtc.NativePeerConnectionFactory.createNativePeerConnection()
+public abstract interface org.webrtc.NetEqFactoryFactory
+  public abstract long org.webrtc.NetEqFactoryFactory.createNativeNetEqFactory()
+public abstract interface org.webrtc.NetworkChangeDetector
+  public abstract boolean org.webrtc.NetworkChangeDetector.supportNetworkCallback()
+  public abstract java.util.List<org.webrtc.NetworkChangeDetector$NetworkInformation> org.webrtc.NetworkChangeDetector.getActiveNetworkList()
+  public abstract org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector.getCurrentConnectionType()
+  public abstract void org.webrtc.NetworkChangeDetector.destroy()
+public abstract interface org.webrtc.NetworkChangeDetectorFactory
+  public abstract org.webrtc.NetworkChangeDetector org.webrtc.NetworkChangeDetectorFactory.create(org.webrtc.NetworkChangeDetector$Observer,android.content.Context)
+public abstract interface org.webrtc.NetworkControllerFactoryFactory
+  public abstract long org.webrtc.NetworkControllerFactoryFactory.createNativeNetworkControllerFactory()
+public abstract interface org.webrtc.NetworkStatePredictorFactoryFactory
+  public abstract long org.webrtc.NetworkStatePredictorFactoryFactory.createNativeNetworkStatePredictorFactory()
+public abstract interface org.webrtc.Predicate<T>
+  public abstract boolean org.webrtc.Predicate.test(T)
+  public default org.webrtc.Predicate<T> org.webrtc.Predicate.and(org.webrtc.Predicate<? super T>)
+  public default org.webrtc.Predicate<T> org.webrtc.Predicate.negate()
+  public default org.webrtc.Predicate<T> org.webrtc.Predicate.or(org.webrtc.Predicate<? super T>)
+public abstract interface org.webrtc.RTCStatsCollectorCallback
+  public abstract void org.webrtc.RTCStatsCollectorCallback.onStatsDelivered(org.webrtc.RTCStatsReport)
+public abstract interface org.webrtc.RefCounted
+  public abstract void org.webrtc.RefCounted.release()
+  public abstract void org.webrtc.RefCounted.retain()
+public abstract interface org.webrtc.SSLCertificateVerifier
+  public abstract boolean org.webrtc.SSLCertificateVerifier.verify(byte[])
+public abstract interface org.webrtc.SdpObserver
+  public abstract void org.webrtc.SdpObserver.onCreateFailure(java.lang.String)
+  public abstract void org.webrtc.SdpObserver.onCreateSuccess(org.webrtc.SessionDescription)
+  public abstract void org.webrtc.SdpObserver.onSetFailure(java.lang.String)
+  public abstract void org.webrtc.SdpObserver.onSetSuccess()
+public abstract interface org.webrtc.StatsObserver
+  public abstract void org.webrtc.StatsObserver.onComplete(org.webrtc.StatsReport[])
+public abstract interface org.webrtc.VideoCapturer
+  public abstract boolean org.webrtc.VideoCapturer.isScreencast()
+  public abstract void org.webrtc.VideoCapturer.changeCaptureFormat(int,int,int)
+  public abstract void org.webrtc.VideoCapturer.dispose()
+  public abstract void org.webrtc.VideoCapturer.initialize(org.webrtc.SurfaceTextureHelper,android.content.Context,org.webrtc.CapturerObserver)
+  public abstract void org.webrtc.VideoCapturer.startCapture(int,int,int)
+  public abstract void org.webrtc.VideoCapturer.stopCapture() throws java.lang.InterruptedException
+public abstract interface org.webrtc.VideoDecoder
+  public abstract java.lang.String org.webrtc.VideoDecoder.getImplementationName()
+  public abstract org.webrtc.VideoCodecStatus org.webrtc.VideoDecoder.decode(org.webrtc.EncodedImage,org.webrtc.VideoDecoder$DecodeInfo)
+  public abstract org.webrtc.VideoCodecStatus org.webrtc.VideoDecoder.initDecode(org.webrtc.VideoDecoder$Settings,org.webrtc.VideoDecoder$Callback)
+  public abstract org.webrtc.VideoCodecStatus org.webrtc.VideoDecoder.release()
+  public default long org.webrtc.VideoDecoder.createNative(long)
+public abstract interface org.webrtc.VideoDecoderFactory
+  public abstract org.webrtc.VideoDecoder org.webrtc.VideoDecoderFactory.createDecoder(org.webrtc.VideoCodecInfo)
+  public default org.webrtc.VideoCodecInfo[] org.webrtc.VideoDecoderFactory.getSupportedCodecs()
+public abstract interface org.webrtc.VideoEncoder
+  public abstract java.lang.String org.webrtc.VideoEncoder.getImplementationName()
+  public abstract org.webrtc.VideoCodecStatus org.webrtc.VideoEncoder.encode(org.webrtc.VideoFrame,org.webrtc.VideoEncoder$EncodeInfo)
+  public abstract org.webrtc.VideoCodecStatus org.webrtc.VideoEncoder.initEncode(org.webrtc.VideoEncoder$Settings,org.webrtc.VideoEncoder$Callback)
+  public abstract org.webrtc.VideoCodecStatus org.webrtc.VideoEncoder.release()
+  public abstract org.webrtc.VideoCodecStatus org.webrtc.VideoEncoder.setRateAllocation(org.webrtc.VideoEncoder$BitrateAllocation,int)
+  public abstract org.webrtc.VideoEncoder$ScalingSettings org.webrtc.VideoEncoder.getScalingSettings()
+  public default boolean org.webrtc.VideoEncoder.isHardwareEncoder()
+  public default long org.webrtc.VideoEncoder.createNative(long)
+  public default org.webrtc.VideoCodecStatus org.webrtc.VideoEncoder.setRates(org.webrtc.VideoEncoder$RateControlParameters)
+  public default org.webrtc.VideoEncoder$EncoderInfo org.webrtc.VideoEncoder.getEncoderInfo()
+  public default org.webrtc.VideoEncoder$ResolutionBitrateLimits[] org.webrtc.VideoEncoder.getResolutionBitrateLimits()
+public abstract interface org.webrtc.VideoEncoderFactory
+  public abstract org.webrtc.VideoCodecInfo[] org.webrtc.VideoEncoderFactory.getSupportedCodecs()
+  public abstract org.webrtc.VideoEncoder org.webrtc.VideoEncoderFactory.createEncoder(org.webrtc.VideoCodecInfo)
+  public default org.webrtc.VideoCodecInfo[] org.webrtc.VideoEncoderFactory.getImplementations()
+  public default org.webrtc.VideoEncoderFactory$VideoEncoderSelector org.webrtc.VideoEncoderFactory.getEncoderSelector()
+public abstract interface org.webrtc.VideoProcessor implements org.webrtc.CapturerObserver
+  public abstract void org.webrtc.VideoProcessor.setSink(org.webrtc.VideoSink)
+  public default void org.webrtc.VideoProcessor.onFrameCaptured(org.webrtc.VideoFrame,org.webrtc.VideoProcessor$FrameAdaptationParameters)
+  public static org.webrtc.VideoFrame org.webrtc.VideoProcessor.applyFrameAdaptationParameters(org.webrtc.VideoFrame,org.webrtc.VideoProcessor$FrameAdaptationParameters)
+public abstract interface org.webrtc.VideoSink
+  public abstract void org.webrtc.VideoSink.onFrame(org.webrtc.VideoFrame)
+public abstract interface org.webrtc.audio.AudioDeviceModule
+  public abstract long org.webrtc.audio.AudioDeviceModule.getNativeAudioDeviceModulePointer()
+  public abstract void org.webrtc.audio.AudioDeviceModule.release()
+  public abstract void org.webrtc.audio.AudioDeviceModule.setMicrophoneMute(boolean)
+  public abstract void org.webrtc.audio.AudioDeviceModule.setSpeakerMute(boolean)
+  public default boolean org.webrtc.audio.AudioDeviceModule.setNoiseSuppressorEnabled(boolean)
+  public default boolean org.webrtc.audio.AudioDeviceModule.setPreferredMicrophoneFieldDimension(float)
+public abstract interface org.webrtc.audio.AudioRecordDataCallback
+  public abstract void org.webrtc.audio.AudioRecordDataCallback.onAudioDataRecorded(int,int,int,java.nio.ByteBuffer)
+public abstract static class org.webrtc.NetworkChangeDetector$Observer
+  public abstract void org.webrtc.NetworkChangeDetector$Observer.onConnectionTypeChanged(org.webrtc.NetworkChangeDetector$ConnectionType)
+  public abstract void org.webrtc.NetworkChangeDetector$Observer.onNetworkConnect(org.webrtc.NetworkChangeDetector$NetworkInformation)
+  public abstract void org.webrtc.NetworkChangeDetector$Observer.onNetworkDisconnect(long)
+  public abstract void org.webrtc.NetworkChangeDetector$Observer.onNetworkPreference(java.util.List<org.webrtc.NetworkChangeDetector$ConnectionType>,int)
+  public java.lang.String org.webrtc.NetworkChangeDetector$Observer.getFieldTrialsString()
+  public org.webrtc.NetworkChangeDetector$Observer()
+public abstract static interface org.webrtc.CameraVideoCapturer$CameraEventsHandler
+  public abstract void org.webrtc.CameraVideoCapturer$CameraEventsHandler.onCameraClosed()
+  public abstract void org.webrtc.CameraVideoCapturer$CameraEventsHandler.onCameraDisconnected()
+  public abstract void org.webrtc.CameraVideoCapturer$CameraEventsHandler.onCameraError(java.lang.String)
+  public abstract void org.webrtc.CameraVideoCapturer$CameraEventsHandler.onCameraFreezed(java.lang.String)
+  public abstract void org.webrtc.CameraVideoCapturer$CameraEventsHandler.onCameraOpening(java.lang.String)
+  public abstract void org.webrtc.CameraVideoCapturer$CameraEventsHandler.onFirstFrameAvailable()
+public abstract static interface org.webrtc.CameraVideoCapturer$CameraSwitchHandler
+  public abstract void org.webrtc.CameraVideoCapturer$CameraSwitchHandler.onCameraSwitchDone(boolean)
+  public abstract void org.webrtc.CameraVideoCapturer$CameraSwitchHandler.onCameraSwitchError(java.lang.String)
+public abstract static interface org.webrtc.CameraVideoCapturer$MediaRecorderHandler
+  public abstract void org.webrtc.CameraVideoCapturer$MediaRecorderHandler.onMediaRecorderError(java.lang.String)
+  public abstract void org.webrtc.CameraVideoCapturer$MediaRecorderHandler.onMediaRecorderSuccess()
+public abstract static interface org.webrtc.DataChannel$Observer
+  public abstract void org.webrtc.DataChannel$Observer.onBufferedAmountChange(long)
+  public abstract void org.webrtc.DataChannel$Observer.onMessage(org.webrtc.DataChannel$Buffer)
+  public abstract void org.webrtc.DataChannel$Observer.onStateChange()
+public abstract static interface org.webrtc.EglBase$Context
+  public abstract long org.webrtc.EglBase$Context.getNativeEglContext()
+  public static final long org.webrtc.EglBase$Context.NO_CONTEXT
+public abstract static interface org.webrtc.EglBase$EglConnection implements org.webrtc.RefCounted
+  public static org.webrtc.EglBase$EglConnection org.webrtc.EglBase$EglConnection.create(org.webrtc.EglBase$Context,int[])
+  public static org.webrtc.EglBase$EglConnection org.webrtc.EglBase$EglConnection.createEgl10(int[])
+  public static org.webrtc.EglBase$EglConnection org.webrtc.EglBase$EglConnection.createEgl14(int[])
+public abstract static interface org.webrtc.EglBase10$Context implements org.webrtc.EglBase$Context
+  public abstract javax.microedition.khronos.egl.EGLContext org.webrtc.EglBase10$Context.getRawContext()
+public abstract static interface org.webrtc.EglBase10$EglConnection implements org.webrtc.EglBase$EglConnection
+  public abstract javax.microedition.khronos.egl.EGL10 org.webrtc.EglBase10$EglConnection.getEgl()
+  public abstract javax.microedition.khronos.egl.EGLConfig org.webrtc.EglBase10$EglConnection.getConfig()
+  public abstract javax.microedition.khronos.egl.EGLContext org.webrtc.EglBase10$EglConnection.getContext()
+  public abstract javax.microedition.khronos.egl.EGLDisplay org.webrtc.EglBase10$EglConnection.getDisplay()
+public abstract static interface org.webrtc.EglBase14$Context implements org.webrtc.EglBase$Context
+  public abstract android.opengl.EGLContext org.webrtc.EglBase14$Context.getRawContext()
+public abstract static interface org.webrtc.EglBase14$EglConnection implements org.webrtc.EglBase$EglConnection
+  public abstract android.opengl.EGLConfig org.webrtc.EglBase14$EglConnection.getConfig()
+  public abstract android.opengl.EGLContext org.webrtc.EglBase14$EglConnection.getContext()
+  public abstract android.opengl.EGLDisplay org.webrtc.EglBase14$EglConnection.getDisplay()
+public abstract static interface org.webrtc.EglRenderer$ErrorCallback
+  public abstract void org.webrtc.EglRenderer$ErrorCallback.onGlOutOfMemory()
+public abstract static interface org.webrtc.EglRenderer$FrameListener
+  public abstract void org.webrtc.EglRenderer$FrameListener.onFrame(android.graphics.Bitmap)
+public abstract static interface org.webrtc.EglThread$ReleaseMonitor
+  public abstract boolean org.webrtc.EglThread$ReleaseMonitor.onRelease(org.webrtc.EglThread)
+public abstract static interface org.webrtc.EglThread$RenderUpdate
+  public abstract void org.webrtc.EglThread$RenderUpdate.update(boolean)
+public abstract static interface org.webrtc.ExternalAudioProcessingFactory$AudioProcessing
+  public abstract void org.webrtc.ExternalAudioProcessingFactory$AudioProcessing.initialize(int,int)
+  public abstract void org.webrtc.ExternalAudioProcessingFactory$AudioProcessing.process(int,int,java.nio.ByteBuffer)
+  public abstract void org.webrtc.ExternalAudioProcessingFactory$AudioProcessing.reset(int)
+public abstract static interface org.webrtc.FrameCryptor$Observer
+  public abstract void org.webrtc.FrameCryptor$Observer.onFrameCryptionStateChanged(java.lang.String,org.webrtc.FrameCryptor$FrameCryptionState)
+public abstract static interface org.webrtc.NetworkMonitor$NetworkObserver
+  public abstract void org.webrtc.NetworkMonitor$NetworkObserver.onConnectionTypeChanged(org.webrtc.NetworkChangeDetector$ConnectionType)
+public abstract static interface org.webrtc.PeerConnection$Observer
+  public abstract void org.webrtc.PeerConnection$Observer.onAddStream(org.webrtc.MediaStream)
+  public abstract void org.webrtc.PeerConnection$Observer.onDataChannel(org.webrtc.DataChannel)
+  public abstract void org.webrtc.PeerConnection$Observer.onIceCandidate(org.webrtc.IceCandidate)
+  public abstract void org.webrtc.PeerConnection$Observer.onIceCandidatesRemoved(org.webrtc.IceCandidate[])
+  public abstract void org.webrtc.PeerConnection$Observer.onIceConnectionChange(org.webrtc.PeerConnection$IceConnectionState)
+  public abstract void org.webrtc.PeerConnection$Observer.onIceConnectionReceivingChange(boolean)
+  public abstract void org.webrtc.PeerConnection$Observer.onIceGatheringChange(org.webrtc.PeerConnection$IceGatheringState)
+  public abstract void org.webrtc.PeerConnection$Observer.onRemoveStream(org.webrtc.MediaStream)
+  public abstract void org.webrtc.PeerConnection$Observer.onRenegotiationNeeded()
+  public abstract void org.webrtc.PeerConnection$Observer.onSignalingChange(org.webrtc.PeerConnection$SignalingState)
+  public default void org.webrtc.PeerConnection$Observer.onAddTrack(org.webrtc.RtpReceiver,org.webrtc.MediaStream[])
+  public default void org.webrtc.PeerConnection$Observer.onConnectionChange(org.webrtc.PeerConnection$PeerConnectionState)
+  public default void org.webrtc.PeerConnection$Observer.onIceCandidateError(org.webrtc.IceCandidateErrorEvent)
+  public default void org.webrtc.PeerConnection$Observer.onRemoveTrack(org.webrtc.RtpReceiver)
+  public default void org.webrtc.PeerConnection$Observer.onSelectedCandidatePairChanged(org.webrtc.CandidatePairChangeEvent)
+  public default void org.webrtc.PeerConnection$Observer.onStandardizedIceConnectionChange(org.webrtc.PeerConnection$IceConnectionState)
+  public default void org.webrtc.PeerConnection$Observer.onTrack(org.webrtc.RtpTransceiver)
+public abstract static interface org.webrtc.RenderSynchronizer$Listener
+  public abstract void org.webrtc.RenderSynchronizer$Listener.onRenderWindowClose()
+  public abstract void org.webrtc.RenderSynchronizer$Listener.onRenderWindowOpen()
+public abstract static interface org.webrtc.RendererCommon$GlDrawer
+  public abstract void org.webrtc.RendererCommon$GlDrawer.drawOes(int,float[],int,int,int,int,int,int)
+  public abstract void org.webrtc.RendererCommon$GlDrawer.drawRgb(int,float[],int,int,int,int,int,int)
+  public abstract void org.webrtc.RendererCommon$GlDrawer.drawYuv(int[],float[],int,int,int,int,int,int)
+  public abstract void org.webrtc.RendererCommon$GlDrawer.release()
+public abstract static interface org.webrtc.RendererCommon$RendererEvents
+  public abstract void org.webrtc.RendererCommon$RendererEvents.onFirstFrameRendered()
+  public abstract void org.webrtc.RendererCommon$RendererEvents.onFrameResolutionChanged(int,int,int)
+public abstract static interface org.webrtc.RtpReceiver$Observer
+  public abstract void org.webrtc.RtpReceiver$Observer.onFirstPacketReceived(org.webrtc.MediaStreamTrack$MediaType)
+public abstract static interface org.webrtc.SurfaceTextureHelper$FrameRefMonitor
+  public abstract void org.webrtc.SurfaceTextureHelper$FrameRefMonitor.onDestroyBuffer(org.webrtc.VideoFrame$TextureBuffer)
+  public abstract void org.webrtc.SurfaceTextureHelper$FrameRefMonitor.onNewBuffer(org.webrtc.VideoFrame$TextureBuffer)
+  public abstract void org.webrtc.SurfaceTextureHelper$FrameRefMonitor.onReleaseBuffer(org.webrtc.VideoFrame$TextureBuffer)
+  public abstract void org.webrtc.SurfaceTextureHelper$FrameRefMonitor.onRetainBuffer(org.webrtc.VideoFrame$TextureBuffer)
+public abstract static interface org.webrtc.ThreadUtils$BlockingOperation
+  public abstract void org.webrtc.ThreadUtils$BlockingOperation.run() throws java.lang.InterruptedException
+public abstract static interface org.webrtc.VideoDecoder$Callback
+  public abstract void org.webrtc.VideoDecoder$Callback.onDecodedFrame(org.webrtc.VideoFrame,java.lang.Integer,java.lang.Integer)
+public abstract static interface org.webrtc.VideoEncoder$Callback
+  public abstract void org.webrtc.VideoEncoder$Callback.onEncodedFrame(org.webrtc.EncodedImage,org.webrtc.VideoEncoder$CodecSpecificInfo)
+public abstract static interface org.webrtc.VideoEncoderFactory$VideoEncoderSelector
+  public abstract org.webrtc.VideoCodecInfo org.webrtc.VideoEncoderFactory$VideoEncoderSelector.onAvailableBitrate(int)
+  public abstract org.webrtc.VideoCodecInfo org.webrtc.VideoEncoderFactory$VideoEncoderSelector.onEncoderBroken()
+  public abstract void org.webrtc.VideoEncoderFactory$VideoEncoderSelector.onCurrentEncoder(org.webrtc.VideoCodecInfo)
+  public default org.webrtc.VideoCodecInfo org.webrtc.VideoEncoderFactory$VideoEncoderSelector.onResolutionChange(int,int)
+public abstract static interface org.webrtc.VideoFrame$Buffer implements org.webrtc.RefCounted
+  public abstract int org.webrtc.VideoFrame$Buffer.getHeight()
+  public abstract int org.webrtc.VideoFrame$Buffer.getWidth()
+  public abstract org.webrtc.VideoFrame$Buffer org.webrtc.VideoFrame$Buffer.cropAndScale(int,int,int,int,int,int)
+  public abstract org.webrtc.VideoFrame$I420Buffer org.webrtc.VideoFrame$Buffer.toI420()
+  public abstract void org.webrtc.VideoFrame$Buffer.release()
+  public abstract void org.webrtc.VideoFrame$Buffer.retain()
+  public default int org.webrtc.VideoFrame$Buffer.getBufferType()
+public abstract static interface org.webrtc.VideoFrame$I420Buffer implements org.webrtc.VideoFrame$Buffer
+  public abstract int org.webrtc.VideoFrame$I420Buffer.getStrideU()
+  public abstract int org.webrtc.VideoFrame$I420Buffer.getStrideV()
+  public abstract int org.webrtc.VideoFrame$I420Buffer.getStrideY()
+  public abstract java.nio.ByteBuffer org.webrtc.VideoFrame$I420Buffer.getDataU()
+  public abstract java.nio.ByteBuffer org.webrtc.VideoFrame$I420Buffer.getDataV()
+  public abstract java.nio.ByteBuffer org.webrtc.VideoFrame$I420Buffer.getDataY()
+  public default int org.webrtc.VideoFrame$I420Buffer.getBufferType()
+public abstract static interface org.webrtc.VideoFrame$TextureBuffer implements org.webrtc.VideoFrame$Buffer
+  public abstract android.graphics.Matrix org.webrtc.VideoFrame$TextureBuffer.getTransformMatrix()
+  public abstract int org.webrtc.VideoFrame$TextureBuffer.getTextureId()
+  public abstract org.webrtc.VideoFrame$TextureBuffer$Type org.webrtc.VideoFrame$TextureBuffer.getType()
+  public default org.webrtc.VideoFrame$TextureBuffer org.webrtc.VideoFrame$TextureBuffer.applyTransformMatrix(android.graphics.Matrix,int,int)
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioRecordErrorCallback
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioRecordErrorCallback.onWebRtcAudioRecordError(java.lang.String)
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioRecordErrorCallback.onWebRtcAudioRecordInitError(java.lang.String)
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioRecordErrorCallback.onWebRtcAudioRecordStartError(org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode,java.lang.String)
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStateCallback
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStateCallback.onWebRtcAudioRecordStart()
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStateCallback.onWebRtcAudioRecordStop()
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioTrackErrorCallback
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioTrackErrorCallback.onWebRtcAudioTrackError(java.lang.String)
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioTrackErrorCallback.onWebRtcAudioTrackInitError(java.lang.String)
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioTrackErrorCallback.onWebRtcAudioTrackStartError(org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode,java.lang.String)
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStateCallback
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStateCallback.onWebRtcAudioTrackStart()
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStateCallback.onWebRtcAudioTrackStop()
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$SamplesReadyCallback
+  public abstract void org.webrtc.audio.JavaAudioDeviceModule$SamplesReadyCallback.onWebRtcAudioRecordSamplesReady(org.webrtc.audio.JavaAudioDeviceModule$AudioSamples)
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback
+  public abstract void org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback.onWebRtcAudioRecordError(java.lang.String)
+  public abstract void org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback.onWebRtcAudioRecordInitError(java.lang.String)
+  public abstract void org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback.onWebRtcAudioRecordStartError(org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode,java.lang.String)
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordSamplesReadyCallback
+  public abstract void org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordSamplesReadyCallback.onWebRtcAudioRecordSamplesReady(org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples)
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback
+  public abstract void org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback.onWebRtcAudioTrackError(java.lang.String)
+  public abstract void org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback.onWebRtcAudioTrackInitError(java.lang.String)
+  public abstract void org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback.onWebRtcAudioTrackStartError(org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode,java.lang.String)
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$WebRtcAudioTrackErrorCallback
+  public abstract void org.webrtc.voiceengine.WebRtcAudioTrack$WebRtcAudioTrackErrorCallback.onWebRtcAudioTrackError(java.lang.String)
+  public abstract void org.webrtc.voiceengine.WebRtcAudioTrack$WebRtcAudioTrackErrorCallback.onWebRtcAudioTrackInitError(java.lang.String)
+  public abstract void org.webrtc.voiceengine.WebRtcAudioTrack$WebRtcAudioTrackErrorCallback.onWebRtcAudioTrackStartError(java.lang.String)
+public class org.webrtc.AudioSource extends org.webrtc.MediaSource
+  public org.webrtc.AudioSource(long)
+public class org.webrtc.AudioTrack extends org.webrtc.MediaStreamTrack
+  public org.webrtc.AudioTrack(long)
+  public void org.webrtc.AudioTrack.addSink(org.webrtc.AudioTrackSink)
+  public void org.webrtc.AudioTrack.dispose()
+  public void org.webrtc.AudioTrack.removeSink(org.webrtc.AudioTrackSink)
+  public void org.webrtc.AudioTrack.setVolume(double)
+public class org.webrtc.BuiltinAudioDecoderFactoryFactory implements org.webrtc.AudioDecoderFactoryFactory
+  public long org.webrtc.BuiltinAudioDecoderFactoryFactory.createNativeAudioDecoderFactory()
+  public org.webrtc.BuiltinAudioDecoderFactoryFactory()
+public class org.webrtc.BuiltinAudioEncoderFactoryFactory implements org.webrtc.AudioEncoderFactoryFactory
+  public long org.webrtc.BuiltinAudioEncoderFactoryFactory.createNativeAudioEncoderFactory()
+  public org.webrtc.BuiltinAudioEncoderFactoryFactory()
+public class org.webrtc.CallSessionFileRotatingLogSink
+  public org.webrtc.CallSessionFileRotatingLogSink(java.lang.String,int,org.webrtc.Logging$Severity)
+  public static byte[] org.webrtc.CallSessionFileRotatingLogSink.getLogData(java.lang.String)
+  public void org.webrtc.CallSessionFileRotatingLogSink.dispose()
+public class org.webrtc.Camera1Capturer extends org.webrtc.CameraCapturer
+  protected void org.webrtc.Camera1Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
+  public org.webrtc.Camera1Capturer(java.lang.String,org.webrtc.CameraVideoCapturer$CameraEventsHandler,boolean)
+public class org.webrtc.Camera1Enumerator implements org.webrtc.CameraEnumerator
+  public boolean org.webrtc.Camera1Enumerator.isBackFacing(java.lang.String)
+  public boolean org.webrtc.Camera1Enumerator.isFrontFacing(java.lang.String)
+  public java.lang.String[] org.webrtc.Camera1Enumerator.getDeviceNames()
+  public java.util.List<org.webrtc.CameraEnumerationAndroid$CaptureFormat> org.webrtc.Camera1Enumerator.getSupportedFormats(java.lang.String)
+  public org.webrtc.Camera1Enumerator()
+  public org.webrtc.Camera1Enumerator(boolean)
+  public org.webrtc.CameraVideoCapturer org.webrtc.Camera1Enumerator.createCapturer(java.lang.String,org.webrtc.CameraVideoCapturer$CameraEventsHandler)
+public class org.webrtc.Camera2Capturer extends org.webrtc.CameraCapturer
+  protected void org.webrtc.Camera2Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
+  public org.webrtc.Camera2Capturer(android.content.Context,java.lang.String,org.webrtc.CameraVideoCapturer$CameraEventsHandler)
+public class org.webrtc.Camera2Enumerator implements org.webrtc.CameraEnumerator
+  public boolean org.webrtc.Camera2Enumerator.isBackFacing(java.lang.String)
+  public boolean org.webrtc.Camera2Enumerator.isFrontFacing(java.lang.String)
+  public java.lang.String[] org.webrtc.Camera2Enumerator.getDeviceNames()
+  public java.util.List<org.webrtc.CameraEnumerationAndroid$CaptureFormat> org.webrtc.Camera2Enumerator.getSupportedFormats(java.lang.String)
+  public org.webrtc.Camera2Enumerator(android.content.Context)
+  public org.webrtc.CameraVideoCapturer org.webrtc.Camera2Enumerator.createCapturer(java.lang.String,org.webrtc.CameraVideoCapturer$CameraEventsHandler)
+  public static boolean org.webrtc.Camera2Enumerator.isSupported(android.content.Context)
+public class org.webrtc.CameraEnumerationAndroid
+  public org.webrtc.CameraEnumerationAndroid()
+  public static org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange org.webrtc.CameraEnumerationAndroid.getClosestSupportedFramerateRange(java.util.List<org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange>,int)
+  public static org.webrtc.Size org.webrtc.CameraEnumerationAndroid.getClosestSupportedSize(java.util.List<org.webrtc.Size>,int,int)
+public class org.webrtc.ContextUtils
+  public org.webrtc.ContextUtils()
+  public static android.content.Context org.webrtc.ContextUtils.getApplicationContext()
+  public static void org.webrtc.ContextUtils.initialize(android.content.Context)
+public class org.webrtc.DataChannel
+  public boolean org.webrtc.DataChannel.send(org.webrtc.DataChannel$Buffer)
+  public int org.webrtc.DataChannel.id()
+  public java.lang.String org.webrtc.DataChannel.label()
+  public long org.webrtc.DataChannel.bufferedAmount()
+  public org.webrtc.DataChannel$State org.webrtc.DataChannel.state()
+  public org.webrtc.DataChannel(long)
+  public void org.webrtc.DataChannel.close()
+  public void org.webrtc.DataChannel.dispose()
+  public void org.webrtc.DataChannel.registerObserver(org.webrtc.DataChannel$Observer)
+  public void org.webrtc.DataChannel.unregisterObserver()
+public class org.webrtc.Dav1dDecoder extends org.webrtc.WrappedNativeVideoDecoder
+  public long org.webrtc.Dav1dDecoder.createNative(long)
+  public org.webrtc.Dav1dDecoder()
+public class org.webrtc.DefaultBlacklistedVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+  public org.webrtc.DefaultBlacklistedVideoDecoderFactory(org.webrtc.EglBase$Context)
+  public org.webrtc.DefaultBlacklistedVideoDecoderFactory(org.webrtc.EglBase$Context,java.util.function.Predicate<org.webrtc.VideoDecoder>)
+  public org.webrtc.VideoCodecInfo[] org.webrtc.DefaultBlacklistedVideoDecoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoDecoder org.webrtc.DefaultBlacklistedVideoDecoderFactory.createDecoder(org.webrtc.VideoCodecInfo)
+public class org.webrtc.DefaultVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+  public org.webrtc.DefaultVideoDecoderFactory(org.webrtc.EglBase$Context)
+  public org.webrtc.VideoCodecInfo[] org.webrtc.DefaultVideoDecoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoDecoder org.webrtc.DefaultVideoDecoderFactory.createDecoder(org.webrtc.VideoCodecInfo)
+public class org.webrtc.DefaultVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+  public org.webrtc.DefaultVideoEncoderFactory(org.webrtc.EglBase$Context,boolean,boolean)
+  public org.webrtc.VideoCodecInfo[] org.webrtc.DefaultVideoEncoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoEncoder org.webrtc.DefaultVideoEncoderFactory.createEncoder(org.webrtc.VideoCodecInfo)
+public class org.webrtc.DtmfSender
+  public boolean org.webrtc.DtmfSender.canInsertDtmf()
+  public boolean org.webrtc.DtmfSender.insertDtmf(java.lang.String,int,int)
+  public int org.webrtc.DtmfSender.duration()
+  public int org.webrtc.DtmfSender.interToneGap()
+  public java.lang.String org.webrtc.DtmfSender.tones()
+  public org.webrtc.DtmfSender(long)
+  public void org.webrtc.DtmfSender.dispose()
+public class org.webrtc.EglRenderer implements org.webrtc.VideoSink
+  protected final java.lang.String org.webrtc.EglRenderer.name
+  public org.webrtc.EglRenderer(java.lang.String)
+  public org.webrtc.EglRenderer(java.lang.String,org.webrtc.VideoFrameDrawer)
+  public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float)
+  public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer)
+  public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer,boolean)
+  public void org.webrtc.EglRenderer.clearImage()
+  public void org.webrtc.EglRenderer.clearImage(float,float,float,float)
+  public void org.webrtc.EglRenderer.createEglSurface(android.graphics.SurfaceTexture)
+  public void org.webrtc.EglRenderer.createEglSurface(android.view.Surface)
+  public void org.webrtc.EglRenderer.disableFpsReduction()
+  public void org.webrtc.EglRenderer.init(org.webrtc.EglBase$Context,int[],org.webrtc.RendererCommon$GlDrawer)
+  public void org.webrtc.EglRenderer.init(org.webrtc.EglBase$Context,int[],org.webrtc.RendererCommon$GlDrawer,boolean)
+  public void org.webrtc.EglRenderer.init(org.webrtc.EglThread,org.webrtc.RendererCommon$GlDrawer,boolean)
+  public void org.webrtc.EglRenderer.onFrame(org.webrtc.VideoFrame)
+  public void org.webrtc.EglRenderer.pauseVideo()
+  public void org.webrtc.EglRenderer.printStackTrace()
+  public void org.webrtc.EglRenderer.release()
+  public void org.webrtc.EglRenderer.releaseEglSurface(java.lang.Runnable)
+  public void org.webrtc.EglRenderer.removeFrameListener(org.webrtc.EglRenderer$FrameListener)
+  public void org.webrtc.EglRenderer.setErrorCallback(org.webrtc.EglRenderer$ErrorCallback)
+  public void org.webrtc.EglRenderer.setFpsReduction(float)
+  public void org.webrtc.EglRenderer.setLayoutAspectRatio(float)
+  public void org.webrtc.EglRenderer.setMirror(boolean)
+  public void org.webrtc.EglRenderer.setMirrorVertically(boolean)
+public class org.webrtc.EglThread implements org.webrtc.RenderSynchronizer$Listener
+  public android.os.Handler org.webrtc.EglThread.getHandler()
+  public org.webrtc.EglBase org.webrtc.EglThread.createEglBaseWithSharedConnection()
+  public static org.webrtc.EglThread org.webrtc.EglThread.create(org.webrtc.EglThread$ReleaseMonitor,org.webrtc.EglBase$Context,int[])
+  public static org.webrtc.EglThread org.webrtc.EglThread.create(org.webrtc.EglThread$ReleaseMonitor,org.webrtc.EglBase$Context,int[],org.webrtc.RenderSynchronizer)
+  public void org.webrtc.EglThread.addExceptionCallback(java.lang.Runnable)
+  public void org.webrtc.EglThread.onRenderWindowClose()
+  public void org.webrtc.EglThread.onRenderWindowOpen()
+  public void org.webrtc.EglThread.release()
+  public void org.webrtc.EglThread.removeExceptionCallback(java.lang.Runnable)
+  public void org.webrtc.EglThread.scheduleRenderUpdate(org.webrtc.EglThread$RenderUpdate)
+public class org.webrtc.EncodedImage implements org.webrtc.RefCounted
+  public final int org.webrtc.EncodedImage.encodedHeight
+  public final int org.webrtc.EncodedImage.encodedWidth
+  public final int org.webrtc.EncodedImage.rotation
+  public final java.lang.Integer org.webrtc.EncodedImage.qp
+  public final java.nio.ByteBuffer org.webrtc.EncodedImage.buffer
+  public final long org.webrtc.EncodedImage.captureTimeMs
+  public final long org.webrtc.EncodedImage.captureTimeNs
+  public final org.webrtc.EncodedImage$FrameType org.webrtc.EncodedImage.frameType
+  public static org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage.builder()
+  public void org.webrtc.EncodedImage.release()
+  public void org.webrtc.EncodedImage.retain()
+public class org.webrtc.ExternalAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+  public long org.webrtc.ExternalAudioProcessingFactory.createNative()
+  public org.webrtc.ExternalAudioProcessingFactory()
+  public void org.webrtc.ExternalAudioProcessingFactory.destroy()
+  public void org.webrtc.ExternalAudioProcessingFactory.setBypassFlagForCapturePost(boolean)
+  public void org.webrtc.ExternalAudioProcessingFactory.setBypassFlagForRenderPre(boolean)
+  public void org.webrtc.ExternalAudioProcessingFactory.setCapturePostProcessing(org.webrtc.ExternalAudioProcessingFactory$AudioProcessing)
+  public void org.webrtc.ExternalAudioProcessingFactory.setRenderPreProcessing(org.webrtc.ExternalAudioProcessingFactory$AudioProcessing)
+public class org.webrtc.FileVideoCapturer implements org.webrtc.VideoCapturer
+  public boolean org.webrtc.FileVideoCapturer.isScreencast()
+  public org.webrtc.FileVideoCapturer(java.lang.String) throws java.io.IOException
+  public void org.webrtc.FileVideoCapturer.changeCaptureFormat(int,int,int)
+  public void org.webrtc.FileVideoCapturer.dispose()
+  public void org.webrtc.FileVideoCapturer.initialize(org.webrtc.SurfaceTextureHelper,android.content.Context,org.webrtc.CapturerObserver)
+  public void org.webrtc.FileVideoCapturer.startCapture(int,int,int)
+  public void org.webrtc.FileVideoCapturer.stopCapture() throws java.lang.InterruptedException
+  public void org.webrtc.FileVideoCapturer.tick()
+public class org.webrtc.FrameCryptor
+  public boolean org.webrtc.FrameCryptor.isEnabled()
+  public int org.webrtc.FrameCryptor.getKeyIndex()
+  public long org.webrtc.FrameCryptor.getNativeFrameCryptor()
+  public org.webrtc.FrameCryptor(long)
+  public void org.webrtc.FrameCryptor.dispose()
+  public void org.webrtc.FrameCryptor.setEnabled(boolean)
+  public void org.webrtc.FrameCryptor.setKeyIndex(int)
+  public void org.webrtc.FrameCryptor.setObserver(org.webrtc.FrameCryptor$Observer)
+public class org.webrtc.FrameCryptorFactory
+  public org.webrtc.FrameCryptorFactory()
+  public static org.webrtc.FrameCryptor org.webrtc.FrameCryptorFactory.createFrameCryptorForRtpReceiver(org.webrtc.PeerConnectionFactory,org.webrtc.RtpReceiver,java.lang.String,org.webrtc.FrameCryptorAlgorithm,org.webrtc.FrameCryptorKeyProvider)
+  public static org.webrtc.FrameCryptor org.webrtc.FrameCryptorFactory.createFrameCryptorForRtpSender(org.webrtc.PeerConnectionFactory,org.webrtc.RtpSender,java.lang.String,org.webrtc.FrameCryptorAlgorithm,org.webrtc.FrameCryptorKeyProvider)
+  public static org.webrtc.FrameCryptorKeyProvider org.webrtc.FrameCryptorFactory.createFrameCryptorKeyProvider(boolean,byte[],int,byte[],int,int,boolean)
+public class org.webrtc.FrameCryptorKeyProvider
+  public boolean org.webrtc.FrameCryptorKeyProvider.setKey(java.lang.String,int,byte[])
+  public boolean org.webrtc.FrameCryptorKeyProvider.setSharedKey(int,byte[])
+  public byte[] org.webrtc.FrameCryptorKeyProvider.exportKey(java.lang.String,int)
+  public byte[] org.webrtc.FrameCryptorKeyProvider.exportSharedKey(int)
+  public byte[] org.webrtc.FrameCryptorKeyProvider.ratchetKey(java.lang.String,int)
+  public byte[] org.webrtc.FrameCryptorKeyProvider.ratchetSharedKey(int)
+  public long org.webrtc.FrameCryptorKeyProvider.getNativeKeyProvider()
+  public org.webrtc.FrameCryptorKeyProvider(long)
+  public void org.webrtc.FrameCryptorKeyProvider.dispose()
+  public void org.webrtc.FrameCryptorKeyProvider.setSifTrailer(byte[])
+public class org.webrtc.GlRectDrawer extends org.webrtc.GlGenericDrawer
+  public org.webrtc.GlRectDrawer()
+public class org.webrtc.GlShader
+  public int org.webrtc.GlShader.getAttribLocation(java.lang.String)
+  public int org.webrtc.GlShader.getUniformLocation(java.lang.String)
+  public org.webrtc.GlShader(java.lang.String,java.lang.String)
+  public void org.webrtc.GlShader.release()
+  public void org.webrtc.GlShader.setVertexAttribArray(java.lang.String,int,int,java.nio.FloatBuffer)
+  public void org.webrtc.GlShader.setVertexAttribArray(java.lang.String,int,java.nio.FloatBuffer)
+  public void org.webrtc.GlShader.useProgram()
+public class org.webrtc.GlTextureFrameBuffer
+  public int org.webrtc.GlTextureFrameBuffer.getFrameBufferId()
+  public int org.webrtc.GlTextureFrameBuffer.getHeight()
+  public int org.webrtc.GlTextureFrameBuffer.getTextureId()
+  public int org.webrtc.GlTextureFrameBuffer.getWidth()
+  public org.webrtc.GlTextureFrameBuffer(int)
+  public void org.webrtc.GlTextureFrameBuffer.release()
+  public void org.webrtc.GlTextureFrameBuffer.setSize(int,int)
+public class org.webrtc.GlUtil
+  public static int org.webrtc.GlUtil.generateTexture(int)
+  public static java.nio.FloatBuffer org.webrtc.GlUtil.createFloatBuffer(float[])
+  public static void org.webrtc.GlUtil.checkNoGLES2Error(java.lang.String)
+public class org.webrtc.HardwareVideoDecoderFactory extends org.webrtc.MediaCodecVideoDecoderFactory
+  public org.webrtc.HardwareVideoDecoderFactory()
+  public org.webrtc.HardwareVideoDecoderFactory(org.webrtc.EglBase$Context)
+  public org.webrtc.HardwareVideoDecoderFactory(org.webrtc.EglBase$Context,org.webrtc.Predicate<android.media.MediaCodecInfo>)
+public class org.webrtc.HardwareVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+  public org.webrtc.HardwareVideoEncoderFactory(boolean,boolean)
+  public org.webrtc.HardwareVideoEncoderFactory(org.webrtc.EglBase$Context,boolean,boolean)
+  public org.webrtc.HardwareVideoEncoderFactory(org.webrtc.EglBase$Context,boolean,boolean,org.webrtc.Predicate<android.media.MediaCodecInfo>)
+  public org.webrtc.VideoCodecInfo[] org.webrtc.HardwareVideoEncoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoEncoder org.webrtc.HardwareVideoEncoderFactory.createEncoder(org.webrtc.VideoCodecInfo)
+public class org.webrtc.IceCandidate
+  public boolean org.webrtc.IceCandidate.equals(java.lang.Object)
+  public final int org.webrtc.IceCandidate.sdpMLineIndex
+  public final java.lang.String org.webrtc.IceCandidate.sdp
+  public final java.lang.String org.webrtc.IceCandidate.sdpMid
+  public final java.lang.String org.webrtc.IceCandidate.serverUrl
+  public final org.webrtc.PeerConnection$AdapterType org.webrtc.IceCandidate.adapterType
+  public int org.webrtc.IceCandidate.hashCode()
+  public java.lang.String org.webrtc.IceCandidate.toString()
+  public org.webrtc.IceCandidate(java.lang.String,int,java.lang.String)
+public class org.webrtc.JavaI420Buffer implements org.webrtc.VideoFrame$I420Buffer
+  public int org.webrtc.JavaI420Buffer.getHeight()
+  public int org.webrtc.JavaI420Buffer.getStrideU()
+  public int org.webrtc.JavaI420Buffer.getStrideV()
+  public int org.webrtc.JavaI420Buffer.getStrideY()
+  public int org.webrtc.JavaI420Buffer.getWidth()
+  public java.nio.ByteBuffer org.webrtc.JavaI420Buffer.getDataU()
+  public java.nio.ByteBuffer org.webrtc.JavaI420Buffer.getDataV()
+  public java.nio.ByteBuffer org.webrtc.JavaI420Buffer.getDataY()
+  public org.webrtc.VideoFrame$Buffer org.webrtc.JavaI420Buffer.cropAndScale(int,int,int,int,int,int)
+  public org.webrtc.VideoFrame$I420Buffer org.webrtc.JavaI420Buffer.toI420()
+  public static org.webrtc.JavaI420Buffer org.webrtc.JavaI420Buffer.allocate(int,int)
+  public static org.webrtc.JavaI420Buffer org.webrtc.JavaI420Buffer.wrap(int,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.lang.Runnable)
+  public static org.webrtc.VideoFrame$Buffer org.webrtc.JavaI420Buffer.cropAndScaleI420(org.webrtc.VideoFrame$I420Buffer,int,int,int,int,int,int)
+  public void org.webrtc.JavaI420Buffer.release()
+  public void org.webrtc.JavaI420Buffer.retain()
+public class org.webrtc.JniCommon
+  public org.webrtc.JniCommon()
+  public static java.nio.ByteBuffer org.webrtc.JniCommon.nativeAllocateByteBuffer(int)
+  public static void org.webrtc.JniCommon.nativeAddRef(long)
+  public static void org.webrtc.JniCommon.nativeFreeByteBuffer(java.nio.ByteBuffer)
+  public static void org.webrtc.JniCommon.nativeReleaseRef(long)
+public class org.webrtc.LibaomAv1Encoder extends org.webrtc.WrappedNativeVideoEncoder
+  public boolean org.webrtc.LibaomAv1Encoder.isHardwareEncoder()
+  public long org.webrtc.LibaomAv1Encoder.createNative(long)
+  public org.webrtc.LibaomAv1Encoder()
+public class org.webrtc.LibvpxVp8Decoder extends org.webrtc.WrappedNativeVideoDecoder
+  public long org.webrtc.LibvpxVp8Decoder.createNative(long)
+  public org.webrtc.LibvpxVp8Decoder()
+public class org.webrtc.LibvpxVp8Encoder extends org.webrtc.WrappedNativeVideoEncoder
+  public boolean org.webrtc.LibvpxVp8Encoder.isHardwareEncoder()
+  public long org.webrtc.LibvpxVp8Encoder.createNative(long)
+  public org.webrtc.LibvpxVp8Encoder()
+public class org.webrtc.LibvpxVp9Decoder extends org.webrtc.WrappedNativeVideoDecoder
+  public long org.webrtc.LibvpxVp9Decoder.createNative(long)
+  public org.webrtc.LibvpxVp9Decoder()
+public class org.webrtc.LibvpxVp9Encoder extends org.webrtc.WrappedNativeVideoEncoder
+  public boolean org.webrtc.LibvpxVp9Encoder.isHardwareEncoder()
+  public long org.webrtc.LibvpxVp9Encoder.createNative(long)
+  public org.webrtc.LibvpxVp9Encoder()
+public class org.webrtc.Logging
+  public org.webrtc.Logging()
+  public static void org.webrtc.Logging.d(java.lang.String,java.lang.String)
+  public static void org.webrtc.Logging.e(java.lang.String,java.lang.String)
+  public static void org.webrtc.Logging.e(java.lang.String,java.lang.String,java.lang.Throwable)
+  public static void org.webrtc.Logging.enableLogThreads()
+  public static void org.webrtc.Logging.enableLogTimeStamps()
+  public static void org.webrtc.Logging.enableLogToDebugOutput(org.webrtc.Logging$Severity)
+  public static void org.webrtc.Logging.enableTracing(java.lang.String,java.util.EnumSet<org.webrtc.Logging$TraceLevel>)
+  public static void org.webrtc.Logging.log(org.webrtc.Logging$Severity,java.lang.String,java.lang.String)
+  public static void org.webrtc.Logging.v(java.lang.String,java.lang.String)
+  public static void org.webrtc.Logging.w(java.lang.String,java.lang.String)
+  public static void org.webrtc.Logging.w(java.lang.String,java.lang.String,java.lang.Throwable)
+public class org.webrtc.MediaConstraints
+  public final java.util.List<org.webrtc.MediaConstraints$KeyValuePair> org.webrtc.MediaConstraints.mandatory
+  public final java.util.List<org.webrtc.MediaConstraints$KeyValuePair> org.webrtc.MediaConstraints.optional
+  public java.lang.String org.webrtc.MediaConstraints.toString()
+  public org.webrtc.MediaConstraints()
+public class org.webrtc.MediaSource
+  protected long org.webrtc.MediaSource.getNativeMediaSource()
+  public org.webrtc.MediaSource$State org.webrtc.MediaSource.state()
+  public org.webrtc.MediaSource(long)
+  public void org.webrtc.MediaSource.dispose()
+public class org.webrtc.MediaStream
+  public boolean org.webrtc.MediaStream.addPreservedTrack(org.webrtc.VideoTrack)
+  public boolean org.webrtc.MediaStream.addTrack(org.webrtc.AudioTrack)
+  public boolean org.webrtc.MediaStream.addTrack(org.webrtc.VideoTrack)
+  public boolean org.webrtc.MediaStream.removeTrack(org.webrtc.AudioTrack)
+  public boolean org.webrtc.MediaStream.removeTrack(org.webrtc.VideoTrack)
+  public final java.util.List<org.webrtc.AudioTrack> org.webrtc.MediaStream.audioTracks
+  public final java.util.List<org.webrtc.VideoTrack> org.webrtc.MediaStream.preservedVideoTracks
+  public final java.util.List<org.webrtc.VideoTrack> org.webrtc.MediaStream.videoTracks
+  public java.lang.String org.webrtc.MediaStream.getId()
+  public java.lang.String org.webrtc.MediaStream.toString()
+  public org.webrtc.MediaStream(long)
+  public void org.webrtc.MediaStream.dispose()
+public class org.webrtc.MediaStreamTrack
+  public boolean org.webrtc.MediaStreamTrack.enabled()
+  public boolean org.webrtc.MediaStreamTrack.isDisposed()
+  public boolean org.webrtc.MediaStreamTrack.setEnabled(boolean)
+  public java.lang.String org.webrtc.MediaStreamTrack.id()
+  public java.lang.String org.webrtc.MediaStreamTrack.kind()
+  public org.webrtc.MediaStreamTrack$State org.webrtc.MediaStreamTrack.state()
+  public org.webrtc.MediaStreamTrack(long)
+  public static final java.lang.String org.webrtc.MediaStreamTrack.AUDIO_TRACK_KIND
+  public static final java.lang.String org.webrtc.MediaStreamTrack.VIDEO_TRACK_KIND
+  public void org.webrtc.MediaStreamTrack.dispose()
+public class org.webrtc.Metrics
+  public final java.util.Map<java.lang.String, org.webrtc.Metrics$HistogramInfo> org.webrtc.Metrics.map
+  public static org.webrtc.Metrics org.webrtc.Metrics.getAndReset()
+  public static void org.webrtc.Metrics.enable()
+public class org.webrtc.NV12Buffer implements org.webrtc.VideoFrame$Buffer
+  public int org.webrtc.NV12Buffer.getHeight()
+  public int org.webrtc.NV12Buffer.getWidth()
+  public org.webrtc.NV12Buffer(int,int,int,int,java.nio.ByteBuffer,java.lang.Runnable)
+  public org.webrtc.VideoFrame$Buffer org.webrtc.NV12Buffer.cropAndScale(int,int,int,int,int,int)
+  public org.webrtc.VideoFrame$I420Buffer org.webrtc.NV12Buffer.toI420()
+  public void org.webrtc.NV12Buffer.release()
+  public void org.webrtc.NV12Buffer.retain()
+public class org.webrtc.NV21Buffer implements org.webrtc.VideoFrame$Buffer
+  public int org.webrtc.NV21Buffer.getHeight()
+  public int org.webrtc.NV21Buffer.getWidth()
+  public org.webrtc.NV21Buffer(byte[],int,int,java.lang.Runnable)
+  public org.webrtc.VideoFrame$Buffer org.webrtc.NV21Buffer.cropAndScale(int,int,int,int,int,int)
+  public org.webrtc.VideoFrame$I420Buffer org.webrtc.NV21Buffer.toI420()
+  public void org.webrtc.NV21Buffer.release()
+  public void org.webrtc.NV21Buffer.retain()
+public class org.webrtc.NativeExternalAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+  public long org.webrtc.NativeExternalAudioProcessingFactory.createNative()
+  public org.webrtc.NativeExternalAudioProcessingFactory(java.lang.String)
+  public void org.webrtc.NativeExternalAudioProcessingFactory.destroyNative()
+public class org.webrtc.NetworkMonitor
+  public static boolean org.webrtc.NetworkMonitor.isOnline()
+  public static org.webrtc.NetworkMonitor org.webrtc.NetworkMonitor.getInstance()
+  public static void org.webrtc.NetworkMonitor.addNetworkObserver(org.webrtc.NetworkMonitor$NetworkObserver)
+  public static void org.webrtc.NetworkMonitor.init(android.content.Context)
+  public static void org.webrtc.NetworkMonitor.removeNetworkObserver(org.webrtc.NetworkMonitor$NetworkObserver)
+  public void org.webrtc.NetworkMonitor.addObserver(org.webrtc.NetworkMonitor$NetworkObserver)
+  public void org.webrtc.NetworkMonitor.removeObserver(org.webrtc.NetworkMonitor$NetworkObserver)
+  public void org.webrtc.NetworkMonitor.setNetworkChangeDetectorFactory(org.webrtc.NetworkChangeDetectorFactory)
+  public void org.webrtc.NetworkMonitor.startMonitoring()
+  public void org.webrtc.NetworkMonitor.startMonitoring(android.content.Context)
+  public void org.webrtc.NetworkMonitor.startMonitoring(android.content.Context,java.lang.String)
+  public void org.webrtc.NetworkMonitor.stopMonitoring()
+public class org.webrtc.NetworkMonitorAutoDetect extends android.content.BroadcastReceiver implements org.webrtc.NetworkChangeDetector
+  public boolean org.webrtc.NetworkMonitorAutoDetect.supportNetworkCallback()
+  public java.util.List<org.webrtc.NetworkChangeDetector$NetworkInformation> org.webrtc.NetworkMonitorAutoDetect.getActiveNetworkList()
+  public long org.webrtc.NetworkMonitorAutoDetect.getDefaultNetId()
+  public org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkMonitorAutoDetect.getCurrentConnectionType()
+  public org.webrtc.NetworkMonitorAutoDetect$NetworkState org.webrtc.NetworkMonitorAutoDetect.getCurrentNetworkState()
+  public org.webrtc.NetworkMonitorAutoDetect(org.webrtc.NetworkChangeDetector$Observer,android.content.Context)
+  public static org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkMonitorAutoDetect.getConnectionType(org.webrtc.NetworkMonitorAutoDetect$NetworkState)
+  public static void org.webrtc.NetworkMonitorAutoDetect.setIncludeWifiDirect(boolean)
+  public void org.webrtc.NetworkMonitorAutoDetect.destroy()
+  public void org.webrtc.NetworkMonitorAutoDetect.onReceive(android.content.Context,android.content.Intent)
+public class org.webrtc.PeerConnection
+  public boolean org.webrtc.PeerConnection.addIceCandidate(org.webrtc.IceCandidate)
+  public boolean org.webrtc.PeerConnection.addStream(org.webrtc.MediaStream)
+  public boolean org.webrtc.PeerConnection.getStats(org.webrtc.StatsObserver,org.webrtc.MediaStreamTrack)
+  public boolean org.webrtc.PeerConnection.removeIceCandidates(org.webrtc.IceCandidate[])
+  public boolean org.webrtc.PeerConnection.removeTrack(org.webrtc.RtpSender)
+  public boolean org.webrtc.PeerConnection.setBitrate(java.lang.Integer,java.lang.Integer,java.lang.Integer)
+  public boolean org.webrtc.PeerConnection.setConfiguration(org.webrtc.PeerConnection$RTCConfiguration)
+  public boolean org.webrtc.PeerConnection.startRtcEventLog(int,int)
+  public java.util.List<org.webrtc.RtpReceiver> org.webrtc.PeerConnection.getReceivers()
+  public java.util.List<org.webrtc.RtpSender> org.webrtc.PeerConnection.getSenders()
+  public java.util.List<org.webrtc.RtpTransceiver> org.webrtc.PeerConnection.getTransceivers()
+  public long org.webrtc.PeerConnection.getNativePeerConnection()
+  public org.webrtc.DataChannel org.webrtc.PeerConnection.createDataChannel(java.lang.String,org.webrtc.DataChannel$Init)
+  public org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection.iceConnectionState()
+  public org.webrtc.PeerConnection$IceGatheringState org.webrtc.PeerConnection.iceGatheringState()
+  public org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection.connectionState()
+  public org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection.signalingState()
+  public org.webrtc.PeerConnection(org.webrtc.NativePeerConnectionFactory)
+  public org.webrtc.RtcCertificatePem org.webrtc.PeerConnection.getCertificate()
+  public org.webrtc.RtpSender org.webrtc.PeerConnection.addTrack(org.webrtc.MediaStreamTrack)
+  public org.webrtc.RtpSender org.webrtc.PeerConnection.addTrack(org.webrtc.MediaStreamTrack,java.util.List<java.lang.String>)
+  public org.webrtc.RtpSender org.webrtc.PeerConnection.createSender(java.lang.String,java.lang.String)
+  public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack$MediaType)
+  public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack$MediaType,org.webrtc.RtpTransceiver$RtpTransceiverInit)
+  public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack)
+  public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack,org.webrtc.RtpTransceiver$RtpTransceiverInit)
+  public org.webrtc.SessionDescription org.webrtc.PeerConnection.getLocalDescription()
+  public org.webrtc.SessionDescription org.webrtc.PeerConnection.getRemoteDescription()
+  public static long org.webrtc.PeerConnection.createNativePeerConnectionObserver(org.webrtc.PeerConnection$Observer)
+  public void org.webrtc.PeerConnection.addIceCandidate(org.webrtc.IceCandidate,org.webrtc.AddIceObserver)
+  public void org.webrtc.PeerConnection.close()
+  public void org.webrtc.PeerConnection.createAnswer(org.webrtc.SdpObserver,org.webrtc.MediaConstraints)
+  public void org.webrtc.PeerConnection.createOffer(org.webrtc.SdpObserver,org.webrtc.MediaConstraints)
+  public void org.webrtc.PeerConnection.dispose()
+  public void org.webrtc.PeerConnection.getStats(org.webrtc.RTCStatsCollectorCallback)
+  public void org.webrtc.PeerConnection.getStats(org.webrtc.RtpReceiver,org.webrtc.RTCStatsCollectorCallback)
+  public void org.webrtc.PeerConnection.getStats(org.webrtc.RtpSender,org.webrtc.RTCStatsCollectorCallback)
+  public void org.webrtc.PeerConnection.removeStream(org.webrtc.MediaStream)
+  public void org.webrtc.PeerConnection.restartIce()
+  public void org.webrtc.PeerConnection.setAudioPlayout(boolean)
+  public void org.webrtc.PeerConnection.setAudioRecording(boolean)
+  public void org.webrtc.PeerConnection.setLocalDescription(org.webrtc.SdpObserver)
+  public void org.webrtc.PeerConnection.setLocalDescription(org.webrtc.SdpObserver,org.webrtc.SessionDescription)
+  public void org.webrtc.PeerConnection.setRemoteDescription(org.webrtc.SdpObserver,org.webrtc.SessionDescription)
+  public void org.webrtc.PeerConnection.stopRtcEventLog()
+public class org.webrtc.PeerConnectionFactory
+  public boolean org.webrtc.PeerConnectionFactory.startAecDump(int,int)
+  public long org.webrtc.PeerConnectionFactory.getNativeOwnedFactoryAndThreads()
+  public long org.webrtc.PeerConnectionFactory.getNativePeerConnectionFactory()
+  public org.webrtc.AudioSource org.webrtc.PeerConnectionFactory.createAudioSource(org.webrtc.MediaConstraints)
+  public org.webrtc.AudioTrack org.webrtc.PeerConnectionFactory.createAudioTrack(java.lang.String,org.webrtc.AudioSource)
+  public org.webrtc.MediaStream org.webrtc.PeerConnectionFactory.createLocalMediaStream(java.lang.String)
+  public org.webrtc.PeerConnection org.webrtc.PeerConnectionFactory.createPeerConnection(java.util.List<org.webrtc.PeerConnection$IceServer>,org.webrtc.MediaConstraints,org.webrtc.PeerConnection$Observer)
+  public org.webrtc.PeerConnection org.webrtc.PeerConnectionFactory.createPeerConnection(java.util.List<org.webrtc.PeerConnection$IceServer>,org.webrtc.PeerConnection$Observer)
+  public org.webrtc.PeerConnection org.webrtc.PeerConnectionFactory.createPeerConnection(org.webrtc.PeerConnection$RTCConfiguration,org.webrtc.MediaConstraints,org.webrtc.PeerConnection$Observer)
+  public org.webrtc.PeerConnection org.webrtc.PeerConnectionFactory.createPeerConnection(org.webrtc.PeerConnection$RTCConfiguration,org.webrtc.PeerConnection$Observer)
+  public org.webrtc.PeerConnection org.webrtc.PeerConnectionFactory.createPeerConnection(org.webrtc.PeerConnection$RTCConfiguration,org.webrtc.PeerConnectionDependencies)
+  public org.webrtc.RtpCapabilities org.webrtc.PeerConnectionFactory.getRtpReceiverCapabilities(org.webrtc.MediaStreamTrack$MediaType)
+  public org.webrtc.RtpCapabilities org.webrtc.PeerConnectionFactory.getRtpSenderCapabilities(org.webrtc.MediaStreamTrack$MediaType)
+  public org.webrtc.VideoSource org.webrtc.PeerConnectionFactory.createVideoSource(boolean)
+  public org.webrtc.VideoSource org.webrtc.PeerConnectionFactory.createVideoSource(boolean,boolean)
+  public org.webrtc.VideoTrack org.webrtc.PeerConnectionFactory.createVideoTrack(java.lang.String,org.webrtc.VideoSource)
+  public static boolean org.webrtc.PeerConnectionFactory.startInternalTracingCapture(java.lang.String)
+  public static final java.lang.String org.webrtc.PeerConnectionFactory.TRIAL_ENABLED
+  public static final java.lang.String org.webrtc.PeerConnectionFactory.VIDEO_FRAME_EMIT_TRIAL
+  public static java.lang.String org.webrtc.PeerConnectionFactory.fieldTrialsFindFullName(java.lang.String)
+  public static org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory.builder()
+  public static void org.webrtc.PeerConnectionFactory.initialize(org.webrtc.PeerConnectionFactory$InitializationOptions)
+  public static void org.webrtc.PeerConnectionFactory.initializeFieldTrials(java.lang.String)
+  public static void org.webrtc.PeerConnectionFactory.printStackTraces()
+  public static void org.webrtc.PeerConnectionFactory.shutdownInternalTracer()
+  public static void org.webrtc.PeerConnectionFactory.stopInternalTracingCapture()
+  public void org.webrtc.PeerConnectionFactory.dispose()
+  public void org.webrtc.PeerConnectionFactory.printInternalStackTraces(boolean)
+  public void org.webrtc.PeerConnectionFactory.stopAecDump()
+public class org.webrtc.PlatformSoftwareVideoDecoderFactory extends org.webrtc.MediaCodecVideoDecoderFactory
+  public org.webrtc.PlatformSoftwareVideoDecoderFactory(org.webrtc.EglBase$Context)
+public class org.webrtc.RTCStats
+  public double org.webrtc.RTCStats.getTimestampUs()
+  public java.lang.String org.webrtc.RTCStats.getId()
+  public java.lang.String org.webrtc.RTCStats.getType()
+  public java.lang.String org.webrtc.RTCStats.toString()
+  public java.util.Map<java.lang.String, java.lang.Object> org.webrtc.RTCStats.getMembers()
+  public org.webrtc.RTCStats(long,java.lang.String,java.lang.String,java.util.Map<java.lang.String, java.lang.Object>)
+public class org.webrtc.RTCStatsReport
+  public double org.webrtc.RTCStatsReport.getTimestampUs()
+  public java.lang.String org.webrtc.RTCStatsReport.toString()
+  public java.util.Map<java.lang.String, org.webrtc.RTCStats> org.webrtc.RTCStatsReport.getStatsMap()
+  public org.webrtc.RTCStatsReport(long,java.util.Map<java.lang.String, org.webrtc.RTCStats>)
+public class org.webrtc.RendererCommon
+  public org.webrtc.RendererCommon()
+  public static android.graphics.Matrix org.webrtc.RendererCommon.convertMatrixToAndroidGraphicsMatrix(float[])
+  public static android.graphics.Point org.webrtc.RendererCommon.getDisplaySize(float,float,int,int)
+  public static android.graphics.Point org.webrtc.RendererCommon.getDisplaySize(org.webrtc.RendererCommon$ScalingType,float,int,int)
+  public static float[] org.webrtc.RendererCommon.convertMatrixFromAndroidGraphicsMatrix(android.graphics.Matrix)
+  public static float[] org.webrtc.RendererCommon.getLayoutMatrix(boolean,float,float)
+public class org.webrtc.RtcCertificatePem
+  public final java.lang.String org.webrtc.RtcCertificatePem.certificate
+  public final java.lang.String org.webrtc.RtcCertificatePem.privateKey
+  public org.webrtc.RtcCertificatePem(java.lang.String,java.lang.String)
+  public static org.webrtc.RtcCertificatePem org.webrtc.RtcCertificatePem.generateCertificate()
+  public static org.webrtc.RtcCertificatePem org.webrtc.RtcCertificatePem.generateCertificate(long)
+  public static org.webrtc.RtcCertificatePem org.webrtc.RtcCertificatePem.generateCertificate(org.webrtc.PeerConnection$KeyType)
+  public static org.webrtc.RtcCertificatePem org.webrtc.RtcCertificatePem.generateCertificate(org.webrtc.PeerConnection$KeyType,long)
+public class org.webrtc.RtpCapabilities
+  public java.util.List<org.webrtc.RtpCapabilities$CodecCapability> org.webrtc.RtpCapabilities.codecs
+  public java.util.List<org.webrtc.RtpCapabilities$HeaderExtensionCapability> org.webrtc.RtpCapabilities.getHeaderExtensions()
+  public java.util.List<org.webrtc.RtpCapabilities$HeaderExtensionCapability> org.webrtc.RtpCapabilities.headerExtensions
+public class org.webrtc.RtpParameters
+  public final java.lang.String org.webrtc.RtpParameters.transactionId
+  public final java.util.List<org.webrtc.RtpParameters$Codec> org.webrtc.RtpParameters.codecs
+  public final java.util.List<org.webrtc.RtpParameters$Encoding> org.webrtc.RtpParameters.encodings
+  public java.util.List<org.webrtc.RtpParameters$HeaderExtension> org.webrtc.RtpParameters.getHeaderExtensions()
+  public org.webrtc.RtpParameters$DegradationPreference org.webrtc.RtpParameters.degradationPreference
+  public org.webrtc.RtpParameters$Rtcp org.webrtc.RtpParameters.getRtcp()
+public class org.webrtc.RtpReceiver
+  public java.lang.String org.webrtc.RtpReceiver.id()
+  public org.webrtc.MediaStreamTrack org.webrtc.RtpReceiver.track()
+  public org.webrtc.RtpParameters org.webrtc.RtpReceiver.getParameters()
+  public org.webrtc.RtpReceiver(long)
+  public void org.webrtc.RtpReceiver.SetObserver(org.webrtc.RtpReceiver$Observer)
+  public void org.webrtc.RtpReceiver.dispose()
+  public void org.webrtc.RtpReceiver.setFrameDecryptor(org.webrtc.FrameDecryptor)
+public class org.webrtc.RtpSender
+  public boolean org.webrtc.RtpSender.setParameters(org.webrtc.RtpParameters)
+  public boolean org.webrtc.RtpSender.setTrack(org.webrtc.MediaStreamTrack,boolean)
+  public java.lang.String org.webrtc.RtpSender.id()
+  public java.util.List<java.lang.String> org.webrtc.RtpSender.getStreams()
+  public org.webrtc.DtmfSender org.webrtc.RtpSender.dtmf()
+  public org.webrtc.MediaStreamTrack org.webrtc.RtpSender.track()
+  public org.webrtc.RtpParameters org.webrtc.RtpSender.getParameters()
+  public org.webrtc.RtpSender(long)
+  public void org.webrtc.RtpSender.dispose()
+  public void org.webrtc.RtpSender.setFrameEncryptor(org.webrtc.FrameEncryptor)
+  public void org.webrtc.RtpSender.setStreams(java.util.List<java.lang.String>)
+public class org.webrtc.RtpTransceiver
+  protected org.webrtc.RtpTransceiver(long)
+  public boolean org.webrtc.RtpTransceiver.isStopped()
+  public boolean org.webrtc.RtpTransceiver.setDirection(org.webrtc.RtpTransceiver$RtpTransceiverDirection)
+  public java.lang.String org.webrtc.RtpTransceiver.getMid()
+  public org.webrtc.MediaStreamTrack$MediaType org.webrtc.RtpTransceiver.getMediaType()
+  public org.webrtc.RtpReceiver org.webrtc.RtpTransceiver.getReceiver()
+  public org.webrtc.RtpSender org.webrtc.RtpTransceiver.getSender()
+  public org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver.getCurrentDirection()
+  public org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver.getDirection()
+  public void org.webrtc.RtpTransceiver.dispose()
+  public void org.webrtc.RtpTransceiver.setCodecPreferences(java.util.List<org.webrtc.RtpCapabilities$CodecCapability>)
+  public void org.webrtc.RtpTransceiver.stop()
+  public void org.webrtc.RtpTransceiver.stopInternal()
+  public void org.webrtc.RtpTransceiver.stopStandard()
+public class org.webrtc.ScreenCapturerAndroid implements org.webrtc.VideoCapturer, org.webrtc.VideoSink
+  public android.media.projection.MediaProjection org.webrtc.ScreenCapturerAndroid.getMediaProjection()
+  public boolean org.webrtc.ScreenCapturerAndroid.isScreencast()
+  public long org.webrtc.ScreenCapturerAndroid.getNumCapturedFrames()
+  public org.webrtc.ScreenCapturerAndroid(android.content.Intent,android.media.projection.MediaProjection$Callback)
+  public void org.webrtc.ScreenCapturerAndroid.changeCaptureFormat(int,int,int)
+  public void org.webrtc.ScreenCapturerAndroid.dispose()
+  public void org.webrtc.ScreenCapturerAndroid.initialize(org.webrtc.SurfaceTextureHelper,android.content.Context,org.webrtc.CapturerObserver)
+  public void org.webrtc.ScreenCapturerAndroid.onFrame(org.webrtc.VideoFrame)
+  public void org.webrtc.ScreenCapturerAndroid.startCapture(int,int,int)
+  public void org.webrtc.ScreenCapturerAndroid.stopCapture()
+public class org.webrtc.SessionDescription
+  public final java.lang.String org.webrtc.SessionDescription.description
+  public final org.webrtc.SessionDescription$Type org.webrtc.SessionDescription.type
+  public org.webrtc.SessionDescription(org.webrtc.SessionDescription$Type,java.lang.String)
+public class org.webrtc.SimulcastVideoEncoder extends org.webrtc.WrappedNativeVideoEncoder
+  public boolean org.webrtc.SimulcastVideoEncoder.isHardwareEncoder()
+  public long org.webrtc.SimulcastVideoEncoder.createNative(long)
+  public org.webrtc.SimulcastVideoEncoder(org.webrtc.VideoEncoderFactory,org.webrtc.VideoEncoderFactory,org.webrtc.VideoCodecInfo)
+public class org.webrtc.SimulcastVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+  public org.webrtc.SimulcastVideoEncoderFactory(org.webrtc.VideoEncoderFactory,org.webrtc.VideoEncoderFactory)
+  public org.webrtc.VideoCodecInfo[] org.webrtc.SimulcastVideoEncoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoEncoder org.webrtc.SimulcastVideoEncoderFactory.createEncoder(org.webrtc.VideoCodecInfo)
+public class org.webrtc.Size
+  public boolean org.webrtc.Size.equals(java.lang.Object)
+  public int org.webrtc.Size.hashCode()
+  public int org.webrtc.Size.height
+  public int org.webrtc.Size.width
+  public java.lang.String org.webrtc.Size.toString()
+  public org.webrtc.Size(int,int)
+public class org.webrtc.SoftwareVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+  public org.webrtc.SoftwareVideoDecoderFactory()
+  public org.webrtc.VideoCodecInfo[] org.webrtc.SoftwareVideoDecoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoDecoder org.webrtc.SoftwareVideoDecoderFactory.createDecoder(org.webrtc.VideoCodecInfo)
+public class org.webrtc.SoftwareVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+  public org.webrtc.SoftwareVideoEncoderFactory()
+  public org.webrtc.VideoCodecInfo[] org.webrtc.SoftwareVideoEncoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoEncoder org.webrtc.SoftwareVideoEncoderFactory.createEncoder(org.webrtc.VideoCodecInfo)
+public class org.webrtc.StatsReport
+  public final double org.webrtc.StatsReport.timestamp
+  public final java.lang.String org.webrtc.StatsReport.id
+  public final java.lang.String org.webrtc.StatsReport.type
+  public final org.webrtc.StatsReport$Value[] org.webrtc.StatsReport.values
+  public java.lang.String org.webrtc.StatsReport.toString()
+  public org.webrtc.StatsReport(java.lang.String,java.lang.String,double,org.webrtc.StatsReport$Value[])
+public class org.webrtc.SurfaceEglRenderer extends org.webrtc.EglRenderer implements android.view.SurfaceHolder$Callback
+  public org.webrtc.SurfaceEglRenderer(java.lang.String)
+  public void org.webrtc.SurfaceEglRenderer.disableFpsReduction()
+  public void org.webrtc.SurfaceEglRenderer.init(org.webrtc.EglBase$Context,int[],org.webrtc.RendererCommon$GlDrawer)
+  public void org.webrtc.SurfaceEglRenderer.init(org.webrtc.EglBase$Context,org.webrtc.RendererCommon$RendererEvents,int[],org.webrtc.RendererCommon$GlDrawer)
+  public void org.webrtc.SurfaceEglRenderer.onFrame(org.webrtc.VideoFrame)
+  public void org.webrtc.SurfaceEglRenderer.pauseVideo()
+  public void org.webrtc.SurfaceEglRenderer.setFpsReduction(float)
+  public void org.webrtc.SurfaceEglRenderer.surfaceChanged(android.view.SurfaceHolder,int,int,int)
+  public void org.webrtc.SurfaceEglRenderer.surfaceCreated(android.view.SurfaceHolder)
+  public void org.webrtc.SurfaceEglRenderer.surfaceDestroyed(android.view.SurfaceHolder)
+public class org.webrtc.SurfaceTextureHelper
+  public android.graphics.SurfaceTexture org.webrtc.SurfaceTextureHelper.getSurfaceTexture()
+  public android.os.Handler org.webrtc.SurfaceTextureHelper.getHandler()
+  public boolean org.webrtc.SurfaceTextureHelper.isTextureInUse()
+  public org.webrtc.VideoFrame$I420Buffer org.webrtc.SurfaceTextureHelper.textureToYuv(org.webrtc.VideoFrame$TextureBuffer)
+  public static org.webrtc.SurfaceTextureHelper org.webrtc.SurfaceTextureHelper.create(java.lang.String,org.webrtc.EglBase$Context)
+  public static org.webrtc.SurfaceTextureHelper org.webrtc.SurfaceTextureHelper.create(java.lang.String,org.webrtc.EglBase$Context,boolean)
+  public static org.webrtc.SurfaceTextureHelper org.webrtc.SurfaceTextureHelper.create(java.lang.String,org.webrtc.EglBase$Context,boolean,org.webrtc.YuvConverter)
+  public static org.webrtc.SurfaceTextureHelper org.webrtc.SurfaceTextureHelper.create(java.lang.String,org.webrtc.EglBase$Context,boolean,org.webrtc.YuvConverter,org.webrtc.SurfaceTextureHelper$FrameRefMonitor)
+  public void org.webrtc.SurfaceTextureHelper.dispose()
+  public void org.webrtc.SurfaceTextureHelper.forceFrame()
+  public void org.webrtc.SurfaceTextureHelper.setFrameRotation(int)
+  public void org.webrtc.SurfaceTextureHelper.setTextureSize(int,int)
+  public void org.webrtc.SurfaceTextureHelper.startListening(org.webrtc.VideoSink)
+  public void org.webrtc.SurfaceTextureHelper.stopListening()
+public class org.webrtc.SurfaceViewRenderer extends android.view.SurfaceView implements android.view.SurfaceHolder$Callback, org.webrtc.VideoSink, org.webrtc.RendererCommon$RendererEvents
+  protected void org.webrtc.SurfaceViewRenderer.onLayout(boolean,int,int,int,int)
+  protected void org.webrtc.SurfaceViewRenderer.onMeasure(int,int)
+  public org.webrtc.SurfaceViewRenderer(android.content.Context)
+  public org.webrtc.SurfaceViewRenderer(android.content.Context,android.util.AttributeSet)
+  public void org.webrtc.SurfaceViewRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float)
+  public void org.webrtc.SurfaceViewRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer)
+  public void org.webrtc.SurfaceViewRenderer.clearImage()
+  public void org.webrtc.SurfaceViewRenderer.disableFpsReduction()
+  public void org.webrtc.SurfaceViewRenderer.init(org.webrtc.EglBase$Context,org.webrtc.RendererCommon$RendererEvents)
+  public void org.webrtc.SurfaceViewRenderer.init(org.webrtc.EglBase$Context,org.webrtc.RendererCommon$RendererEvents,int[],org.webrtc.RendererCommon$GlDrawer)
+  public void org.webrtc.SurfaceViewRenderer.onFirstFrameRendered()
+  public void org.webrtc.SurfaceViewRenderer.onFrame(org.webrtc.VideoFrame)
+  public void org.webrtc.SurfaceViewRenderer.onFrameResolutionChanged(int,int,int)
+  public void org.webrtc.SurfaceViewRenderer.pauseVideo()
+  public void org.webrtc.SurfaceViewRenderer.release()
+  public void org.webrtc.SurfaceViewRenderer.removeFrameListener(org.webrtc.EglRenderer$FrameListener)
+  public void org.webrtc.SurfaceViewRenderer.setEnableHardwareScaler(boolean)
+  public void org.webrtc.SurfaceViewRenderer.setFpsReduction(float)
+  public void org.webrtc.SurfaceViewRenderer.setMirror(boolean)
+  public void org.webrtc.SurfaceViewRenderer.setScalingType(org.webrtc.RendererCommon$ScalingType)
+  public void org.webrtc.SurfaceViewRenderer.setScalingType(org.webrtc.RendererCommon$ScalingType,org.webrtc.RendererCommon$ScalingType)
+  public void org.webrtc.SurfaceViewRenderer.surfaceChanged(android.view.SurfaceHolder,int,int,int)
+  public void org.webrtc.SurfaceViewRenderer.surfaceCreated(android.view.SurfaceHolder)
+  public void org.webrtc.SurfaceViewRenderer.surfaceDestroyed(android.view.SurfaceHolder)
+public class org.webrtc.TextureBufferImpl implements org.webrtc.VideoFrame$TextureBuffer
+  public android.graphics.Matrix org.webrtc.TextureBufferImpl.getTransformMatrix()
+  public android.os.Handler org.webrtc.TextureBufferImpl.getToI420Handler()
+  public int org.webrtc.TextureBufferImpl.getHeight()
+  public int org.webrtc.TextureBufferImpl.getTextureId()
+  public int org.webrtc.TextureBufferImpl.getUnscaledHeight()
+  public int org.webrtc.TextureBufferImpl.getUnscaledWidth()
+  public int org.webrtc.TextureBufferImpl.getWidth()
+  public org.webrtc.TextureBufferImpl org.webrtc.TextureBufferImpl.applyTransformMatrix(android.graphics.Matrix,int,int)
+  public org.webrtc.TextureBufferImpl(int,int,org.webrtc.VideoFrame$TextureBuffer$Type,int,android.graphics.Matrix,android.os.Handler,org.webrtc.YuvConverter,java.lang.Runnable)
+  public org.webrtc.VideoFrame$Buffer org.webrtc.TextureBufferImpl.cropAndScale(int,int,int,int,int,int)
+  public org.webrtc.VideoFrame$I420Buffer org.webrtc.TextureBufferImpl.toI420()
+  public org.webrtc.VideoFrame$TextureBuffer$Type org.webrtc.TextureBufferImpl.getType()
+  public org.webrtc.YuvConverter org.webrtc.TextureBufferImpl.getYuvConverter()
+  public void org.webrtc.TextureBufferImpl.release()
+  public void org.webrtc.TextureBufferImpl.retain()
+public class org.webrtc.ThreadUtils
+  public org.webrtc.ThreadUtils()
+  public static <V> V org.webrtc.ThreadUtils.invokeAtFrontUninterruptibly(android.os.Handler,java.util.concurrent.Callable<V>)
+  public static boolean org.webrtc.ThreadUtils.awaitUninterruptibly(java.util.concurrent.CountDownLatch,long)
+  public static boolean org.webrtc.ThreadUtils.joinUninterruptibly(java.lang.Thread,long)
+  public static void org.webrtc.ThreadUtils.awaitUninterruptibly(java.util.concurrent.CountDownLatch)
+  public static void org.webrtc.ThreadUtils.checkIsOnMainThread()
+  public static void org.webrtc.ThreadUtils.executeUninterruptibly(org.webrtc.ThreadUtils$BlockingOperation)
+  public static void org.webrtc.ThreadUtils.invokeAtFrontUninterruptibly(android.os.Handler,java.lang.Runnable)
+  public static void org.webrtc.ThreadUtils.joinUninterruptibly(java.lang.Thread)
+public class org.webrtc.TimestampAligner
+  public long org.webrtc.TimestampAligner.translateTimestamp(long)
+  public org.webrtc.TimestampAligner()
+  public static long org.webrtc.TimestampAligner.getRtcTimeNanos()
+  public void org.webrtc.TimestampAligner.dispose()
+public class org.webrtc.TurnCustomizer
+  public org.webrtc.TurnCustomizer(long)
+  public void org.webrtc.TurnCustomizer.dispose()
+public class org.webrtc.VideoCodecInfo
+  public boolean org.webrtc.VideoCodecInfo.equals(java.lang.Object)
+  public final int org.webrtc.VideoCodecInfo.payload
+  public final java.lang.String org.webrtc.VideoCodecInfo.name
+  public final java.util.List<java.lang.String> org.webrtc.VideoCodecInfo.scalabilityModes
+  public final java.util.Map<java.lang.String, java.lang.String> org.webrtc.VideoCodecInfo.params
+  public int org.webrtc.VideoCodecInfo.hashCode()
+  public java.lang.String org.webrtc.VideoCodecInfo.toString()
+  public org.webrtc.VideoCodecInfo(int,java.lang.String,java.util.Map<java.lang.String, java.lang.String>)
+  public org.webrtc.VideoCodecInfo(java.lang.String,java.util.Map<java.lang.String, java.lang.String>,java.util.List<java.lang.String>)
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_CONSTRAINED_BASELINE_3_1
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_CONSTRAINED_HIGH_3_1
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_FMTP_LEVEL_ASYMMETRY_ALLOWED
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_FMTP_PACKETIZATION_MODE
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_FMTP_PROFILE_LEVEL_ID
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_LEVEL_3_1
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_PROFILE_CONSTRAINED_BASELINE
+  public static final java.lang.String org.webrtc.VideoCodecInfo.H264_PROFILE_CONSTRAINED_HIGH
+public class org.webrtc.VideoDecoderFallback extends org.webrtc.WrappedNativeVideoDecoder
+  public long org.webrtc.VideoDecoderFallback.createNative(long)
+  public org.webrtc.VideoDecoderFallback(org.webrtc.VideoDecoder,org.webrtc.VideoDecoder)
+public class org.webrtc.VideoEncoderFallback extends org.webrtc.WrappedNativeVideoEncoder
+  public boolean org.webrtc.VideoEncoderFallback.isHardwareEncoder()
+  public long org.webrtc.VideoEncoderFallback.createNative(long)
+  public org.webrtc.VideoEncoderFallback(org.webrtc.VideoEncoder,org.webrtc.VideoEncoder)
+public class org.webrtc.VideoFileRenderer implements org.webrtc.VideoSink
+  public org.webrtc.VideoFileRenderer(java.lang.String,int,int,org.webrtc.EglBase$Context) throws java.io.IOException
+  public void org.webrtc.VideoFileRenderer.onFrame(org.webrtc.VideoFrame)
+  public void org.webrtc.VideoFileRenderer.release()
+public class org.webrtc.VideoFrame implements org.webrtc.RefCounted
+  public int org.webrtc.VideoFrame.getRotatedHeight()
+  public int org.webrtc.VideoFrame.getRotatedWidth()
+  public int org.webrtc.VideoFrame.getRotation()
+  public long org.webrtc.VideoFrame.getTimestampNs()
+  public org.webrtc.VideoFrame$Buffer org.webrtc.VideoFrame.getBuffer()
+  public org.webrtc.VideoFrame(org.webrtc.VideoFrame$Buffer,int,long)
+  public void org.webrtc.VideoFrame.release()
+  public void org.webrtc.VideoFrame.retain()
+public class org.webrtc.VideoFrameDrawer
+  public org.webrtc.VideoFrame$Buffer org.webrtc.VideoFrameDrawer.prepareBufferForViewportSize(org.webrtc.VideoFrame$Buffer,int,int)
+  public org.webrtc.VideoFrameDrawer()
+  public static final java.lang.String org.webrtc.VideoFrameDrawer.TAG
+  public static void org.webrtc.VideoFrameDrawer.drawTexture(org.webrtc.RendererCommon$GlDrawer,org.webrtc.VideoFrame$TextureBuffer,android.graphics.Matrix,int,int,int,int,int,int)
+  public void org.webrtc.VideoFrameDrawer.drawFrame(org.webrtc.VideoFrame,org.webrtc.RendererCommon$GlDrawer)
+  public void org.webrtc.VideoFrameDrawer.drawFrame(org.webrtc.VideoFrame,org.webrtc.RendererCommon$GlDrawer,android.graphics.Matrix)
+  public void org.webrtc.VideoFrameDrawer.drawFrame(org.webrtc.VideoFrame,org.webrtc.RendererCommon$GlDrawer,android.graphics.Matrix,int,int,int,int)
+  public void org.webrtc.VideoFrameDrawer.release()
+public class org.webrtc.VideoSource extends org.webrtc.MediaSource
+  public org.webrtc.CapturerObserver org.webrtc.VideoSource.getCapturerObserver()
+  public org.webrtc.VideoSource(long)
+  public void org.webrtc.VideoSource.adaptOutputFormat(int,int,int)
+  public void org.webrtc.VideoSource.adaptOutputFormat(int,int,int,int,int)
+  public void org.webrtc.VideoSource.adaptOutputFormat(org.webrtc.VideoSource$AspectRatio,java.lang.Integer,org.webrtc.VideoSource$AspectRatio,java.lang.Integer,java.lang.Integer)
+  public void org.webrtc.VideoSource.dispose()
+  public void org.webrtc.VideoSource.setIsScreencast(boolean)
+  public void org.webrtc.VideoSource.setVideoProcessor(org.webrtc.VideoProcessor)
+public class org.webrtc.VideoTrack extends org.webrtc.MediaStreamTrack
+  public boolean org.webrtc.VideoTrack.shouldReceive()
+  public org.webrtc.VideoTrack(long)
+  public void org.webrtc.VideoTrack.addSink(org.webrtc.VideoSink)
+  public void org.webrtc.VideoTrack.dispose()
+  public void org.webrtc.VideoTrack.removeSink(org.webrtc.VideoSink)
+  public void org.webrtc.VideoTrack.setShouldReceive(boolean)
+public class org.webrtc.WrappedVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+  public org.webrtc.VideoCodecInfo[] org.webrtc.WrappedVideoDecoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoDecoder org.webrtc.WrappedVideoDecoderFactory.createDecoder(org.webrtc.VideoCodecInfo)
+  public org.webrtc.WrappedVideoDecoderFactory(org.webrtc.EglBase$Context)
+public class org.webrtc.YuvHelper
+  public org.webrtc.YuvHelper()
+  public static void org.webrtc.YuvHelper.ABGRToI420(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int)
+  public static void org.webrtc.YuvHelper.I420Copy(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int)
+  public static void org.webrtc.YuvHelper.I420Copy(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int,int)
+  public static void org.webrtc.YuvHelper.I420Copy(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int,int,int,int)
+  public static void org.webrtc.YuvHelper.I420Copy(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int)
+  public static void org.webrtc.YuvHelper.I420Rotate(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int)
+  public static void org.webrtc.YuvHelper.I420Rotate(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int,int)
+  public static void org.webrtc.YuvHelper.I420ToNV12(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int)
+  public static void org.webrtc.YuvHelper.I420ToNV12(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int,int)
+  public static void org.webrtc.YuvHelper.I420ToNV12(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int)
+  public static void org.webrtc.YuvHelper.copyPlane(java.nio.ByteBuffer,int,java.nio.ByteBuffer,int,int,int)
+public class org.webrtc.audio.JavaAudioDeviceModule implements org.webrtc.audio.AudioDeviceModule
+  public boolean org.webrtc.audio.JavaAudioDeviceModule.setNoiseSuppressorEnabled(boolean)
+  public final org.webrtc.audio.WebRtcAudioRecord org.webrtc.audio.JavaAudioDeviceModule.audioInput
+  public final org.webrtc.audio.WebRtcAudioTrack org.webrtc.audio.JavaAudioDeviceModule.audioOutput
+  public long org.webrtc.audio.JavaAudioDeviceModule.getNativeAudioDeviceModulePointer()
+  public static boolean org.webrtc.audio.JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported()
+  public static boolean org.webrtc.audio.JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported()
+  public static org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule.builder(android.content.Context)
+  public void org.webrtc.audio.JavaAudioDeviceModule.release()
+  public void org.webrtc.audio.JavaAudioDeviceModule.setMicrophoneMute(boolean)
+  public void org.webrtc.audio.JavaAudioDeviceModule.setPreferredInputDevice(android.media.AudioDeviceInfo)
+  public void org.webrtc.audio.JavaAudioDeviceModule.setSpeakerMute(boolean)
+public class org.webrtc.audio.LegacyAudioDeviceModule implements org.webrtc.audio.AudioDeviceModule
+  public long org.webrtc.audio.LegacyAudioDeviceModule.getNativeAudioDeviceModulePointer()
+  public org.webrtc.audio.LegacyAudioDeviceModule()
+  public void org.webrtc.audio.LegacyAudioDeviceModule.release()
+  public void org.webrtc.audio.LegacyAudioDeviceModule.setMicrophoneMute(boolean)
+  public void org.webrtc.audio.LegacyAudioDeviceModule.setSpeakerMute(boolean)
+public class org.webrtc.voiceengine.WebRtcAudioEffects
+  public boolean org.webrtc.voiceengine.WebRtcAudioEffects.setAEC(boolean)
+  public boolean org.webrtc.voiceengine.WebRtcAudioEffects.setNS(boolean)
+  public static boolean org.webrtc.voiceengine.WebRtcAudioEffects.canUseAcousticEchoCanceler()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioEffects.canUseNoiseSuppressor()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioEffects.isAcousticEchoCancelerBlacklisted()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioEffects.isAcousticEchoCancelerSupported()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioEffects.isNoiseSuppressorBlacklisted()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioEffects.isNoiseSuppressorSupported()
+  public static org.webrtc.voiceengine.WebRtcAudioEffects org.webrtc.voiceengine.WebRtcAudioEffects.create()
+  public void org.webrtc.voiceengine.WebRtcAudioEffects.enable(int)
+  public void org.webrtc.voiceengine.WebRtcAudioEffects.release()
+public class org.webrtc.voiceengine.WebRtcAudioManager
+  public boolean org.webrtc.voiceengine.WebRtcAudioManager.isLowLatencyInputSupported()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioManager.getStereoInput()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioManager.getStereoOutput()
+  public static void org.webrtc.voiceengine.WebRtcAudioManager.setBlacklistDeviceForOpenSLESUsage(boolean)
+  public static void org.webrtc.voiceengine.WebRtcAudioManager.setStereoInput(boolean)
+  public static void org.webrtc.voiceengine.WebRtcAudioManager.setStereoOutput(boolean)
+public class org.webrtc.voiceengine.WebRtcAudioRecord
+  public static void org.webrtc.voiceengine.WebRtcAudioRecord.setAudioSource(int)
+  public static void org.webrtc.voiceengine.WebRtcAudioRecord.setErrorCallback(org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback)
+  public static void org.webrtc.voiceengine.WebRtcAudioRecord.setMicrophoneMute(boolean)
+  public static void org.webrtc.voiceengine.WebRtcAudioRecord.setOnAudioSamplesReady(org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordSamplesReadyCallback)
+public class org.webrtc.voiceengine.WebRtcAudioTrack
+  public static void org.webrtc.voiceengine.WebRtcAudioTrack.setAudioTrackUsageAttribute(int)
+  public static void org.webrtc.voiceengine.WebRtcAudioTrack.setErrorCallback(org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback)
+  public static void org.webrtc.voiceengine.WebRtcAudioTrack.setErrorCallback(org.webrtc.voiceengine.WebRtcAudioTrack$WebRtcAudioTrackErrorCallback)
+  public static void org.webrtc.voiceengine.WebRtcAudioTrack.setSpeakerMute(boolean)
+public final class org.webrtc.CandidatePairChangeEvent
+  public final int org.webrtc.CandidatePairChangeEvent.estimatedDisconnectedTimeMs
+  public final int org.webrtc.CandidatePairChangeEvent.lastDataReceivedMs
+  public final java.lang.String org.webrtc.CandidatePairChangeEvent.reason
+  public final org.webrtc.IceCandidate org.webrtc.CandidatePairChangeEvent.local
+  public final org.webrtc.IceCandidate org.webrtc.CandidatePairChangeEvent.remote
+public final class org.webrtc.CryptoOptions
+  public org.webrtc.CryptoOptions$SFrame org.webrtc.CryptoOptions.getSFrame()
+  public org.webrtc.CryptoOptions$Srtp org.webrtc.CryptoOptions.getSrtp()
+  public static org.webrtc.CryptoOptions$Builder org.webrtc.CryptoOptions.builder()
+public final class org.webrtc.CryptoOptions$SFrame
+  public boolean org.webrtc.CryptoOptions$SFrame.getRequireFrameEncryption()
+public final class org.webrtc.CryptoOptions$Srtp
+  public boolean org.webrtc.CryptoOptions$Srtp.getEnableAes128Sha1_32CryptoCipher()
+  public boolean org.webrtc.CryptoOptions$Srtp.getEnableEncryptedRtpHeaderExtensions()
+  public boolean org.webrtc.CryptoOptions$Srtp.getEnableGcmCryptoSuites()
+public final class org.webrtc.DefaultAlignedVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+  public org.webrtc.DefaultAlignedVideoEncoderFactory(org.webrtc.EglBase$Context,boolean,boolean,org.webrtc.ResolutionAdjustment)
+  public org.webrtc.VideoCodecInfo[] org.webrtc.DefaultAlignedVideoEncoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoEncoder org.webrtc.DefaultAlignedVideoEncoderFactory.createEncoder(org.webrtc.VideoCodecInfo)
+public final class org.webrtc.IceCandidateErrorEvent
+  public final int org.webrtc.IceCandidateErrorEvent.errorCode
+  public final int org.webrtc.IceCandidateErrorEvent.port
+  public final java.lang.String org.webrtc.IceCandidateErrorEvent.address
+  public final java.lang.String org.webrtc.IceCandidateErrorEvent.errorText
+  public final java.lang.String org.webrtc.IceCandidateErrorEvent.url
+  public org.webrtc.IceCandidateErrorEvent(java.lang.String,int,java.lang.String,int,java.lang.String)
+public final class org.webrtc.PeerConnectionDependencies
+  public static org.webrtc.PeerConnectionDependencies$Builder org.webrtc.PeerConnectionDependencies.builder(org.webrtc.PeerConnection$Observer)
+public final class org.webrtc.RenderSynchronizer
+  public org.webrtc.RenderSynchronizer()
+  public org.webrtc.RenderSynchronizer(float)
+  public void org.webrtc.RenderSynchronizer.registerListener(org.webrtc.RenderSynchronizer$Listener)
+  public void org.webrtc.RenderSynchronizer.removeListener(org.webrtc.RenderSynchronizer$Listener)
+public final class org.webrtc.SimulcastAlignedVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+  public org.webrtc.SimulcastAlignedVideoEncoderFactory(org.webrtc.EglBase$Context,boolean,boolean,org.webrtc.ResolutionAdjustment)
+  public org.webrtc.VideoCodecInfo[] org.webrtc.SimulcastAlignedVideoEncoderFactory.getSupportedCodecs()
+  public org.webrtc.VideoEncoder org.webrtc.SimulcastAlignedVideoEncoderFactory.createEncoder(org.webrtc.VideoCodecInfo)
+public final class org.webrtc.WebRTCException extends java.lang.RuntimeException
+  public java.lang.String org.webrtc.WebRTCException.getMessage()
+  public org.webrtc.WebRTCException(java.lang.String)
+public final class org.webrtc.YuvConverter
+  public org.webrtc.VideoFrame$I420Buffer org.webrtc.YuvConverter.convert(org.webrtc.VideoFrame$TextureBuffer)
+  public org.webrtc.YuvConverter()
+  public org.webrtc.YuvConverter(org.webrtc.VideoFrameDrawer)
+  public void org.webrtc.YuvConverter.release()
+public final class org.webrtc.voiceengine.BuildInfo
+  public org.webrtc.voiceengine.BuildInfo()
+  public static int org.webrtc.voiceengine.BuildInfo.getSdkVersion()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getAndroidBuildId()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getBrand()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getBuildRelease()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getBuildType()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getDevice()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getDeviceManufacturer()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getDeviceModel()
+  public static java.lang.String org.webrtc.voiceengine.BuildInfo.getProduct()
+public final class org.webrtc.voiceengine.WebRtcAudioUtils
+  public org.webrtc.voiceengine.WebRtcAudioUtils()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.deviceIsBlacklistedForOpenSLESUsage()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.isAcousticEchoCancelerSupported()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.isAutomaticGainControlSupported()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.isDefaultSampleRateOverridden()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.isNoiseSuppressorSupported()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.runningOnEmulator()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.useWebRtcBasedAcousticEchoCanceler()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.useWebRtcBasedAutomaticGainControl()
+  public static boolean org.webrtc.voiceengine.WebRtcAudioUtils.useWebRtcBasedNoiseSuppressor()
+  public static int org.webrtc.voiceengine.WebRtcAudioUtils.getDefaultSampleRateHz()
+  public static java.lang.String org.webrtc.voiceengine.WebRtcAudioUtils.getThreadInfo()
+  public static java.util.List<java.lang.String> org.webrtc.voiceengine.WebRtcAudioUtils.getBlackListedModelsForAecUsage()
+  public static java.util.List<java.lang.String> org.webrtc.voiceengine.WebRtcAudioUtils.getBlackListedModelsForNsUsage()
+  public static void org.webrtc.voiceengine.WebRtcAudioUtils.setDefaultSampleRateHz(int)
+  public static void org.webrtc.voiceengine.WebRtcAudioUtils.setWebRtcBasedAcousticEchoCanceler(boolean)
+  public static void org.webrtc.voiceengine.WebRtcAudioUtils.setWebRtcBasedAutomaticGainControl(boolean)
+  public static void org.webrtc.voiceengine.WebRtcAudioUtils.setWebRtcBasedNoiseSuppressor(boolean)
+public final enum org.webrtc.FrameCryptorAlgorithm extends java.lang.Enum<org.webrtc.FrameCryptorAlgorithm>
+  public static final org.webrtc.FrameCryptorAlgorithm org.webrtc.FrameCryptorAlgorithm.AES_GCM
+  public static org.webrtc.FrameCryptorAlgorithm org.webrtc.FrameCryptorAlgorithm.valueOf(java.lang.String)
+  public static org.webrtc.FrameCryptorAlgorithm[] org.webrtc.FrameCryptorAlgorithm.values()
+public final enum org.webrtc.ResolutionAdjustment extends java.lang.Enum<org.webrtc.ResolutionAdjustment>
+  public int org.webrtc.ResolutionAdjustment.getValue()
+  public static final org.webrtc.ResolutionAdjustment org.webrtc.ResolutionAdjustment.MULTIPLE_OF_16
+  public static final org.webrtc.ResolutionAdjustment org.webrtc.ResolutionAdjustment.MULTIPLE_OF_2
+  public static final org.webrtc.ResolutionAdjustment org.webrtc.ResolutionAdjustment.MULTIPLE_OF_4
+  public static final org.webrtc.ResolutionAdjustment org.webrtc.ResolutionAdjustment.MULTIPLE_OF_8
+  public static final org.webrtc.ResolutionAdjustment org.webrtc.ResolutionAdjustment.NONE
+  public static kotlin.enums.EnumEntries<org.webrtc.ResolutionAdjustment> org.webrtc.ResolutionAdjustment.getEntries()
+  public static org.webrtc.ResolutionAdjustment org.webrtc.ResolutionAdjustment.valueOf(java.lang.String)
+  public static org.webrtc.ResolutionAdjustment[] org.webrtc.ResolutionAdjustment.values()
+public final enum org.webrtc.VideoCodecStatus extends java.lang.Enum<org.webrtc.VideoCodecStatus>
+  public int org.webrtc.VideoCodecStatus.getNumber()
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.ERROR
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.ERR_PARAMETER
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.ERR_REQUEST_SLI
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.ERR_SIZE
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.FALLBACK_SOFTWARE
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.LEVEL_EXCEEDED
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.MEMORY
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.NO_OUTPUT
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.OK
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.REQUEST_SLI
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.TARGET_BITRATE_OVERSHOOT
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.TIMEOUT
+  public static final org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.UNINITIALIZED
+  public static org.webrtc.VideoCodecStatus org.webrtc.VideoCodecStatus.valueOf(java.lang.String)
+  public static org.webrtc.VideoCodecStatus[] org.webrtc.VideoCodecStatus.values()
+public static class org.webrtc.CameraEnumerationAndroid$CaptureFormat
+  public boolean org.webrtc.CameraEnumerationAndroid$CaptureFormat.equals(java.lang.Object)
+  public final int org.webrtc.CameraEnumerationAndroid$CaptureFormat.height
+  public final int org.webrtc.CameraEnumerationAndroid$CaptureFormat.imageFormat
+  public final int org.webrtc.CameraEnumerationAndroid$CaptureFormat.width
+  public final org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange org.webrtc.CameraEnumerationAndroid$CaptureFormat.framerate
+  public int org.webrtc.CameraEnumerationAndroid$CaptureFormat.frameSize()
+  public int org.webrtc.CameraEnumerationAndroid$CaptureFormat.hashCode()
+  public java.lang.String org.webrtc.CameraEnumerationAndroid$CaptureFormat.toString()
+  public org.webrtc.CameraEnumerationAndroid$CaptureFormat(int,int,int,int)
+  public org.webrtc.CameraEnumerationAndroid$CaptureFormat(int,int,org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange)
+  public static int org.webrtc.CameraEnumerationAndroid$CaptureFormat.frameSize(int,int,int)
+public static class org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange
+  public boolean org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange.equals(java.lang.Object)
+  public int org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange.hashCode()
+  public int org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange.max
+  public int org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange.min
+  public java.lang.String org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange.toString()
+  public org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange(int,int)
+public static class org.webrtc.CameraVideoCapturer$CameraStatistics
+  public org.webrtc.CameraVideoCapturer$CameraStatistics(org.webrtc.SurfaceTextureHelper,org.webrtc.CameraVideoCapturer$CameraEventsHandler)
+  public void org.webrtc.CameraVideoCapturer$CameraStatistics.addFrame()
+  public void org.webrtc.CameraVideoCapturer$CameraStatistics.release()
+public static class org.webrtc.CryptoOptions$Builder
+  public org.webrtc.CryptoOptions org.webrtc.CryptoOptions$Builder.createCryptoOptions()
+  public org.webrtc.CryptoOptions$Builder org.webrtc.CryptoOptions$Builder.setEnableAes128Sha1_32CryptoCipher(boolean)
+  public org.webrtc.CryptoOptions$Builder org.webrtc.CryptoOptions$Builder.setEnableEncryptedRtpHeaderExtensions(boolean)
+  public org.webrtc.CryptoOptions$Builder org.webrtc.CryptoOptions$Builder.setEnableGcmCryptoSuites(boolean)
+  public org.webrtc.CryptoOptions$Builder org.webrtc.CryptoOptions$Builder.setRequireFrameEncryption(boolean)
+public static class org.webrtc.DataChannel$Buffer
+  public final boolean org.webrtc.DataChannel$Buffer.binary
+  public final java.nio.ByteBuffer org.webrtc.DataChannel$Buffer.data
+  public org.webrtc.DataChannel$Buffer(java.nio.ByteBuffer,boolean)
+public static class org.webrtc.DataChannel$Init
+  public boolean org.webrtc.DataChannel$Init.negotiated
+  public boolean org.webrtc.DataChannel$Init.ordered
+  public int org.webrtc.DataChannel$Init.id
+  public int org.webrtc.DataChannel$Init.maxRetransmitTimeMs
+  public int org.webrtc.DataChannel$Init.maxRetransmits
+  public java.lang.String org.webrtc.DataChannel$Init.protocol
+  public org.webrtc.DataChannel$Init()
+public static class org.webrtc.EglBase$ConfigBuilder
+  public int[] org.webrtc.EglBase$ConfigBuilder.createConfigAttributes()
+  public org.webrtc.EglBase$ConfigBuilder org.webrtc.EglBase$ConfigBuilder.setHasAlphaChannel(boolean)
+  public org.webrtc.EglBase$ConfigBuilder org.webrtc.EglBase$ConfigBuilder.setIsRecordable(boolean)
+  public org.webrtc.EglBase$ConfigBuilder org.webrtc.EglBase$ConfigBuilder.setOpenGlesVersion(int)
+  public org.webrtc.EglBase$ConfigBuilder org.webrtc.EglBase$ConfigBuilder.setSupportsPixelBuffer(boolean)
+  public org.webrtc.EglBase$ConfigBuilder()
+public static class org.webrtc.EncodedImage$Builder
+  public org.webrtc.EncodedImage org.webrtc.EncodedImage$Builder.createEncodedImage()
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setBuffer(java.nio.ByteBuffer,java.lang.Runnable)
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setCaptureTimeMs(long)
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setCaptureTimeNs(long)
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setEncodedHeight(int)
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setEncodedWidth(int)
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setFrameType(org.webrtc.EncodedImage$FrameType)
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setQp(java.lang.Integer)
+  public org.webrtc.EncodedImage$Builder org.webrtc.EncodedImage$Builder.setRotation(int)
+public static class org.webrtc.GlUtil$GlOutOfMemoryException extends android.opengl.GLException
+  public org.webrtc.GlUtil$GlOutOfMemoryException(int,java.lang.String)
+public static class org.webrtc.MediaConstraints$KeyValuePair
+  public boolean org.webrtc.MediaConstraints$KeyValuePair.equals(java.lang.Object)
+  public int org.webrtc.MediaConstraints$KeyValuePair.hashCode()
+  public java.lang.String org.webrtc.MediaConstraints$KeyValuePair.getKey()
+  public java.lang.String org.webrtc.MediaConstraints$KeyValuePair.getValue()
+  public java.lang.String org.webrtc.MediaConstraints$KeyValuePair.toString()
+  public org.webrtc.MediaConstraints$KeyValuePair(java.lang.String,java.lang.String)
+public static class org.webrtc.Metrics$HistogramInfo
+  public final int org.webrtc.Metrics$HistogramInfo.bucketCount
+  public final int org.webrtc.Metrics$HistogramInfo.max
+  public final int org.webrtc.Metrics$HistogramInfo.min
+  public final java.util.Map<java.lang.Integer, java.lang.Integer> org.webrtc.Metrics$HistogramInfo.samples
+  public org.webrtc.Metrics$HistogramInfo(int,int,int)
+  public void org.webrtc.Metrics$HistogramInfo.addSample(int,int)
+public static class org.webrtc.NetworkChangeDetector$IPAddress
+  public final byte[] org.webrtc.NetworkChangeDetector$IPAddress.address
+  public org.webrtc.NetworkChangeDetector$IPAddress(byte[])
+public static class org.webrtc.NetworkChangeDetector$NetworkInformation
+  public final java.lang.String org.webrtc.NetworkChangeDetector$NetworkInformation.name
+  public final long org.webrtc.NetworkChangeDetector$NetworkInformation.handle
+  public final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$NetworkInformation.type
+  public final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$NetworkInformation.underlyingTypeForVpn
+  public final org.webrtc.NetworkChangeDetector$IPAddress[] org.webrtc.NetworkChangeDetector$NetworkInformation.ipAddresses
+  public org.webrtc.NetworkChangeDetector$NetworkInformation(java.lang.String,org.webrtc.NetworkChangeDetector$ConnectionType,org.webrtc.NetworkChangeDetector$ConnectionType,long,org.webrtc.NetworkChangeDetector$IPAddress[])
+public static class org.webrtc.PeerConnection$IceServer
+  public boolean org.webrtc.PeerConnection$IceServer.equals(java.lang.Object)
+  public final java.lang.String org.webrtc.PeerConnection$IceServer.hostname
+  public final java.lang.String org.webrtc.PeerConnection$IceServer.password
+  public final java.lang.String org.webrtc.PeerConnection$IceServer.uri
+  public final java.lang.String org.webrtc.PeerConnection$IceServer.username
+  public final java.util.List<java.lang.String> org.webrtc.PeerConnection$IceServer.tlsAlpnProtocols
+  public final java.util.List<java.lang.String> org.webrtc.PeerConnection$IceServer.tlsEllipticCurves
+  public final java.util.List<java.lang.String> org.webrtc.PeerConnection$IceServer.urls
+  public final org.webrtc.PeerConnection$TlsCertPolicy org.webrtc.PeerConnection$IceServer.tlsCertPolicy
+  public int org.webrtc.PeerConnection$IceServer.hashCode()
+  public java.lang.String org.webrtc.PeerConnection$IceServer.toString()
+  public org.webrtc.PeerConnection$IceServer(java.lang.String)
+  public org.webrtc.PeerConnection$IceServer(java.lang.String,java.lang.String,java.lang.String)
+  public org.webrtc.PeerConnection$IceServer(java.lang.String,java.lang.String,java.lang.String,org.webrtc.PeerConnection$TlsCertPolicy)
+  public org.webrtc.PeerConnection$IceServer(java.lang.String,java.lang.String,java.lang.String,org.webrtc.PeerConnection$TlsCertPolicy,java.lang.String)
+  public static org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer.builder(java.lang.String)
+  public static org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer.builder(java.util.List<java.lang.String>)
+public static class org.webrtc.PeerConnection$IceServer$Builder
+  public org.webrtc.PeerConnection$IceServer org.webrtc.PeerConnection$IceServer$Builder.createIceServer()
+  public org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer$Builder.setHostname(java.lang.String)
+  public org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer$Builder.setPassword(java.lang.String)
+  public org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer$Builder.setTlsAlpnProtocols(java.util.List<java.lang.String>)
+  public org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer$Builder.setTlsCertPolicy(org.webrtc.PeerConnection$TlsCertPolicy)
+  public org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer$Builder.setTlsEllipticCurves(java.util.List<java.lang.String>)
+  public org.webrtc.PeerConnection$IceServer$Builder org.webrtc.PeerConnection$IceServer$Builder.setUsername(java.lang.String)
+public static class org.webrtc.PeerConnection$RTCConfiguration
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.activeResetSrtpParams
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.audioJitterBufferFastAccelerate
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.disableIPv6OnWifi
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.enableCpuOveruseDetection
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.enableDscp
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.enableIceGatheringOnAnyAddressPorts
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.enableImplicitRollback
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.offerExtmapAllowMixed
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.presumeWritableWhenFullyRelayed
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.pruneTurnPorts
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.surfaceIceCandidatesOnIceTransportTypeChanged
+  public boolean org.webrtc.PeerConnection$RTCConfiguration.suspendBelowMinBitrate
+  public int org.webrtc.PeerConnection$RTCConfiguration.audioJitterBufferMaxPackets
+  public int org.webrtc.PeerConnection$RTCConfiguration.iceBackupCandidatePairPingInterval
+  public int org.webrtc.PeerConnection$RTCConfiguration.iceCandidatePoolSize
+  public int org.webrtc.PeerConnection$RTCConfiguration.iceConnectionReceivingTimeout
+  public int org.webrtc.PeerConnection$RTCConfiguration.maxIPv6Networks
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.iceCheckIntervalStrongConnectivityMs
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.iceCheckIntervalWeakConnectivityMs
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.iceCheckMinInterval
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.iceUnwritableMinChecks
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.iceUnwritableTimeMs
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.screencastMinBitrate
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.stableWritableConnectionPingIntervalMs
+  public java.lang.Integer org.webrtc.PeerConnection$RTCConfiguration.stunCandidateKeepaliveIntervalMs
+  public java.lang.String org.webrtc.PeerConnection$RTCConfiguration.turnLoggingId
+  public java.util.List<org.webrtc.PeerConnection$IceServer> org.webrtc.PeerConnection$RTCConfiguration.iceServers
+  public org.webrtc.CryptoOptions org.webrtc.PeerConnection$RTCConfiguration.cryptoOptions
+  public org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$RTCConfiguration.networkPreference
+  public org.webrtc.PeerConnection$BundlePolicy org.webrtc.PeerConnection$RTCConfiguration.bundlePolicy
+  public org.webrtc.PeerConnection$CandidateNetworkPolicy org.webrtc.PeerConnection$RTCConfiguration.candidateNetworkPolicy
+  public org.webrtc.PeerConnection$ContinualGatheringPolicy org.webrtc.PeerConnection$RTCConfiguration.continualGatheringPolicy
+  public org.webrtc.PeerConnection$IceTransportsType org.webrtc.PeerConnection$RTCConfiguration.iceTransportsType
+  public org.webrtc.PeerConnection$KeyType org.webrtc.PeerConnection$RTCConfiguration.keyType
+  public org.webrtc.PeerConnection$PortPrunePolicy org.webrtc.PeerConnection$RTCConfiguration.turnPortPrunePolicy
+  public org.webrtc.PeerConnection$RTCConfiguration(java.util.List<org.webrtc.PeerConnection$IceServer>)
+  public org.webrtc.PeerConnection$RtcpMuxPolicy org.webrtc.PeerConnection$RTCConfiguration.rtcpMuxPolicy
+  public org.webrtc.PeerConnection$SdpSemantics org.webrtc.PeerConnection$RTCConfiguration.sdpSemantics
+  public org.webrtc.PeerConnection$TcpCandidatePolicy org.webrtc.PeerConnection$RTCConfiguration.tcpCandidatePolicy
+  public org.webrtc.RtcCertificatePem org.webrtc.PeerConnection$RTCConfiguration.certificate
+  public org.webrtc.TurnCustomizer org.webrtc.PeerConnection$RTCConfiguration.turnCustomizer
+public static class org.webrtc.PeerConnectionDependencies$Builder
+  public org.webrtc.PeerConnectionDependencies org.webrtc.PeerConnectionDependencies$Builder.createPeerConnectionDependencies()
+  public org.webrtc.PeerConnectionDependencies$Builder org.webrtc.PeerConnectionDependencies$Builder.setSSLCertificateVerifier(org.webrtc.SSLCertificateVerifier)
+public static class org.webrtc.PeerConnectionFactory$Builder
+  public org.webrtc.PeerConnectionFactory org.webrtc.PeerConnectionFactory$Builder.createPeerConnectionFactory()
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioDecoderFactoryFactory(org.webrtc.AudioDecoderFactoryFactory)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioDeviceModule(org.webrtc.audio.AudioDeviceModule)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioEncoderFactoryFactory(org.webrtc.AudioEncoderFactoryFactory)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioProcessingFactory(org.webrtc.AudioProcessingFactory)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setFecControllerFactoryFactoryInterface(org.webrtc.FecControllerFactoryFactoryInterface)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setNetEqFactoryFactory(org.webrtc.NetEqFactoryFactory)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setNetworkControllerFactoryFactory(org.webrtc.NetworkControllerFactoryFactory)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setNetworkStatePredictorFactoryFactory(org.webrtc.NetworkStatePredictorFactoryFactory)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setOptions(org.webrtc.PeerConnectionFactory$Options)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setVideoDecoderFactory(org.webrtc.VideoDecoderFactory)
+  public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setVideoEncoderFactory(org.webrtc.VideoEncoderFactory)
+public static class org.webrtc.PeerConnectionFactory$InitializationOptions
+  public static org.webrtc.PeerConnectionFactory$InitializationOptions$Builder org.webrtc.PeerConnectionFactory$InitializationOptions.builder(android.content.Context)
+public static class org.webrtc.PeerConnectionFactory$InitializationOptions$Builder
+  public org.webrtc.PeerConnectionFactory$InitializationOptions org.webrtc.PeerConnectionFactory$InitializationOptions$Builder.createInitializationOptions()
+  public org.webrtc.PeerConnectionFactory$InitializationOptions$Builder org.webrtc.PeerConnectionFactory$InitializationOptions$Builder.setEnableInternalTracer(boolean)
+  public org.webrtc.PeerConnectionFactory$InitializationOptions$Builder org.webrtc.PeerConnectionFactory$InitializationOptions$Builder.setFieldTrials(java.lang.String)
+  public org.webrtc.PeerConnectionFactory$InitializationOptions$Builder org.webrtc.PeerConnectionFactory$InitializationOptions$Builder.setInjectableLogger(org.webrtc.Loggable,org.webrtc.Logging$Severity)
+  public org.webrtc.PeerConnectionFactory$InitializationOptions$Builder org.webrtc.PeerConnectionFactory$InitializationOptions$Builder.setNativeLibraryLoader(org.webrtc.NativeLibraryLoader)
+  public org.webrtc.PeerConnectionFactory$InitializationOptions$Builder org.webrtc.PeerConnectionFactory$InitializationOptions$Builder.setNativeLibraryName(java.lang.String)
+public static class org.webrtc.PeerConnectionFactory$Options
+  public boolean org.webrtc.PeerConnectionFactory$Options.disableEncryption
+  public boolean org.webrtc.PeerConnectionFactory$Options.disableNetworkMonitor
+  public int org.webrtc.PeerConnectionFactory$Options.networkIgnoreMask
+  public org.webrtc.PeerConnectionFactory$Options()
+  public static final int org.webrtc.PeerConnectionFactory$Options.ADAPTER_TYPE_ANY
+  public static final int org.webrtc.PeerConnectionFactory$Options.ADAPTER_TYPE_CELLULAR
+  public static final int org.webrtc.PeerConnectionFactory$Options.ADAPTER_TYPE_ETHERNET
+  public static final int org.webrtc.PeerConnectionFactory$Options.ADAPTER_TYPE_LOOPBACK
+  public static final int org.webrtc.PeerConnectionFactory$Options.ADAPTER_TYPE_UNKNOWN
+  public static final int org.webrtc.PeerConnectionFactory$Options.ADAPTER_TYPE_VPN
+  public static final int org.webrtc.PeerConnectionFactory$Options.ADAPTER_TYPE_WIFI
+public static class org.webrtc.RendererCommon$VideoLayoutMeasure
+  public android.graphics.Point org.webrtc.RendererCommon$VideoLayoutMeasure.measure(int,int,int,int)
+  public org.webrtc.RendererCommon$VideoLayoutMeasure()
+  public void org.webrtc.RendererCommon$VideoLayoutMeasure.setScalingType(org.webrtc.RendererCommon$ScalingType)
+  public void org.webrtc.RendererCommon$VideoLayoutMeasure.setScalingType(org.webrtc.RendererCommon$ScalingType,org.webrtc.RendererCommon$ScalingType)
+  public void org.webrtc.RendererCommon$VideoLayoutMeasure.setVisibleFraction(float,float)
+public static class org.webrtc.RtpCapabilities$CodecCapability
+  public int org.webrtc.RtpCapabilities$CodecCapability.preferredPayloadType
+  public java.lang.Integer org.webrtc.RtpCapabilities$CodecCapability.clockRate
+  public java.lang.Integer org.webrtc.RtpCapabilities$CodecCapability.numChannels
+  public java.lang.String org.webrtc.RtpCapabilities$CodecCapability.mimeType
+  public java.lang.String org.webrtc.RtpCapabilities$CodecCapability.name
+  public java.util.Map<java.lang.String, java.lang.String> org.webrtc.RtpCapabilities$CodecCapability.parameters
+  public org.webrtc.MediaStreamTrack$MediaType org.webrtc.RtpCapabilities$CodecCapability.kind
+  public org.webrtc.RtpCapabilities$CodecCapability()
+public static class org.webrtc.RtpCapabilities$HeaderExtensionCapability
+  public boolean org.webrtc.RtpCapabilities$HeaderExtensionCapability.getPreferredEncrypted()
+  public int org.webrtc.RtpCapabilities$HeaderExtensionCapability.getPreferredId()
+  public java.lang.String org.webrtc.RtpCapabilities$HeaderExtensionCapability.getUri()
+public static class org.webrtc.RtpParameters$Codec
+  public int org.webrtc.RtpParameters$Codec.payloadType
+  public java.lang.Integer org.webrtc.RtpParameters$Codec.clockRate
+  public java.lang.Integer org.webrtc.RtpParameters$Codec.numChannels
+  public java.lang.String org.webrtc.RtpParameters$Codec.name
+  public java.util.Map<java.lang.String, java.lang.String> org.webrtc.RtpParameters$Codec.parameters
+public static class org.webrtc.RtpParameters$Encoding
+  public boolean org.webrtc.RtpParameters$Encoding.active
+  public boolean org.webrtc.RtpParameters$Encoding.adaptiveAudioPacketTime
+  public double org.webrtc.RtpParameters$Encoding.bitratePriority
+  public int org.webrtc.RtpParameters$Encoding.networkPriority
+  public java.lang.Double org.webrtc.RtpParameters$Encoding.scaleResolutionDownBy
+  public java.lang.Integer org.webrtc.RtpParameters$Encoding.maxBitrateBps
+  public java.lang.Integer org.webrtc.RtpParameters$Encoding.maxFramerate
+  public java.lang.Integer org.webrtc.RtpParameters$Encoding.minBitrateBps
+  public java.lang.Integer org.webrtc.RtpParameters$Encoding.numTemporalLayers
+  public java.lang.Long org.webrtc.RtpParameters$Encoding.ssrc
+  public java.lang.String org.webrtc.RtpParameters$Encoding.rid
+  public java.lang.String org.webrtc.RtpParameters$Encoding.scalabilityMode
+  public org.webrtc.RtpParameters$Encoding(java.lang.String,boolean,java.lang.Double)
+public static class org.webrtc.RtpParameters$HeaderExtension
+  public boolean org.webrtc.RtpParameters$HeaderExtension.getEncrypted()
+  public int org.webrtc.RtpParameters$HeaderExtension.getId()
+  public java.lang.String org.webrtc.RtpParameters$HeaderExtension.getUri()
+public static class org.webrtc.RtpParameters$Rtcp
+  public boolean org.webrtc.RtpParameters$Rtcp.getReducedSize()
+  public java.lang.String org.webrtc.RtpParameters$Rtcp.getCname()
+public static class org.webrtc.StatsReport$Value
+  public final java.lang.String org.webrtc.StatsReport$Value.name
+  public final java.lang.String org.webrtc.StatsReport$Value.value
+  public java.lang.String org.webrtc.StatsReport$Value.toString()
+  public org.webrtc.StatsReport$Value(java.lang.String,java.lang.String)
+public static class org.webrtc.ThreadUtils$ThreadChecker
+  public org.webrtc.ThreadUtils$ThreadChecker()
+  public void org.webrtc.ThreadUtils$ThreadChecker.checkIsOnValidThread()
+  public void org.webrtc.ThreadUtils$ThreadChecker.detachThread()
+public static class org.webrtc.VideoDecoder$DecodeInfo
+  public final boolean org.webrtc.VideoDecoder$DecodeInfo.isMissingFrames
+  public final long org.webrtc.VideoDecoder$DecodeInfo.renderTimeMs
+  public org.webrtc.VideoDecoder$DecodeInfo(boolean,long)
+public static class org.webrtc.VideoDecoder$Settings
+  public final int org.webrtc.VideoDecoder$Settings.height
+  public final int org.webrtc.VideoDecoder$Settings.numberOfCores
+  public final int org.webrtc.VideoDecoder$Settings.width
+  public org.webrtc.VideoDecoder$Settings(int,int,int)
+public static class org.webrtc.VideoEncoder$BitrateAllocation
+  public final int[][] org.webrtc.VideoEncoder$BitrateAllocation.bitratesBbs
+  public int org.webrtc.VideoEncoder$BitrateAllocation.getSum()
+  public org.webrtc.VideoEncoder$BitrateAllocation(int[][])
+public static class org.webrtc.VideoEncoder$Capabilities
+  public final boolean org.webrtc.VideoEncoder$Capabilities.lossNotification
+  public org.webrtc.VideoEncoder$Capabilities(boolean)
+public static class org.webrtc.VideoEncoder$CodecSpecificInfo
+  public org.webrtc.VideoEncoder$CodecSpecificInfo()
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoAV1 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+  public org.webrtc.VideoEncoder$CodecSpecificInfoAV1()
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoH264 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+  public org.webrtc.VideoEncoder$CodecSpecificInfoH264()
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoVP8 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+  public org.webrtc.VideoEncoder$CodecSpecificInfoVP8()
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoVP9 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+  public org.webrtc.VideoEncoder$CodecSpecificInfoVP9()
+public static class org.webrtc.VideoEncoder$EncodeInfo
+  public final org.webrtc.EncodedImage$FrameType[] org.webrtc.VideoEncoder$EncodeInfo.frameTypes
+  public org.webrtc.VideoEncoder$EncodeInfo(org.webrtc.EncodedImage$FrameType[])
+public static class org.webrtc.VideoEncoder$EncoderInfo
+  public boolean org.webrtc.VideoEncoder$EncoderInfo.getApplyAlignmentToAllSimulcastLayers()
+  public final boolean org.webrtc.VideoEncoder$EncoderInfo.applyAlignmentToAllSimulcastLayers
+  public final int org.webrtc.VideoEncoder$EncoderInfo.requestedResolutionAlignment
+  public int org.webrtc.VideoEncoder$EncoderInfo.getRequestedResolutionAlignment()
+  public org.webrtc.VideoEncoder$EncoderInfo(int,boolean)
+public static class org.webrtc.VideoEncoder$RateControlParameters
+  public final double org.webrtc.VideoEncoder$RateControlParameters.framerateFps
+  public final org.webrtc.VideoEncoder$BitrateAllocation org.webrtc.VideoEncoder$RateControlParameters.bitrate
+  public org.webrtc.VideoEncoder$RateControlParameters(org.webrtc.VideoEncoder$BitrateAllocation,double)
+public static class org.webrtc.VideoEncoder$ResolutionBitrateLimits
+  public final int org.webrtc.VideoEncoder$ResolutionBitrateLimits.frameSizePixels
+  public final int org.webrtc.VideoEncoder$ResolutionBitrateLimits.maxBitrateBps
+  public final int org.webrtc.VideoEncoder$ResolutionBitrateLimits.minBitrateBps
+  public final int org.webrtc.VideoEncoder$ResolutionBitrateLimits.minStartBitrateBps
+  public int org.webrtc.VideoEncoder$ResolutionBitrateLimits.getFrameSizePixels()
+  public int org.webrtc.VideoEncoder$ResolutionBitrateLimits.getMaxBitrateBps()
+  public int org.webrtc.VideoEncoder$ResolutionBitrateLimits.getMinBitrateBps()
+  public int org.webrtc.VideoEncoder$ResolutionBitrateLimits.getMinStartBitrateBps()
+  public org.webrtc.VideoEncoder$ResolutionBitrateLimits(int,int,int,int)
+public static class org.webrtc.VideoEncoder$ScalingSettings
+  public final boolean org.webrtc.VideoEncoder$ScalingSettings.on
+  public final java.lang.Integer org.webrtc.VideoEncoder$ScalingSettings.high
+  public final java.lang.Integer org.webrtc.VideoEncoder$ScalingSettings.low
+  public java.lang.String org.webrtc.VideoEncoder$ScalingSettings.toString()
+  public org.webrtc.VideoEncoder$ScalingSettings(boolean)
+  public org.webrtc.VideoEncoder$ScalingSettings(boolean,int,int)
+  public org.webrtc.VideoEncoder$ScalingSettings(int,int)
+  public static final org.webrtc.VideoEncoder$ScalingSettings org.webrtc.VideoEncoder$ScalingSettings.OFF
+public static class org.webrtc.VideoEncoder$Settings
+  public final boolean org.webrtc.VideoEncoder$Settings.automaticResizeOn
+  public final int org.webrtc.VideoEncoder$Settings.height
+  public final int org.webrtc.VideoEncoder$Settings.maxFramerate
+  public final int org.webrtc.VideoEncoder$Settings.numberOfCores
+  public final int org.webrtc.VideoEncoder$Settings.numberOfSimulcastStreams
+  public final int org.webrtc.VideoEncoder$Settings.startBitrate
+  public final int org.webrtc.VideoEncoder$Settings.width
+  public final org.webrtc.VideoEncoder$Capabilities org.webrtc.VideoEncoder$Settings.capabilities
+  public org.webrtc.VideoEncoder$Settings(int,int,int,int,int,int,boolean)
+  public org.webrtc.VideoEncoder$Settings(int,int,int,int,int,int,boolean,org.webrtc.VideoEncoder$Capabilities)
+public static class org.webrtc.VideoProcessor$FrameAdaptationParameters
+  public final boolean org.webrtc.VideoProcessor$FrameAdaptationParameters.drop
+  public final int org.webrtc.VideoProcessor$FrameAdaptationParameters.cropHeight
+  public final int org.webrtc.VideoProcessor$FrameAdaptationParameters.cropWidth
+  public final int org.webrtc.VideoProcessor$FrameAdaptationParameters.cropX
+  public final int org.webrtc.VideoProcessor$FrameAdaptationParameters.cropY
+  public final int org.webrtc.VideoProcessor$FrameAdaptationParameters.scaleHeight
+  public final int org.webrtc.VideoProcessor$FrameAdaptationParameters.scaleWidth
+  public final long org.webrtc.VideoProcessor$FrameAdaptationParameters.timestampNs
+  public org.webrtc.VideoProcessor$FrameAdaptationParameters(int,int,int,int,int,int,long,boolean)
+public static class org.webrtc.VideoSource$AspectRatio
+  public final int org.webrtc.VideoSource$AspectRatio.height
+  public final int org.webrtc.VideoSource$AspectRatio.width
+  public org.webrtc.VideoSource$AspectRatio(int,int)
+  public static final org.webrtc.VideoSource$AspectRatio org.webrtc.VideoSource$AspectRatio.UNDEFINED
+public static class org.webrtc.audio.JavaAudioDeviceModule$AudioSamples
+  public byte[] org.webrtc.audio.JavaAudioDeviceModule$AudioSamples.getData()
+  public int org.webrtc.audio.JavaAudioDeviceModule$AudioSamples.getAudioFormat()
+  public int org.webrtc.audio.JavaAudioDeviceModule$AudioSamples.getChannelCount()
+  public int org.webrtc.audio.JavaAudioDeviceModule$AudioSamples.getSampleRate()
+  public org.webrtc.audio.JavaAudioDeviceModule$AudioSamples(int,int,int,byte[])
+public static class org.webrtc.audio.JavaAudioDeviceModule$Builder
+  public org.webrtc.audio.JavaAudioDeviceModule org.webrtc.audio.JavaAudioDeviceModule$Builder.createAudioDeviceModule()
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioAttributes(android.media.AudioAttributes)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioFormat(int)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioRecordDataCallback(org.webrtc.audio.AudioRecordDataCallback)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioRecordErrorCallback(org.webrtc.audio.JavaAudioDeviceModule$AudioRecordErrorCallback)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioRecordStateCallback(org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStateCallback)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioSource(int)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioTrackErrorCallback(org.webrtc.audio.JavaAudioDeviceModule$AudioTrackErrorCallback)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioTrackStateCallback(org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStateCallback)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setEnableVolumeLogger(boolean)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setInputSampleRate(int)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setOutputSampleRate(int)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setSampleRate(int)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setSamplesReadyCallback(org.webrtc.audio.JavaAudioDeviceModule$SamplesReadyCallback)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setScheduler(java.util.concurrent.ScheduledExecutorService)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setUseHardwareAcousticEchoCanceler(boolean)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setUseHardwareNoiseSuppressor(boolean)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setUseLowLatency(boolean)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setUseStereoInput(boolean)
+  public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setUseStereoOutput(boolean)
+public static class org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples
+  public byte[] org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples.getData()
+  public int org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples.getAudioFormat()
+  public int org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples.getChannelCount()
+  public int org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples.getSampleRate()
+public static final class org.webrtc.RtpTransceiver$RtpTransceiverInit
+  public org.webrtc.RtpTransceiver$RtpTransceiverInit()
+  public org.webrtc.RtpTransceiver$RtpTransceiverInit(org.webrtc.RtpTransceiver$RtpTransceiverDirection)
+  public org.webrtc.RtpTransceiver$RtpTransceiverInit(org.webrtc.RtpTransceiver$RtpTransceiverDirection,java.util.List<java.lang.String>)
+  public org.webrtc.RtpTransceiver$RtpTransceiverInit(org.webrtc.RtpTransceiver$RtpTransceiverDirection,java.util.List<java.lang.String>,java.util.List<org.webrtc.RtpParameters$Encoding>)
+public static final enum org.webrtc.DataChannel$State extends java.lang.Enum<org.webrtc.DataChannel$State>
+  public static final org.webrtc.DataChannel$State org.webrtc.DataChannel$State.CLOSED
+  public static final org.webrtc.DataChannel$State org.webrtc.DataChannel$State.CLOSING
+  public static final org.webrtc.DataChannel$State org.webrtc.DataChannel$State.CONNECTING
+  public static final org.webrtc.DataChannel$State org.webrtc.DataChannel$State.OPEN
+  public static org.webrtc.DataChannel$State org.webrtc.DataChannel$State.valueOf(java.lang.String)
+  public static org.webrtc.DataChannel$State[] org.webrtc.DataChannel$State.values()
+public static final enum org.webrtc.EncodedImage$FrameType extends java.lang.Enum<org.webrtc.EncodedImage$FrameType>
+  public int org.webrtc.EncodedImage$FrameType.getNative()
+  public static final org.webrtc.EncodedImage$FrameType org.webrtc.EncodedImage$FrameType.EmptyFrame
+  public static final org.webrtc.EncodedImage$FrameType org.webrtc.EncodedImage$FrameType.VideoFrameDelta
+  public static final org.webrtc.EncodedImage$FrameType org.webrtc.EncodedImage$FrameType.VideoFrameKey
+  public static org.webrtc.EncodedImage$FrameType org.webrtc.EncodedImage$FrameType.valueOf(java.lang.String)
+  public static org.webrtc.EncodedImage$FrameType[] org.webrtc.EncodedImage$FrameType.values()
+public static final enum org.webrtc.FrameCryptor$FrameCryptionState extends java.lang.Enum<org.webrtc.FrameCryptor$FrameCryptionState>
+  public static final org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.DECRYPTIONFAILED
+  public static final org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.ENCRYPTIONFAILED
+  public static final org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.INTERNALERROR
+  public static final org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.KEYRATCHETED
+  public static final org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.MISSINGKEY
+  public static final org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.NEW
+  public static final org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.OK
+  public static org.webrtc.FrameCryptor$FrameCryptionState org.webrtc.FrameCryptor$FrameCryptionState.valueOf(java.lang.String)
+  public static org.webrtc.FrameCryptor$FrameCryptionState[] org.webrtc.FrameCryptor$FrameCryptionState.values()
+public static final enum org.webrtc.Logging$Severity extends java.lang.Enum<org.webrtc.Logging$Severity>
+  public static final org.webrtc.Logging$Severity org.webrtc.Logging$Severity.LS_ERROR
+  public static final org.webrtc.Logging$Severity org.webrtc.Logging$Severity.LS_INFO
+  public static final org.webrtc.Logging$Severity org.webrtc.Logging$Severity.LS_NONE
+  public static final org.webrtc.Logging$Severity org.webrtc.Logging$Severity.LS_VERBOSE
+  public static final org.webrtc.Logging$Severity org.webrtc.Logging$Severity.LS_WARNING
+  public static org.webrtc.Logging$Severity org.webrtc.Logging$Severity.valueOf(java.lang.String)
+  public static org.webrtc.Logging$Severity[] org.webrtc.Logging$Severity.values()
+public static final enum org.webrtc.Logging$TraceLevel extends java.lang.Enum<org.webrtc.Logging$TraceLevel>
+  public final int org.webrtc.Logging$TraceLevel.level
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_ALL
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_APICALL
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_CRITICAL
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_DEBUG
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_DEFAULT
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_ERROR
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_INFO
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_MEMORY
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_MODULECALL
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_NONE
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_STATEINFO
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_STREAM
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_TERSEINFO
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_TIMER
+  public static final org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.TRACE_WARNING
+  public static org.webrtc.Logging$TraceLevel org.webrtc.Logging$TraceLevel.valueOf(java.lang.String)
+  public static org.webrtc.Logging$TraceLevel[] org.webrtc.Logging$TraceLevel.values()
+public static final enum org.webrtc.MediaSource$State extends java.lang.Enum<org.webrtc.MediaSource$State>
+  public static final org.webrtc.MediaSource$State org.webrtc.MediaSource$State.ENDED
+  public static final org.webrtc.MediaSource$State org.webrtc.MediaSource$State.INITIALIZING
+  public static final org.webrtc.MediaSource$State org.webrtc.MediaSource$State.LIVE
+  public static final org.webrtc.MediaSource$State org.webrtc.MediaSource$State.MUTED
+  public static org.webrtc.MediaSource$State org.webrtc.MediaSource$State.valueOf(java.lang.String)
+  public static org.webrtc.MediaSource$State[] org.webrtc.MediaSource$State.values()
+public static final enum org.webrtc.MediaStreamTrack$MediaType extends java.lang.Enum<org.webrtc.MediaStreamTrack$MediaType>
+  public static final org.webrtc.MediaStreamTrack$MediaType org.webrtc.MediaStreamTrack$MediaType.MEDIA_TYPE_AUDIO
+  public static final org.webrtc.MediaStreamTrack$MediaType org.webrtc.MediaStreamTrack$MediaType.MEDIA_TYPE_VIDEO
+  public static org.webrtc.MediaStreamTrack$MediaType org.webrtc.MediaStreamTrack$MediaType.valueOf(java.lang.String)
+  public static org.webrtc.MediaStreamTrack$MediaType[] org.webrtc.MediaStreamTrack$MediaType.values()
+public static final enum org.webrtc.MediaStreamTrack$State extends java.lang.Enum<org.webrtc.MediaStreamTrack$State>
+  public static final org.webrtc.MediaStreamTrack$State org.webrtc.MediaStreamTrack$State.ENDED
+  public static final org.webrtc.MediaStreamTrack$State org.webrtc.MediaStreamTrack$State.LIVE
+  public static org.webrtc.MediaStreamTrack$State org.webrtc.MediaStreamTrack$State.valueOf(java.lang.String)
+  public static org.webrtc.MediaStreamTrack$State[] org.webrtc.MediaStreamTrack$State.values()
+public static final enum org.webrtc.NetworkChangeDetector$ConnectionType extends java.lang.Enum<org.webrtc.NetworkChangeDetector$ConnectionType>
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_2G
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_3G
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_4G
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_5G
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_BLUETOOTH
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_ETHERNET
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_NONE
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_UNKNOWN
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_UNKNOWN_CELLULAR
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_VPN
+  public static final org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.CONNECTION_WIFI
+  public static org.webrtc.NetworkChangeDetector$ConnectionType org.webrtc.NetworkChangeDetector$ConnectionType.valueOf(java.lang.String)
+  public static org.webrtc.NetworkChangeDetector$ConnectionType[] org.webrtc.NetworkChangeDetector$ConnectionType.values()
+public static final enum org.webrtc.PeerConnection$AdapterType extends java.lang.Enum<org.webrtc.PeerConnection$AdapterType>
+  public final java.lang.Integer org.webrtc.PeerConnection$AdapterType.bitMask
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.ADAPTER_TYPE_ANY
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.CELLULAR
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.CELLULAR_2G
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.CELLULAR_3G
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.CELLULAR_4G
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.CELLULAR_5G
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.ETHERNET
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.LOOPBACK
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.UNKNOWN
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.VPN
+  public static final org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.WIFI
+  public static org.webrtc.PeerConnection$AdapterType org.webrtc.PeerConnection$AdapterType.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$AdapterType[] org.webrtc.PeerConnection$AdapterType.values()
+public static final enum org.webrtc.PeerConnection$BundlePolicy extends java.lang.Enum<org.webrtc.PeerConnection$BundlePolicy>
+  public static final org.webrtc.PeerConnection$BundlePolicy org.webrtc.PeerConnection$BundlePolicy.BALANCED
+  public static final org.webrtc.PeerConnection$BundlePolicy org.webrtc.PeerConnection$BundlePolicy.MAXBUNDLE
+  public static final org.webrtc.PeerConnection$BundlePolicy org.webrtc.PeerConnection$BundlePolicy.MAXCOMPAT
+  public static org.webrtc.PeerConnection$BundlePolicy org.webrtc.PeerConnection$BundlePolicy.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$BundlePolicy[] org.webrtc.PeerConnection$BundlePolicy.values()
+public static final enum org.webrtc.PeerConnection$CandidateNetworkPolicy extends java.lang.Enum<org.webrtc.PeerConnection$CandidateNetworkPolicy>
+  public static final org.webrtc.PeerConnection$CandidateNetworkPolicy org.webrtc.PeerConnection$CandidateNetworkPolicy.ALL
+  public static final org.webrtc.PeerConnection$CandidateNetworkPolicy org.webrtc.PeerConnection$CandidateNetworkPolicy.LOW_COST
+  public static org.webrtc.PeerConnection$CandidateNetworkPolicy org.webrtc.PeerConnection$CandidateNetworkPolicy.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$CandidateNetworkPolicy[] org.webrtc.PeerConnection$CandidateNetworkPolicy.values()
+public static final enum org.webrtc.PeerConnection$ContinualGatheringPolicy extends java.lang.Enum<org.webrtc.PeerConnection$ContinualGatheringPolicy>
+  public static final org.webrtc.PeerConnection$ContinualGatheringPolicy org.webrtc.PeerConnection$ContinualGatheringPolicy.GATHER_CONTINUALLY
+  public static final org.webrtc.PeerConnection$ContinualGatheringPolicy org.webrtc.PeerConnection$ContinualGatheringPolicy.GATHER_ONCE
+  public static org.webrtc.PeerConnection$ContinualGatheringPolicy org.webrtc.PeerConnection$ContinualGatheringPolicy.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$ContinualGatheringPolicy[] org.webrtc.PeerConnection$ContinualGatheringPolicy.values()
+public static final enum org.webrtc.PeerConnection$IceConnectionState extends java.lang.Enum<org.webrtc.PeerConnection$IceConnectionState>
+  public static final org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.CHECKING
+  public static final org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.CLOSED
+  public static final org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.COMPLETED
+  public static final org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.CONNECTED
+  public static final org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.DISCONNECTED
+  public static final org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.FAILED
+  public static final org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.NEW
+  public static org.webrtc.PeerConnection$IceConnectionState org.webrtc.PeerConnection$IceConnectionState.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$IceConnectionState[] org.webrtc.PeerConnection$IceConnectionState.values()
+public static final enum org.webrtc.PeerConnection$IceGatheringState extends java.lang.Enum<org.webrtc.PeerConnection$IceGatheringState>
+  public static final org.webrtc.PeerConnection$IceGatheringState org.webrtc.PeerConnection$IceGatheringState.COMPLETE
+  public static final org.webrtc.PeerConnection$IceGatheringState org.webrtc.PeerConnection$IceGatheringState.GATHERING
+  public static final org.webrtc.PeerConnection$IceGatheringState org.webrtc.PeerConnection$IceGatheringState.NEW
+  public static org.webrtc.PeerConnection$IceGatheringState org.webrtc.PeerConnection$IceGatheringState.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$IceGatheringState[] org.webrtc.PeerConnection$IceGatheringState.values()
+public static final enum org.webrtc.PeerConnection$IceTransportsType extends java.lang.Enum<org.webrtc.PeerConnection$IceTransportsType>
+  public static final org.webrtc.PeerConnection$IceTransportsType org.webrtc.PeerConnection$IceTransportsType.ALL
+  public static final org.webrtc.PeerConnection$IceTransportsType org.webrtc.PeerConnection$IceTransportsType.NOHOST
+  public static final org.webrtc.PeerConnection$IceTransportsType org.webrtc.PeerConnection$IceTransportsType.NONE
+  public static final org.webrtc.PeerConnection$IceTransportsType org.webrtc.PeerConnection$IceTransportsType.RELAY
+  public static org.webrtc.PeerConnection$IceTransportsType org.webrtc.PeerConnection$IceTransportsType.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$IceTransportsType[] org.webrtc.PeerConnection$IceTransportsType.values()
+public static final enum org.webrtc.PeerConnection$KeyType extends java.lang.Enum<org.webrtc.PeerConnection$KeyType>
+  public static final org.webrtc.PeerConnection$KeyType org.webrtc.PeerConnection$KeyType.ECDSA
+  public static final org.webrtc.PeerConnection$KeyType org.webrtc.PeerConnection$KeyType.RSA
+  public static org.webrtc.PeerConnection$KeyType org.webrtc.PeerConnection$KeyType.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$KeyType[] org.webrtc.PeerConnection$KeyType.values()
+public static final enum org.webrtc.PeerConnection$PeerConnectionState extends java.lang.Enum<org.webrtc.PeerConnection$PeerConnectionState>
+  public static final org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection$PeerConnectionState.CLOSED
+  public static final org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection$PeerConnectionState.CONNECTED
+  public static final org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection$PeerConnectionState.CONNECTING
+  public static final org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection$PeerConnectionState.DISCONNECTED
+  public static final org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection$PeerConnectionState.FAILED
+  public static final org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection$PeerConnectionState.NEW
+  public static org.webrtc.PeerConnection$PeerConnectionState org.webrtc.PeerConnection$PeerConnectionState.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$PeerConnectionState[] org.webrtc.PeerConnection$PeerConnectionState.values()
+public static final enum org.webrtc.PeerConnection$PortPrunePolicy extends java.lang.Enum<org.webrtc.PeerConnection$PortPrunePolicy>
+  public static final org.webrtc.PeerConnection$PortPrunePolicy org.webrtc.PeerConnection$PortPrunePolicy.KEEP_FIRST_READY
+  public static final org.webrtc.PeerConnection$PortPrunePolicy org.webrtc.PeerConnection$PortPrunePolicy.NO_PRUNE
+  public static final org.webrtc.PeerConnection$PortPrunePolicy org.webrtc.PeerConnection$PortPrunePolicy.PRUNE_BASED_ON_PRIORITY
+  public static org.webrtc.PeerConnection$PortPrunePolicy org.webrtc.PeerConnection$PortPrunePolicy.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$PortPrunePolicy[] org.webrtc.PeerConnection$PortPrunePolicy.values()
+public static final enum org.webrtc.PeerConnection$RtcpMuxPolicy extends java.lang.Enum<org.webrtc.PeerConnection$RtcpMuxPolicy>
+  public static final org.webrtc.PeerConnection$RtcpMuxPolicy org.webrtc.PeerConnection$RtcpMuxPolicy.NEGOTIATE
+  public static final org.webrtc.PeerConnection$RtcpMuxPolicy org.webrtc.PeerConnection$RtcpMuxPolicy.REQUIRE
+  public static org.webrtc.PeerConnection$RtcpMuxPolicy org.webrtc.PeerConnection$RtcpMuxPolicy.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$RtcpMuxPolicy[] org.webrtc.PeerConnection$RtcpMuxPolicy.values()
+public static final enum org.webrtc.PeerConnection$SdpSemantics extends java.lang.Enum<org.webrtc.PeerConnection$SdpSemantics>
+  public static final org.webrtc.PeerConnection$SdpSemantics org.webrtc.PeerConnection$SdpSemantics.PLAN_B
+  public static final org.webrtc.PeerConnection$SdpSemantics org.webrtc.PeerConnection$SdpSemantics.UNIFIED_PLAN
+  public static org.webrtc.PeerConnection$SdpSemantics org.webrtc.PeerConnection$SdpSemantics.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$SdpSemantics[] org.webrtc.PeerConnection$SdpSemantics.values()
+public static final enum org.webrtc.PeerConnection$SignalingState extends java.lang.Enum<org.webrtc.PeerConnection$SignalingState>
+  public static final org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection$SignalingState.CLOSED
+  public static final org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection$SignalingState.HAVE_LOCAL_OFFER
+  public static final org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection$SignalingState.HAVE_LOCAL_PRANSWER
+  public static final org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection$SignalingState.HAVE_REMOTE_OFFER
+  public static final org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection$SignalingState.HAVE_REMOTE_PRANSWER
+  public static final org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection$SignalingState.STABLE
+  public static org.webrtc.PeerConnection$SignalingState org.webrtc.PeerConnection$SignalingState.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$SignalingState[] org.webrtc.PeerConnection$SignalingState.values()
+public static final enum org.webrtc.PeerConnection$TcpCandidatePolicy extends java.lang.Enum<org.webrtc.PeerConnection$TcpCandidatePolicy>
+  public static final org.webrtc.PeerConnection$TcpCandidatePolicy org.webrtc.PeerConnection$TcpCandidatePolicy.DISABLED
+  public static final org.webrtc.PeerConnection$TcpCandidatePolicy org.webrtc.PeerConnection$TcpCandidatePolicy.ENABLED
+  public static org.webrtc.PeerConnection$TcpCandidatePolicy org.webrtc.PeerConnection$TcpCandidatePolicy.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$TcpCandidatePolicy[] org.webrtc.PeerConnection$TcpCandidatePolicy.values()
+public static final enum org.webrtc.PeerConnection$TlsCertPolicy extends java.lang.Enum<org.webrtc.PeerConnection$TlsCertPolicy>
+  public static final org.webrtc.PeerConnection$TlsCertPolicy org.webrtc.PeerConnection$TlsCertPolicy.TLS_CERT_POLICY_INSECURE_NO_CHECK
+  public static final org.webrtc.PeerConnection$TlsCertPolicy org.webrtc.PeerConnection$TlsCertPolicy.TLS_CERT_POLICY_SECURE
+  public static org.webrtc.PeerConnection$TlsCertPolicy org.webrtc.PeerConnection$TlsCertPolicy.valueOf(java.lang.String)
+  public static org.webrtc.PeerConnection$TlsCertPolicy[] org.webrtc.PeerConnection$TlsCertPolicy.values()
+public static final enum org.webrtc.RendererCommon$ScalingType extends java.lang.Enum<org.webrtc.RendererCommon$ScalingType>
+  public static final org.webrtc.RendererCommon$ScalingType org.webrtc.RendererCommon$ScalingType.SCALE_ASPECT_BALANCED
+  public static final org.webrtc.RendererCommon$ScalingType org.webrtc.RendererCommon$ScalingType.SCALE_ASPECT_FILL
+  public static final org.webrtc.RendererCommon$ScalingType org.webrtc.RendererCommon$ScalingType.SCALE_ASPECT_FIT
+  public static org.webrtc.RendererCommon$ScalingType org.webrtc.RendererCommon$ScalingType.valueOf(java.lang.String)
+  public static org.webrtc.RendererCommon$ScalingType[] org.webrtc.RendererCommon$ScalingType.values()
+public static final enum org.webrtc.RtpParameters$DegradationPreference extends java.lang.Enum<org.webrtc.RtpParameters$DegradationPreference>
+  public static final org.webrtc.RtpParameters$DegradationPreference org.webrtc.RtpParameters$DegradationPreference.BALANCED
+  public static final org.webrtc.RtpParameters$DegradationPreference org.webrtc.RtpParameters$DegradationPreference.DISABLED
+  public static final org.webrtc.RtpParameters$DegradationPreference org.webrtc.RtpParameters$DegradationPreference.MAINTAIN_FRAMERATE
+  public static final org.webrtc.RtpParameters$DegradationPreference org.webrtc.RtpParameters$DegradationPreference.MAINTAIN_RESOLUTION
+  public static org.webrtc.RtpParameters$DegradationPreference org.webrtc.RtpParameters$DegradationPreference.valueOf(java.lang.String)
+  public static org.webrtc.RtpParameters$DegradationPreference[] org.webrtc.RtpParameters$DegradationPreference.values()
+public static final enum org.webrtc.RtpTransceiver$RtpTransceiverDirection extends java.lang.Enum<org.webrtc.RtpTransceiver$RtpTransceiverDirection>
+  public static final org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver$RtpTransceiverDirection.INACTIVE
+  public static final org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver$RtpTransceiverDirection.RECV_ONLY
+  public static final org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver$RtpTransceiverDirection.SEND_ONLY
+  public static final org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver$RtpTransceiverDirection.SEND_RECV
+  public static final org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver$RtpTransceiverDirection.STOPPED
+  public static org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver$RtpTransceiverDirection.valueOf(java.lang.String)
+  public static org.webrtc.RtpTransceiver$RtpTransceiverDirection[] org.webrtc.RtpTransceiver$RtpTransceiverDirection.values()
+public static final enum org.webrtc.SessionDescription$Type extends java.lang.Enum<org.webrtc.SessionDescription$Type>
+  public java.lang.String org.webrtc.SessionDescription$Type.canonicalForm()
+  public static final org.webrtc.SessionDescription$Type org.webrtc.SessionDescription$Type.ANSWER
+  public static final org.webrtc.SessionDescription$Type org.webrtc.SessionDescription$Type.OFFER
+  public static final org.webrtc.SessionDescription$Type org.webrtc.SessionDescription$Type.PRANSWER
+  public static final org.webrtc.SessionDescription$Type org.webrtc.SessionDescription$Type.ROLLBACK
+  public static org.webrtc.SessionDescription$Type org.webrtc.SessionDescription$Type.fromCanonicalForm(java.lang.String)
+  public static org.webrtc.SessionDescription$Type org.webrtc.SessionDescription$Type.valueOf(java.lang.String)
+  public static org.webrtc.SessionDescription$Type[] org.webrtc.SessionDescription$Type.values()
+public static final enum org.webrtc.VideoFrame$TextureBuffer$Type extends java.lang.Enum<org.webrtc.VideoFrame$TextureBuffer$Type>
+  public int org.webrtc.VideoFrame$TextureBuffer$Type.getGlTarget()
+  public static final org.webrtc.VideoFrame$TextureBuffer$Type org.webrtc.VideoFrame$TextureBuffer$Type.OES
+  public static final org.webrtc.VideoFrame$TextureBuffer$Type org.webrtc.VideoFrame$TextureBuffer$Type.RGB
+  public static org.webrtc.VideoFrame$TextureBuffer$Type org.webrtc.VideoFrame$TextureBuffer$Type.valueOf(java.lang.String)
+  public static org.webrtc.VideoFrame$TextureBuffer$Type[] org.webrtc.VideoFrame$TextureBuffer$Type.values()
+public static final enum org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode extends java.lang.Enum<org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode>
+  public static final org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode.AUDIO_RECORD_START_EXCEPTION
+  public static final org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode.AUDIO_RECORD_START_STATE_MISMATCH
+  public static org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode.valueOf(java.lang.String)
+  public static org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode[] org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode.values()
+public static final enum org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode extends java.lang.Enum<org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode>
+  public static final org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode.AUDIO_TRACK_START_EXCEPTION
+  public static final org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode.AUDIO_TRACK_START_STATE_MISMATCH
+  public static org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode.valueOf(java.lang.String)
+  public static org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode[] org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode.values()
+public static final enum org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode extends java.lang.Enum<org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode>
+  public static final org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode.AUDIO_RECORD_START_EXCEPTION
+  public static final org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode.AUDIO_RECORD_START_STATE_MISMATCH
+  public static org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode.valueOf(java.lang.String)
+  public static org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode[] org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode.values()
+public static final enum org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode extends java.lang.Enum<org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode>
+  public static final org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode.AUDIO_TRACK_START_EXCEPTION
+  public static final org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode.AUDIO_TRACK_START_STATE_MISMATCH
+  public static org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode.valueOf(java.lang.String)
+  public static org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode[] org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode.values()

@@ -20,7 +20,7 @@ import java.util.zip.ZipFile
  */
 @UntrackedTask(because = "it takes a second, and what it says should be seen each time")
 abstract class SignaturesTask : DefaultTask() {
-    /** The AAR of tiny-webrtc-compat, or a JAR of Google's library to write [google] from */
+    /** The AAR of tiny-webrtc-compat, or a JAR of Google's library to write one of [lists] from */
     @get:InputFile
     abstract val library: RegularFileProperty
 
@@ -28,57 +28,66 @@ abstract class SignaturesTask : DefaultTask() {
     @get:Classpath
     abstract val classpath: ConfigurableFileCollection
 
-    /** The file with the signatures of Google's library, one a line */
+    /** The files with the signatures of Google's library, one a line, as each publisher has it */
     @get:Internal
-    abstract val google: RegularFileProperty
+    abstract val lists: ConfigurableFileCollection
 
     /** The file with those that are missing on purpose, each after a line that starts with `#` and says why */
     @get:Internal
     abstract val missing: RegularFileProperty
 
-    /** Whether to write [google] from [library] instead of comparing */
+    /** The one of [lists] to write from [library] instead of comparing, by its name without the ending */
     @get:Input
     @get:Optional
-    abstract val update: Property<Boolean>
+    abstract val update: Property<String>
 
     /** Compares or writes */
     @TaskAction
     fun compare() {
         val ours = signatures(library.get().asFile)
-        val file = google.get().asFile
-        if (update.getOrElse(false)) {
+        if (update.isPresent) {
+            val file = lists.single { it.nameWithoutExtension == update.get() }
             val header = file.takeIf { it.exists() }?.readLines().orEmpty().filter { it.startsWith("#") }
-            file.writeText(
-                (
-                    header + ours.flatMap { (type, members) ->
-                        listOf(type) + members.map { "  $it" }
-                    }
-                    ).joinToString("\n", postfix = "\n"),
-            )
+            val lines = ours.flatMap { (type, members) -> listOf(type) + members.map { "  $it" } }
+            file.writeText((header + lines).joinToString("\n", postfix = "\n"))
             return
         }
-        val theirs = mutableMapOf<String, MutableSet<String>>()
-        file.readLines().filterNot { it.startsWith("#") }.forEach { line ->
-            if (line.startsWith("  ")) theirs.values.last() += line.trim() else theirs[line] = mutableSetOf()
-        }
+        val theirs = lists.map(::read)
         // of a class that's missing altogether, the class says enough
-        val lacks = theirs.flatMap { (type, members) -> ours[type]?.let { members - it } ?: listOf(type) }.toSet()
+        val lacks = theirs.flatMap { list ->
+            list.flatMap { (type, members) ->
+                val here = ours[type]?.map(::called)?.toSet()
+                if (here == null) listOf(type) else members.filter { called(it) !in here }
+            }
+        }.toSet()
         val known = missing.get().asFile.readLines().filterNot { it.startsWith("#") || it.isBlank() }.toSet()
         // an app's own class that implements it wouldn't have these
         val demands = ours.flatMap { (type, members) ->
-            theirs[type]?.let { known -> members.filter { " abstract " in it } - known }.orEmpty()
+            members.filter { " abstract " in it && theirs.any { list -> type in list && it !in list.getValue(type) } }
         }
         val problems =
             (lacks - known).map { "Google has it, and it's missing here: $it" } +
                 (known - lacks).map { "${missing.get().asFile.name} says that it's missing, and it isn't: $it" } +
-                demands.map { "Google doesn't have it, and an app would have to implement it: $it" }
+                (demands - known).map { "One of Google's versions doesn't have it, and an app would have to implement it: $it" }
         logger.lifecycle(
-            "${theirs.values.sumOf {
-                it.size + 1
-            }} signatures of Google's, ${lacks.size} classes and members missing on purpose",
+            "${theirs.joinToString(" and ") { list ->
+                "${list.values.sumOf { it.size + 1 }}"
+            }} signatures, ${lacks.size} missing on purpose",
         )
         check(problems.isEmpty()) { problems.joinToString("\n") }
     }
+
+    /** The classes in [list] with their members */
+    private fun read(list: File): Map<String, Set<String>> {
+        val all = mutableMapOf<String, MutableSet<String>>()
+        list.readLines().filterNot { it.startsWith("#") }.forEach { line ->
+            if (line.startsWith("  ")) all.values.last() += line.trim() else all[line] = mutableSetOf()
+        }
+        return all
+    }
+
+    /** What a call needs to find [member], which is the same whether an app has to implement it or not */
+    private fun called(member: String): String = member.replace(" abstract ", " ").replace(" default ", " ")
 
     /** The public classes in [library] and the public and protected members of each, in the order of their names */
     private fun signatures(library: File): Map<String, Set<String>> {

@@ -37,8 +37,8 @@ never called.
 keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertificateVerifier`; and everything that's a pointer to native code, which a web view can't
 run. That includes a `FrameEncryptor`, and so `CryptoOptions.SFrame.requireFrameEncryption`.
 
-`api/google.txt` has all public classes and methods of Google's library, and `api/missing.txt` those that aren't here. CI fails if that's not so, as an app
-that was compiled with Google's has to find the same ones here.
+`api/google.txt` has all public classes and methods of Google's own sources, `api/stream.txt` those of `stream-webrtc-android` 1.3.10, which still has some that
+Google removed since, and `api/missing.txt` those that aren't here. CI fails if that's not so, as an app that was compiled with either has to find the same ones here.
 
 ## Google's own tests
 

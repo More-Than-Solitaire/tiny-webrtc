@@ -10,13 +10,15 @@
 
 package org.webrtc;
 
-/** Factory for creating webrtc::AudioProcessing instances. */
+/** Native code that changes what the microphone hears, which a web view can't run, so none of this is ever called */
 public interface AudioProcessingFactory {
-  /**
-   * Dynamically allocates a {@code webrtc::AudioProcessing} instance.
-   *
-   * @param webrtcEnvRef non-null non-owning pointer to {@code webrtc::Environment}
-   * @return non-null owning scoped_refptr pointer to {@code webrtc::AudioProcessing}
-   */
-  long createNative(long webrtcEnvRef);
+  /** What Google's library calls today; it has no default there, but an app's class can only have the one of its version */
+  default long createNative(long webrtcEnvRef) {
+    return 0;
+  }
+
+  /** What it called before */
+  default long createNative() {
+    return 0;
+  }
 }

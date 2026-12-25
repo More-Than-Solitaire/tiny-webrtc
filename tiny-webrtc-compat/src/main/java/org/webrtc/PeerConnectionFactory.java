@@ -45,9 +45,17 @@ public class PeerConnectionFactory {
     /** See {@link #builder} */
     final Context applicationContext;
 
+    /** See {@link Builder#setInjectableLogger} */
+    @Nullable final Loggable logger;
+
+    /** See {@link Builder#setInjectableLogger} */
+    @Nullable final Logging.Severity severity;
+
     /** The options of {@code builder} */
     private InitializationOptions(Builder builder) {
       applicationContext = builder.applicationContext;
+      logger = builder.logger;
+      severity = builder.severity;
     }
 
     /** Options for the app with this {@code applicationContext}; any context of it does */
@@ -55,10 +63,16 @@ public class PeerConnectionFactory {
       return new Builder(applicationContext);
     }
 
-    /** Makes {@link InitializationOptions}. Everything but the context is about native code, which there isn't, and does nothing. */
+    /** Makes {@link InitializationOptions}. Everything but the context and the logger is about native code, which there isn't, and does nothing. */
     public static class Builder {
       /** See {@link InitializationOptions#builder} */
       private final Context applicationContext;
+
+      /** See {@link #setInjectableLogger} */
+      @Nullable private Loggable logger;
+
+      /** See {@link #setInjectableLogger} */
+      @Nullable private Logging.Severity severity;
 
       /** See {@link InitializationOptions#builder} */
       Builder(Context applicationContext) {
@@ -84,6 +98,13 @@ public class PeerConnectionFactory {
 
       /** Does nothing, as there's no native library to load */
       public Builder setNativeLibraryName(String nativeLibraryName) {
+        return this;
+      }
+
+      /** Has {@code logger} hear what's logged, from {@code severity} on. Google removed it since; {@link LoggingConfig} came instead. */
+      public Builder setInjectableLogger(Loggable logger, Logging.Severity severity) {
+        this.logger = logger;
+        this.severity = severity;
         return this;
       }
 
@@ -205,6 +226,7 @@ public class PeerConnectionFactory {
   /** Has to be called once before a factory can be made */
   public static void initialize(InitializationOptions options) {
     context = options.applicationContext.getApplicationContext();
+    Logging.inject(options.logger, options.severity);
   }
 
   /** Logs that {@code trials} do nothing, if there are any */
@@ -216,6 +238,11 @@ public class PeerConnectionFactory {
   @Deprecated
   public static void initializeFieldTrials(String fieldTrialsInitString) {
     ignoreTrials(fieldTrialsInitString);
+  }
+
+  /** An empty text, as there are no field trials; Google removed it since */
+  public static String fieldTrialsFindFullName(String name) {
+    return "";
   }
 
   /** Does nothing */
