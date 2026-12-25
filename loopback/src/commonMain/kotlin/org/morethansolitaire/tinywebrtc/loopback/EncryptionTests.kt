@@ -283,6 +283,51 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         within("the sound", limit = 40.seconds) { while ((peer.stats().audio?.level ?: 0.0) < 0.03) delay(200.milliseconds) }
     }
 
+    /**
+     * Sound and pictures from other sources than the server's [offer or answer][isOffered] names are treated like those it does: plain ones aren't decoded, and
+     * encrypted ones are played
+     */
+    @Throws(Exception::class)
+    suspend fun decodesNothingPlainFromSourcesNobodyNamed(isOffered: Boolean) {
+        val server = ListeningServer(newPage())
+        val peer = library().connect(sending(EncryptionConfig(key), channel = null))
+        try {
+            server.sends("plain")
+            if (isOffered) {
+                server.accept(within("the answer") { peer.acceptOffer(withOtherSources(server.offer())) })
+            } else {
+                peer.acceptAnswer(withOtherSources(server.answer(within("the offer") { peer.createOffer() })))
+            }
+            within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
+            delay(4.seconds)
+            val (pictures, sound) = decoded()
+            check(pictures == 0.0 && sound < 0.000001) {
+                "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}"
+            }
+            server.sends("encrypted")
+            within("the sound to be decrypted", limit = 40.seconds) {
+                peer.remoteAudios.first { it.isNotEmpty() }.first().isDecrypted!!.first { it }
+            }
+            within("the pictures to be decrypted", limit = 40.seconds) {
+                peer.remoteVideo.filterNotNull().first().isDecrypted!!.first { it }
+            }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+        } finally {
+            peer.close()
+            server.close()
+        }
+    }
+
+    /** [sdp] with other numbers for the sources of its sound and pictures than their packets have */
+    private fun withOtherSources(sdp: String): String {
+        val number = Regex("(?<=a=ssrc:)\\d+")
+        check(number.containsMatchIn(sdp)) { "It names no sources" }
+        return number.findAll(sdp).map { it.value }.distinct().toList().foldIndexed(sdp) { i, changed, source ->
+            changed.replace(Regex("(a=ssrc(-group:\\w+[ \\d]*)?[: ])$source\\b")) { it.groupValues[1] + (1_000 + i) }
+        }
+    }
+
     /** The server would notice if anything weren't encrypted, as with a connection that doesn't encrypt */
     @Throws(Exception::class)
     suspend fun aServerHearsWhatIsNotEncrypted() = connected(encryption = null) { peer, server ->

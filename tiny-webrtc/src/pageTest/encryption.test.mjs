@@ -400,7 +400,7 @@ class Page {
     context.window = context;
     vm.createContext(context);
     this.context = context;
-    this.run([['channels', 'PeerPage'], ['peer', 'PeerPage'], ['media', 'PeerPage'], ['audio', 'PeerPage'], ['video', 'VideoScript'], ['cryptor', 'PeerPage'], ['encryption', 'PeerPage']].map((it) => change(script(...it), it[0])).join('\n'));
+    this.run([['channels', 'PeerPage'], ['peer', 'PeerPage'], ['media', 'PeerPage'], ['audio', 'PeerPage'], ['sound', 'PeerPage'], ['video', 'VideoScript'], ['pictures', 'VideoScript'], ['cryptor', 'PeerPage'], ['encryption', 'PeerPage']].map((it) => change(script(...it), it[0])).join('\n'));
     this.run('wants = { audio: { most: 2, sends: true }, video: { most: 2, sends: true } }; setups.video = null');
   }
 
@@ -475,6 +475,41 @@ test('makes no offer or answer before the worker takes every line, which it only
       assert.equal(await tries(), true);
     }
   }
+});
+
+test('has every source of a new line go through the worker, also those the other side does not name', async () => {
+  const page = new Page();
+  const part = (kind, mid, source) => `m=${kind} 9 X 0\r\na=mid:${mid}\r\na=msid:anna t\r\na=ssrc-group:FID ${source} 9\r\na=ssrc:${source} cname:c\r\n`;
+  const taken = [];
+  const answers = async (sdp, lines) => {
+    page.run(`if (!pc) connect({}); theirs = ${JSON.stringify(sdp)}`);
+    page.pc.setRemoteDescription = async (it) => { taken.push(it.sdp); };
+    await page.run("take(pc, 'offer', theirs)");
+    lines.forEach(([kind, mid]) => { page.pc.addTransceiver(kind).mid = mid; });
+    let isDone = false;
+    page.run("Promise.all(each('answering', pc.getTransceivers()))").then(() => { isDone = true; });
+    await soon();
+    assert.equal(isDone, lines.length === 0);
+    page.takes();
+    await soon();
+    assert.ok(isDone);
+    return taken.splice(0);
+  };
+  const first = 'v=0\r\n' + part('audio', 0, 11) + part('video', 1, 12);
+  // without them until the worker has the lines, and then as it is
+  assert.deepEqual(await answers(first, [['audio', '0'], ['video', '1']]), [first.replace(/a=ssrc.*\r\n/g, ''), first]);
+  // a line in use would be interrupted, so only the new one is without
+  const second = first + part('audio', 2, 13);
+  assert.deepEqual(await answers(second, [['audio', '2']]), [first + part('audio', 2, 13).replace(/a=ssrc.*\r\n/g, ''), second]);
+  assert.deepEqual(await answers(second, []), [second]);
+  // one that took the place of a line that ended is new, whatever it's called
+  page.pc.lines[0].stopped = true;
+  assert.equal((await answers(second, [['audio', '0']]))[0], second.replace(/a=ssrc(-group:FID 11 9|:11.*)\r\n/g, ''));
+  // the connection that only tries an offer out never plays anything
+  const trial = { setRemoteDescription: async (it) => { taken.push(it.sdp); } };
+  page.context.trial = trial;
+  await page.run(`take(trial, 'offer', ${JSON.stringify(second + part('video', 3, 14))})`);
+  assert.deepEqual(taken, [second + part('video', 3, 14)]);
 });
 
 test('sends no track in a line that does not go through the worker', async () => {

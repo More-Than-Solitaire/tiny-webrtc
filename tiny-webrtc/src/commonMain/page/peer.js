@@ -146,8 +146,11 @@ function answer(configuration, sdp, all) {
 // Gives the connection [to] the other side's description. Web views before Chrome 71 refuse it for a line that today's all have, and need no other
 // for it.
 function take(to, type, sdp) {
-  return to.setRemoteDescription({ type: type, sdp: chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp });
+  const text = chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp;
+  return to.setRemoteDescription({ type: type, sdp: to === pc ? prepare(text) : text });
 }
+// what a script for media makes of the other side's description for the web view, while [theirs] stays as it is
+let prepare = (sdp) => sdp;
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
   // web views from before 2018 have neither

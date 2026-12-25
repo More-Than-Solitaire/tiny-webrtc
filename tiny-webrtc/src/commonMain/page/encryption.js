@@ -34,7 +34,21 @@ extras.connecting.push((configuration) => {
   watch();
 });
 extras.offering.push(guardLines);
-extras.answering.push(guardLines);
+// Whether the last description was given to the web view without the numbers of the sources in its new lines. With them, WebRTC has only that source go
+// through the worker, and plays any other one a server sends in the line as it is. Without them, it's all sources, also once they're named.
+let isUnnamed = false;
+prepare = (sdp) => {
+  const known = Array.from(guarded.values()).filter((line) => !line.stopped).map((line) => line.mid);
+  isUnnamed = false;
+  return sdp.split(/^m=/m).map((part, i) => {
+    if (i === 0 || known.indexOf((/^a=mid:([^\r\n]*)/m.exec(part) || [])[1]) >= 0) return part;
+    const unnamed = part.replace(/^a=ssrc(-group)?:.*\r?\n?/gm, '');
+    isUnnamed = isUnnamed || unnamed !== part;
+    return unnamed;
+  }).join('m=');
+};
+// then with them, as some servers only tell the voices of several people apart by that
+extras.answering.push(() => guardLines().then(() => (isUnnamed ? pc.setRemoteDescription({ type: 'offer', sdp: theirs }) : null)));
 // the numbers of the codecs in both descriptions, for web views whose frames don't say the name
 extras.answered.push(() => {
   const all = [];

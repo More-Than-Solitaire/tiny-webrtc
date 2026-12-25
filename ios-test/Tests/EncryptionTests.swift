@@ -27,6 +27,12 @@ final class EncryptionWebRtcTests: XCTestCase {
     func testIsNotFooledByAnotherCodecsNumber() async throws { print(try await tests.isNotFooledByAnotherCodecsNumber()) }
 
     @MainActor
+    func testDecodesNothingPlainFromSourcesAnOfferDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true) }
+
+    @MainActor
+    func testDecodesNothingPlainFromSourcesAnAnswerDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: false) }
+
+    @MainActor
     func testAServerHearsWhatIsNotEncrypted() async throws { try await tests.aServerHearsWhatIsNotEncrypted() }
 
     @MainActor

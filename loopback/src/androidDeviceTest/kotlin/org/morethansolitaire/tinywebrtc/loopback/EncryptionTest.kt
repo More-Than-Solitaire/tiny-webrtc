@@ -54,6 +54,16 @@ class EncryptionTest {
     }
 
     @Test
+    fun decodesNothingPlainFromSourcesAnOfferDoesNotName() = encrypting {
+        tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered = true)
+    }
+
+    @Test
+    fun decodesNothingPlainFromSourcesAnAnswerDoesNotName() = encrypting {
+        tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered = false)
+    }
+
+    @Test
     fun aServerHearsWhatIsNotEncrypted() = encrypting { tests.aServerHearsWhatIsNotEncrypted() }
 
     @Test
