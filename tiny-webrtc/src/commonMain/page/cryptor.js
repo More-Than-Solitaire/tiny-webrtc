@@ -1,0 +1,148 @@
+// What encrypts and decrypts frames, in LiveKit's format: a few bytes that stay readable, the rest with AES-GCM, the IV, its length and the
+// number of the key. It runs in a worker of its own (encryption.js), so it uses nothing of the other scripts, and tells the page with [report].
+function cryptor(report) {
+  // the keys by their numbers, how many frames each has encrypted, which one is in use, or -1 for none, and the codecs by their numbers in the SDP
+  const keys = [], counts = [], states = {};
+  let current = -1, codecs = {};
+  const join = (parts) => {
+    const all = new Uint8Array(parts.reduce((sum, it) => sum + it.length, 0));
+    let at = 0;
+    parts.forEach((it) => { all.set(it, at); at += it.length; });
+    return all;
+  };
+  // where each unit of an H.264 frame starts, which is after 0 0 1
+  const units = (data) => {
+    const all = [];
+    for (let i = 0; i + 3 < data.length; i++) if (!data[i] && !data[i + 1] && data[i + 2] === 1) { all.push(i + 3); i += 2; }
+    return all;
+  };
+  // How many bytes at the start stay readable, as WebRTC and servers look at them, or -1 if that's not known. In H.264 it's up to 2 bytes into
+  // the first part of the picture itself.
+  const clear = (frame, data, codec) => {
+    if (!('type' in frame)) return 1;
+    if (codec === 'vp8') return frame.type === 'key' ? 10 : 3;
+    if (codec === 'vp9') return 0;
+    const slice = codec === 'h264' ? units(data).find((it) => (data[it] & 31) === 1 || (data[it] & 31) === 5) : undefined;
+    return slice === undefined ? -1 : slice + 2;
+  };
+  // the other side's WebRTC puts 0 0 0 1 before each unit, whatever this one's encoder did, and both have to vouch for the same bytes
+  const spell = (data) => {
+    const parts = [];
+    let from = 0;
+    units(data).forEach((it) => { if (it < 4 || data[it - 4]) { parts.push(data.subarray(from, it - 3), [0]); from = it - 3; } });
+    return join(parts.concat([data.subarray(from)]));
+  };
+  // H.264 has a 3 after two zeros if the next byte is 3 at most, so that nothing looks like a new unit; puts them in, or takes them out
+  const escape = (data, takesOut) => {
+    const parts = [];
+    let zeros = 0, from = 0;
+    for (let i = 0; i < data.length; i++) {
+      const it = data[i];
+      if (zeros >= 2 && (takesOut ? it === 3 : it <= 3)) {
+        parts.push(data.subarray(from, i), takesOut ? [] : [3]);
+        from = takesOut ? i + 1 : i;
+        zeros = takesOut || it ? 0 : 1;
+      } else zeros = it ? 0 : zeros + 1;
+    }
+    return join(parts.concat([data.subarray(from)]));
+  };
+  // Which settings the first part of a key frame of H.264 is for, from the bytes of it, or -1 for another frame. It's the third of the numbers it
+  // starts with, each of which has as many zeros before it as it has bits after its first one.
+  const settings = (unit) => {
+    if ((unit[0] & 31) !== 5) return -1;
+    const bits = escape(unit.slice(1, 17), true);
+    let at = 0;
+    const bit = () => bits[at >> 3] >> (7 - (at++ & 7)) & 1;
+    const number = () => {
+      let zeros = 0, it = 1;
+      while (at < bits.length * 8 && !bit()) zeros++;
+      while (zeros-- > 0) it = it * 2 + bit();
+      return it - 1;
+    };
+    number();
+    number();
+    return number();
+  };
+  const codecOf = (frame) => {
+    const about = frame.getMetadata();
+    // old web views don't have the first
+    return String(about.mimeType || codecs[about.payloadType]).toLowerCase().replace('video/', '');
+  };
+  // the encrypted frame, or null while there's no key
+  const encrypt = (frame) => {
+    const data = new Uint8Array(frame.data), codec = codecOf(frame), length = clear(frame, data, codec), index = current, key = keys[index];
+    if (!key) return Promise.resolve(null);
+    if (length < 0) return Promise.reject(new Error('The codec ' + codec + " can't be encrypted"));
+    const isH264 = codec === 'h264' && 'type' in frame;
+    const head = isH264 ? spell(data.subarray(0, length)) : data.slice(0, length), wanted = isH264 ? settings(data.subarray(length - 2)) : -1;
+    const attempt = (left) => {
+      // more than a key can take safely, as two frames with the same IV would give both away
+      if (++counts[index] > $MOST_FRAMES) return Promise.reject(new Error('The key has encrypted as many frames as it safely can'));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: head }, key, data.subarray(length)).then((body) => {
+        const rest = join([new Uint8Array(body), iv, [12, index]]), all = join([head, isH264 ? escape(rest) : rest]);
+        // Chrome reads this before it's decrypted, and drops a key frame whose settings it doesn't know. It can be past the readable bytes, and
+        // then it's right by chance.
+        return wanted < 0 || left === 0 || settings(all.subarray(head.length - 2)) === wanted ? all : attempt(left - 1);
+      });
+    };
+    return attempt(15);
+  };
+  // the decrypted frame, or null if it isn't one this side has the key for; the other side can send anything
+  const decrypt = (frame) => {
+    const data = new Uint8Array(frame.data), codec = codecOf(frame), length = clear(frame, data, codec);
+    if (length < 0) return Promise.resolve(null);
+    const head = data.slice(0, length), rest = codec === 'h264' && 'type' in frame ? escape(data.subarray(length), true) : data.slice(length);
+    const end = rest.length - 14, key = keys[rest[end + 13]];
+    // what AES-GCM adds is 16 bytes, so there's nothing shorter
+    if (!key || end < 16 || rest[end + 12] !== 12) return Promise.resolve(null);
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: rest.slice(end, end + 12), additionalData: head }, key, rest.slice(0, end))
+      .then((body) => join([head, new Uint8Array(body)]), () => null);
+  };
+  return {
+    // makes the key [index] from [secret], and forgets the one before it, and that text
+    key: (index, secret, isUsed) => crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveKey'])
+      .then((it) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 }, it,
+        { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']))
+      .then((it) => {
+        secret.fill(0);
+        keys[index] = it;
+        counts[index] = 0;
+        if (!isUsed) return;
+        current = index;
+        report('ready');
+      }),
+    remove: (index) => { delete keys[index]; },
+    codecs: (it) => { codecs = it; },
+    // tells anew whether the frames of [name] can be decrypted
+    forget: (name) => { delete states[name]; },
+    // Has the frames of a line go through, those it sends if [encrypts], and passes on nothing else. An empty one has nothing to hide.
+    run: (name, encrypts, streams) => {
+      const tell = (isDone) => {
+        if (states[name] === isDone) return;
+        states[name] = isDone;
+        report('decrypted', name, isDone);
+      };
+      streams.readable.pipeThrough(new TransformStream({
+        transform: (frame, to) => {
+          if (frame.data.byteLength === 0) return to.enqueue(frame);
+          if (encrypts) {
+            return encrypt(frame).then((data) => {
+              if (!data) return;
+              frame.data = data.buffer;
+              to.enqueue(frame);
+            });
+          }
+          // whatever it is, those after it mustn't suffer
+          return Promise.resolve().then(() => decrypt(frame)).catch(() => null).then((data) => {
+            if (data) {
+              frame.data = data.buffer;
+              to.enqueue(frame);
+            }
+            tell(!!data);
+          });
+        },
+      })).pipeTo(streams.writable).catch((e) => { if (encrypts) report('broken', name, String(e)); else tell(false); });
+    },
+  };
+}

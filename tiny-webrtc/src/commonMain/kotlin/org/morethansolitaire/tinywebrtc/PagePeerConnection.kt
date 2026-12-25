@@ -23,8 +23,8 @@ import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
 
-/** [PeerConnection] with the WebRTC of [page], which is never shown */
-internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig) : PeerConnection {
+/** [PeerConnection] with the WebRTC of [page], which is never shown. If [cannotEncrypt] says why it can't encrypt, one that has to fails with that. */
+internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig, cannotEncrypt: String? = null) : PeerConnection {
     /** Backs [state] */
     private val _state = MutableStateFlow(PeerConnectionState.CONNECTING)
     override val state: StateFlow<PeerConnectionState> = _state.asStateFlow()
@@ -104,13 +104,16 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private val asked = MutableStateFlow(mapOf<Int, CompletableDeferred<ConnectionStats>>())
 
     /** The audio and video of both sides, or null for a connection with neither, so that R8 leaves out the code for them where all are */
-    private val media = if (config.audio == null && config.video == null) null else PageMedia(page) { end.value != null }
+    private val media = if (config.audio == null && config.video == null) null else PageMedia(page, config.encryption != null) { end.value != null }
     override val remoteVideo: StateFlow<VideoTrack?> get() = media?.remoteVideo ?: MutableStateFlow(null)
     override val remoteVideos: StateFlow<List<VideoTrack>> get() = media?.remoteVideos ?: MutableStateFlow(emptyList())
     override val remoteAudios: StateFlow<List<AudioTrack>> get() = media?.remoteAudios ?: MutableStateFlow(emptyList())
     override val localVideo: StateFlow<VideoTrack?> get() = media?.localVideo ?: MutableStateFlow(null)
     override val camera: StateFlow<CameraState> get() = media?.camera ?: MutableStateFlow(CameraState.OFF)
     override val microphone: StateFlow<MicrophoneState> get() = media?.microphone ?: MutableStateFlow(MicrophoneState.OFF)
+
+    /** The index of the key this side encrypts with, or null if there's none yet */
+    private val usedKey = MutableStateFlow(config.encryption?.key?.index)
 
     /** Follows the page */
     private val listener =
@@ -164,7 +167,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels(), media))
 
-                    "tracks", "video", "camera", "microphone" -> media?.onPosted(event)
+                    "tracks", "video", "camera", "microphone", "decrypted" -> media?.onPosted(event)
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
@@ -173,6 +176,14 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
             override fun onGone(reason: String) = end(PeerConnectionException(reason))
         }
+
+    init {
+        config.encryption?.let {
+            // not in the page's own text, which the web view may quote or keep
+            it.key?.let { key -> run(PeerPage.key(key, isUsed = true)) }
+            if (cannotEncrypt != null) end(PeerConnectionException(cannotEncrypt))
+        }
+    }
 
     /** Follows what happened in [channel] */
     private fun onChannel(channel: PageDataChannel, event: PeerPage.Event) {
@@ -388,6 +399,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         microphone = config.audio?.microphone == true,
         camera = config.video?.camera == true,
         opens = config.video != null,
+        encrypts = config.encryption != null,
     )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
@@ -508,6 +520,26 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             // without audio, the page has nothing to set it for
             if (config.audio != null) run(PeerPage.volume(value))
         }
+
+    @UnreviewedEncryption
+    override fun setEncryptionKey(key: EncryptionKey, isUsed: Boolean) {
+        checkEncrypts()
+        if (isUsed) usedKey.value = key.index else checkUnused(key.index)
+        run(PeerPage.key(key, isUsed))
+    }
+
+    @UnreviewedEncryption
+    override fun removeEncryptionKey(index: Int) {
+        checkEncrypts()
+        checkUnused(index)
+        run(PeerPage.removeKey(index))
+    }
+
+    /** Throws an [IllegalStateException] if this connection doesn't encrypt */
+    private fun checkEncrypts() = check(config.encryption != null) { "Keys need PeerConfig(encryption = EncryptionConfig())" }
+
+    /** Throws an [IllegalStateException] if this side encrypts with the key [index], as it couldn't go on sending without it */
+    private fun checkUnused(index: Int) = check(index != usedKey.value) { "This side encrypts with the key $index; have it use another one first" }
 
     override suspend fun startCamera(config: CameraConfig) {
         check(this.config.video?.camera == true) { "The camera needs PeerConfig(video = VideoConfig(camera = true))" }

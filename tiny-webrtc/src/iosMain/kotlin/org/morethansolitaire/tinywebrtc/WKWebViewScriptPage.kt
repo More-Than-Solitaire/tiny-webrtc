@@ -34,7 +34,10 @@ import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_time
 
 /** WebRTC with iOS's WKWebView */
-public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true) { WKWebViewScriptPage() }
+public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true, CANNOT_ENCRYPT) { WKWebViewScriptPage() }
+
+/** Why connections don't encrypt audio and video on iOS, or null once they may */
+private val CANNOT_ENCRYPT: String? = "Encrypting audio and video hasn't been tried on a real iPhone, so tiny-webrtc doesn't do it on iOS yet"
 
 /** A [ScriptPage] in a web view nobody sees. Everything happens on the main queue, which a web view needs and which keeps calls in order. */
 @OptIn(ExperimentalForeignApi::class)

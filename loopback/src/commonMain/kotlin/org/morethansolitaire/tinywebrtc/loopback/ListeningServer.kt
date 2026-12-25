@@ -1,0 +1,217 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import org.morethansolitaire.tinywebrtc.PageSetup
+import org.morethansolitaire.tinywebrtc.PeerPage
+import org.morethansolitaire.tinywebrtc.ScriptPage
+import org.morethansolitaire.tinywebrtc.ScriptPageListener
+import kotlin.io.encoding.Base64
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** What arrived at a [ListeningServer] in a while, in frames that weren't empty */
+internal class Heard(
+    /** Of sound, encrypted with a key the server has too */
+    val audio: Int,
+    /** Of pictures, encrypted the same way */
+    val video: Int,
+    /** Of either, which weren't, so that any server could play them */
+    val plain: Int,
+) {
+    override fun toString(): String = "$audio of sound, $video of pictures, $plain not encrypted"
+}
+
+/**
+ * The other end of a connection as a server between two people is it, in [page]: it looks at every frame that arrives, and knows [SECRET], so that it
+ * can say which ones were encrypted. It sends sound and pictures too, encrypted or not. What decrypts here isn't the library's, whose mistakes it would share.
+ */
+internal class ListeningServer(private val page: ScriptPage) {
+    /** Completed once the page is there; what it's asked before that would be lost */
+    private val loaded = CompletableDeferred<String>()
+
+    /** What waits for the page to answer, by number */
+    private val asked = MutableStateFlow(mapOf(0 to loaded))
+
+    /** The number of the last question */
+    private val questions = MutableStateFlow(0)
+
+    init {
+        page.load(
+            "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; worker-src blob:\">" +
+                "<script>const TAP = ${inPage(TAP)};\n$SCRIPT</script>",
+            PageSetup(plays = true, encrypts = true),
+            object : ScriptPageListener {
+                override fun onPosted(text: String) {
+                    val (number, result, value) = text.split('\n', limit = 3)
+                    val question = asked.getAndUpdate { it - number.toInt() }[number.toInt()]
+                    if (result == "done") question?.complete(value) else question?.completeExceptionally(IllegalStateException("The server failed: $value"))
+                }
+
+                override fun onGone(reason: String) {
+                    asked.value.values.forEach { it.completeExceptionally(IllegalStateException("The server is gone: $reason")) }
+                }
+            },
+        )
+    }
+
+    /** What [expression], or the promise it is, gives as text */
+    private suspend fun ask(expression: String): String {
+        within("the server's page") { loaded.await() }
+        val number = questions.updateAndGet { it + 1 }
+        val answer = CompletableDeferred<String>()
+        asked.update { it + (number to answer) }
+        page.run("Promise.resolve().then(() => $expression).then((it) => tell($number, 'done', it), (e) => tell($number, 'failed', e + ' ' + (e && e.stack)))")
+        return within("the server's ${expression.take(20)}") { answer.await() }
+    }
+
+    /** The answer to the library's first [offer], in which the server sends too; it takes only the codecs whose names are in [codecs] */
+    suspend fun answer(offer: String, codecs: String = "VP8"): String = ask("take(${inPage(offer)}, '$codecs')")
+
+    /** Takes the library's answer to [offer] */
+    suspend fun accept(answer: String) = ask("pc.setRemoteDescription({ type: 'answer', sdp: ${inPage(answer)} })")
+
+    /** A new offer that turns off the lines there were, and has others take their place */
+    suspend fun offerOtherLines(): String = ask("offerOtherLines()")
+
+    /** Has it send [what]: `encrypted`, `plain`, `foreign`, which is with a key nobody has, `broken`, which is anything at all, or `nothing` */
+    suspend fun sends(what: String) = ask("spy.postMessage({ sends: '$what' })")
+
+    /** What arrives within [time] from now on */
+    suspend fun hears(time: Duration): Heard {
+        ask("count()")
+        delay(time)
+        val (audio, video, plain) = ask("count()").split(' ').map { it.toInt() }
+        return Heard(audio, video, plain)
+    }
+
+    /** Waits until something it can decrypt arrived of [kinds], and fails if anything arrives that isn't encrypted */
+    suspend fun hearsOnlyEncrypted(what: String, audio: Boolean = true, video: Boolean = true) = within(what, limit = 40.seconds) {
+        while (true) {
+            val heard = hears(1.seconds)
+            check(heard.plain == 0) { "It heard $heard during $what" }
+            if ((heard.audio > 5 || !audio) && (heard.video > 5 || !video)) break
+            delay(50.milliseconds)
+        }
+    }
+
+    /** A JPEG of one color, which [turn] says, as an app would send it */
+    suspend fun picture(turn: Int): ByteArray = Base64.decode(ask("picture($turn)"))
+
+    /** Ends it */
+    fun close() = page.close(0)
+
+    companion object {
+        /** What everybody's first key is made from, with the index 0 */
+        const val SECRET = "a secret nobody may see"
+
+        /** What the next key is made from, with the index 1 */
+        const val NEXT_SECRET = "another one, for later on"
+
+        /** What it does with frames, in a worker as iOS has no other way */
+        private val TAP =
+            """
+            const keys = [], heard = { audio: 0, video: 0, plain: 0 };
+            let sends = 'encrypted';
+            const make = async (text) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 },
+              await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']);
+            const ready = (async () => { keys[0] = await make('$SECRET'); keys[1] = await make('$NEXT_SECRET'); keys[2] = await make('nobody has this one'); })();
+            const readable = (frame) => !('type' in frame) ? 1 : /vp9/i.test(String(frame.getMetadata().mimeType)) ? 0 : frame.type === 'key' ? 10 : 3;
+            async function listen(frame) {
+              const data = new Uint8Array(frame.data), start = readable(frame), key = keys[data[data.length - 1]];
+              try {
+                await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(-14, -2), additionalData: data.slice(0, start) }, key, data.slice(start, -14));
+                heard['type' in frame ? 'video' : 'audio']++;
+              } catch (e) { heard.plain++; }
+            }
+            async function speak(frame, to) {
+              if (sends === 'nothing') return;
+              const data = new Uint8Array(frame.data), start = readable(frame), head = data.slice(0, start);
+              if (sends === 'broken') {
+                // of any length, with a start as it should be so that it gets through WebRTC, and an end that looks right half of the time
+                const all = new Uint8Array(start + Math.floor(Math.random() * 60));
+                crypto.getRandomValues(all);
+                all.set(head);
+                if (Math.random() < 0.5 && all.length > start + 2) all.set([12, Math.floor(Math.random() * 20)], all.length - 2);
+                frame.data = all.buffer;
+              } else if (sends !== 'plain') {
+                const index = sends === 'foreign' ? 2 : 0, iv = crypto.getRandomValues(new Uint8Array(12));
+                const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: head }, keys[index], data.slice(start)));
+                frame.data = new Uint8Array([...head, ...body, ...iv, 12, index]).buffer;
+              }
+              to.enqueue(frame);
+            }
+            const run = ({ listens, readable, writable }) => readable.pipeThrough(new TransformStream({ async transform(frame, to) {
+              await ready;
+              if (frame.data.byteLength) await (listens ? listen(frame) : speak(frame, to));
+            } })).pipeTo(writable).catch(() => {});
+            onrtctransform = (e) => run({ listens: e.transformer.options, readable: e.transformer.readable, writable: e.transformer.writable });
+            onmessage = (e) => {
+              if (e.data.sends) sends = e.data.sends;
+              if (e.data.readable) run(e.data);
+              if (e.data.counts) { postMessage([heard.audio, heard.video, heard.plain].join(' ')); heard.audio = heard.video = heard.plain = 0; }
+            };
+            """.trimIndent()
+
+        /** The page's functions */
+        private val SCRIPT =
+            """
+            const tell = (number, result, value) => {
+              const text = number + '\n' + result + '\n' + (value === undefined ? '' : value);
+              if (window.${PeerPage.BRIDGE_NAME}) ${PeerPage.BRIDGE_NAME}.post(text); else webkit.messageHandlers.${PeerPage.BRIDGE_NAME}.postMessage(text);
+            };
+            const spy = new Worker(URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' })));
+            const count = () => new Promise((done) => { spy.onmessage = (e) => done(e.data); spy.postMessage({ counts: true }); });
+            const isStandard = !!window.RTCRtpScriptTransform, pc = new RTCPeerConnection(isStandard ? {} : { encodedInsertableStreams: true });
+            const tapped = [];
+            function tap(end, listens) {
+              if (tapped.includes(end)) return;
+              tapped.push(end);
+              if (isStandard) { end.transform = new RTCRtpScriptTransform(spy, listens); return; }
+              const { readable, writable } = end.createEncodedStreams();
+              spy.postMessage({ listens, readable, writable }, [readable, writable]);
+            }
+            pc.ontrack = (e) => tap(e.receiver, true);
+            const colors = (canvas, turn) => {
+              const pen = canvas.getContext('2d');
+              pen.fillStyle = 'hsl(' + turn * 40 % 360 + ', 90%, 50%)';
+              pen.fillRect(0, 0, canvas.width, canvas.height);
+            };
+            const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+            const picture = (turn) => { const it = canvas(320, 240); colors(it, turn); return it.toDataURL('image/jpeg').split(',')[1]; };
+            const own = {
+              video: () => { const it = canvas(160, 120); let turn = 0; colors(it, 0); setInterval(() => colors(it, turn++), 50); return it.captureStream(20).getVideoTracks()[0]; },
+              audio: () => {
+                const it = new (window.AudioContext || webkitAudioContext)(), from = it.createOscillator(), quiet = it.createGain(), to = it.createMediaStreamDestination();
+                quiet.gain.value = 0.1; from.connect(quiet); quiet.connect(to); from.start(); it.resume().catch(() => {});
+                return to.stream.getAudioTracks()[0];
+              },
+            };
+            const send = async (line) => { tap(line.sender, false); line.direction = 'sendrecv'; await line.sender.replaceTrack(own[line.receiver.track.kind]()); };
+            const prefer = (line, names) => {
+              if (line.receiver.track.kind !== 'video' || !line.setCodecPreferences) return;
+              line.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter((it) => names.includes(it.mimeType.slice(6))));
+            };
+            // some 2 seconds are enough within one device
+            const described = async () => { for (let i = 0; i < 40 && pc.iceGatheringState !== 'complete'; i++) await new Promise((done) => setTimeout(done, 50)); return pc.localDescription.sdp; };
+            async function take(sdp, names) {
+              await pc.setRemoteDescription({ type: 'offer', sdp });
+              for (const line of pc.getTransceivers()) { prefer(line, names); await send(line); }
+              await pc.setLocalDescription(await pc.createAnswer());
+              return described();
+            }
+            async function offerOtherLines() {
+              for (const line of pc.getTransceivers()) { line.direction = 'inactive'; }
+              for (const kind of ['audio', 'video']) { const line = pc.addTransceiver(kind); prefer(line, 'VP8'); await send(line); }
+              await pc.setLocalDescription(await pc.createOffer());
+              return described();
+            }
+            tell(0, 'done');
+            """.trimIndent()
+    }
+}

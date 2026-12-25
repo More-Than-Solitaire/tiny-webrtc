@@ -3,8 +3,8 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 
-/** The audio and video of a [PagePeerConnection] with [page], which posts what happens to them; [hasEnded] says whether the connection has */
-internal class PageMedia(private val page: ScriptPage, private val hasEnded: () -> Boolean) {
+/** The audio and video of a [PagePeerConnection] with [page], which posts what happens to them and may [encrypt][encrypts] them; [hasEnded] says whether the connection has */
+internal class PageMedia(private val page: ScriptPage, private val encrypts: Boolean, private val hasEnded: () -> Boolean) {
     /** What the other side's audio is now, in the order it came; one that takes over the line of another also takes its place */
     val remoteAudios = MutableStateFlow(emptyList<AudioTrack>())
 
@@ -23,6 +23,16 @@ internal class PageMedia(private val page: ScriptPage, private val hasEnded: () 
     /** Whether the microphone is sent */
     val microphone = MutableStateFlow(MicrophoneState.OFF)
 
+    /** Tells a track whether it can be decrypted, from the [value] of a `decrypted` event: its number and whether it is */
+    private fun decrypted(value: String) {
+        val (name, isDecrypted) = value.split(' ')
+        val state = remoteAudios.value.find { it.name == name }?.decrypted ?: remoteVideos.value.find { it.name == name }?.decrypted
+        state?.value = isDecrypted.toBoolean()
+    }
+
+    /** What a new track says about being decrypted, or null if nothing is encrypted */
+    private fun undecrypted(): MutableStateFlow<Boolean>? = if (encrypts) MutableStateFlow(false) else null
+
     /** Follows the page, which posted [event] */
     fun onPosted(event: PeerPage.Event) {
         when (event.type) {
@@ -31,6 +41,7 @@ internal class PageMedia(private val page: ScriptPage, private val hasEnded: () 
             "camera" -> camera(CameraState.valueOf(event.value))
             "microphone" -> microphone.value = MicrophoneState.valueOf(event.value)
         }
+        if (encrypts && event.type == "decrypted") decrypted(event.value)
         // it may have ended before it could see this
         if (hasEnded()) end()
     }
@@ -61,14 +72,14 @@ internal class PageMedia(private val page: ScriptPage, private val hasEnded: () 
             remoteAudios.value =
                 starts.map { i ->
                     before.find { it.name == parts[i] }
-                        ?: AudioTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null })
+                        ?: AudioTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted())
                 }
         } else {
             val before = remoteVideos.value
             video(
                 starts.map { i ->
                     before.find { it.name == parts[i] }
-                        ?: VideoTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null })
+                        ?: VideoTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted())
                 },
             )
         }

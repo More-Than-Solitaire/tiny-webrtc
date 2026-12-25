@@ -1,0 +1,31 @@
+import LoopbackKit
+import XCTest
+
+/// Encrypted audio and video (EncryptionTests.kt), in iOS's real web view, which has nothing of its own that keeps a frame from going out as it is
+final class EncryptionWebRtcTests: XCTestCase {
+    private let tests = IosLoopbackKt.iosEncryptionTests()
+
+    @MainActor
+    func testSendsNothingThatIsNotEncrypted() async throws { try await tests.sendsNothingThatIsNotEncrypted() }
+
+    @MainActor
+    func testAServerHearsWhatIsNotEncrypted() async throws { try await tests.aServerHearsWhatIsNotEncrypted() }
+
+    @MainActor
+    func testWithoutTheGuardEverythingIsHeard() async throws { try await tests.withoutTheGuardOnlyTheWebViewHelps(isStrict: false) }
+
+    @MainActor
+    func testWaitsForTheKey() async throws { try await tests.waitsForTheKey() }
+
+    @MainActor
+    func testPlaysOnlyWhatIsEncrypted() async throws { try await tests.playsOnlyWhatIsEncrypted() }
+
+    @MainActor
+    func testUnderstandsItselfWithEveryCodec() async throws {
+        let tried = try await tests.understandsItselfWithEveryCodec(names: ["VP8", "VP9", "H264"])
+        XCTAssertEqual(tried, ["VP8", "VP9", "H264"])
+    }
+
+    @MainActor
+    func testIsRefusedToApps() async throws { try await IosLoopbackKt.iosRefusesToEncrypt() }
+}

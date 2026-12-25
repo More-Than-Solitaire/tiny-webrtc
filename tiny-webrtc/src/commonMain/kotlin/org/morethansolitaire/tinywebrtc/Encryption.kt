@@ -1,0 +1,48 @@
+package org.morethansolitaire.tinywebrtc
+
+/** Marks what encrypts audio and video between the devices, which nobody independent has reviewed yet: say so to those who rely on it */
+@RequiresOptIn("Nobody independent has reviewed this encryption yet, so don't promise anyone that it's secure.")
+@Retention(AnnotationRetention.BINARY)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.CONSTRUCTOR, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY)
+public annotation class UnreviewedEncryption
+
+/**
+ * Has a [PeerConnection] encrypt the audio and video it sends, so that a server in between can't hear or see them, and play only
+ * what it can decrypt. It has LiveKit's format, and everybody in the call needs the same keys. Old web views, such as Chrome 74, can't do it, and nor can iOS yet:
+ * there the connection closes with a [PeerConnection.failure]. Data channels aren't covered.
+ */
+public class EncryptionConfig
+@UnreviewedEncryption
+constructor(
+    /** What it encrypts with at first, or null to send and play nothing until [PeerConnection.setEncryptionKey] */
+    internal val key: EncryptionKey? = null,
+)
+
+/**
+ * A key for audio and video, made from a [secret], which the app hands out; this library never sends it to anyone or writes it to a log. It may be used for some
+ * 4 billion frames in all calls and on all devices together, which is a month of 16 people talking and filming, and each connection stops after a sixteenth of them.
+ * @throws IllegalArgumentException if the secret is too short or there's no such index
+ */
+public class EncryptionKey
+@UnreviewedEncryption
+constructor(
+    secret: ByteArray,
+    /** Its number, from 0 to 15, by which the other side finds it: while keys change, or if everyone sends with a key of their own */
+    public val index: Int = 0,
+) {
+    /** At least 16 bytes, which have to be random; a copy, so that the app can overwrite its own */
+    internal val secret: ByteArray = secret.copyOf()
+
+    init {
+        require(secret.size >= MIN_BYTES) { "A secret needs at least $MIN_BYTES random bytes, and this one has ${secret.size}" }
+        require(index in 0..MAX_INDEX) { "index must be from 0 to $MAX_INDEX, and it's $index" }
+    }
+
+    internal companion object {
+        /** The fewest bytes a secret can have, as many as the key made from it */
+        const val MIN_BYTES = 16
+
+        /** The highest [index], as in LiveKit */
+        const val MAX_INDEX = 15
+    }
+}

@@ -14,7 +14,13 @@ public class VideoTrack internal constructor(
     public val mid: String = "",
     /** The id of its stream in the other side's SDP, which other servers make from whose video it is, or null if it has none */
     public val streamId: String? = null,
+    /** Backs [isDecrypted] */
+    internal val decrypted: MutableStateFlow<Boolean>? = null,
 ) {
+    /** Whether this side can decrypt it, which starts with false, or null if the connection doesn't [encrypt][PeerConfig.encryption]; what it can't decrypt isn't shown */
+    @UnreviewedEncryption
+    public val isDecrypted: StateFlow<Boolean>? = decrypted?.asStateFlow()
+
     /** Backs [size] */
     private val _size = MutableStateFlow<VideoSize?>(null)
 

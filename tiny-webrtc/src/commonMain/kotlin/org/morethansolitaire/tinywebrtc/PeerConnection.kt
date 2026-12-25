@@ -231,6 +231,22 @@ public interface PeerConnection {
      */
     public var volume: Double
 
+    /**
+     * Gives this side another key for audio and video, in place of the one with the same [index][EncryptionKey.index] if there is one, which is gone
+     * then. It encrypts with it from then on, or only decrypts with it if it isn't [used][isUsed] yet: to change a key during a call, give it to everyone that
+     * way first, then have everyone use it, and then [remove][removeEncryptionKey] the old one.
+     * @throws IllegalStateException if there's no [PeerConfig.encryption], or if the key this side uses would be replaced by one it doesn't use
+     */
+    @UnreviewedEncryption
+    public fun setEncryptionKey(key: EncryptionKey, isUsed: Boolean = true)
+
+    /**
+     * Forgets the key with this [index], so that nothing encrypted with it can be played any more.
+     * @throws IllegalStateException if there's no [PeerConfig.encryption], or if this side encrypts with that key
+     */
+    @UnreviewedEncryption
+    public fun removeEncryptionKey(index: Int)
+
     /** Whether the microphone is sent, which [startMicrophone] and [stopMicrophone] change, and the system can too */
     public val microphone: StateFlow<MicrophoneState>
 
