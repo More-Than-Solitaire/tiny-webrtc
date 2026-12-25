@@ -2,11 +2,8 @@ package org.webrtc;
 
 import android.content.Context;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import org.morethansolitaire.tinywebrtc.PageSetup;
 import org.morethansolitaire.tinywebrtc.PeerPage;
@@ -27,12 +24,6 @@ final class HiddenPage implements ScriptPageListener {
 
   /** What the page posts once it runs scripts */
   private static final String READY = "ready";
-
-  /**
-   * The pages with connections. Android ends a web view that nothing refers to, but Google's library goes on until something is disposed, also if the app
-   * only keeps its observers.
-   */
-  private static final Set<HiddenPage> pages = Collections.synchronizedSet(new HashSet<>());
 
   /** The page's thread for the listeners */
   private final WebRtcThread thread;
@@ -59,7 +50,7 @@ final class HiddenPage implements ScriptPageListener {
   HiddenPage(Context context, WebRtcThread thread) {
     this.thread = thread;
     page = WebViewScriptPageKt.newScriptPage(context);
-    page.load(html(), new PageSetup(false, false, false, false), this);
+    page.load(html(), new PageSetup(false, false, false, false, false), this);
   }
 
   /** The page: it can load nothing, and the only scripts are this library's own */
@@ -84,7 +75,6 @@ final class HiddenPage implements ScriptPageListener {
     if (gone != null) return 0;
     int number = ++made;
     listeners.put(number, listener);
-    pages.add(this);
     return number;
   }
 
@@ -94,7 +84,6 @@ final class HiddenPage implements ScriptPageListener {
     boolean last;
     synchronized (this) {
       listeners.remove(number);
-      if (listeners.isEmpty()) pages.remove(this);
       last = ending && listeners.isEmpty();
     }
     if (last) end();
@@ -149,7 +138,6 @@ final class HiddenPage implements ScriptPageListener {
       List<Listener> all;
       synchronized (this) {
         gone = reason;
-        pages.remove(this);
         all = new ArrayList<>(listeners.values());
       }
       for (Listener it : all) it.onGone(reason);

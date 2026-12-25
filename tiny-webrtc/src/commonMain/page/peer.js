@@ -36,13 +36,19 @@ const say = (type, value) => current.forEach((number) => post(type, value, numbe
 const complete = [];
 // the id of an SDP's session, and its version, which goes up with each description a side makes
 const origin = (sdp) => (/^o=\S+ (\S+) (\S+)/m.exec(sdp) || []).slice(1);
+// Whether this side still looks for candidates though it knows some for this username fragment. When the line that all share their way with
+// ends, they get another way with the same one, and those there were are left in the line that ended.
+function isMoving(sdp) {
+  const first = (/^a=group:BUNDLE (\S+)/m.exec(sdp) || [])[1], line = sdp.split(/^m=/m).find((it) => it.split('\r\n').indexOf('a=mid:' + first) >= 0);
+  return !!line && line.indexOf('a=candidate:') < 0 && sdp.indexOf('a=candidate:') >= 0;
+}
 // tells the app this side's description, with the candidates found so far
 function describe() {
   const own = pc.localDescription;
   if (!own) return;
   const answers = own.type === 'answer' ? '$ANSWERS' + origin(theirs).join(' ') + '\r\n' : '';
   say('sdp', own.sdp + (named ? '$MAIN_IS_FIRST\r\n' : '') + ids + answers);
-  if (complete.indexOf(ufrags(own.sdp)[0]) >= 0) say('gathered');
+  if (complete.indexOf(ufrags(own.sdp)[0]) >= 0 && !isMoving(own.sdp)) say('gathered');
 }
 // Takes note that the step [number] made this side's description, or that it's about the one [others] made. Steps that still look for
 // candidates of the description before it would wait forever.
@@ -119,8 +125,7 @@ function offer(configuration, label, options, line, others) {
     connect(configuration);
     agree(others);
     if (named) use(pc.createDataChannel(label, options), $MAIN);
-    each('offering');
-    pc.createOffer().then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
+    Promise.all(each('offering')).then(() => pc.createOffer()).then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
   } catch (e) { fail(e); }
 }
 function answer(configuration, sdp, all) {
@@ -132,19 +137,27 @@ function answer(configuration, sdp, all) {
     agree(all);
     post('data', hasData(sdp));
     dropChannels();
-    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
+    take(pc, 'offer', sdp).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       each('answered');
       made($MAIN);
     }).catch(fail);
   } catch (e) { fail(e); }
 }
+// Gives the connection [to] the other side's description. Web views before Chrome 71 refuse it for a line that today's all have, and need no other
+// for it.
+function take(to, type, sdp) {
+  const text = chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp;
+  return to.setRemoteDescription({ type: type, sdp: to === pc ? prepare(text) : text });
+}
+// what a script for media makes of the other side's description for the web view, while [theirs] stays as it is; and a second look at an [offer] that the
+// connection [trial] took, which refuses it with what it throws
+let prepare = (sdp) => sdp, judge = () => null;
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
   // web views from before 2018 have neither
   const lines = pc.getTransceivers ? pc.getTransceivers() : [];
   lines.forEach((line) => { if (!line.stopped) line.direction = 'inactive'; });
-  each('answering', lines);
-  return pc.createAnswer();
+  return Promise.all(each('answering', lines)).then(() => pc.createAnswer());
 }
 // what's after the first offer and answer, one step after another
 let steps = Promise.resolve();
@@ -170,19 +183,26 @@ function offerAgain(number) {
     }, (e) => { restart = restart || restarts; throw e; });
   });
 }
+// The other side's offers that didn't count, as this side made one too, and its answers that weren't taken. Its next answer may have the same username
+// fragment, so whether their candidates are of use only shows then.
+let outdone = '';
 // Answers a new offer. When both sides made one, each has to know which counts without asking: that of the side that offered first.
 function answerAgain(number, sdp) {
   step(number, () => {
     const own = pc.signalingState === 'have-local-offer';
-    const refusal = stale(sdp) || (own && offering && 'This side made an offer too, and that one counts');
+    const refusal = stale(sdp);
     if (refusal) {
       forget(sdp, theirs);
       throw refusal;
     }
+    if (own && offering) {
+      outdone += sdp + '\n';
+      throw 'This side made an offer too, and that one counts';
+    }
     const before = theirs;
-    return (own ? undo(sdp) : Promise.resolve()).then(() => {
+    return attempt(sdp).then(() => own && undo()).then(() => {
       theirs = sdp;
-      return pc.setRemoteDescription({ type: 'offer', sdp: sdp });
+      return take(pc, 'offer', sdp);
     }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       // new candidates are what this side wanted too
       if (ufrags(sdp)[0] !== ufrags(before)[0]) restart = false;
@@ -191,7 +211,14 @@ function answerAgain(number, sdp) {
       taken(before);
     }, (e) => {
       theirs = before;
-      const refuse = () => { each('refused'); settle(); throw e; };
+      const refuse = () => {
+        // an answer to this side's offer may still have the same ones
+        if (pc.signalingState === 'have-local-offer') outdone += sdp + '\n';
+        else forget(sdp, theirs);
+        each('refused');
+        settle();
+        throw e;
+      };
       return pc.signalingState === 'have-remote-offer' ? pc.setRemoteDescription({ type: 'rollback' }).then(refuse, refuse) : refuse();
     });
   });
@@ -206,10 +233,12 @@ function accept(number, sdp) {
     else if (offered && offered !== origin(pc.localDescription.sdp).join(' ')) refusal = 'It answers another offer';
     else if (asked && asked.restarts && ufrags(sdp)[0] === ufrags(before)[0]) refusal = 'It answers an earlier offer';
     if (refusal) throw refusal;
-    theirs = sdp;
-    // before the web view closes the channels for it, which mustn't end the connection
-    if (!before) post('data', hasData(sdp));
-    return pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
+    return attempt(sdp).then(() => {
+      theirs = sdp;
+      // before the web view closes the channels for it, which mustn't end the connection
+      if (!before) post('data', hasData(sdp));
+      return take(pc, 'answer', sdp);
+    }).then(() => {
       asked = null;
       if (!before) {
         // the answer was taken, so there won't be a better one
@@ -219,9 +248,16 @@ function accept(number, sdp) {
       each('answered');
       post('accepted', '', number);
       taken(before);
-    }, (e) => { theirs = before; throw e; });
+    }, (e) => {
+      theirs = before;
+      // the next answer may still have the same ones
+      outdone += sdp + '\n';
+      throw e;
+    });
   });
 }
+// whether the side of an SDP starts the encryption, 'active', or the other one does, 'passive'; undefined if it leaves that open
+const role = (sdp) => (/^a=setup:(active|passive)/m.exec(sdp.split(/^(?=m=)/m).filter((it) => !/^m=\S+ 0 /.test(it)).join('')) || [])[1];
 // Why [sdp] can't follow the other side's last description, or undefined if WebRTC may take it. WebRTC would take both, and lose the
 // connection.
 function stale(sdp) {
@@ -232,6 +268,10 @@ function stale(sdp) {
   // some don't count their versions, so only one that went down says something
   const then = origin(theirs), now = origin(sdp);
   if (now[0] === then[0] && Number(now[1]) < Number(then[1])) return 'It was made before the last one';
+  // WebRTC only finds out halfway, and trying it on another connection doesn't show it
+  const own = role(pc && pc.localDescription ? pc.localDescription.sdp : '') || role(agreedOn);
+  const agreed = role(theirs) || (own && (own === 'active' ? 'passive' : 'active'));
+  if (agreed && (role(sdp) || agreed) !== agreed) return 'It changes which side starts the encryption';
   return extras.checking.map((it) => it(sdp)).find((it) => it);
 }
 // refuses the candidates of the other side's description [sdp], unless they belong to [kept] too
@@ -241,27 +281,47 @@ function forget(sdp, kept) {
 }
 // goes on after the other side's description replaced [before]
 function taken(before) {
-  forget(before, theirs);
+  forget(before + '\n' + outdone, theirs);
+  outdone = '';
   remind($REMIND_S);
   settle();
 }
-// Takes back this side's offer, as the other side's [sdp] counts. That one is tried on another connection first: once this
-// side's is gone, there's no way back from a bad one.
-function undo(sdp) {
-  const trial = new RTCPeerConnection();
-  return trial.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
-    if (asked.restarts) restart = true;
-    asked = null;
-    say('undone');
-    current = [];
-    return pc.setLocalDescription({ type: 'rollback' });
-  }).catch((e) => {
-    if (asked) throw e;
-    // Web views from before 2020 can't take one back. The other side's last description answers it just as well, as nothing changes with it.
-    const active = /^a=setup:active/m.test(agreedOn);
-    const answer = theirs.replace(/^a=setup:actpass/gm, 'a=setup:' + (active ? 'passive' : 'active'));
-    return pc.setRemoteDescription({ type: 'answer', sdp: answer });
-  });
+// The other side's description [sdp] as an answer to this side's offer [own]. If it was an offer, it may send what this side doesn't take, or take
+// what this one doesn't send, and web views from after Chrome 124 refuse such an answer.
+function asAnswer(sdp, own) {
+  const sends = (it) => !/^a=(recvonly|inactive)/m.test(it), takes = (it) => !/^a=(sendonly|inactive)/m.test(it);
+  const mine = own.split(/^m=/m), setup = /^a=setup:active/m.test(agreedOn) ? 'passive' : 'active';
+  return sdp.replace(/^a=setup:actpass/gm, 'a=setup:' + setup).split(/^m=/m).map((line, i) => {
+    if (i === 0 || isData(line)) return line;
+    const out = sends(line) && takes(mine[i]), back = takes(line) && sends(mine[i]);
+    return line.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/m, '') + 'a=' + (out && back ? 'sendrecv' : out ? 'sendonly' : back ? 'recvonly' : 'inactive') + '\r\n';
+  }).join('m=');
+}
+// what the other side's descriptions are tried on, or null before the first and after a bad one
+let trial = null;
+// Tries the other side's offer or answer on a connection of its own, as there may be no way back from a bad one: when WebRTC finds out halfway, that
+// connection refuses every later description too. An answer does for an offer once it leaves open which side starts the encryption. The same connection
+// takes one after another, as Chrome only allows some 500 in all pages of an app together, and may count closed ones for long.
+function attempt(sdp) {
+  const offer = sdp.replace(/^a=setup:(active|passive)/gm, 'a=setup:actpass');
+  const end = () => { trial.close(); trial = null; };
+  const examine = () => take(trial, 'offer', offer).then(() => judge(trial, offer));
+  const afresh = () => {
+    // no reason to refuse a description that may be good
+    try { trial = new RTCPeerConnection({ sdpSemantics: 'unified-plan' }); } catch (e) { return Promise.resolve(); }
+    return examine().catch((e) => { end(); throw e; });
+  };
+  // one that took others may refuse what doesn't go on from them
+  return trial ? examine().catch(() => { end(); return afresh(); }) : afresh();
+}
+// Takes back this side's offer, as the other side's counts. The other side's last description answers the offer just as well as a rollback would take it
+// back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.
+function undo() {
+  if (asked.restarts) restart = true;
+  asked = null;
+  say('undone');
+  current = [];
+  return take(pc, 'answer', asAnswer(theirs, pc.localDescription.sdp)).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
 }
 // asks the app for an offer if one is needed and can be made
 function settle() {

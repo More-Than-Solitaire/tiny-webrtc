@@ -12,7 +12,8 @@ plugins {
 val pageScripts by tasks.registering(PageScriptsTask::class) {
     scripts.from(fileTree("src/commonMain/page") { include("*.js") })
     packageName = "org.morethansolitaire.tinywebrtc"
-    owners = listOf("channels.js", "peer.js", "media.js", "audio.js", "sound.js").associateWith { "PeerPage" } +
+    owners =
+        listOf("channels.js", "peer.js", "media.js", "audio.js", "sound.js", "cryptor.js", "encryption.js").associateWith { "PeerPage" } +
         listOf("video.js", "pictures.js").associateWith { "VideoScript" }
     output.set(layout.buildDirectory.dir("generated/pageScripts"))
 }

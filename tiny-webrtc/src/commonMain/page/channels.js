@@ -44,24 +44,41 @@ function use(c, key) {
   });
   channels.set(key, it);
   c.binaryType = 'arraybuffer';
+  const take = (data) => {
+    if (typeof data === 'string') return post('text', data, key);
+    let text;
+    try { text = encode(data); } catch (error) { return overflow(); }
+    post('bytes', text, key);
+  };
+  // Chrome 74 can hand over the first message before it says that the channel is open. The app gets it after that, as it couldn't answer before.
+  let waiting = [];
+  const pass = () => { const all = waiting || []; waiting = null; all.forEach(take); };
   // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
   c.onopen = () => {
     // The other side can be connected a second or more before this one, if a packet gets lost. WebRTC says that a channel is open all the same, but
     // only keeps what comes for it until then, and throws that away if the other side closes it first.
     it.settled = later($SETTLES_MS);
     const sctp = pc.sctp;
-    if (sctp && sctp.state === 'connecting') sctp.addEventListener('statechange', () => { it.ready = it.ready || c.readyState === 'open'; });
-    else it.ready = true;
+    if (sctp && sctp.state === 'connecting') {
+      // Once the channel closes, being connected proves nothing any more. A web view can get connected without saying so, so it's looked up as well.
+      const look = () => { it.ready = it.ready || (sctp.state === 'connected' && c.readyState === 'open'); };
+      const lookAgain = () => { look(); if (!it.ready && c.readyState === 'open') later($LOOKS_MS).then(lookAgain); };
+      sctp.addEventListener('statechange', look);
+      lookAgain();
+    } else it.ready = true;
     post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key);
+    pass();
     if (key === $MAIN) release();
     // see closeChannel
     if (it.closing) finishClosing(it);
   };
   // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
   c.onclose = () => {
+    // it may never say that it was open
+    pass();
     if (it.closing) return later(300).then(it.end);
-    // without SCTP, one of the sides takes no channels, and nothing was sent
-    const sctp = pc.sctp, inUse = sctp && sctp.state !== 'closed';
+    // without SCTP, one of the sides takes no channels, and nothing was sent; but it also ends that way for a channel that was open
+    const sctp = pc.sctp, inUse = sctp && (sctp.state !== 'closed' || it.settled);
     const end = () => {
       if (!it.ready && inUse && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
       it.end();
@@ -77,10 +94,7 @@ function use(c, key) {
   c.onmessage = (e) => {
     it.ready = true;
     it.heard++;
-    if (typeof e.data === 'string') return post('text', e.data, key);
-    let text;
-    try { text = encode(e.data); } catch (error) { return overflow(); }
-    post('bytes', text, key);
+    if (waiting) waiting.push(e.data); else take(e.data);
   };
 }
 // the ids of the channels that aren't announced
@@ -146,10 +160,11 @@ function release() {
   all.forEach((make) => make());
 }
 // What the script for media (media.js) and those after it do besides: before the connection is made, with its configuration; before the first
-// offer; with the other side's next description, which one that returns a reason refuses; before an answer, with all the lines for media;
+// offer, which waits for a promise; with the other side's next description, which one that returns a reason refuses; before an answer, with all
+// the lines for media, which waits too;
 // once an answer is in place, or was refused after all; when the connection closes; and for the stats, a promise of lines for the app
 const extras = { connecting: [], offering: [], checking: [], answering: [], answered: [], refused: [], closing: [], stats: [] };
-const each = (when, what) => extras[when].forEach((it) => it(what));
+const each = (when, what) => extras[when].map((it) => it(what));
 // The state of the link. Web views from before 2019, such as Chrome 69, only tell that of ICE, which has other names for two of them.
 function linkState() {
   return pc.connectionState || { checking: 'connecting', completed: 'connected' }[pc.iceConnectionState] || pc.iceConnectionState;

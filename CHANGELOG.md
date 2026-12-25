@@ -2,12 +2,68 @@
 
 ## Unreleased
 
-- The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
-  to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
-  as before.
+- In web views from 2019, the first message of a channel could come before the channel was `OPEN`, so an app couldn't answer it at once.
 - New artifact `tiny-webrtc-compat`, for Android: the API of Google's WebRTC library (`org.webrtc`) on the system's web view, so that an app can swap the
   dependency and keep its code. So far it has offers and answers, ICE, data channels and stats, and no audio or video; its
   [README](tiny-webrtc-compat/README.md) says what's different. Nothing changes for apps that use `tiny-webrtc` alone.
+
+## 0.7.0 (2026-12-25)
+
+An app can encrypt the audio and video of a call from device to device, so that a server in between can't hear or see them. Everybody in the call has the same
+secret, and what can't be decrypted with it isn't played. It's LiveKit's format, so people with LiveKit's own client can be in the same call.
+
+It's **off by default**, and **nobody independent of this project has reviewed it**, so an app that uses it says `@OptIn(UnreviewedEncryption::class)`. Connections
+with it are refused **on iOS**, until it was tried on a real iPhone, and in **web views before Chrome 109**: they close with a `failure`, and nothing is sent unencrypted.
+
+- `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` switches it on. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a
+  call. `isDecrypted` of `AudioTrack` and `VideoTrack` tells whether this side has the right key, and `keyIndex` which one that was. Data channels aren't covered;
+  the README says what else isn't.
+- **For code that implements the interfaces itself**, such as a fake in tests: `PeerConnection` has two new functions without a default, `setEncryptionKey` and
+  `removeEncryptionKey`, which need the `@OptIn` too. One that doesn't encrypt can throw in both.
+- Code that makes a `PeerConfig` has to be compiled again, but not changed.
+
+Fixes besides:
+
+- On iOS, a connection could stop without a word, still `OPEN`, if it was made while a window was in front that the app only had for a while, such as that
+  of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the app's first window now, and moves
+  to another if that one goes. If there's none, also when you connect before your app shows its first, it waits for one.
+- The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
+  to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
+  as before.
+- On Android, a connection that began right after the app's last one ended could fail at once with "The system ended the WebView": Android may end the
+  process of the last web view when the new one already uses it. Now its page loads again, once, if it hadn't started
+  to work yet. Nothing the app asked for meanwhile is lost.
+- An offer or answer that changes which side starts the encryption that every connection has, as only a broken server sends it, had a connection refuse every later one too. Now it's
+  refused before WebRTC sees it, and the next good one is taken.
+
+## 0.6.2 (2026-12-25)
+
+**If your app uses the microphone or the camera, please update**, for the first of these. The last two were found with WebRTC's own tests of connections and
+data channels; `loopback/upstream/channels.md` lists all of those, and which ones this library runs.
+
+- **A microphone could be on though the app was told that it didn't start**: if the other side's offer ended the line for sound just as `startMicrophone` ran, that threw,
+  but the microphone went on recording, and the other side heard it in the next line. The same way, a camera stayed open, though it wasn't sent. Now both stop.
+- A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
+  been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
+- The same `failure` was missing when the other side sent something and closed the whole connection before this side was connected, though what it sent was
+  lost.
+- An offer or answer that WebRTC finds bad only once it uses it, such as one damaged on its way, had a connection refuse every later one too. Now the
+  next good one is taken. Candidates of an offer that was refused are refused as well, and don't wait forever.
+- On Android, a connection that the app keeps no reference to could stop without a word, though it was open. Now it goes on until it's closed. An app that
+  forgets to `close()` a connection keeps its web view with it.
+
+## 0.6.1 (2026-12-25)
+
+Fixes found with WebRTC's own tests of audio and video.
+
+- A connection stopped without a word, still `OPEN`, when the other side ended the first of its lines in a new offer, as `transceiver.stop()` in a browser
+  can do, and this side answered without `trickle`. One that needs no channel (`PeerConfig.channel = null`) closed instead.
+- When both sides made an offer at the same moment, such as for an ICE restart, the other side's video stood still from then on in today's Chrome.
+  In web views from before 2020, a candidate that got there before the answer was lost.
+- A device whose web view is older than Chrome 71, such as Android 9 without updates, couldn't answer an offer of a browser of today.
+- `remoteVideo`, `remoteVideos` and `remoteAudios` are empty by the time `state` is `CLOSED`, not a moment later.
+- In web views from 2019 and before, `startMicrophone`, `startCamera`, `sendSound` and `sendPictures` waited, or sent for nothing, if the other side had
+  ended the line. Now they throw.
 
 ## 0.6.0 (2026-12-24)
 

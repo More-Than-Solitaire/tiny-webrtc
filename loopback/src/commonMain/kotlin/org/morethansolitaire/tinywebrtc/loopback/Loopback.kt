@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -57,6 +58,27 @@ class Loopback(private val webRtc: TinyWebRtc, private val canGetStuck: Boolean 
             check(texts == listOf("bye")) { "Time $number: got $texts" }
             check(other.failure == null) { "Closing is not a failure: ${other.failure}" }
         }
+    }
+
+    /** The first message of a channel can be answered the moment it comes, though the other side sends it as soon as the channel is open there; [times] times */
+    @Throws(Exception::class)
+    suspend fun answersTheFirstMessage(times: Int = 20) = coroutineScope {
+        var refused = 0
+        repeat(times) {
+            val offering = webRtc.connect()
+            val answering = webRtc.connect()
+            try {
+                val answered = async { answering.incoming.first().let { answering.send("back") } }
+                offering.acceptAnswer(answering.acceptOffer(offering.createOffer()))
+                within("the channel opening") { offering.state.first { it == PeerConnectionState.OPEN } }
+                check(offering.send("hello")) { "Not sent" }
+                if (!within("the first message") { answered.await() }) refused++
+            } finally {
+                offering.close()
+                answering.close()
+            }
+        }
+        check(refused == 0) { "$refused of $times times, the first message came before the channel could send" }
     }
 
     /** Messages with nothing in them arrive too, which web views from 2019 can't do */

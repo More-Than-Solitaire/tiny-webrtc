@@ -13,11 +13,13 @@ import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 
 /**
  * A network between two sides that every packet between them goes through, with a UDP socket for each. A side that's given the other's
- * socket as its only candidate can't reach it any other way.
+ * socket as its only candidate can't reach it any other way. An ICE restart can interrupt the link here for up to 0.3 s if candidates are in the SDP, as the
+ * old way and the new one share it; without such a network, it never did.
  */
 interface Network {
     /** The IPv4 address of both sockets */
@@ -29,11 +31,43 @@ interface Network {
     /** The port the offering side reaches the answering side at */
     val answeringPort: Int
 
+    /** What happens to the packets, which can be changed at any time */
+    val line: Line
+
     /** Whether every packet is lost */
     var isDown: Boolean
+        get() = line.isDown
+        set(value) {
+            line.isDown = value
+        }
 
     /** Ends it for good */
     fun close()
+}
+
+/** What a [Network] does to its packets: nothing, unless it's told to */
+class Line {
+    /** Whether every packet is lost */
+    @Volatile var isDown = false
+
+    /** The most bytes a packet gets through with, without the headers of UDP and IP */
+    @Volatile var largestPacket = Int.MAX_VALUE
+
+    /** How long a packet takes, in ms: any time in here, so that one can overtake another */
+    @Volatile var delayMs = 0..0
+
+    /** How many packets came, lost or not */
+    val count = MutableStateFlow(0)
+
+    /** How many bytes the longest packet had */
+    val longest = MutableStateFlow(0)
+
+    /** In how many ms a packet of [length] bytes goes on, or null if it's lost */
+    fun take(length: Int): Int? {
+        count.update { it + 1 }
+        longest.update { maxOf(it, length) }
+        return if (isDown || length > largestPacket) null else delayMs.random()
+    }
 }
 
 /** What two apps send each other to connect */
@@ -118,11 +152,12 @@ internal suspend fun TinyWebRtc.signaling(
     trickle: Boolean = false,
     restartTimeout: Duration = Duration.ZERO,
     network: Network? = null,
+    config: PeerConfig = PeerConfig(trickle = trickle, restartTimeout = restartTimeout),
+    answeringConfig: PeerConfig = config,
     block: suspend CoroutineScope.(offering: Side, answering: Side) -> Unit,
 ) {
-    val config = PeerConfig(trickle = trickle, restartTimeout = restartTimeout)
     val offering = Side(connect(config), trickle)
-    val answering = Side(connect(config), trickle)
+    val answering = Side(connect(answeringConfig), trickle)
     if (network != null) use(network, offering, answering)
     try {
         coroutineScope {

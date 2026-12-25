@@ -8,7 +8,7 @@ final class LoopbackTests: XCTestCase {
     private let loopback = IosLoopbackKt.iosLoopback()
 
     /// Answers an offer, and answers each message with it in capitals
-    private static let page = """
+    static let page = """
         const pc = new RTCPeerConnection();
         window.pc = pc;
         pc.ondatachannel = (e) => {
@@ -23,6 +23,9 @@ final class LoopbackTests: XCTestCase {
 
     @MainActor
     func testCarriesMessages() async throws { try await loopback.carriesMessages() }
+
+    @MainActor
+    func testAnswersTheFirstMessage() async throws { try await loopback.answersTheFirstMessage(times: 20) }
 
     @MainActor
     func testCarriesEmptyMessages() async throws { try await loopback.carriesEmptyMessages() }

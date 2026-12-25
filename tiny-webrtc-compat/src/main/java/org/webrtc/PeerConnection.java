@@ -927,7 +927,10 @@ public class PeerConnection {
     throw RtcCertificatePem.refusal();
   }
 
-  /** Opens a channel; null if the connection is closed or {@code init} makes no sense, such as an id that's in use */
+  /**
+   * Opens a channel; null if the connection is closed or {@code init} makes no sense, such as an id that's in use. The id only counts if it's
+   * negotiated; otherwise WebRTC chooses one.
+   */
   public DataChannel createDataChannel(String label, DataChannel.Init init) {
     boolean limitsBoth = init.maxRetransmits >= 0 && init.maxRetransmitTimeMs >= 0;
     boolean isTooLong = label.getBytes(StandardCharsets.UTF_8).length + init.protocol.getBytes(StandardCharsets.UTF_8).length > LONGEST_LABEL;
@@ -936,6 +939,7 @@ public class PeerConnection {
     synchronized (this) {
       if (closed || (init.negotiated && !agreedIds.add(init.id))) return null;
     }
+    if (!init.negotiated && init.id >= 0) Unavailable.ignore("DataChannel.Init.id without negotiated", "the web view chooses the id");
     int key = made.incrementAndGet();
     DataChannel channel = new DataChannel(this, key, label, init.negotiated ? init.id : -1);
     channels.put(key, channel);
@@ -953,11 +957,13 @@ public class PeerConnection {
 
   /** Makes an offer, for {@link #setLocalDescription} and the other side; of {@code constraints}, only IceRestart counts so far */
   public void createOffer(SdpObserver observer, MediaConstraints constraints) {
+    ignoreOthers(constraints);
     create("offer({ iceRestart: " + isSet(constraints, "IceRestart") + " })", observer);
   }
 
   /** Makes an answer to the other side's offer, for {@link #setLocalDescription} and the other side; it turns down audio and video */
   public void createAnswer(SdpObserver observer, MediaConstraints constraints) {
+    ignoreOthers(constraints);
     create("answer()", observer);
   }
 
@@ -966,6 +972,17 @@ public class PeerConnection {
     if (constraints == null) return false;
     MediaConstraints.KeyValuePair it = new MediaConstraints.KeyValuePair(key, "true");
     return constraints.mandatory.contains(it) || constraints.optional.contains(it);
+  }
+
+  /** Logs that everything in {@code constraints} but IceRestart does nothing, such as OfferToReceiveAudio, unless it's only turned off */
+  private static void ignoreOthers(@Nullable MediaConstraints constraints) {
+    if (constraints == null) return;
+    List<MediaConstraints.KeyValuePair> all = new ArrayList<>(constraints.mandatory);
+    all.addAll(constraints.optional);
+    for (MediaConstraints.KeyValuePair it : all) {
+      if (it.getKey().equals("IceRestart") || it.getValue().equals("false")) continue;
+      Unavailable.ignore("MediaConstraints for an offer or answer, except IceRestart", "there's no audio and video yet");
+    }
   }
 
   /** Has the page make a description with {@code script}, and tells {@code to} */
@@ -1021,7 +1038,12 @@ public class PeerConnection {
     if (!closed) run("restart()");
   }
 
-  /** Changes the ICE servers and which candidates count; false if the connection is closed, or {@code config} changes what can't be */
+  /**
+   * Changes the ICE servers and which candidates count; false if the connection is closed, or {@code config} changes what can't be. If the web view
+   * refuses it later, that's only logged.
+   *
+   * @throws UnsupportedOperationException for what {@link PeerConnectionFactory#createPeerConnection} throws one for
+   */
   public boolean setConfiguration(RTCConfiguration config) {
     if (closed) return false;
     String settings = ConnectionSettings.script(config);
@@ -1124,6 +1146,7 @@ public class PeerConnection {
 
   /** Does nothing, as this version sends no audio and video; false if the limits, in bits a second, make no sense */
   public boolean setBitrate(Integer min, Integer current, Integer max) {
+    Unavailable.ignore("setBitrate", "there's no audio and video yet");
     int least = min == null ? 0 : min;
     int most = max == null ? Integer.MAX_VALUE : max;
     return !closed && least >= 0 && least <= most && (current == null || (current >= least && current <= most));

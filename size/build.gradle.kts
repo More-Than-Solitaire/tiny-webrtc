@@ -25,10 +25,12 @@ android {
         create("without")
         // data channels only
         create("data")
-        // all it can do
+        // audio and video, and all they can do but encrypt
         create("everything")
         // data channels, with the API of Google's library
         create("compat")
+        // the same, encrypted
+        create("encrypted")
     }
     lint {
         // the library's own lint looks at what matters
@@ -42,6 +44,7 @@ dependencies {
     "dataImplementation"(project(":tiny-webrtc"))
     "everythingImplementation"(project(":tiny-webrtc"))
     "compatImplementation"(project(":tiny-webrtc-compat"))
+    "encryptedImplementation"(project(":tiny-webrtc"))
 }
 
 // writes today's sizes to sizes.properties
@@ -67,6 +70,7 @@ androidComponents {
                 "data" -> data = apk
                 "everything" -> everything = apk
                 "compat" -> compat = apk
+                "encrypted" -> encrypted = apk
             }
         }
     }

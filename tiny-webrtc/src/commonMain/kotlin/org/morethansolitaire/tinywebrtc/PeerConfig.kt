@@ -35,9 +35,12 @@ public class PeerConfig(
     public val audio: AudioConfig? = null,
     /** The same for video: receives it in [PeerConnection.remoteVideo], and can send the camera */
     public val video: VideoConfig? = null,
+    /** Encrypts [audio] and [video] from this device to the others', if it isn't null */
+    public val encryption: EncryptionConfig? = null,
 ) {
     init {
         require(channel != null || audio != null || video != null) { "A connection needs a channel, audio or video" }
+        require(encryption == null || audio != null || video != null) { "Only audio and video are encrypted, and there's neither" }
         channel?.checkAnnounced()
     }
 }
