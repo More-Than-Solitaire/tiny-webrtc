@@ -14,12 +14,17 @@ import java.net.SocketException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.concurrent.thread
 
-/** Just enough of a TURN server (RFC 8656) on this device to test with: UDP and IPv4 only, and it lets everyone in and through */
-class TurnServer : Closeable {
+/**
+ * Just enough of a TURN server (RFC 8656) on this device to test with: UDP and IPv4 only, and it lets everyone in and through, unless it [refuses] everyone.
+ * It answers after [answersAfterMs], or never if that's null.
+ */
+class TurnServer(private val refuses: Boolean = false, private val answersAfterMs: Long? = 0) : Closeable {
     /** This device's address in its network, as web views don't use its loopback address */
     private val address: InetAddress =
         NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp }.flatMap { it.inetAddresses.toList() }
@@ -28,6 +33,9 @@ class TurnServer : Closeable {
     /** Where clients come in */
     private val socket = DatagramSocket(0, address)
 
+    /** Answers late */
+    private val later = Executors.newSingleThreadScheduledExecutor()
+
     /** What each client was given */
     private val allocations = ConcurrentHashMap<SocketAddress, Allocation>()
 
@@ -35,7 +43,17 @@ class TurnServer : Closeable {
     val iceServer = IceServer("turn:${address.hostAddress}:${socket.localPort}?transport=udp", USER, PASSWORD)
 
     init {
-        socket.receiving { from, bytes -> if (bytes.size >= 4) onClient(from, bytes) }
+        socket.receiving { from, bytes ->
+            if (bytes.size < 4 || answersAfterMs == null) return@receiving
+            // only until it's in use
+            if (answersAfterMs == 0L ||
+                allocations.containsKey(from)
+            ) {
+                onClient(from, bytes)
+            } else {
+                later.schedule({ onClient(from, bytes) }, answersAfterMs, TimeUnit.MILLISECONDS)
+            }
+        }
     }
 
     /** An address of this server's for [client], whose packets it passes on */
@@ -85,6 +103,10 @@ class TurnServer : Closeable {
                             attribute(NONCE, ByteArray(8) { 'n'.code.toByte() })
                     return socket.reply(from, message(type or FAILURE, transaction, wanted))
                 }
+                if (refuses) {
+                    val error = attribute(ERROR, byteArrayOf(0, 0, 4, 3) + "Forbidden".encodeToByteArray())
+                    return socket.reply(from, signed(message(type or FAILURE, transaction, error)))
+                }
                 val lifetime = attribute(LIFETIME, byteArrayOf(0, 0, 2, 88))
                 val answer =
                     when (type) {
@@ -109,6 +131,7 @@ class TurnServer : Closeable {
     }
 
     override fun close() {
+        later.shutdownNow()
         socket.close()
         allocations.values.forEach { it.relay.close() }
     }

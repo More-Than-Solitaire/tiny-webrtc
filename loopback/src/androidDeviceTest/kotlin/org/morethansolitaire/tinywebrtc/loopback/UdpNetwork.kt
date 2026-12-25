@@ -7,6 +7,9 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketAddress
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** A [Network] in this app */
@@ -26,7 +29,10 @@ class UdpNetwork : Network {
     override val offeringPort: Int get() = offering.socket.localPort
     override val answeringPort: Int get() = answering.socket.localPort
 
-    @Volatile override var isDown = false
+    override val line = Line()
+
+    /** Sends what takes a while */
+    private val later = Executors.newSingleThreadScheduledExecutor()
 
     /** Who the packets are for that say so */
     private val routes = IceRoutes<SocketAddress>()
@@ -37,6 +43,7 @@ class UdpNetwork : Network {
     }
 
     override fun close() {
+        later.shutdownNow()
         offering.socket.close()
         answering.socket.close()
     }
@@ -58,9 +65,18 @@ class UdpNetwork : Network {
                 from.socket.receive(packet)
                 from.client = packet.socketAddress
                 val client = routes.target(packet.data, packet.length, packet.socketAddress) ?: to.client
-                if (client != null && !isDown) to.socket.send(DatagramPacket(packet.data, packet.length, client))
+                val delay = line.take(packet.length)
+                if (client == null || delay == null) continue
+                if (delay == 0) {
+                    to.socket.send(DatagramPacket(packet.data, packet.length, client))
+                } else {
+                    val copy = DatagramPacket(packet.data.copyOf(packet.length), packet.length, client)
+                    later.schedule({ runCatching { to.socket.send(copy) } }, delay.toLong(), TimeUnit.MILLISECONDS)
+                }
             } catch (_: IOException) {
                 // it was closed, or the client is gone
+            } catch (_: RejectedExecutionException) {
+                // it was closed
             }
         }
     }

@@ -17,8 +17,8 @@ microphone and the camera add 0.03 MB, and only to apps that use them.
 **It hasn't been tried on a real iPhone yet**, only in the simulator. That matters most for audio and video: calls, the silent switch, the background
 and the real camera may behave differently there. On Android, it's tested on a phone too.
 
-**Use something else** if you need to share more of an iPhone's screen than your own app, connections that go on in the background, or a platform
-without a web view, such as tvOS. DitchOoM/webrtc is a good choice for data channels there.
+**Some things are impossible with a web view**, such as connections that surely go on in the background, codecs or certificates of your own, and platforms
+without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). DitchOoM/webrtc is a good choice for data channels there.
 
 ## Install
 
@@ -559,6 +559,30 @@ peer.stats().audioTracks // how loud each one is
 - **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
 - An offer with over 100 lines is refused, whatever is in it, as it would keep the device busy for seconds.
 
+## What it can't do
+
+**Never, as the WebRTC in the web view belongs to the system:**
+
+- **Choose the WebRTC**: its version, a fix or an experiment in it, or a codec of your own. Each device has what its web view has, so two devices can behave
+  differently.
+- **Choose the encryption**: a certificate or key you bring yourself, which ciphers are used, or a check of your own for a TURN server's certificate.
+- **Choose the network**: which of the device's networks or ports it uses, or sending the packets some other way. You can only limit it to
+  [TURN servers](#only-turn-servers).
+- **Take back a candidate** that the other side already has, or set how often it checks the link. No browser can do that.
+- **Go on for sure in the background.** The system may pause or end the web view. On iOS that also rules out app extensions, and so sharing more of the
+  screen than your own app.
+- **Run without a web view**: tvOS, watchOS, a server, and the few Android devices that have none.
+- **Use several cameras at once.**
+
+**Not built, though a browser could do it:**
+
+- Changing the servers or other settings of a connection there already is. Make a new one instead.
+- Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
+- Choosing the codec or the most bits a video may take, sending one video in several sizes (simulcast), and dial tones (DTMF).
+- Handing the other side's pictures and sound to your app as data. They're only shown and played.
+
+If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.
+
 ## Good to know
 
 - **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
@@ -566,6 +590,8 @@ peer.stats().audioTracks // how loud each one is
   window, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
+- **Web views from 2018** never say so if the other side isn't the one that its offer or answer was for: the connection stays `CONNECTING`, so set
+  yourself a time limit. Nothing gets through to a stranger, and later web views close it with a `failure`.
 - **Web views from 2018**, such as the Chrome 69 that Android 9 came with, still receive audio or video you didn't ask for, though it isn't played or
   shown.
 - **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find

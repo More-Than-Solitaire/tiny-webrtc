@@ -10,12 +10,20 @@ Code that uses `PeerConfig` has to be compiled again, and what implements `PeerC
 - `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` encrypts audio and video with a secret that everybody in the call has, in LiveKit's
   format, and plays only what it can decrypt. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a call; `isDecrypted` of
   `AudioTrack` and `VideoTrack` tells whether this side has the right one, and `keyIndex` which one that was. Data channels aren't covered. The README says what else isn't.
+
+It also has fixes. The last two were found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md`
+lists them.
+
 - **A microphone could be on though the app was told that it didn't start**: if the other side's offer ended the line for sound just as `startMicrophone` ran, that threw,
   but the microphone went on recording, and the other side heard it in the next line. The same way, a camera stayed open, though it wasn't sent. Now both stop.
 - A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
   been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
 - The same `failure` was missing when the other side sent something and closed the whole connection before this side was connected, though what it sent was
   lost.
+- An offer or answer that WebRTC finds bad only once it uses it, such as one damaged on its way, had a connection refuse every later one too. Now the
+  next good one is taken. Candidates of an offer that was refused are refused as well, and don't wait forever.
+- On Android, a connection that the app keeps no reference to could stop without a word, though it was open. Now it goes on until it's closed. An app that
+  forgets to `close()` a connection keeps its web view with it.
 
 ## 0.6.1 (2026-12-25)
 
