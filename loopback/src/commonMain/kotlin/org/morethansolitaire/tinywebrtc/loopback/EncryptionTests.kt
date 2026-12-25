@@ -206,18 +206,9 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         return names.filter { name ->
             // In iOS's simulator, the encoder for H.264 made no picture at all in 1 of 12 tries without encrypting, and then never does
             val works = (1..TRIES).any { runCatching { shows(name, picture, encryption = null) }.getOrDefault(false) }
-            val encrypted = if (works) {
-                (1..TRIES).map {
-                    lazy { runCatching { shows(name, picture, EncryptionConfig(key)) } }
-                }
-            } else {
-                emptyList()
-            }
-            check(
-                !works || encrypted.any {
-                    it.value.getOrDefault(false)
-                },
-            ) { "$name only works if it doesn't encrypt: ${encrypted.last().value}" }
+            var failure: Throwable? = null
+            val isEncrypted = works && (1..TRIES).any { runCatching { shows(name, picture, EncryptionConfig(key)) }.onFailure { failure = it }.getOrDefault(false) }
+            check(works == isEncrypted) { "$name only works if it doesn't encrypt: $failure" }
             works
         }
     }
