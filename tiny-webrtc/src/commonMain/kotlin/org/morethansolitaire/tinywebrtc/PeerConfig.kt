@@ -51,6 +51,11 @@ public class AudioConfig(
     public val microphone: Boolean = false,
     /** How many [tracks][PeerConnection.remoteAudios] it plays at once, from 1 to 32; the others in an offer are turned down, so nothing arrives for them */
     public val maxIncoming: Int = 1,
+    /**
+     * Whether it can also send the app's own sound, with [PeerConnection.sendSound], which takes no permission. If it sends video too, the other
+     * side gets the pictures a little later on Android, so that the sound fits.
+     */
+    public val sound: Boolean = false,
 ) {
     init {
         checkIncoming(maxIncoming)

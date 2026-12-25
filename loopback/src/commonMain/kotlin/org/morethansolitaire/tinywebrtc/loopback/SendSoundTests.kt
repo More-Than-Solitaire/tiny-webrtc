@@ -1,0 +1,358 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.AudioConfig
+import org.morethansolitaire.tinywebrtc.MicrophoneState
+import org.morethansolitaire.tinywebrtc.PeerConfig
+import org.morethansolitaire.tinywebrtc.PeerConnection
+import org.morethansolitaire.tinywebrtc.PeerConnectionException
+import org.morethansolitaire.tinywebrtc.PeerConnectionState
+import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoConfig
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Checks of the app's own sound with [webRtc]: tones that a web page gets and measures. Neither side plays anything. Only
+ * [goesOnBesideTheMicrophone] opens one, which has to be made up.
+ */
+class SendSoundTests(private val webRtc: TinyWebRtc) {
+    /** Sends blocks of any length at any rate, at the right pitch and without breaking off, also one that's far longer than what's under way */
+    @Throws(Exception::class)
+    suspend fun sendsSoundAtAnyRate(page: WebPage) = listening(page) { peer ->
+        for ((rate, size, hertz) in listOf(
+            Triple(48_000, 960, 1000),
+            Triple(44_100, 2_205, 2000),
+            Triple(8_000, 808, 1000),
+            Triple(96_000, 480_000, 2000),
+        )) {
+            sending(peer, rate, tone(rate, size, hertz)) {
+                page.hears(hertz)
+                // the start may break off
+                delay(1.seconds)
+                page.runSoon("silent = 0; ''")
+                delay(3.seconds)
+                val silent = page.runSoon("String(Math.round(silent))").toInt()
+                // a slow emulator can be late now and then
+                check(silent < 600) { "$silent of 3000 ms were silent, with blocks of $size at $rate" }
+            }
+        }
+    }
+
+    /**
+     * Has [start] send the sound of the device, on which a tone at 1000 Hz plays, and fails unless [page] hears that if it says so, and nothing if not, and
+     * unless that's over after [end]
+     */
+    suspend fun shares(page: WebPage, start: suspend CoroutineScope.(PeerConnection, isHeard: Boolean) -> Job, end: () -> Unit) =
+        listening(page) { peer ->
+            coroutineScope {
+                val heard = start(peer, true)
+                page.hears(1000)
+                heard.cancelAndJoin()
+                page.hearsNothing()
+                val unheard = start(peer, false)
+                delay(3.seconds)
+                page.hearsNothing()
+                check(unheard.isActive) { "It isn't shared any more" }
+                end()
+                within("the end", limit = 10.seconds) { unheard.join() }
+                check(!unheard.isCancelled && peer.state.value == PeerConnectionState.OPEN) {
+                    "It failed, and the connection is ${peer.state.value}"
+                }
+            }
+        }
+
+    /** Goes on while the app isn't on screen, once [leave] took it away */
+    @Throws(Exception::class)
+    suspend fun goesOnInTheBackground(page: WebPage, leave: suspend () -> Unit) = listening(page) { peer ->
+        sending(peer, 48_000, tone(48_000, 4_800, 1000)) {
+            page.hears(1000)
+            leave()
+            delay(8.seconds)
+        }
+        // what it hears is new, not from before
+        sending(peer, 48_000, tone(48_000, 4_800, 2000)) { page.hears(2000) }
+    }
+
+    /** Goes together with the microphone, whichever starts first, and leaves it on when it ends, without a pause in what's sent */
+    @Throws(Exception::class)
+    suspend fun goesOnBesideTheMicrophone(page: WebPage) = listening(page, AudioConfig(microphone = true, sound = true)) { peer ->
+        val block = tone(48_000, 4_800, 1000)
+        within("the microphone") { peer.startMicrophone() }
+        page.gets("audio")
+        coroutineScope {
+            val watching = async {
+                repeat(3) { page.gets("audio") }
+                check(peer.microphone.value == MicrophoneState.ON) { "It's ${peer.microphone.value}" }
+            }
+            sending(peer, 48_000, block) { page.hears(1000) }
+            watching.await()
+        }
+        page.gets("audio")
+        page.hearsNothing()
+        check(peer.microphone.value == MicrophoneState.ON) { "It's ${peer.microphone.value}" }
+        peer.stopMicrophone()
+        sending(peer, 48_000, block) {
+            page.hears(1000)
+            within("the microphone during the sound") { peer.startMicrophone() }
+            delay(1.seconds)
+            page.hears(1000)
+            peer.stopMicrophone()
+            delay(1.seconds)
+            page.hears(1000)
+        }
+    }
+
+    /** Goes together with the app's own pictures, and in one stream with them if [isOneStream], which the other side's WebRTC keeps together */
+    @Throws(Exception::class)
+    suspend fun goesWithPictures(page: WebPage, isOneStream: Boolean, picture: suspend () -> ByteArray) =
+        listening(page, video = VideoConfig(pictures = true)) { peer ->
+            coroutineScope {
+                val pictures = launch { peer.sendPictures { picture().also { delay(50.milliseconds) } } }
+                sending(peer, 48_000, tone(48_000, 4_800, 1000)) {
+                    page.hears(1000)
+                    page.gets("video")
+                    val (audio, video) = page.runSoon("streams.audio + ' ' + streams.video").split(' ')
+                    // Chrome 69 says default for none
+                    check((audio == video && audio != "default") == isOneStream) { "The streams are $audio and $video" }
+                }
+                pictures.cancelAndJoin()
+            }
+        }
+
+    /** Gives sound with much in it more bits than a voice, once the other side said that nothing gets lost, and none of them to what comes after it */
+    @Throws(Exception::class)
+    suspend fun hasBitsForMusic(page: WebPage) = listening(page) { peer ->
+        // 40 tones at once
+        val block = ShortArray(4_800) { at -> (1..40).sumOf { sin(2 * PI * (it * 250) * at / 48_000 + it * it) * 700 }.toInt().toShort() }
+        sending(peer, 48_000, block) {
+            delay(3.seconds)
+            val before = page.kbits()
+            check(before in 10..60) { "It starts with $before kbit/s" }
+            within("more bits") { while (page.kbits() < 90) delay(1.seconds) }
+        }
+        sending(peer, 48_000, block) {
+            delay(3.seconds)
+            val after = page.kbits()
+            check(after in 10..60) { "It starts again with $after kbit/s" }
+        }
+    }
+
+    /** How many kilobits of sound a second the page gets, over 2 seconds */
+    private suspend fun WebPage.kbits(): Int {
+        runSoon("arrived = ''; measure(); ''")
+        return next("arrived").toInt()
+    }
+
+    /** Refuses a rate no web view takes, passes on what the app throws, skips empty blocks, and works again after each */
+    @Throws(Exception::class)
+    suspend fun refusesWhatIsNoSound(page: WebPage) = listening(page) { peer ->
+        for (rate in listOf(0, 7_999, 96_001)) {
+            val refusal = runCatching { peer.sendSound(rate) { ShortArray(100) } }.exceptionOrNull()
+            check(refusal is IllegalArgumentException) { "At $rate, it ended with $refusal" }
+        }
+        // the app's source is gone
+        val source = Channel<ShortArray>(3)
+        repeat(3) { source.send(ShortArray(960)) }
+        coroutineScope {
+            val sending = async { peer.sendSound { source.receive() } }
+            delay(500.milliseconds)
+            check(sending.isActive) { "It ended while the app could still have some" }
+            source.cancel()
+            within("the end of the source") { sending.await() }
+        }
+        var given = 0
+        val thrown = runCatching {
+            peer.sendSound {
+                if (given++ <
+                    3
+                ) {
+                    ShortArray(960)
+                } else {
+                    throw IllegalStateException("mine")
+                }
+            }
+        }.exceptionOrNull()
+        check(thrown is IllegalStateException && thrown.message == "mine") { "It threw $thrown" }
+        coroutineScope {
+            val nothing = launch { peer.sendSound { ShortArray(0) } }
+            delay(500.milliseconds)
+            within("the end of nothing") { nothing.cancelAndJoin() }
+        }
+        check(peer.state.value == PeerConnectionState.OPEN) { "It's ${peer.state.value}" }
+        val block = tone(48_000, 960, 1000)
+        sending(peer, 48_000, block, { if (given++ % 2 == 0) ShortArray(0) else block }) { page.hears(1000) }
+    }
+
+    /** Returns when the connection closes, though the app has nothing to give yet, and when other sound takes its place */
+    @Throws(Exception::class)
+    suspend fun endsWithTheConnection(page: WebPage) = listening(page) { peer ->
+        val (low, high) = listOf(tone(48_000, 4_800, 1000), tone(48_000, 4_800, 2000))
+        coroutineScope {
+            val before = async { peer.sendSound { low } }
+            page.hears(1000)
+            var given = 0
+            val after = async { peer.sendSound { if (given++ < 20) high else awaitCancellation() } }
+            within("the first one to end") { before.await() }
+            page.hears(2000)
+            peer.close()
+            within("the end", limit = 5.seconds) { after.await() }
+        }
+        // there's nothing left to send it to
+        within("the end") { peer.sendSound { low } }
+    }
+
+    /** Sends no more sound once the connection closes, though what was sent in the channel still goes out, all of it */
+    @Throws(Exception::class)
+    suspend fun endsBeforeTheLastMessage(page: WebPage) = listening(page) { peer ->
+        val block = tone(48_000, 4_800, 1000)
+        page.runSoon("got = 0; ''")
+        coroutineScope {
+            val sending = async { peer.sendSound { block } }
+            page.hears(1000)
+            val text = "x".repeat(60_000)
+            repeat(MESSAGES) { check(peer.send(text)) { "Not sent" } }
+            peer.close()
+            within("the end", limit = 2.seconds) { sending.await() }
+            // what was on its way
+            delay(1.seconds)
+            page.hearsNothing()
+            within("the messages") { while (page.runSoon("String(got)").toInt() < MESSAGES) delay(100.milliseconds) }
+        }
+    }
+
+    /** Sends nothing to a side that takes no audio */
+    @Throws(Exception::class)
+    suspend fun isRefusedIfNobodyListens() =
+        webRtc.connected(offeringConfig = PeerConfig(audio = AudioConfig(sound = true))) { offering, answering ->
+            val refusal = runCatching { within("the refusal") { offering.sendSound { ShortArray(960) } } }.exceptionOrNull()
+            check(refusal is PeerConnectionException && "takes no audio" in refusal.message.orEmpty()) { "It ended with $refusal" }
+            check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
+        }
+
+    /** A block of [size] samples, [rate] a second, with a tone at [hertz], which goes on in the next one if [size] is a whole number of waves */
+    private fun tone(rate: Int, size: Int, hertz: Int) = ShortArray(size) { (sin(2 * PI * hertz * it / rate) * 9_830).toInt().toShort() }
+
+    /** Runs [block] while [peer] sends what [next] gives, [samples] again and again by default */
+    private suspend fun sending(
+        peer: PeerConnection,
+        rate: Int,
+        samples: ShortArray,
+        next: suspend () -> ShortArray = { samples },
+        block: suspend CoroutineScope.() -> Unit,
+    ) = coroutineScope {
+        val sending = launch { peer.sendSound(rate, next) }
+        block()
+        sending.cancelAndJoin()
+    }
+
+    /** Runs [block] with a connection to [page] that can send [audio], and [video] if there's one */
+    private suspend fun listening(
+        page: WebPage,
+        audio: AudioConfig = AudioConfig(sound = true),
+        video: VideoConfig? = null,
+        block: suspend (PeerConnection) -> Unit,
+    ) {
+        page.runSoon(TALKING_PAGE)
+        page.runSoon(EAR_PAGE)
+        val peer = webRtc.connect(PeerConfig(audio = audio, video = video))
+        try {
+            page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
+            peer.acceptAnswer(page.next("sdp"))
+            within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+            block(peer)
+        } finally {
+            peer.close()
+        }
+    }
+
+    /** Fails unless the page gets to hear a tone at [hertz] */
+    private suspend fun WebPage.hears(hertz: Int) {
+        var last = ""
+        try {
+            within("a tone at $hertz Hz", limit = 30.seconds) {
+                while (true) {
+                    last = runSoon("heard()")
+                    val (loudest, level) = last.split(' ').map { it.toDouble() }
+                    if (loudest in hertz - 25.0..hertz + 25.0 && level > 0.15) break
+                    delay(100.milliseconds)
+                }
+            }
+        } catch (ex: IllegalStateException) {
+            throw IllegalStateException("${ex.message}; it hears $last", ex)
+        }
+    }
+
+    /** Fails unless the page gets to hear nothing */
+    private suspend fun WebPage.hearsNothing() = within("silence") {
+        while (runSoon("heard()").split(' ')[1].toDouble() >
+            0.01
+        ) {
+            delay(100.milliseconds)
+        }
+    }
+
+    private companion object {
+        /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
+        const val MESSAGES = 200
+
+        /** What a page with [TALKING_PAGE] needs to hear something, without playing it */
+        val EAR_PAGE =
+            """
+            add = () => {};
+            var got = 0, silent = 0, streams = {}, arrived = '', kept = new Float32Array(2048), muted = new Audio();
+            pc.ondatachannel = (e) => { e.channel.onmessage = () => { got++; }; };
+            pc.ontrack = (e) => {
+              streams[e.track.kind] = e.streams[0] ? e.streams[0].id : e.track.kind;
+              if (e.track.kind !== 'audio') return;
+              var stream = new MediaStream([e.track]), ear = context.createScriptProcessor(2048, 1, 1);
+              // Chrome only gets the sound if something plays it
+              muted.muted = true;
+              muted.srcObject = stream;
+              muted.play().catch(() => {});
+              context.createMediaStreamSource(stream).connect(ear);
+              ear.connect(context.destination);
+              ear.onaudioprocess = (event) => {
+                kept = Float32Array.from(event.inputBuffer.getChannelData(0));
+                for (var i = 0; i < 2048; i += 256) {
+                  if (Math.max.apply(null, kept.subarray(i, i + 256).map(Math.abs)) < 0.1) silent += 256 / context.sampleRate * 1000;
+                }
+              };
+              // or it may be thrown away
+              window.ear = ear;
+            };
+            function measure() {
+              var bytes = () => pc.getStats().then((all) => {
+                var sum = 0;
+                all.forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'audio') sum += s.bytesReceived; });
+                return [sum, Date.now()];
+              });
+              bytes().then((first) => setTimeout(() => bytes().then((last) => {
+                arrived = String(Math.round((last[0] - first[0]) * 8 / (last[1] - first[1])));
+              }).catch(failed), 2000)).catch(failed);
+            }
+            function heard() {
+              var best = [0, 0];
+              for (var hertz = 300; hertz < 4000; hertz += 10) {
+                var a = 0, b = 0, w = 2 * Math.PI * hertz / context.sampleRate;
+                for (var i = 0; i < kept.length; i++) { a += kept[i] * Math.cos(w * i); b += kept[i] * Math.sin(w * i); }
+                var level = 2 * Math.sqrt(a * a + b * b) / kept.length;
+                if (level > best[1]) best = [hertz, level];
+              }
+              return best.join(' ');
+            }
+            ''
+            """.trimIndent()
+    }
+}

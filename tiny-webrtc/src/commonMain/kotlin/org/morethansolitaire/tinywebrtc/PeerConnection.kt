@@ -246,6 +246,24 @@ public interface PeerConnection {
      */
     public suspend fun startMicrophone(echoCancellation: Boolean = true)
 
+    /**
+     * Sends the app's own sound, if [PeerConfig.audio] has [sound][AudioConfig.sound], such as that of a video it shares: 16-bit samples of one
+     * channel, [sampleRate] a second. It calls [next] for each block, up to half a second before that's sent, and sends them without a gap between them;
+     * nothing is heard on this device. If the microphone is on too, the other side hears both.
+     *
+     * A block can be of any length; an empty one is skipped. From 100 ms on they cost the least, and 20 ms are heard a little sooner. [next] can take
+     * as long as it likes, and there's silence meanwhile. Sound that's recorded should drop what's old then, or it stays late. Where the network has
+     * room, the audio gets up to 128 kbit/s meanwhile, as music needs more than a voice.
+     *
+     * It goes on until it's cancelled. It also returns once the connection closes, and at the next block if the other side takes no more audio or it was
+     * called again.
+     * @throws PeerConnectionException if the other side takes no audio, or the web view can't play it; the connection and the microphone go on
+     * then. What [next] throws is thrown here too, but for a `CancellationException`, as from a cancelled channel, which ends it.
+     * @throws IllegalArgumentException if [sampleRate] isn't from 8,000 to 96,000
+     * @throws IllegalStateException if [PeerConfig.audio] doesn't have that, or there's no offer or answer yet
+     */
+    public suspend fun sendSound(sampleRate: Int = 48_000, next: suspend () -> ShortArray)
+
     /** Stops sending the microphone and lets go of it; does nothing if it's off */
     public fun stopMicrophone()
 

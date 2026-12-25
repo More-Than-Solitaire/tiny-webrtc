@@ -9,6 +9,9 @@ import { names, script } from './script.mjs';
 /** The page's script, as it ships, with that for audio */
 const SCRIPT = ['peer', 'media', 'audio'].map((it) => script(it, 'PeerPage')).join('\n');
 
+/** The same for a page that can also send the app's own sound */
+const WITH_SOUND = SCRIPT + '\n' + script('sound', 'PeerPage');
+
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
 
@@ -43,7 +46,9 @@ class Signaling {
     const line = {
       mid, direction, stopped: false,
       receiver: { track: { kind }, getStats: () => this.getStats() },
-      sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; } },
+      sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; }, setStreams(...streams) { this.streams = streams; },
+        rate: null, getParameters: () => ({ encodings: [{ ...(line.sender.rate && { maxBitrate: line.sender.rate }) }] }),
+        setParameters: async ({ encodings }) => { line.sender.rate = encodings[0].maxBitrate ?? null; } },
     };
     this.lines.push(line);
     return line;
@@ -101,6 +106,12 @@ class Page {
   /** How often it called `getStats` */
   looks = 0;
   asked = [];
+  /** What the app's own sound was played in, whose clock starts after 50 ms: the blocks, and the tracks of a microphone that go into it now */
+  players = [];
+  /** Which part of the audio gets lost, as the other side tells, or null if it doesn't */
+  reported = null;
+  /** How many bits a second the network can take, as WebRTC guesses, if it does */
+  room = undefined;
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
    * the version, and before 125 the buffered amount leaves out what `HIDDEN` says; a timer takes
@@ -132,7 +143,8 @@ class Page {
         getStats = async () => {
           page.looks++;
           return new Map([
-            ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0 }],
+            ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0, availableOutgoingBitrate: page.room }],
+            ...(page.reported === null ? [] : [['report', { type: 'remote-inbound-rtp', kind: 'audio', fractionLost: page.reported }], ['other', { type: 'remote-inbound-rtp', kind: 'video', fractionLost: 1 }]]),
             ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
           ]);
         };
@@ -156,6 +168,26 @@ class Page {
         paused = true;
         async play() { this.paused = false; page.plays = this; }
         pause() { this.paused = true; }
+      },
+      AudioContext: class {
+        blocks = [];
+        voices = [];
+        closed = false;
+        stopped = 0;
+        track = {};
+        constructor() { this.from = page.now + 50; page.players.push(this); }
+        get currentTime() { return Math.max(0, page.now - this.from - this.stopped) / 1000; }
+        async resume() {}
+        async close() { this.closed = true; }
+        createMediaStreamDestination() { return { stream: { getAudioTracks: () => [this.track] } }; }
+        createMediaStreamSource({ tracks: [track] }) {
+          return { connect: () => this.voices.push(track), disconnect: () => this.voices.splice(this.voices.indexOf(track), 1) };
+        }
+        createBuffer(channels, length, rate) { const data = new Float32Array(length); return { rate, data, getChannelData: () => data }; }
+        createBufferSource() {
+          const player = this;
+          return { connect() {}, start(at) { player.blocks.push({ at, now: player.currentTime, length: this.buffer.data.length / this.buffer.rate, first: this.buffer.data[0] }); } };
+        }
       },
       MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
       Uint8Array,
@@ -1345,8 +1377,8 @@ test("the volume set before there's any audio counts, and what the system paused
 });
 
 /** A connected page that may send the microphone, what it posted about that, and what it sends */
-async function talking() {
-  const page = await connected();
+async function talking(options) {
+  const page = await connected(options);
   page.js(`wants = ${JSON.stringify({ audio: SENDS })}; addMedia()`);
   const states = () => page.posts.filter((it) => it.type === 'microphone').map((it) => it.value);
   return { page, states, sent: () => page.js('media.audio.sender.track') };
@@ -1466,6 +1498,221 @@ test('closing turns the microphone off at once, though messages still go out', a
   page.send(0, 10);
   page.js('shut()');
   assert.deepEqual([track.live, states().at(-1), page.types(0).includes('shut')], [false, 'OFF', false]);
+});
+
+/** The script that plays `ms` of sound with samples of this `value` as a step of a series */
+const sound = (step, series, ms, value = 16384, rate = 48000) =>
+  `playSound(${step}, ${series}, ${rate}, '${Buffer.from(new Int16Array(ms * rate / 1000).fill(value).buffer).toString('base64')}')`;
+
+/** `talking` for a page that can send the app's own sound too */
+const sounding = () => talking({ code: WITH_SOUND });
+
+test("the app's sound is sent block after block without a gap, and asked for a little ahead", async () => {
+  const { page, sent } = await sounding();
+  for (let step = 5; step < 9; step++) page.js(sound(step, 5, 100, step * 1000));
+  // nothing plays before the clock runs
+  await page.run(40);
+  assert.deepEqual(page.players[0].blocks, []);
+  await page.run(60);
+  const { blocks, track } = page.players[0];
+  assert.equal(sent(), track);
+  assert.deepEqual(blocks.map((it) => Math.round(it.first * 32768)), [5000, 6000, 7000, 8000]);
+  blocks.slice(1).forEach((it, i) => assert.ok(Math.abs(it.at - blocks[i].at - 0.1) < 1e-9));
+  assert.ok(blocks[0].at - blocks[0].now >= 0.1 && blocks[0].at - blocks[0].now < 0.11);
+  // the first of them ends 200 ms from the start, and 100 of those are to spare
+  assert.deepEqual([5, 6, 8].map((step) => page.types(step)), [[], [], []]);
+  await page.run(100);
+  assert.deepEqual([5, 6, 8].map((step) => page.types(step)), [['accepted'], [], []]);
+  await page.run(300);
+  assert.deepEqual([5, 6, 8].map((step) => page.types(step)), [['accepted'], ['accepted'], ['accepted']]);
+});
+
+test('a block that comes too late is played whole, and those after it are in time again', async () => {
+  const { page } = await sounding();
+  page.js(sound(5, 5, 20, 1, 16000));
+  await page.run(1000);
+  page.js(sound(6, 5, 20, 1, 16000));
+  await page.run(20);
+  page.js(sound(7, 5, 20, 1, 16000));
+  await page.run(20);
+  const [, late, next] = page.players[0].blocks;
+  assert.ok(late.at >= late.now + 0.1 && Math.abs(next.at - late.at - 0.02) < 1e-9);
+});
+
+test('an empty block is only waited for', async () => {
+  const { page } = await sounding();
+  page.js(sound(5, 5, 20));
+  page.js(sound(6, 5, 0));
+  await page.run(100);
+  assert.deepEqual([page.types(6), page.players[0].blocks.length], [['accepted'], 1]);
+});
+
+test('a player the system interrupts takes no more than it had', async () => {
+  const { page } = await sounding();
+  page.js(sound(5, 5, 100));
+  await page.run(100);
+  Object.defineProperty(page.players[0], 'currentTime', { value: 0.05 });
+  await page.run(5000);
+  assert.deepEqual(page.types(5), []);
+  page.js('stopSound(5)');
+  await page.run(500);
+  assert.deepEqual(page.types(5), ['undone']);
+});
+
+test('the microphone goes on while the sound comes and goes, and the sound while the microphone does', async () => {
+  const { page, states, sent } = await sounding();
+  const on = async (step) => { page.js(`startMicrophone(${step}, true)`); const track = page.asked.at(-1)(); await page.run(20); return track; };
+  const first = await on(1);
+  page.js(sound(5, 5, 100));
+  await page.run(20);
+  const [player] = page.players;
+  assert.deepEqual([sent() === player.track, player.voices], [true, [first]]);
+  // another one takes its place, and then there's none
+  const second = await on(2);
+  assert.deepEqual([sent() === player.track, player.voices, first.live], [true, [second], false]);
+  // one the web view refuses changes nothing
+  player.createMediaStreamSource = () => { throw new Error('No'); };
+  await on(4);
+  delete player.createMediaStreamSource;
+  assert.deepEqual([page.types(4), player.voices, second.live], [['rejected'], [second], true]);
+  page.js('stopMicrophone()');
+  await page.run(20);
+  assert.deepEqual([sent() === player.track, player.voices, second.live], [true, [], false]);
+  const third = await on(3);
+  assert.deepEqual([sent() === player.track, player.voices], [true, [third]]);
+  const before = states();
+  page.js('stopSound(5)');
+  await page.run(20);
+  assert.deepEqual([sent(), third.live, player.closed, states()], [third, true, true, before]);
+  page.js('stopMicrophone()');
+  await page.run(20);
+  assert.equal(sent(), null);
+});
+
+test('a microphone that is just being taken when the sound ends is sent', async () => {
+  const { page, states, sent } = await sounding();
+  page.js(sound(5, 5, 100));
+  await page.run(20);
+  // WebRTC takes a moment, and the page only says that it's on after that
+  page.js("const { sender } = media.audio, replace = sender.replaceTrack; sender.replaceTrack = (track) => replace(track).then(() => later(50))");
+  page.js('startMicrophone(1, true)');
+  const track = page.asked[0]();
+  await page.run(20);
+  assert.deepEqual([page.players[0].voices, states()], [[track], []]);
+  page.js('stopSound(5)');
+  await page.run(200);
+  assert.deepEqual([sent(), track.live, states()], [track, true, ['ON']]);
+});
+
+test('other sound takes the place of the one before, whatever its rate, and that one is told', async () => {
+  const { page, sent } = await sounding();
+  page.js(sound(5, 5, 100));
+  await page.run(80);
+  page.js(sound(6, 6, 100, 1, 8000));
+  page.js(sound(7, 5, 100));
+  page.js('stopSound(5)');
+  await page.run(400);
+  assert.deepEqual([5, 6, 7].map((step) => page.types(step)), [['undone'], ['accepted'], ['undone']]);
+  const [old, now] = page.players;
+  assert.deepEqual([old.closed, now.closed, sent() === now.track, now.blocks.length], [true, false, true, 1]);
+});
+
+test('sound that nobody could hear, or that the web view refuses, leaves the microphone', async () => {
+  for (const [prepare, reason] of [["media.audio.currentDirection = 'recvonly'", 'The other side takes no audio'], ["AudioContext = class { constructor() { throw 'No player'; } }", 'No player']]) {
+    const { page, sent } = await sounding();
+    page.js('startMicrophone(1, true)');
+    const track = page.asked[0]();
+    await page.run(20);
+    page.js(prepare);
+    page.js(sound(5, 5, 100));
+    page.js('stopSound(5)');
+    await page.run(20);
+    assert.deepEqual(page.posts.filter((it) => it.key === 5).map((it) => [it.type, it.value]), [['rejected', reason]]);
+    assert.deepEqual([sent(), track.live], [track, true]);
+  }
+});
+
+test('an answer that turns the audio down ends the sound', async () => {
+  const { page, sent } = await sounding();
+  page.js(sound(5, 5, 100));
+  await page.run(20);
+  page.js("media.audio.currentDirection = 'recvonly'; each('answered')");
+  await page.run(200);
+  assert.deepEqual([page.types(5), sent(), page.players[0].closed], [['undone'], null, true]);
+});
+
+test('the sound gets more bits once nothing gets lost, and fewer when much does, for longer each time', async () => {
+  const { page } = await sounding();
+  const rate = () => page.js('media.audio.sender.rate');
+  const after = async (ms, reported) => { page.reported = reported; await page.run(ms); return rate(); };
+  page.js(sound(5, 5, 100));
+  // an old web view that never says
+  assert.equal(await after(10_000, null), null);
+  // some loss, a clean line, some again, and too much
+  assert.deepEqual([await after(4_000, 0.03), await after(2_500, 0), await after(10_000, 0.05), await after(2_500, 0.3)], [null, 128_000, 128_000, null]);
+  assert.deepEqual([await after(28_000, 0), await after(5_000, 0), await after(2_500, 0.3)], [null, 128_000, null]);
+  assert.deepEqual([await after(58_000, 0), await after(5_000, 0)], [null, 128_000]);
+  // the microphone by itself is as it was
+  page.js('stopSound(5)');
+  await page.run(20);
+  assert.equal(rate(), null);
+  assert.equal(await after(10_000, 0), null);
+});
+
+test('beside video, the sound only gets more bits if the network can take both', async () => {
+  for (const [video, room, expected] of [['{}', 300_000, null], ['{}', 500_000, 128_000], ['null', 300_000, 128_000], ['{}', undefined, 128_000]]) {
+    const { page } = await sounding();
+    Object.assign(page, { reported: 0, room });
+    page.js(`sent.video = ${video}`);
+    page.js(sound(5, 5, 100));
+    await page.run(15_000);
+    assert.equal(page.js('media.audio.sender.rate'), expected);
+  }
+});
+
+test('a web view that takes no bitrate plays the sound all the same', async () => {
+  for (const refusal of ['() => { throw 1; }', "() => Promise.reject('No')"]) {
+    const { page } = await sounding();
+    page.js(`media.audio.sender.setParameters = ${refusal}`);
+    page.reported = 0;
+    page.js(sound(5, 5, 100));
+    await page.run(5000);
+    page.js(sound(6, 5, 100));
+    await page.run(500);
+    page.js('stopSound(5)');
+    await page.run(500);
+    assert.deepEqual([page.types(5), page.types(6), page.players[0].closed], [['accepted'], ['accepted'], true]);
+  }
+});
+
+test('closing ends the sound at once, though messages still go out, and none starts after that', async () => {
+  const { page, sent } = await sounding();
+  page.js('startMicrophone(1, true)');
+  page.asked[0]();
+  page.js(sound(5, 5, 100));
+  await page.run(80);
+  page.send(0, 10);
+  page.js('shut()');
+  assert.deepEqual([sent(), page.types(0).includes('shut')], [null, false]);
+  page.js(sound(6, 6, 100));
+  await page.run(200);
+  assert.deepEqual([page.types(5), page.types(6), page.players.length, page.players[0].closed], [['undone'], ['undone'], 1, true]);
+});
+
+test('sound and video are one stream where that keeps them together', async () => {
+  const streams = (wants, before = '') => {
+    const page = new Page({ code: WITH_SOUND });
+    page.js(`${before}; wants = ${JSON.stringify(wants)}; answer({}, ${JSON.stringify(description({ media: ['audio', 'video'] }))})`);
+    return page.run(20).then(() => page.js("['audio', 'video'].map((kind) => (media[kind] ? media[kind].sender.streams || [] : []))"));
+  };
+  const [[audio], [video]] = await streams({ audio: SENDS, video: SENDS });
+  assert.ok(audio && audio === video);
+  for (const [wants, before] of [[{ audio: SENDS, video: RECEIVES }], [{ audio: SENDS }], [{ audio: SENDS, video: SENDS }, 'window.webkit = {}']]) {
+    assert.deepEqual(Array.from(await streams(wants, before), (it) => it.length), [0, 0]);
+  }
+  // a web view that can't say it still answers
+  const cannot = 'const make = RTCPeerConnection.prototype.addTransceiver; RTCPeerConnection.prototype.addTransceiver = function (...all) { const line = make.apply(this, all); delete line.sender.setStreams; return line; }';
+  assert.deepEqual(Array.from(await streams({ audio: SENDS, video: SENDS }, cannot), (it) => it.length), [0, 0]);
 });
 
 test("closing stops the other side's audio at once, though messages still go out, and it doesn't start again", async () => {

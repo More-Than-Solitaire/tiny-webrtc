@@ -71,7 +71,7 @@ class CallServerTest {
     @Test
     fun sendsAndReceivesOnOneConnection() = onServer("janus") { bridge ->
         allowDevices()
-        val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true), video = VideoConfig(camera = true)))
+        val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true, sound = true), video = VideoConfig(camera = true)))
         try {
             peer.acceptAnswer(bridge.ask("echo", "sdp" to peer.createOffer()).getString("sdp"))
             within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
@@ -121,7 +121,8 @@ class CallServerTest {
     /** Sends the microphone and the camera to the server [kind], and receives them on another connection */
     private fun sendsItsOwn(kind: String) = onServer(kind) { bridge ->
         allowDevices()
-        val sender = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true), video = VideoConfig(camera = true)))
+        // with sound, both are one stream, whose id the server may pass on
+        val sender = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true, sound = true), video = VideoConfig(camera = true)))
         val listener = webRtc.connect(PeerConfig(audio = AudioConfig(maxIncoming = 8), video = VideoConfig(maxIncoming = 8)))
         try {
             listening(bridge, listener) {

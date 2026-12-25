@@ -153,6 +153,7 @@ abstract interface org.morethansolitaire.tinywebrtc/PeerConnection { // org.more
     abstract suspend fun acceptOffer(kotlin/String): kotlin/String // org.morethansolitaire.tinywebrtc/PeerConnection.acceptOffer|acceptOffer(kotlin.String){}[0]
     abstract suspend fun createOffer(): kotlin/String // org.morethansolitaire.tinywebrtc/PeerConnection.createOffer|createOffer(){}[0]
     abstract suspend fun sendPictures(kotlin.coroutines/SuspendFunction0<kotlin/ByteArray>) // org.morethansolitaire.tinywebrtc/PeerConnection.sendPictures|sendPictures(kotlin.coroutines.SuspendFunction0<kotlin.ByteArray>){}[0]
+    abstract suspend fun sendSound(kotlin/Int = ..., kotlin.coroutines/SuspendFunction0<kotlin/ShortArray>) // org.morethansolitaire.tinywebrtc/PeerConnection.sendSound|sendSound(kotlin.Int;kotlin.coroutines.SuspendFunction0<kotlin.ShortArray>){}[0]
     abstract suspend fun startCamera(org.morethansolitaire.tinywebrtc/CameraConfig = ...) // org.morethansolitaire.tinywebrtc/PeerConnection.startCamera|startCamera(org.morethansolitaire.tinywebrtc.CameraConfig){}[0]
     abstract suspend fun startMicrophone(kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc/PeerConnection.startMicrophone|startMicrophone(kotlin.Boolean){}[0]
     abstract suspend fun stats(): org.morethansolitaire.tinywebrtc/ConnectionStats // org.morethansolitaire.tinywebrtc/PeerConnection.stats|stats(){}[0]
@@ -182,12 +183,14 @@ sealed interface org.morethansolitaire.tinywebrtc/Message { // org.morethansolit
 }
 
 final class org.morethansolitaire.tinywebrtc/AudioConfig { // org.morethansolitaire.tinywebrtc/AudioConfig|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ...) // org.morethansolitaire.tinywebrtc/AudioConfig.<init>|<init>(kotlin.Boolean;kotlin.Int){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc/AudioConfig.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 
     final val maxIncoming // org.morethansolitaire.tinywebrtc/AudioConfig.maxIncoming|{}maxIncoming[0]
         final fun <get-maxIncoming>(): kotlin/Int // org.morethansolitaire.tinywebrtc/AudioConfig.maxIncoming.<get-maxIncoming>|<get-maxIncoming>(){}[0]
     final val microphone // org.morethansolitaire.tinywebrtc/AudioConfig.microphone|{}microphone[0]
         final fun <get-microphone>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/AudioConfig.microphone.<get-microphone>|<get-microphone>(){}[0]
+    final val sound // org.morethansolitaire.tinywebrtc/AudioConfig.sound|{}sound[0]
+        final fun <get-sound>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/AudioConfig.sound.<get-sound>|<get-sound>(){}[0]
 }
 
 final class org.morethansolitaire.tinywebrtc/AudioStats { // org.morethansolitaire.tinywebrtc/AudioStats|null[0]

@@ -4,8 +4,7 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265 and the background | They work in the simulator, which has a made-up camera |
-| 2 | **Sound of the app's own**, such as that of a video it plays | Android and iOS: should, through Web Audio; nothing was tried yet |
+| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, and whether the app's own sound fits its pictures if they come from Android | They work in the simulator, which has a made-up camera |
 | | **Several cameras at once** | No: see [below](#what-video-takes) |
 
 ## What audio takes
@@ -39,6 +38,16 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
   The page doesn't call `play()` again by itself, as two connections could then keep taking the sound from each other on iOS.
 - **On iOS, the volume of the page's audio is the user's.** What a script sets is forgotten a moment later, except for `muted`. Playing through Web Audio
   has a volume, but should follow the silent switch, which has to be tried on an iPhone first.
+- **The app's own sound** goes through Web Audio, which plays blocks of samples right after one another into the track that's sent. The app's blocks
+  come in the script, as its pictures do. With 0.1 s in hand and 0.3 s under way, nothing broke off on a phone, in the background either, nor beside
+  pictures; if the page was blocked for 150 ms again and again, one short break was usual. The `AudioContext` has to have the device's own rate:
+  with one of 48,000 on a device of 44,100, Chrome 74 played a stream in it 9% too high, as it would the microphone.
+- **WebRTC gives audio 30 kbit/s**, with which 60 tones at once arrived at 0.4 to 0.7 of their strength; with 128 it was 0.84 to 0.9 (measured, not listened to).
+  But it doesn't adapt that to the network: over one of 100 kbit/s, a third of the sound got lost, and nothing with 30. So the page only takes more once
+  the other side reports no loss, and goes back at 5%. Beside pictures of 720 by 1280, that worked from 600 kbit/s on; with 300, it stays at 30.
+- **Sound and pictures of one moment** came 95 to 180 ms apart on a phone and 250 on an emulator of Android 15, the sound later. As one stream, which WebRTC
+  keeps together, that was within 66 ms on the phone, but the pictures took some 0.3 s instead of 0.2. In iOS's simulator it made things worse, so
+  it's only done on Android. The microphone and the camera without `sound` aren't one stream either.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
   with gaps of seconds, but a test can keep an app awake that iOS would pause.
 

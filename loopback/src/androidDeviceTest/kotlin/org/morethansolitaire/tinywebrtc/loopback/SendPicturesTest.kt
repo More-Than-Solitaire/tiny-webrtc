@@ -103,14 +103,7 @@ class SendPicturesTest {
             }
         inWebPage { page ->
             screens.onMain { screen.root.addView(shown, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
-            AskActivity.answer = CompletableDeferred()
-            screen.startActivity(Intent(screen, AskActivity::class.java))
-            val (code, data) = within("the user's answer") { AskActivity.answer.await() }
-            ShareService.started = CompletableDeferred()
-            context.startForegroundService(Intent(context, ShareService::class.java))
-            within("the service") { ShareService.started.await() }
-            val manager = context.getSystemService(MediaProjectionManager::class.java)
-            val projection = checkNotNull(data?.let { manager.getMediaProjection(code, it) }) { "Android refused" }
+            val projection = projection(screen)
             val metrics = context.resources.displayMetrics
             // even, and about what an emulator shows
             val (width, height) = metrics.widthPixels / 2 * 2 to metrics.heightPixels / 2 * 2
