@@ -69,6 +69,9 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: adb shell dumpsys package com.google.android.webview | grep -m1 versionName; ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level < 35 }} ${{ matrix.tests }}
+      - name: Say how many tests ran, and which ones were skipped
+        if: always()
+        run: python3 .github/tests.py loopback/build/outputs/androidTest-results
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
