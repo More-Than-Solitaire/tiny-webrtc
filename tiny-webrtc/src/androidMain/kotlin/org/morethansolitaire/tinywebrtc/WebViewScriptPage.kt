@@ -30,6 +30,12 @@ public fun TinyWebRtc(context: Context): TinyWebRtc {
     return PageWebRtc(app.packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) { WebViewScriptPage(app) }
 }
 
+/**
+ * The pages from when they load until they end; only used on the main thread. Nothing else holds a WebView that's on no screen, so without this, a
+ * connection that the app keeps no reference to would stop at some point, without a word.
+ */
+private val loaded = mutableSetOf<ScriptPage>()
+
 /** A [ScriptPage] in a WebView that's on no screen. Everything happens on the main thread, which a WebView needs. */
 private class WebViewScriptPage(private val app: Context) :
     ScriptPage,
@@ -45,6 +51,7 @@ private class WebViewScriptPage(private val app: Context) :
         Runnable {
             web?.destroy()
             web = null
+            loaded -= this
             endWindows()
             recordings?.stop()
             recordings = null
@@ -87,6 +94,7 @@ private class WebViewScriptPage(private val app: Context) :
                     if (setup.camera && presence == null) presence = Presence()
                     loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
                 }
+            loaded += this
         } catch (ex: RuntimeException) {
             // the device has none, or it's switched off or being updated right now
             listener.onGone("Couldn't make a WebView: $ex")

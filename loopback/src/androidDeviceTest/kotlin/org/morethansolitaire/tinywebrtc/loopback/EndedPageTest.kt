@@ -32,6 +32,22 @@ class EndedPageTest {
     private fun webOf(page: ScriptPage): WebView? =
         page.javaClass.getDeclaredField("web").apply { isAccessible = true }.get(page) as WebView?
 
+    /** Returns once [page] has no WebView, and nothing holds the page any more for being loaded */
+    private suspend fun untilGone(page: ScriptPage) = within("the page to go", 40.seconds) {
+        val loaded = Class.forName("org.morethansolitaire.tinywebrtc.WebViewScriptPageKt").getDeclaredField("loaded").apply {
+            isAccessible =
+                true
+        }
+        var isThere = true
+        while (isThere) {
+            delay(100.milliseconds)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                isThere =
+                    webOf(page) != null || page in (loaded.get(null) as Set<*>)
+            }
+        }
+    }
+
     /** Ends the process of the page that's made [number]th as soon as it has another WebView than [before], and returns that */
     private suspend fun endAtOnce(number: Int, before: WebView? = null): WebView = within("the page's web view") {
         var ended: WebView? = null
@@ -99,6 +115,7 @@ class EndedPageTest {
             endAtOnce(0, before = endAtOnce(0))
             val failure = within("the failure", 10.seconds) { offer.await() }.exceptionOrNull()
             check(failure != null && offering.state.value == PeerConnectionState.CLOSED && offering.failure != null) { "It's $failure" }
+            untilGone(pages[0])
         }
     }
 
@@ -112,13 +129,7 @@ class EndedPageTest {
             offering.close()
             check(within("the offer to end", 10.seconds) { offer.await() }.isFailure) { "There's an offer" }
             check(offering.failure == null) { "It failed: ${offering.failure}" }
-            within("the web view to go", 40.seconds) {
-                var web: WebView? = null
-                do {
-                    delay(100.milliseconds)
-                    InstrumentationRegistry.getInstrumentation().runOnMainSync { web = webOf(pages[0]) }
-                } while (web != null)
-            }
+            untilGone(pages[0])
         }
     }
 }
