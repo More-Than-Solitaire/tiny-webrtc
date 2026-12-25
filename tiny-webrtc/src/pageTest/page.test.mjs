@@ -779,6 +779,35 @@ for (const chrome of [80, 124, 143, NaN]) {
   });
 }
 
+for (const chrome of [74, 124]) {
+  test(`messages that come before the channel says it is open wait for that, in Chrome ${chrome}`, async () => {
+    const page = new Page({ chrome });
+    page.js(`answer({}, ${OFFER})`);
+    await page.run(20);
+    arrive(page, 0, 'main');
+    const [channel] = page.channels;
+    const told = () => page.posts.filter((it) => it.key === 0 && ['open', 'text', 'bytes', 'closed'].includes(it.type)).map((it) => (it.type === 'open' ? 'open' : `${it.type} ${it.value}`.trim()));
+    channel.onmessage({ data: 'first' });
+    channel.onmessage({ data: new Uint8Array([1, 2]).buffer });
+    assert.deepEqual(told(), []);
+    channel.open();
+    channel.onmessage({ data: 'then' });
+    assert.deepEqual(told(), ['open', 'text first', 'bytes AQI=', 'text then']);
+  });
+
+  test(`they arrive too if it closes without ever saying so, in Chrome ${chrome}`, async () => {
+    const page = new Page({ chrome });
+    page.js(`answer({}, ${OFFER})`);
+    await page.run(20);
+    arrive(page, 0, 'main');
+    const [channel] = page.channels;
+    channel.onmessage({ data: 'only' });
+    channel.onclose();
+    await page.run(1_000);
+    assert.deepEqual(page.posts.filter((it) => it.key === 0 && ['text', 'closed', 'refused'].includes(it.type)).map((it) => it.type), ['text', 'closed']);
+  });
+}
+
 test('a channel ends at once in Chrome 69 and 74, as before, and in those that hand over the messages first', async () => {
   for (const chrome of [69, 74, 144, 159]) {
     const { page, channel } = await arrived('connected', { chrome });

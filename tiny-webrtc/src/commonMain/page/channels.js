@@ -44,6 +44,15 @@ function use(c, key) {
   });
   channels.set(key, it);
   c.binaryType = 'arraybuffer';
+  const take = (data) => {
+    if (typeof data === 'string') return post('text', data, key);
+    let text;
+    try { text = encode(data); } catch (error) { return overflow(); }
+    post('bytes', text, key);
+  };
+  // Chrome 74 can hand over the first message before it says that the channel is open. The app gets it after that, as it couldn't answer before.
+  let waiting = [];
+  const pass = () => { const all = waiting || []; waiting = null; all.forEach(take); };
   // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
   c.onopen = () => {
     // The other side can be connected a second or more before this one, if a packet gets lost. WebRTC says that a channel is open all the same, but
@@ -58,12 +67,15 @@ function use(c, key) {
       lookAgain();
     } else it.ready = true;
     post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key);
+    pass();
     if (key === $MAIN) release();
     // see closeChannel
     if (it.closing) finishClosing(it);
   };
   // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
   c.onclose = () => {
+    // it may never say that it was open
+    pass();
     if (it.closing) return later(300).then(it.end);
     // without SCTP, one of the sides takes no channels, and nothing was sent; but it also ends that way for a channel that was open
     const sctp = pc.sctp, inUse = sctp && (sctp.state !== 'closed' || it.settled);
@@ -82,10 +94,7 @@ function use(c, key) {
   c.onmessage = (e) => {
     it.ready = true;
     it.heard++;
-    if (typeof e.data === 'string') return post('text', e.data, key);
-    let text;
-    try { text = encode(e.data); } catch (error) { return overflow(); }
-    post('bytes', text, key);
+    if (waiting) waiting.push(e.data); else take(e.data);
   };
 }
 // the ids of the channels that aren't announced

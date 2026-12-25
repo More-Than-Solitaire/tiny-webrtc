@@ -25,6 +25,9 @@ final class LoopbackTests: XCTestCase {
     func testCarriesMessages() async throws { try await loopback.carriesMessages() }
 
     @MainActor
+    func testAnswersTheFirstMessage() async throws { try await loopback.answersTheFirstMessage(times: 20) }
+
+    @MainActor
     func testCarriesEmptyMessages() async throws { try await loopback.carriesEmptyMessages() }
 
     @MainActor

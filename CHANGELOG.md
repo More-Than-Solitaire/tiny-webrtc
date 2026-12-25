@@ -8,6 +8,7 @@
 - The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
   to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
   as before.
+- In web views from 2019, the first message of a channel could come before the channel was `OPEN`, so an app couldn't answer it at once.
 
 ## 0.6.2 (2026-12-25)
 
