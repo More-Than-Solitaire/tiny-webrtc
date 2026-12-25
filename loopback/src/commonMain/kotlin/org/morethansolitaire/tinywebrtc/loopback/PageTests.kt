@@ -58,10 +58,10 @@ class PageTests(private val webRtc: TinyWebRtc) {
         /** Tries to load an address by every way a page has, then to go there, and says what kept it from that if it's still there */
         val ATTEMPTS =
             """
-            const url = 'https://example.com/', kept = new Set();
+            const url = 'https://example.com/', broken = new Set();
             document.addEventListener('securitypolicyviolation', (e) => {
               // Chrome 69 has only the short name of the one for scripts
-              kept.add((e.effectiveDirective || e.violatedDirective).replace('-elem', ''));
+              broken.add((e.effectiveDirective || e.violatedDirective).replace('-elem', ''));
             });
             fetch(url, { mode: 'no-cors' }).catch(() => {});
             ['img', 'script', 'iframe'].forEach((name) => {
@@ -70,7 +70,7 @@ class PageTests(private val webRtc: TinyWebRtc) {
               document.head.appendChild(element);
             });
             later(500).then(() => { location.href = url; return later(1500); })
-              .then(() => post('tried', [self.origin].concat(Array.from(kept).sort()).join('\n')));
+              .then(() => post('tried', [self.origin].concat(Array.from(broken).sort()).join('\n')));
             """.trimIndent()
     }
 }
