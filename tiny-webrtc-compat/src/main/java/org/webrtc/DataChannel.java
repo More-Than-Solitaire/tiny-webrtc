@@ -111,6 +111,9 @@ public class DataChannel {
   /** Whether the app closed it, and wants no more messages; guarded by this */
   private boolean closedHere;
 
+  /** Whether the other side closed it, and takes no more messages; guarded by this */
+  private boolean closedThere;
+
   /** How many bytes the app sent, and how many of them went out; guarded by this */
   private long given, sent;
 
@@ -214,7 +217,7 @@ public class DataChannel {
     }
     synchronized (this) {
       check();
-      if (state != State.OPEN) return false;
+      if (state != State.OPEN || closedThere) return false;
       if (bytes.length > most) {
         Logging.e(TAG, "Not sent, as it has " + bytes.length + " bytes, and the most the other side takes is " + most);
         return false;
@@ -254,9 +257,14 @@ public class DataChannel {
     deliver();
   }
 
-  /** The channel closes; on the factory's thread */
-  void closing() {
+  /** The app closed the channel; on the factory's thread */
+  private void closing() {
     change(State.CLOSING, null);
+  }
+
+  /** The other side closed the channel, though messages may still come; so the app can't send any more, but is only told once they're here */
+  synchronized void closingThere() {
+    closedThere = true;
   }
 
   /** The channel has ended; on the factory's thread */

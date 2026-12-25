@@ -821,7 +821,7 @@ public class PeerConnection {
         if (channel != null) channel.received(Base64.decode(value, Base64.DEFAULT), true);
         break;
       case "closing":
-        if (channel != null) channel.closing();
+        if (channel != null) channel.closingThere();
         break;
       case "refused":
         Logging.e(TAG, "A channel was closed: " + value);

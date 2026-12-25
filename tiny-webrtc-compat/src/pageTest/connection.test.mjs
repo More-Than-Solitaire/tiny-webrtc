@@ -123,6 +123,27 @@ test('an answer without channels ends those that were offered', async () => {
   assert.ok(it.posts.includes('1 closed 3\n'), it.posts.join());
 });
 
+test('messages that come after the end of a channel come before it for the app', async () => {
+  const it = page();
+  const listeners = [];
+  it.pc.sctp = { state: 'connected', addEventListener() {} };
+  const channel = { label: 'x', id: 0, readyState: 'open', ordered: true, protocol: '', maxRetransmits: null, maxPacketLifeTime: null, bufferedAmount: 0,
+    addEventListener(type, run) { if (type === 'message') listeners.push(run); }, close() {} };
+  const say = (data) => { channel.onmessage({ data }); listeners.forEach((run) => run()); };
+  it.pc.ondatachannel({ channel });
+  channel.onopen();
+  say('first');
+  channel.readyState = 'closed';
+  channel.onclose();
+  await new Promise((done) => setTimeout(done, 200));
+  say('last');
+  await new Promise((done) => setTimeout(done, 200));
+  assert.ok(!it.posts.includes('1 closed -1\n'), 'It waits again after each message');
+  await new Promise((done) => setTimeout(done, 300));
+  const events = it.posts.map((post) => post.split('\n').join(' ').trim()).filter((post) => /^1 (text|clos)/.test(post));
+  assert.deepEqual(events, ['1 text -1 first', '1 closing -1', '1 text -1 last', '1 closing -1', '1 closed -1']);
+});
+
 test('stats after closing are the last ones, and Chrome 69 is not asked then', async () => {
   for (const [chrome, times] of [[69, 0], [124, 1]]) {
     let asked = 0;
