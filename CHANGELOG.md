@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.1 (2026-12-25)
+## Unreleased
 
 An app can encrypt audio and video from device to device, so that a server in between can't hear or see them. **Nobody independent has reviewed it**, so it
 takes an `@OptIn(UnreviewedEncryption::class)`, and connections with it are refused on iOS until it was tried on a real iPhone.
@@ -11,7 +11,9 @@ Code that uses `PeerConfig` has to be compiled again, and what implements `PeerC
   format, and plays only what it can decrypt. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a call; `isDecrypted` of
   `AudioTrack` and `VideoTrack` tells whether this side has the right one, and `keyIndex` which one that was. Data channels aren't covered. The README says what else isn't.
 
-It also has fixes found with WebRTC's own tests of audio and video.
+## 0.6.1 (2026-12-25)
+
+Fixes found with WebRTC's own tests of audio and video.
 
 - A connection stopped without a word, still `OPEN`, when the other side ended the first of its lines in a new offer, as `transceiver.stop()` in a browser
   can do, and this side answered without `trickle`. One that needs no channel (`PeerConfig.channel = null`) closed instead.

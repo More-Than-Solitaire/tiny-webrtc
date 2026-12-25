@@ -292,11 +292,16 @@ test('is not kept busy by a frame that is made for that, and refuses one that is
   const usual = new Uint8Array(4_000_000).map((_, i) => i * 7 | 1);
   usual.set([0, 0, 0, 1, 0x65, 0x88]);
   usual.set([12, 3], usual.length - 2);
-  const least = async (data) => Math.min(...[await time(data, 'h264'), await time(data, 'h264'), await time(data, 'h264')]);
-  const [took, normal] = [await least(spiteful), await least(usual)];
-  // it was some 20 times as long with a piece for each
-  assert.ok(took < 6 * normal + 10, `${took} ms, and ${normal} for a usual one`);
-  assert.ok(await time(new Uint8Array(30_000_000), 'h264') < 30);
+  // the best of several, in turns, as other tests run at the same time
+  let took = Infinity, normal = Infinity;
+  for (let i = 0; i < 8; i++) {
+    took = Math.min(took, await time(spiteful, 'h264'));
+    normal = Math.min(normal, await time(usual, 'h264'));
+  }
+  // it was some 27 times as long with a piece for each
+  assert.ok(took < 10 * normal, `${took} ms, and ${normal} for a usual one`);
+  // one that's too large isn't even looked at
+  assert.equal(await it.decrypt({ type: 'key', getMetadata: () => ({ mimeType: 'video/H264' }), data: { byteLength: 30_000_000 } }), null);
   // which this side doesn't send either
   assert.equal(await it.encrypt(frame('vp8', 'key', new Uint8Array(9_000_000))), null);
   assert.match(it.reports.at(-1).join(' '), /^broken .*too large/);
