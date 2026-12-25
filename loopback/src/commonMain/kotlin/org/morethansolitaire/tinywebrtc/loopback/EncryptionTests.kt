@@ -352,14 +352,22 @@ class EncryptionTests(webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun withoutTheGuardOnlyTheWebViewHelps(isStrict: Boolean) {
-        val unguarded = library {
-            it.changed("guard(line.sender, name, true)" to "sure.add(line.sender)", "!!end.transform)" to "true)")
-        }
-        connected(library = unguarded) { peer, server ->
-            talking(peer, server) {
-                delay(3.seconds)
-                val heard = server.hears(3.seconds)
-                check(heard.audio + heard.video == 0 && (heard.plain == 0) == isStrict) { "It heard $heard" }
+        val unguarded =
+            arrayOf(
+                "guard(line.sender, name, true)" to "(taking.set(line.sender, null), sure.add(line.sender))",
+                "!!end.transform)" to "true)",
+            )
+        // without that rule too, or this could pass because nothing is sent for another reason
+        val withoutRule = unguarded + ("configuration.encodedInsertableStreams = true;" to "")
+        for ((changes, isHeard) in if (isStrict) listOf(unguarded to false, withoutRule to true) else listOf(unguarded to true)) {
+            connected(library = library { it.changed(*changes) }) { peer, server ->
+                talking(peer, server) {
+                    delay(3.seconds)
+                    val heard = server.hears(3.seconds)
+                    check(heard.audio + heard.video == 0 && (heard.plain > 0) == isHeard) {
+                        "It heard $heard, which should be ${if (isHeard) "all" else "nothing"}"
+                    }
+                }
             }
         }
     }
