@@ -521,9 +521,9 @@ test('has every source of a new line go through the worker, also those the other
   assert.doesNotMatch(await answered(heard), /ssrc/);
   assert.equal(await answered(heard), heard);
   // the connection that only tries an offer out never plays anything
-  const trial = { setRemoteDescription: async (it) => { taken.push(it.sdp); } };
-  page.context.trial = trial;
-  await page.run(`take(trial, 'offer', ${JSON.stringify(second + part('video', 3, 14))})`);
+  const tried = { setRemoteDescription: async (it) => { taken.push(it.sdp); } };
+  page.context.tried = tried;
+  await page.run(`take(tried, 'offer', ${JSON.stringify(second + part('video', 3, 14))})`);
   assert.deepEqual(taken, [second + part('video', 3, 14)]);
 });
 
