@@ -205,7 +205,7 @@ test('stops sending for good if a frame can not be encrypted, rather than leave 
 
 test('knows the codec by its number where frames do not say its name', async () => {
   const it = await Cryptor.with(), plain = random(50);
-  it.it.codecs({ 96: 'VP8', 98: 'VP9' });
+  it.it.codecs([[96, 'VP8'], [98, 'VP9']]);
   const sent = await it.encrypt(frame('vp8', 'key', plain, 96));
   assert.equal(hex(sent.slice(0, 10)), hex(plain.slice(0, 10)));
   assert.equal(hex(await it.decrypt(frame('vp8', 'key', sent, 96))), hex(plain));
@@ -223,6 +223,42 @@ test('sends nothing without a key', async () => {
   assert.ok(await it.encrypt(frame('opus', undefined, plain)));
   it.it.remove(2);
   assert.equal(await it.encrypt(frame('opus', undefined, plain)), null);
+});
+
+test('takes a number with two names for no codec at all, for ever', async () => {
+  const page = new Page().offers();
+  // what a server can answer to H264 with the same number
+  page.pc.localDescription = { sdp: 'a=rtpmap:102 H264/90000\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:111 opus/48000/2\r\n' };
+  page.pc.remoteDescription = { sdp: 'a=rtpmap:102 VP8/90000\r\na=rtpmap:96 vp8/90000\r\na=rtpmap:111 opus/48000/2\r\n' };
+  page.run('extras.answered.slice(-1)[0]()');
+  const [, told] = page.told.at(-1);
+  const it = await Cryptor.with();
+  it.it.codecs(told);
+  // later descriptions don't make up for it
+  it.it.codecs([[102, 'VP8']]);
+  // zeros and a one in the middle would have been a start of H.264
+  const plain = random(5000);
+  plain.set([0, 0, 1, 0x65], 4000);
+  const good = await it.encrypt(frame('vp8', 'key', plain, 96));
+  assert.equal(hex(good.slice(0, 10)), hex(plain.slice(0, 10)));
+  assert.ok(!hex(good).includes(hex(plain.slice(100, 130))));
+  assert.equal(await it.decrypt(frame('vp8', 'key', good, 102)), null);
+  assert.equal(await it.encrypt(frame('vp8', 'key', plain, 102)), null);
+  assert.equal(it.reports.at(-1)[0], 'broken');
+});
+
+test('leaves nothing of H.264 readable but what comes before a picture', async () => {
+  const slice = [0, 0, 0, 1, 0x65, ...random(60)];
+  // something before the first unit, a unit that's no kind of settings, and a second picture's part
+  for (const start of [[9], [0], [0, 0, 0, 0, 1, 0x67, 1], [...random(4000).map((b) => b | 128)], [0, 0, 1, 0x62, 5, 5], [0, 0, 0, 1, 0x78, 5], [0, 0, 1]]) {
+    const it = await Cryptor.with();
+    assert.equal(await it.encrypt(frame('h264', 'key', new Uint8Array([...start, ...slice]))), null, hex(new Uint8Array(start)).slice(0, 30));
+    assert.equal(it.reports.at(-1)[0], 'broken');
+  }
+  for (const start of [[], [0, 0, 0, 1, 0x09, 0x10], [0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x06, 4]]) {
+    const it = await Cryptor.with();
+    assert.ok(await it.encrypt(frame('h264', 'key', new Uint8Array([...start, ...slice]))), hex(new Uint8Array(start)));
+  }
 });
 
 test('forgets a key that is replaced or removed, and the secret of each', async () => {
@@ -466,7 +502,7 @@ test('knows the numbers of the codecs once there is an answer', () => {
   const page = new Page().offers();
   page.pc.localDescription = { sdp: 'a=rtpmap:96 VP8/90000\r\na=rtpmap:111 opus/48000/2\r\n' };
   page.run('extras.answered.slice(-1)[0]()');
-  assert.deepEqual({ ...page.told.at(-1)[1] }, { 96: 'VP8', 111: 'opus' });
+  assert.equal(JSON.stringify(page.told.at(-1)[1]), '[["96","VP8"],["111","opus"]]');
 });
 
 test('has a worker whose code runs by itself', async () => {

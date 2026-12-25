@@ -29,11 +29,11 @@ extras.connecting.push((configuration) => {
 });
 extras.offering.push(guardLines);
 extras.answering.push(guardLines);
-// the numbers of the codecs, for web views whose frames don't say the name
+// the numbers of the codecs in both descriptions, for web views whose frames don't say the name
 extras.answered.push(() => {
-  const all = {};
+  const all = [];
   [pc.remoteDescription, pc.localDescription].forEach((it) => {
-    ((it && it.sdp) || '').replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (_, number, name) => { all[number] = name; });
+    ((it && it.sdp) || '').replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (_, number, name) => { all.push([number, name]); });
   });
   worker.postMessage(['codecs', all]);
 });

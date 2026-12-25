@@ -2,19 +2,29 @@
 // number of the key. It runs in a worker of its own (encryption.js), so it uses nothing of the other scripts, and tells the page with [report].
 function cryptor(report) {
   // the keys by their numbers, how many frames each has encrypted, which one is in use, or -1 for none, and the codecs by their numbers in the SDP
-  const keys = [], counts = [], states = {};
-  let current = -1, codecs = {};
+  const keys = [], counts = [], states = {}, codecs = {};
+  let current = -1;
   const join = (parts) => {
     const all = new Uint8Array(parts.reduce((sum, it) => sum + it.length, 0));
     let at = 0;
     parts.forEach((it) => { all.set(it, at); at += it.length; });
     return all;
   };
-  // where each unit of an H.264 frame starts, which is after 0 0 1
-  const units = (data) => {
-    const all = [];
-    for (let i = 0; i + 3 < data.length; i++) if (!data[i] && !data[i + 1] && data[i + 2] === 1) { all.push(i + 3); i += 2; }
-    return all;
+  // where the next unit of an H.264 frame starts, which is after 0 0 1, or -1
+  const next = (data, from) => {
+    for (let i = from; i + 3 < data.length; i++) if (data[i + 2] === 1 && !data[i] && !data[i + 1]) return i + 3;
+    return -1;
+  };
+  // Where the first part of the picture itself starts in an H.264 frame, or -1 if there's anything before it but units that a picture can need: more
+  // about it (6), its settings (7 and 8), and what only separates or fills (9 and 12). All of that stays readable.
+  const slice = (data) => {
+    let at = data[0] || data[1] ? -1 : data[2] === 1 ? 3 : !data[2] && data[3] === 1 ? 4 : -1;
+    while (at > 0) {
+      const kind = data[at] & 31;
+      if (kind === 1 || kind === 5) return at;
+      at = [6, 7, 8, 9, 12].indexOf(kind) < 0 ? -1 : next(data, at);
+    }
+    return -1;
   };
   // How many bytes at the start stay readable, as WebRTC and servers look at them, or -1 if that's not known. In H.264 it's up to 2 bytes into
   // the first part of the picture itself.
@@ -22,14 +32,14 @@ function cryptor(report) {
     if (!('type' in frame)) return 1;
     if (codec === 'vp8') return frame.type === 'key' ? 10 : 3;
     if (codec === 'vp9') return 0;
-    const slice = codec === 'h264' ? units(data).find((it) => (data[it] & 31) === 1 || (data[it] & 31) === 5) : undefined;
-    return slice === undefined ? -1 : slice + 2;
+    const at = codec === 'h264' ? slice(data) : -1;
+    return at < 0 ? -1 : at + 2;
   };
   // the other side's WebRTC puts 0 0 0 1 before each unit, whatever this one's encoder did, and both have to vouch for the same bytes
   const spell = (data) => {
     const parts = [];
     let from = 0;
-    units(data).forEach((it) => { if (it < 4 || data[it - 4]) { parts.push(data.subarray(from, it - 3), [0]); from = it - 3; } });
+    for (let it = next(data, 0); it > 0; it = next(data, it)) if (it < 4 || data[it - 4]) { parts.push(data.subarray(from, it - 3), [0]); from = it - 3; }
     return join(parts.concat([data.subarray(from)]));
   };
   // H.264 has a 3 after two zeros if the next byte is 3 at most, so that nothing looks like a new unit; puts them in, or takes them out
@@ -113,7 +123,9 @@ function cryptor(report) {
         report('ready');
       }),
     remove: (index) => { delete keys[index]; },
-    codecs: (it) => { codecs = it; },
+    // Takes note of the numbers of codecs, as pairs. One that ever had two names has none any more: a server could have a frame taken for one of
+    // another codec that way, which leaves other bytes readable.
+    codecs: (all) => all.forEach(([number, name]) => { codecs[number] = [undefined, name.toLowerCase()].indexOf(codecs[number]) < 0 ? '' : name.toLowerCase(); }),
     // tells anew whether the frames of [name] can be decrypted
     forget: (name) => { delete states[name]; },
     // answers the page, once all before it is done
