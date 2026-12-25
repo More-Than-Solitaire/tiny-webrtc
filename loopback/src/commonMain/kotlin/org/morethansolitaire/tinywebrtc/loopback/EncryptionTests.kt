@@ -341,14 +341,18 @@ class EncryptionTests(webRtc: TinyWebRtc) {
             val peer = library.connect(PeerConfig(channel = null, audio = AudioConfig(maxIncoming = 4), encryption = EncryptionConfig(key)))
             try {
                 val offer = server.offerSilenceAndATone().split("\r\nm=")
-                // The library hears nothing of the second line, and that the first one's packets have no mid, by which they could be told apart
-                val hidden = Regex("a=(ssrc.*|msid:.*)\r\n?").replace(offer[2] + "\r\n", "").trimEnd().replace("a=sendonly", "a=inactive")
-                val seen = Regex(
-                    "a=extmap:\\d+ urn:ietf:params:rtp-hdrext:sdes:mid\r\n",
-                ).replace(listOf(offer[0], offer[1], hidden).joinToString("\r\nm=") + "\r\n", "")
-                val answer = within("the answer") { peer.acceptOffer(seen) }.split("\r\nm=")
-                check(answer.size == 3 && "a=inactive" in answer[2]) { "It answers ${answer.size - 1} lines" }
-                server.accept(listOf(answer[0], answer[1], answer[2].replace("a=inactive", "a=recvonly")).joinToString("\r\nm="))
+                val (first, second) = listOf(1, 2).map { Regex("a=mid:(\\S+)").find(offer[it])!!.groupValues[1] }
+                // The library isn't told of the second line, and the first one's packets have no mid, by which they could be told apart
+                val session = offer[0].replace(Regex("(a=group:BUNDLE.*) $second\\b"), "$1")
+                val seen = Regex("a=extmap:\\d+ urn:ietf:params:rtp-hdrext:sdes:mid\r\n").replace("$session\r\nm=${offer[1]}\r\n", "")
+                val answer = within("the answer") { peer.acceptOffer(seen) }.trimEnd().split("\r\nm=")
+                check(answer.size == 2) { "It answers ${answer.size - 1} lines" }
+                val both = listOf(
+                    answer[0].replace(Regex("a=group:BUNDLE.*"), "a=group:BUNDLE $first $second"),
+                    answer[1],
+                    answer[1].replace("a=mid:$first", "a=mid:$second"),
+                )
+                server.accept(both.joinToString("\r\nm=") + "\r\n")
                 val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
                 within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
                 delay(3.seconds)
