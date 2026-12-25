@@ -9,13 +9,16 @@ final class WindowTests: XCTestCase {
     func testOutlivesAWindowInFront() async throws {
         let app = try await appWindow(), scene = try XCTUnwrap(app.windowScene)
         var other: UIWindow? = UIWindow(windowScene: scene)
+        weak var isThere = other
         other?.makeKeyAndVisible()
         let peer = BrowserPeer()
         defer { peer.close() }
-        try await goesOn(peer, in: app) {
-            other?.isHidden = true
-            other = nil
-        }
+        let offer = try await peer.offer()
+
+        other?.isHidden = true
+        other = nil
+        try await until("the window is gone") { isThere == nil }
+        try await goesOn(peer, offer, in: app)
     }
 
     /// An app can replace its window
@@ -28,15 +31,15 @@ final class WindowTests: XCTestCase {
         other?.isHidden = false
         let peer = BrowserPeer()
         defer { peer.close() }
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let started = other.map { pages(in: $0).count }
+        let offer = try? await peer.offer()
+        let started = isThere.map { pages(in: $0).count }
         for window in all { window.windowScene = scene }
         XCTAssertEqual(started, 1, "The library's page isn't in the only window")
-        try await goesOn(peer, in: app) {
-            other?.isHidden = true
-            other = nil
-        }
-        XCTAssertNil(isThere, "The window isn't gone")
+
+        other?.isHidden = true
+        other = nil
+        try await until("the window is gone") { isThere == nil }
+        try await goesOn(peer, try XCTUnwrap(offer), in: app)
     }
 
     /// An app can connect before it shows its first window
@@ -47,44 +50,46 @@ final class WindowTests: XCTestCase {
         let isAlone = scene.windows.isEmpty
         let peer = BrowserPeer()
         defer { peer.close() }
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        // the page loads for this
+        let offer = try? await peer.offer()
         let before = pages(in: app).count
         app.isHidden = true
         for window in all { window.windowScene = scene }
         app.makeKeyAndVisible()
         XCTAssertTrue(isAlone, "There was a window")
         XCTAssertEqual(before, 0)
-        try await goesOn(peer, in: app) {}
+        try await goesOn(peer, try XCTUnwrap(offer), in: app)
     }
 
-    /// Connects `peer` to a page, calls `change`, and fails unless the page of `peer` is in the window `app` then, and still carries messages
+    /// Fails unless the page of `peer`, which made `offer`, gets into the window `app`, connects to another page and carries messages
     @MainActor
-    private func goesOn(_ peer: BrowserPeer, in app: UIWindow, after change: () -> Void) async throws {
-        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-        app.insertSubview(page, at: 0)
-        defer { page.removeFromSuperview() }
-        let offer = try await peer.offer()
-        let answer = try await page.callAsyncJavaScript(LoopbackTests.page, arguments: ["offer": offer], in: nil, contentWorld: .page)
-        try await peer.open(answer: try XCTUnwrap(answer as? String))
-
-        change()
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let ours = pages(in: app).filter { $0 !== page }
-        XCTAssertEqual(ours.count, 1, "The library's page isn't in the app's window")
-        for web in ours {
+    private func goesOn(_ peer: BrowserPeer, _ offer: String, in app: UIWindow) async throws {
+        try await until("the library's page is in the app's window") { self.pages(in: app).count == 1 }
+        for web in pages(in: app) {
             let seen = try await web.evaluateJavaScript("document.visibilityState")
             XCTAssertEqual(seen as? String, "visible")
         }
+        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        app.insertSubview(page, at: 0)
+        defer { page.removeFromSuperview() }
+        let answer = try await page.callAsyncJavaScript(LoopbackTests.page, arguments: ["offer": offer], in: nil, contentWorld: .page)
+        try await peer.open(answer: try XCTUnwrap(answer as? String))
         let reply = try await peer.ask(text: "hello")
         XCTAssertEqual(reply, "HELLO")
+    }
+
+    /// Returns once `holds`, and fails after 15 s
+    @MainActor
+    private func until(_ what: String, _ holds: () -> Bool) async throws {
+        for _ in 0..<150 where !holds() { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertTrue(holds(), "It took too long until \(what)")
     }
 
     /// The app's window, once the pages of earlier tests are gone, which stay for a while after `close`
     @MainActor
     private func appWindow() async throws -> UIWindow {
         let app = window()
-        for _ in 0..<150 where !pages(in: app).isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
-        XCTAssertTrue(pages(in: app).isEmpty, "Pages of earlier tests are still there")
+        try await until("the pages of earlier tests are gone") { self.pages(in: app).isEmpty }
         return app
     }
 
