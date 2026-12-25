@@ -22,6 +22,10 @@ The library can encrypt audio and video from device to device, in `cryptor.js` a
   the offer has first: H.264 to a side whose answer had only VP8, in 15 of 15 tries in the simulator. If that's so for sound too, which wasn't tried, an offer that
   starts with G.722 instead of Opus would end the call with a `failure`, and so would one that starts with AV1. Nothing would get out unencrypted. The offer's
   codecs would have to be put in order before the web view gets it.
+- **A transform only gets the source a line's SDP names** (`a=ssrc`). A server could send plain sound or pictures from another one in the same line, and WebRTC played
+  or decoded them, in all web views and with both ways. If a line has no source yet when it gets its transform, WebRTC keeps it for all that nobody named, and goes on doing that once
+  one is named. So the offer goes to the web view without the sources of new lines first, and as it is once the worker has the lines. Taking them out for good would leave
+  servers that don't write the line's `mid` into each packet with no way to tell several voices apart.
 - **Dropping the first frames can stop a phone's video for good**: it sent 3 and no more, not even with another track. So a track waits for the first key.
 - **Chrome reads a number from a key frame of H.264 before it's decrypted**, and drops the frame if that's wrong. It can be past the bytes that stay readable, so
   such a frame is encrypted again until it's right by chance, as LiveKit does it.
