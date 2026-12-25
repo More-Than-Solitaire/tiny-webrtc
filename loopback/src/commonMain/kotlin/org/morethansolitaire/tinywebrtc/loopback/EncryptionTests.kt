@@ -189,35 +189,41 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
     }
 
-    /** Two apps with this library understand each other with each codec the web view has, which are those of [names] */
+    /**
+     * Two apps with this library understand each other with each codec of [names] that they do without encrypting. Returns those, as an emulator can offer one
+     * that it can't show.
+     */
     @Throws(Exception::class)
     suspend fun understandsItselfWithEveryCodec(names: List<String>): List<String> {
-        val library = library()
-        val tried = mutableListOf<String>()
         val server = ListeningServer(newPage())
         val picture = server.picture(1).also { server.close() }
-        for (name in names) {
-            val offering = library.connect(sending(EncryptionConfig(key)))
-            val answering = library.connect(sending(EncryptionConfig(key)))
-            try {
-                val offer = within("the offer") { offering.createOffer() }
-                check("AV1/" !in offer) { "It offers a codec that can't be encrypted" }
-                val answer = onlyWith(name, within("the answer") { answering.acceptOffer(offer) }) ?: continue
-                offering.acceptAnswer(answer)
-                coroutineScope {
-                    val sending = launch { offering.sendPictures { picture.also { delay(50.milliseconds) } } }
-                    val video = within("the video") { answering.remoteVideo.filterNotNull().first() }
-                    within("$name to be decrypted", limit = 30.seconds) { video.isDecrypted!!.first { it } }
-                    within("pictures of $name", limit = 30.seconds) { video.size.first { it != null } }
-                    sending.cancel()
-                }
-                tried += name
-            } finally {
-                offering.close()
-                answering.close()
-            }
+        return names.filter { name ->
+            val works = runCatching { shows(name, picture, encryption = null) }.getOrDefault(false)
+            check(!works || shows(name, picture, EncryptionConfig(key))) { "It offers $name only if it doesn't encrypt" }
+            works
         }
-        return tried
+    }
+
+    /** Has one app send a [picture] to another with the codec [name], and fails unless it's shown; returns false if they don't have that codec */
+    private suspend fun shows(name: String, picture: ByteArray, encryption: EncryptionConfig?): Boolean {
+        val offering = library().connect(sending(encryption))
+        val answering = library().connect(sending(encryption))
+        try {
+            val offer = within("the offer") { offering.createOffer() }
+            check(encryption == null || "AV1/" !in offer) { "It offers a codec that can't be encrypted" }
+            offering.acceptAnswer(onlyWith(name, within("the answer") { answering.acceptOffer(offer) }) ?: return false)
+            coroutineScope {
+                val sending = launch { offering.sendPictures { picture.also { delay(50.milliseconds) } } }
+                val video = within("the video") { answering.remoteVideo.filterNotNull().first() }
+                if (encryption != null) within("$name to be decrypted", limit = 30.seconds) { video.isDecrypted!!.first { it } }
+                within("pictures of $name", limit = 30.seconds) { video.size.first { it != null } }
+                sending.cancel()
+            }
+            return true
+        } finally {
+            offering.close()
+            answering.close()
+        }
     }
 
     /** [sdp] with no codec for video but [name], or null if it doesn't have that */
