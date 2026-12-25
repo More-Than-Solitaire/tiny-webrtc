@@ -27,9 +27,9 @@ function cryptor(report) {
     return -1;
   };
   // How many bytes at the start stay readable, as WebRTC and servers look at them, or -1 if that's not known. In H.264 it's up to 2 bytes into
-  // the first part of the picture itself.
+  // the first part of the picture itself. Of sound it's a byte that says how it's cut up, but only with Opus, also if RED repeats that.
   const clear = (frame, data, codec) => {
-    if (!('type' in frame)) return 1;
+    if (!('type' in frame)) return codec === 'opus' || codec === 'red' ? 1 : -1;
     if (codec === 'vp8') return frame.type === 'key' ? 10 : 3;
     if (codec === 'vp9') return 0;
     const at = codec === 'h264' ? slice(data) : -1;
@@ -79,7 +79,7 @@ function cryptor(report) {
   const codecOf = (frame) => {
     const about = frame.getMetadata();
     // old web views don't have the first
-    return String(about.mimeType || codecs[about.payloadType]).toLowerCase().replace('video/', '');
+    return String(about.mimeType || codecs[about.payloadType]).toLowerCase().replace(/^(audio|video)\//, '');
   };
   // the encrypted frame, or null while there's no key
   const encrypt = (frame) => {

@@ -280,6 +280,24 @@ test('is not kept busy by a frame that is made for that, and refuses one that is
   assert.match(it.reports.at(-1).join(' '), /^broken .*too large/);
 });
 
+test('takes no sound but Opus, by itself or in RED, as one byte of others would be heard', async () => {
+  for (const [name, isTaken] of [['opus', true], ['red', true], ['PCMU', false], ['G722', false], ['telephone-event', false], ['CN', false]]) {
+    const it = await Cryptor.with(), sound = random(60), about = () => ({ mimeType: 'audio/' + name });
+    const sent = await it.encrypt({ data: sound.buffer.slice(0), getMetadata: about });
+    assert.equal(!!sent, isTaken, name);
+    assert.equal(it.reports.at(-1)[0] === 'broken', !isTaken, name);
+    const theirs = await (await Cryptor.with()).encrypt(frame('opus', undefined, sound));
+    assert.equal(hex(await it.decrypt({ data: theirs.buffer.slice(0), getMetadata: about })), isTaken ? hex(sound) : null, name);
+  }
+});
+
+test('has the other side use no sound but Opus and RED either', () => {
+  const page = new Page(), codecs = ['opus', 'red', 'G722', 'PCMU', 'PCMA', 'CN', 'telephone-event'].map((it) => ({ mimeType: 'audio/' + it }));
+  page.context.RTCRtpReceiver = { getCapabilities: (kind) => (kind === 'audio' ? { codecs } : null) };
+  page.run('taken = null; setups.audio({ setCodecPreferences: (all) => { taken = all; } })');
+  assert.deepEqual(page.context.taken.map((it) => it.mimeType), ['audio/opus', 'audio/red']);
+});
+
 test('forgets a key that is replaced or removed, and the secret of each', async () => {
   const it = await Cryptor.with(), plain = random(50), old = await it.encrypt(frame('opus', undefined, plain));
   assert.equal(hex(await it.decrypt(frame('opus', undefined, old))), hex(plain));

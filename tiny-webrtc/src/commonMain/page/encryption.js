@@ -11,8 +11,12 @@ const nameOf = (line) => Array.from(guarded.keys()).find((it) => guarded.get(it)
 // Safari, frames go out as they are until it got to the worker, back to the page and to the worker again.
 const sure = new WeakSet(), confirmed = new Map();
 const isGuarded = (end) => sure.has(end) && (!window.RTCRtpScriptTransform || !!end.transform);
-// LiveKit's format has nothing for AV1
+// LiveKit's format has nothing for AV1, and leaves a byte readable that's sound itself in others than Opus, which RED only repeats
 if (setups.video) without = /h265|av1/i;
+if (players.audio) setups.audio = (line) => {
+  const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('audio');
+  if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => /^audio\/(opus|red)$/i.test(codec.mimeType)));
+};
 extras.connecting.push((configuration) => {
   // Where the web view knows this, it sends and plays nothing of a line that isn't guarded. Safari doesn't, and has nothing like it.
   configuration.encodedInsertableStreams = true;
