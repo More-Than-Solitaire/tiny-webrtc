@@ -1534,6 +1534,13 @@ test("the microphone isn't opened for a side that takes no audio", async () => {
   }
 });
 
+test("the microphone isn't opened for a side that ended its line, which has no direction then in web views from 2019", async () => {
+  const { page } = await talking();
+  page.js('media.audio.stopped = true; media.audio.currentDirection = null; startMicrophone(5, true)');
+  await page.run(20);
+  assert.deepEqual([page.asked.length, page.types(5)], [0, ['rejected']]);
+});
+
 test('an answer that turns the audio down stops the microphone, also one that is just being opened', async () => {
   for (const isOpen of [true, false]) {
     for (const [agreed, isHeard] of [['inactive', false], ['sendonly', true]]) {

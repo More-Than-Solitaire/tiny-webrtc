@@ -9,6 +9,8 @@ Fixes found with WebRTC's own tests of audio and video.
 - When both sides made an offer at the same moment, such as for an ICE restart, the other side's video stood still from then on in today's Chrome.
   In web views from before 2020, a candidate that got there before the answer was lost.
 - `remoteVideo`, `remoteVideos` and `remoteAudios` are empty by the time `state` is `CLOSED`, not a moment later.
+- In web views from 2019 and before, `startMicrophone`, `startCamera`, `sendSound` and `sendPictures` waited, or sent for nothing, if the other side had
+  ended the line. Now they throw.
 
 ## 0.6.0 (2026-12-24)
 

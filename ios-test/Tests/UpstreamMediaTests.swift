@@ -11,6 +11,11 @@ final class UpstreamMediaWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testAnAnswerTurnsDownMedia() async throws {
+        try await inWebPage { try await upstream.anAnswerTurnsDownMedia(page: $0) }
+    }
+
+    @MainActor
     func testTheFirstLineCanEnd() async throws {
         try await inWebPage { try await upstream.theFirstLineCanEnd(page: $0) }
     }

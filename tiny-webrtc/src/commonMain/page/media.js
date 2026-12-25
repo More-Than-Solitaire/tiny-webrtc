@@ -132,8 +132,8 @@ function moveTracks() {
   }));
 }
 // Whether the other side takes this side's audio or video, or may still, as it hasn't answered. The side that offers has a line for it
-// even if the other one turned that down.
+// even if the other one turned that down; if it ended it, that line has no direction in web views from 2019.
 function isReceived(kind) {
-  const agreed = media[kind] && media[kind].currentDirection;
-  return !!media[kind] && (!agreed || agreed.indexOf('send') === 0);
+  const line = media[kind], agreed = line && line.currentDirection;
+  return !!line && !line.stopped && (!agreed || agreed.indexOf('send') === 0);
 }

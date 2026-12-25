@@ -17,6 +17,9 @@ class UpstreamMediaTest {
         UpstreamMediaTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), isOld = webViewVersion() < 80)
 
     @Test
+    fun anAnswerTurnsDownMedia() = inWebPage { upstream.anAnswerTurnsDownMedia(it) }
+
+    @Test
     fun theChannelsLineCanEnd() {
         assumeWebView(80, "takes no such offer from its own page")
         inWebPage { upstream.theChannelsLineCanEnd(it) }

@@ -40,6 +40,26 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     private val eight = PeerConfig(audio = AudioConfig(maxIncoming = 8), video = VideoConfig(maxIncoming = 8))
 
     /**
+     * peer_connection_integrationtest.cc "AnswererRejectsAudioSection", "AnswererRejectsVideoSection", "AnswererRejectsAudioAndVideoSections" (with
+     * the channel its comment misses) and "OneAudioOneVideoToNoMediaRemote": the page turns some down in its answer, and the rest goes on
+     */
+    @Throws(Exception::class)
+    suspend fun anAnswerTurnsDownMedia(page: WebPage) = listOf(false to true, true to false, false to false).forEach { (audio, video) ->
+        calling(page) { call ->
+            page.runSoon("want('audio', '${if (audio) "sendrecv" else "off"}'); want('video', '${if (video) "sendrecv" else "off"}'); ''")
+            val (_, answer) = call.libraryOffers()
+            check(answer.isOff("audio") == !audio && answer.isOff("video") == !video) { "The page didn't turn it down: $answer" }
+            call.opens()
+            call.sends(audio, video)
+            call.libraryGets(audio, video)
+            call.pageGets(audio, video)
+            if (!audio) failure { call.peer.sendSound { ShortArray(960) } }
+            if (!video) failure { call.peer.sendPictures { ByteArray(1) } }
+            call.echoes()
+        }
+    }
+
+    /**
      * peer_connection_integrationtest.cc "ReOfferWithStoppedBundleTaggedTransceiver" and WPT RTCRtpTransceiver.https.html "checkBundleTagRejected": the
      * line that all the others share their way with ends, whether candidates come with an answer or after it, and whether this side needs a channel or not,
      * and the connection goes on
