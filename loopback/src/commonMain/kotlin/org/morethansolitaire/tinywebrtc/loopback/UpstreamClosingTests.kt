@@ -199,6 +199,7 @@ class UpstreamClosingTests(private val webRtc: TinyWebRtc) {
         }
         // it can be back at 0 before anybody looks, so it sends until somebody did
         val sending: suspend (PeerConnection, PeerConnection) -> Unit = { _, answering ->
+            answering.state.first { it == PeerConnectionState.OPEN }
             while (answering.send("x".repeat(60_000))) delay(1.milliseconds)
         }
         closesInside("bufferedAmount", sending) { peer, close -> peer.bufferedAmount.collect { if (it > 0) close() } }
