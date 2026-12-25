@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.2 (2026-12-25)
 
-The last two were found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md`
-lists them.
+**If your app uses the microphone or the camera, please update**, for the first of these. The last two were found with WebRTC's own tests of connections and
+data channels; `loopback/upstream/channels.md` lists all of those, and which ones this library runs.
 
+- **A microphone could be on though the app was told that it didn't start**: if the other side's offer ended the line for sound just as `startMicrophone` ran, that threw,
+  but the microphone went on recording, and the other side heard it in the next line. The same way, a camera stayed open, though it wasn't sent. Now both stop.
 - A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
   been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
 - The same `failure` was missing when the other side sent something and closed the whole connection before this side was connected, though what it sent was

@@ -1652,6 +1652,34 @@ test('a microphone that is refused, or that nobody could hear, leaves what there
   assert.deepEqual([without.types(5), without.asked.length], [['rejected'], 0]);
 });
 
+test('a microphone that the web view refuses to send is neither recorded nor sent later, and the one before goes on', async () => {
+  for (const withSound of [false, true]) {
+    for (const wasOn of [false, true]) {
+      const { page, states, sent } = await (withSound ? sounding : talking)();
+      if (withSound) page.js(sound(5, 5, 100));
+      await page.run(20);
+      let first = null;
+      if (wasOn) {
+        page.js('startMicrophone(1, true)');
+        first = page.asked[0]();
+        await page.run(20);
+      }
+      const own = sent(), before = states();
+      // as when the other side's offer ends the line just then
+      page.js("var { sender } = media.audio, works = sender.replaceTrack; sender.replaceTrack = () => Promise.reject('Its line ended')");
+      page.js('startMicrophone(2, true)');
+      const track = page.asked.at(-1)();
+      await page.run(20);
+      page.js('sender.replaceTrack = works; moveTracks()');
+      await page.run(20);
+      assert.deepEqual([page.types(2), track.live, states()], [['rejected'], false, before]);
+      assert.equal(sent(), own);
+      if (withSound) assert.deepEqual(page.players[0].voices, wasOn ? [first] : []);
+      if (wasOn) assert.equal(first.live, true);
+    }
+  }
+});
+
 test("the microphone isn't opened for a side that takes no audio", async () => {
   for (const [agreed, isHeard] of [[null, true], ['sendrecv', true], ['sendonly', true], ['recvonly', false], ['inactive', false], ['stopped', false]]) {
     const { page, states } = await talking();
