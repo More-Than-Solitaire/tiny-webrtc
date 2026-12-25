@@ -14,6 +14,9 @@ import android.os.Looper;
 import android.os.Messenger;
 import android.webkit.WebSettings;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -61,14 +64,15 @@ public class BesideGoogleTest {
       }
     }
 
-    /** Waits for {@code event}, and skips others */
-    void waitFor(String event) throws InterruptedException {
+    /** Waits for all {@code wanted}, in any order, and skips others */
+    void waitFor(String... wanted) throws InterruptedException {
+      Set<String> missing = new HashSet<>(Arrays.asList(wanted));
       long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S);
-      String it;
-      do {
-        it = events.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS);
-        assertNotNull("No '" + event + "' for " + PATIENCE_S + " s", it);
-      } while (!it.equals(event));
+      while (!missing.isEmpty()) {
+        String it = events.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+        assertNotNull("No " + missing + " for " + PATIENCE_S + " s", it);
+        missing.remove(it);
+      }
     }
   }
 
@@ -202,9 +206,8 @@ public class BesideGoogleTest {
     open(offering, answering, "short");
     offering.run("text", "short", "bye");
     offering.run("end");
-    assertEquals("text short bye", answering.next());
-    // old web views don't tell the channels when the other side ends the connection, only that the link is gone, after some 5 s
-    answering.waitFor(answering == ours && IS_OLD ? "connection DISCONNECTED" : "state short CLOSED");
+    // Old web views don't tell the channels when the other side ends the connection, only that the link is gone. They can do that before the message is here.
+    answering.waitFor("text short bye", answering == ours && IS_OLD ? "connection DISCONNECTED" : "state short CLOSED");
   }
 
   private void weOffer(Trial it) throws Exception {
