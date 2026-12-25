@@ -116,7 +116,9 @@ jobs:
           arch: x86_64
           disable-animations: true
           # an emulator's camera and microphone are made up
-          script: ./gradlew :loopback:connectedAndroidDeviceTest --console=plain '-Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.CallServerTest' '-Pandroid.testInstrumentationRunnerArguments.callServers=true'
+          script: |
+            sh servers/await-network.sh
+            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain '-Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.CallServerTest' '-Pandroid.testInstrumentationRunnerArguments.callServers=true'
       - if: always()
         run: grep NOTE bridge.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
