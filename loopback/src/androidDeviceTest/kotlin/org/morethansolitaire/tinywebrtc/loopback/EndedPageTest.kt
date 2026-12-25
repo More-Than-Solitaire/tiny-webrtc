@@ -2,6 +2,7 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -56,6 +57,7 @@ class EndedPageTest {
                 // it takes the place of what the page is loading
                 ended = pages.getOrNull(number)?.let(::webOf)?.takeIf { it !== before }?.also { it.loadUrl("chrome://crash") }
             }
+            delay(1.milliseconds)
         }
         ended!!
     }
@@ -67,7 +69,7 @@ class EndedPageTest {
         val answering = watched.connect()
         try {
             coroutineScope {
-                val offer = async { offering.createOffer() }
+                val offer = async(Dispatchers.Default) { offering.createOffer() }
                 endAtOnce(0)
                 val channels = listOf("one", "two").map { offering.openChannel(ChannelConfig(label = it)) }
                 val answer = answering.acceptOffer(within("the offer") { offer.await() })
@@ -97,7 +99,7 @@ class EndedPageTest {
         val answering = watched.connect()
         try {
             coroutineScope {
-                val answer = async { answering.acceptOffer(offer) }
+                val answer = async(Dispatchers.Default) { answering.acceptOffer(offer) }
                 endAtOnce(0)
                 check("a=candidate:" in within("the answer") { answer.await() }) { "The answer has no ICE candidates" }
             }
@@ -111,7 +113,7 @@ class EndedPageTest {
     fun aSecondEndIsAFailure() = runBlocking {
         val offering = watched.connect()
         coroutineScope {
-            val offer = async { runCatching { offering.createOffer() } }
+            val offer = async(Dispatchers.Default) { runCatching { offering.createOffer() } }
             endAtOnce(0, before = endAtOnce(0))
             val failure = within("the failure", 10.seconds) { offer.await() }.exceptionOrNull()
             check(failure != null && offering.state.value == PeerConnectionState.CLOSED && offering.failure != null) { "It's $failure" }
@@ -124,7 +126,7 @@ class EndedPageTest {
     fun aClosedPageDoesNotLoadAgain() = runBlocking {
         val offering = watched.connect()
         coroutineScope {
-            val offer = async { runCatching { offering.createOffer() } }
+            val offer = async(Dispatchers.Default) { runCatching { offering.createOffer() } }
             endAtOnce(0)
             offering.close()
             check(within("the offer to end", 10.seconds) { offer.await() }.isFailure) { "There's an offer" }
