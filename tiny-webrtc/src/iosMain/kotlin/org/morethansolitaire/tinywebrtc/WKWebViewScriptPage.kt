@@ -109,7 +109,7 @@ private class WKWebViewScriptPage :
         val scenes = UIApplication.sharedApplication.connectedScenes.filterIsInstance<UIWindowScene>()
         val scene = scenes.firstOrNull { it.activationState == UISceneActivationStateForegroundActive } ?: scenes.firstOrNull()
         val windows = scene?.windows.orEmpty().filterIsInstance<UIWindow>()
-        // The one at the back. The key window may only be there for a while, such as that of a video on the whole screen, and takes the page with it.
+        // The first one the app made. The key window may only be there for a while, such as that of a video on the whole screen, and takes the page with it.
         return windows.firstOrNull { !it.hidden } ?: windows.firstOrNull()
     }
 

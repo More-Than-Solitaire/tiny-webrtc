@@ -6,7 +6,7 @@ The last two were found with WebRTC's own tests of connections and data channels
 lists them.
 
 - On iOS, a connection could stop without a word, still `OPEN`, if it was made while a window was in front that the app only had for a while, such as that
-  of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the window at the back now, and moves
+  of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the app's first window now, and moves
   to another if that one goes. If there's none, also when you connect before your app shows its first, it waits for one.
 - A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
   been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
