@@ -43,6 +43,8 @@ class Signaling {
   takesBack = false;
   /** What there was before the offer under way */
   stable = {};
+  /** Whether this side starts the encryption, 'active', or the other one, 'passive', once that's agreed on; it stays that way */
+  role = null;
   /** Why it refuses every description from now on, or null: WebRTC does once one turned out bad after it began to use it */
   broken = null;
   lines = [];
@@ -68,7 +70,7 @@ class Signaling {
 
   async createAnswer() {
     const restarts = this.restarts + (this.stable.remote && ufrag(this.stable.remote.sdp) !== ufrag(this.remoteDescription.sdp) ? 1 : 0);
-    return { type: 'answer', sdp: description({ id: 'us', version: ++this.version, restarts, setup: 'active' }) };
+    return { type: 'answer', sdp: description({ id: 'us', version: ++this.version, restarts, setup: this.role ?? 'active' }) };
   }
 
   async setLocalDescription(it) { this.set('local', it); }
@@ -93,6 +95,8 @@ class Signaling {
       const another = type === 'offer' && side === 'remote' && offered;
       if (!another && this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
       if (type === 'answer' && side === 'remote') fits(this.localDescription.sdp, sdp);
+      const [, says] = /^a=setup:(active|passive)/m.exec(sdp) ?? [];
+      if (type === 'answer' && says) this.role ??= side === 'local' ? says : { active: 'passive', passive: 'active' }[says];
       if (type === 'offer' && !another) this.stable = { local: this.localDescription, remote: this.remoteDescription };
       this[`${side}Description`] = { type, sdp };
       this.signalingState = type === 'offer' ? `have-${side}-offer` : 'stable';
@@ -1018,6 +1022,28 @@ test('an answer that WebRTC finds bad halfway leaves the offer as it was, and th
     await page.run(50);
     assert.deepEqual([...page.context.given], ['good']);
     assert.deepEqual(added(page), ['1\nIt belongs to an earlier description, or to one that was refused', '2\n']);
+  }
+});
+
+test('a later description that changes who starts the encryption is refused before WebRTC sees it, and the next good one is taken', async () => {
+  const wrong = 'It changes which side starts the encryption';
+  for (const offers of [true, false]) {
+    // the other side answered that it starts, or left it to this side, which does
+    const page = await linked({ offers });
+    const [its, other] = offers ? ['active', 'passive'] : ['passive', 'active'];
+    page.js('var gotten = 0, set = RTCPeerConnection.prototype.set; RTCPeerConnection.prototype.set = function (...all) { gotten++; return set.apply(this, all); }');
+    assert.equal(outcome(await step(page, 'answerAgain', 2, description({ version: 3, setup: other }))), wrong);
+    assert.equal(page.context.gotten, 0);
+    assert.equal(outcome(await step(page, 'answerAgain', 3, description({ version: 4, setup: its }))), 'described');
+    await step(page, 'offerAgain', 4);
+    assert.equal(outcome(await step(page, 'accept', 5, description({ version: 5, setup: other }))), wrong);
+    assert.equal(outcome(await step(page, 'accept', 6, description({ version: 6, setup: its }))), 'accepted');
+    // most leave it open in an offer, and a line that ended says nothing
+    assert.equal(outcome(await step(page, 'answerAgain', 7, description({ version: 7 }))), 'described');
+    await step(page, 'offerAgain', 8);
+    assert.equal(outcome(await step(page, 'accept', 9, description({ version: 8, setup: other }))), wrong);
+    const ended = description({ version: 9 }).replace('a=setup:actpass', '') + `m=audio 0 X 0\r\na=mid:9\r\na=setup:${other}\r\n`;
+    assert.equal(outcome(await step(page, 'accept', 10, ended)), 'accepted');
   }
 });
 

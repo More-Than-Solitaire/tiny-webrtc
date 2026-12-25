@@ -254,6 +254,8 @@ function accept(number, sdp) {
     });
   });
 }
+// whether the side of an SDP starts the encryption, 'active', or the other one does, 'passive'; undefined if it leaves that open
+const role = (sdp) => (/^a=setup:(active|passive)/m.exec(sdp.split(/^(?=m=)/m).filter((it) => !/^m=\S+ 0 /.test(it)).join('')) || [])[1];
 // Why [sdp] can't follow the other side's last description, or undefined if WebRTC may take it. WebRTC would take both, and lose the
 // connection.
 function stale(sdp) {
@@ -264,6 +266,10 @@ function stale(sdp) {
   // some don't count their versions, so only one that went down says something
   const then = origin(theirs), now = origin(sdp);
   if (now[0] === then[0] && Number(now[1]) < Number(then[1])) return 'It was made before the last one';
+  // WebRTC only finds out halfway, and trying it on another connection doesn't show it
+  const own = role(pc && pc.localDescription ? pc.localDescription.sdp : '') || role(agreedOn);
+  const agreed = role(theirs) || (own && (own === 'active' ? 'passive' : 'active'));
+  if (agreed && (role(sdp) || agreed) !== agreed) return 'It changes which side starts the encryption';
   return extras.checking.map((it) => it(sdp)).find((it) => it);
 }
 // refuses the candidates of the other side's description [sdp], unless they belong to [kept] too

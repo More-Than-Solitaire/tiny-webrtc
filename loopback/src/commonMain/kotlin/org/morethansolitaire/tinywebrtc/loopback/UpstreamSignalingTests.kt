@@ -81,11 +81,20 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
         }
     }
 
+    /** An offer of the side that offered first which says that it starts the encryption, though the other side does since its answer */
+    private val otherRole = { sdp: String -> sdp.replace(Regex("a=setup:\\w+"), "a=setup:active") }
+
     /** The same for a later offer: the connection goes on, and takes the next good offer and answer, whichever side offers */
     @Throws(Exception::class)
     suspend fun goesOnAfterABadOffer() {
         val stuck = mutableListOf<String>()
-        for ((name, change) in listOf("no ufrag" to missing[0], "no pwd" to missing[1], "odd ufrag" to odd[0], "odd pwd" to odd[1])) {
+        for ((name, change) in listOf(
+            "no ufrag" to missing[0],
+            "no pwd" to missing[1],
+            "odd ufrag" to odd[0],
+            "odd pwd" to odd[1],
+            "the other role" to otherRole,
+        )) {
             if (lenient && name.startsWith("odd")) continue
             connected { offering, answering ->
                 offering.restartIce()
