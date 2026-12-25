@@ -89,6 +89,7 @@ internal object PeerPage {
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
         (if (config.video?.pictures == true) "; img-src data:" else "") + "\">\n" +
         "<script>\n" +
+        PageScripts.CHANNELS + "\n" +
         PageScripts.PEER + "\n" +
         (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
         (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
