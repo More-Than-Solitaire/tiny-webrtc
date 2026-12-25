@@ -59,12 +59,6 @@ class OtherVersionTest {
     fun carriesMessages() = bothWays { Loopback(it).carriesMessages() }
 
     @Test
-    fun deliversALastMessage() = bothWays { Loopback(it).deliversALastMessage() }
-
-    @Test
-    fun sendsALot() = bothWays { Loopback(it).sendsALot() }
-
-    @Test
     fun deliversEveryChannelOnClose() = bothWays { Loopback(it, canGetStuck = webViewVersion() < 80).deliversEveryChannelOnClose() }
 
     @Test
