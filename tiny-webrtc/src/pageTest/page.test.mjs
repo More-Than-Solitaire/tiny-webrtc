@@ -893,6 +893,26 @@ test('what is out of date or of another connection is refused, and changes nothi
   assert.equal(page.js('pc.signalingState'), 'stable');
 });
 
+// from WebRTC's "ReOfferWithStoppedBundleTaggedTransceiver" (pc/peer_connection_integrationtest.cc), whose license is in loopback/licenses/
+test('an answer waits for new candidates when the line that all share their way with has ended', async () => {
+  const candidate = 'a=candidate:1 1 udp 1 192.0.2.1 9 typ host';
+  const sdp = (group, first, second) => ['v=0', 'o=- us 2 IN IP4 127.0.0.1', `a=group:BUNDLE ${group}`, `m=audio ${group === '1' ? 0 : 9} X 0`, 'a=ice-ufrag:us0', 'a=mid:0', ...first,
+    'm=video 9 X 0', 'a=ice-ufrag:us0', 'a=mid:1', ...second, ''].join('\r\n');
+  const page = await linked({ offers: false });
+  const say = (text) => { page.context.next = text; page.js('pc.localDescription = { type: "answer", sdp: next }; pc.iceGatheringState = "complete"; describe()'); };
+  const gathered = (key) => page.types(key).includes('gathered');
+  page.js('current = [7]');
+  // the usual case, with all of them in the first line
+  say(sdp('0 1', [candidate], []));
+  page.js('pc.onicegatheringstatechange()');
+  assert.equal(gathered(7), true);
+  page.js('current = [8]');
+  say(sdp('1', [candidate], []));
+  assert.equal(gathered(8), false);
+  say(sdp('1', [candidate], [candidate]));
+  assert.equal(gathered(8), true);
+});
+
 test('an answer that keeps its candidates is not one to an offer for new ones', async () => {
   const page = await linked({ offers: true });
   page.js('restartIce()');
@@ -1315,6 +1335,51 @@ test('a line that ended is not in use, whatever else the offer says about it', a
   page.js(`answerAgain(2, ${JSON.stringify(offer.replace('t 3 ', 't 4 ').replace('m=audio 9 X 0', 'm=audio 0 X 0\r\na=bundle-only').replace(' 3 IN', ' 4 IN'))})`);
   await page.run(20);
   assert.deepEqual(told(page).slice(2), ['audio 2 1 ben 3 0 anna']);
+});
+
+/** A page that wants `wants` and got an answer to its offer, with a line for each of `media`; `change` is what the network does to the answer */
+async function offered(wants, media, change = (it) => it) {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify(wants)}; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js('pc.lines.forEach((it, i) => { it.mid = String(i); })');
+  page.js(`accept(1, ${JSON.stringify(change(description({ media })))})`);
+  await page.run(20);
+  assert.ok(page.types(1).includes('accepted'), JSON.stringify(page.posts));
+  return page;
+}
+
+// The next three are from WebRTC's pc/peer_connection_rtp_unittest.cc at a99b1de360ea, and the one after them from WPT's
+// RTCPeerConnection-setRemoteDescription-tracks.https.html at 970f4ae8f727; their licenses are in loopback/licenses/
+
+test('a track comes once its line sends, and stays the same while that goes on (SetDirectionCallsOnTrack)', async () => {
+  const page = await answers({ audio: SENDS }, 'audio inactive anna');
+  assert.deepEqual(told(page), []);
+  await offers(page, 1, 'audio sendonly anna');
+  await offers(page, 2, 'audio sendrecv anna');
+  assert.deepEqual(told(page), ['audio 1 0 anna']);
+});
+
+test('an answer that turns a line down brings no track, whatever else it says about it (RejectedSectionInRemoteAnswerDoesNotFireOnTrack)', async () => {
+  const page = await offered({ audio: SENDS, video: SENDS }, ['audio sendrecv anna', 'video sendrecv anna'], (it) => it.replace('m=video 9', 'm=video 0'));
+  assert.deepEqual(told(page), ['audio 1 0 anna']);
+  assert.equal(page.js('incoming.video.length'), 1);
+});
+
+test('a track whose stream only gets a name later is a new one, and plays (ReceiverGainingStreamInAnswerCallsOnTrackAgain)', async () => {
+  const page = await offered({ audio: RECEIVES }, ['audio sendonly']);
+  await offers(page, 2, 'audio sendonly anna');
+  await offers(page, 3, 'audio sendonly anna');
+  assert.deepEqual(told(page), ['audio 1 0 ', 'audio 2 0 anna']);
+  assert.deepEqual([...page.js("Array.from(voices.values(), (it) => it.audio.paused)")], [false]);
+});
+
+test('a track of two streams has the id of the first (addTrack() with a track and two streams)', async () => {
+  const page = new Page();
+  const offer = description({ media: ['audio sendonly anna'] }).replace(/(a=msid:)anna (.*)/, '$1anna $2\r\n$1ben $2');
+  page.js(`wants = ${JSON.stringify({ audio: RECEIVES })}; answer({}, ${JSON.stringify(offer)})`);
+  await page.run(20);
+  assert.deepEqual(told(page), ['audio 1 0 anna']);
 });
 
 test('the microphone moves to the line the other side listens in now, and back if that offer is refused', async () => {
@@ -1856,16 +1921,20 @@ test('a connection without a main channel offers none, and takes one the other s
   assert.deepEqual(page.posts.filter((it) => it.type === 'channel').map((it) => it.key), [0]);
 });
 
-test('the other side closing is told without a channel too, but not when this side does', async () => {
-  for (const closes of [false, true]) {
+test('the other side closing is told without a channel too, but not when this side does, or when other lines go on', async () => {
+  // the others are what an offer does that ends the line all others share their way with, or the only one
+  const another = 'pc.lines.push({ stopped: false, receiver: { transport: { state: "connected" } } })';
+  for (const [change, isTold] of [['', true], ['shut()', false], ['pc.lines[0].receiver.transport = { state: "connected" }', false], [`pc.lines[0].stopped = true; ${another}`, false],
+    ['pc.lines[0].stopped = true', true], ['pc.lines[0].stopped = true; pc.sctp = { transport: { state: "connected" } }', false]]) {
     const page = new Page();
     page.js(`wants = ${JSON.stringify({ audio: RECEIVES })}; var transport = { state: 'connected' }; RTCPeerConnection.prototype.make = RTCPeerConnection.prototype.addTransceiver;`);
     page.js('RTCPeerConnection.prototype.addTransceiver = function (...all) { const line = this.make(...all); line.receiver.transport = transport; return line; }');
     page.js(`answer({}, ${JSON.stringify(description({ data: null, media: ['audio'] }))}, [])`);
     await page.run(20);
-    if (closes) page.js('shut()');
-    page.js("transport.state = 'closed'; transport.onstatechange()");
-    assert.equal(course(page).includes('link 0 closed'), !closes);
+    // it closes in the middle of a step
+    page.js(`steps = steps.then(() => { transport.state = 'closed'; transport.onstatechange(); return later(20); }).then(() => { ${change} })`);
+    await page.run(100);
+    assert.equal(course(page).includes('link 0 closed'), isTold, change);
   }
 });
 

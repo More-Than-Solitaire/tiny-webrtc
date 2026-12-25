@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Fixes found with WebRTC's own tests of audio and video.
+
+- A connection stopped without a word, still `OPEN`, when the other side ended the first of its lines in a new offer, as `transceiver.stop()` in a browser
+  can do, and this side answered without `trickle`. One that needs no channel (`PeerConfig.channel = null`) closed instead.
+
 ## 0.6.0 (2026-12-24)
 
 An app can send its own sound, so a shared Android screen can have its sound too. Like all audio and video, that **hasn't been tried on a real iPhone**,

@@ -110,11 +110,14 @@ function updateTracks() {
   });
 }
 // Tells the app when the other side closes the connection, which it learns from its channels if there are any. WebRTC only counts the link as
-// failed some 16 seconds later. Old web views, such as Chrome 74, don't have this.
+// failed some 16 seconds later. If the line ends that all share their way with, that one closes too, but by the end of the step the others have
+// another. With the only line, all that could tell is gone. Old web views, such as Chrome 74, don't have this.
 function watchEnd() {
-  const line = pc.getTransceivers && pc.getTransceivers().find((it) => it.receiver.transport);
-  const transport = line && line.receiver.transport;
-  if (transport) transport.onstatechange = () => { if (transport.state === 'closed' && transport === line.receiver.transport && !ending) post('link', 'closed'); };
+  const ways = () => (pc.getTransceivers ? pc.getTransceivers() : []).filter((it) => !it.stopped).map((it) => it.receiver.transport)
+    .concat(pc.sctp && pc.sctp.transport).filter((it) => it && it.state !== 'closed');
+  ways().forEach((way) => {
+    way.onstatechange = () => { if (way.state === 'closed') steps.then(() => { if (ways().length === 0 && !ending) post('link', 'closed'); }); };
+  });
 }
 // sends [track] from now on, or nothing if it's null
 function transmit(kind, track) {

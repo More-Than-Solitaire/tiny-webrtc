@@ -170,13 +170,19 @@ const say = (type, value) => current.forEach((number) => post(type, value, numbe
 const complete = [];
 // the id of an SDP's session, and its version, which goes up with each description a side makes
 const origin = (sdp) => (/^o=\S+ (\S+) (\S+)/m.exec(sdp) || []).slice(1);
+// Whether this side still looks for candidates though it knows some for this username fragment. When the line that all share their way with
+// ends, they get another way with the same one, and those there were are left in the line that ended.
+function isMoving(sdp) {
+  const first = (/^a=group:BUNDLE (\S+)/m.exec(sdp) || [])[1], line = sdp.split(/^m=/m).find((it) => it.split('\r\n').indexOf('a=mid:' + first) >= 0);
+  return !!line && line.indexOf('a=candidate:') < 0 && sdp.indexOf('a=candidate:') >= 0;
+}
 // tells the app this side's description, with the candidates found so far
 function describe() {
   const own = pc.localDescription;
   if (!own) return;
   const answers = own.type === 'answer' ? '$ANSWERS' + origin(theirs).join(' ') + '\r\n' : '';
   say('sdp', own.sdp + (named ? '$MAIN_IS_FIRST\r\n' : '') + ids + answers);
-  if (complete.indexOf(ufrags(own.sdp)[0]) >= 0) say('gathered');
+  if (complete.indexOf(ufrags(own.sdp)[0]) >= 0 && !isMoving(own.sdp)) say('gathered');
 }
 // Takes note that the step [number] made this side's description, or that it's about the one [others] made. Steps that still look for
 // candidates of the description before it would wait forever.
