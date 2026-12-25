@@ -514,6 +514,8 @@ peer.stats().audioTracks // how loud each one is
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
   `incoming` doesn't end, though every message came. That was so in up to half of the tries, and nothing tells the page. Have that side say which message is the last, or
   close a second after its `bufferedAmount` is 0. This library waits by itself.
+- **A web page that makes the offer**, and sends and closes the moment its channel opens, often loses that message: Chrome 159 receives it but doesn't
+  hand it over, in some 6 of 10 tries. Have the page wait for an answer before it closes, or for a second. This library waits by itself.
 - **Web views from 2018**, such as the Chrome 69 that Android 9 came with, still receive audio or video you didn't ask for, though it isn't played or
   shown.
 - **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find

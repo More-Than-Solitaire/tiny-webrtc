@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
+  to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
+  as before.
+
 ## 0.6.1 (2026-12-25)
 
 Fixes found with WebRTC's own tests of audio and video.
@@ -12,9 +18,6 @@ Fixes found with WebRTC's own tests of audio and video.
 - `remoteVideo`, `remoteVideos` and `remoteAudios` are empty by the time `state` is `CLOSED`, not a moment later.
 - In web views from 2019 and before, `startMicrophone`, `startCamera`, `sendSound` and `sendPictures` waited, or sent for nothing, if the other side had
   ended the line. Now they throw.
-- The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
-  to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
-  as before.
 
 ## 0.6.0 (2026-12-24)
 
