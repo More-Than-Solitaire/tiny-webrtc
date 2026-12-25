@@ -3,6 +3,7 @@ package org.webrtc;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -11,7 +12,13 @@ import static org.junit.Assume.assumeTrue;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -482,6 +489,137 @@ public class CompatTest {
     DataChannel again = next.connection.createDataChannel("again", new DataChannel.Init());
     negotiate(next, other);
     open(again);
+  }
+
+  /** That Android ended the page's process, as it does to have more memory */
+  private static class Killed extends RenderProcessGoneDetail {
+    @Override
+    public boolean didCrash() {
+      return false;
+    }
+
+    @Override
+    public int rendererPriorityAtExit() {
+      return WebView.RENDERER_PRIORITY_BOUND;
+    }
+  }
+
+  /** The web view of {@code page} right now; only on the main thread */
+  private static WebView webView(HiddenPage page) {
+    try {
+      Field script = HiddenPage.class.getDeclaredField("page");
+      script.setAccessible(true);
+      Object its = script.get(page);
+      Field web = its.getClass().getDeclaredField("web");
+      web.setAccessible(true);
+      return (WebView) web.get(its);
+    } catch (ReflectiveOperationException e) {
+      throw new AssertionError(e);
+    }
+  }
+
+  /** The library loads such a page again, and then that one has to get all that was asked for meanwhile, once */
+  @Test
+  public void aPageThatEndsBeforeItSaidAnythingLoadsAgain() throws Exception {
+    assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O);
+    Side[] both = new Side[2];
+    List<WebView> views = Collections.synchronizedList(new ArrayList<>());
+    // the page loads on the main thread once this is over, and what's posted here comes right after, before it can say anything
+    InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+      both[0] = side();
+      Handler main = new Handler(Looper.getMainLooper());
+      main.post(() -> {
+        WebView first = webView(both[0].connection.page());
+        views.add(first);
+        first.getWebViewClient().onRenderProcessGone(first, new Killed());
+        main.post(() -> views.add(webView(both[0].connection.page())));
+      });
+    });
+    both[1] = side();
+    DataChannel one = both[0].connection.createDataChannel("one", new DataChannel.Init());
+    DataChannel two = both[0].connection.createDataChannel("two", new DataChannel.Init());
+    negotiate(both[0], both[1]);
+    for (DataChannel it : new DataChannel[] {one, two}) {
+      open(it);
+      assertTrue(it.send(text(it.label())));
+    }
+    Set<String> heard = new HashSet<>();
+    for (int i = 0; i < 2; i++) {
+      DataChannel there = both[1].channels.poll(PATIENCE_S, TimeUnit.SECONDS);
+      assertNotNull(there);
+      Log log = new Log(there);
+      String message = log.next();
+      while (message.startsWith("state")) message = log.next();
+      assertEquals("text " + there.label(), message);
+      heard.add(there.label());
+    }
+    assertEquals(new HashSet<>(Arrays.asList("one", "two")), heard);
+    assertNull("A channel was opened twice", both[1].channels.poll(1, TimeUnit.SECONDS));
+    assertEquals(2, views.size());
+    assertNotNull(views.get(0));
+    assertNotNull(views.get(1));
+    assertNotSame(views.get(0), views.get(1));
+  }
+
+  /** Everything in Android's log from this app's process; the web view's own process also writes there, which nothing here can change */
+  private static String androidsLog() throws IOException {
+    Process it = new ProcessBuilder("logcat", "-d", "-v", "raw", "--pid=" + android.os.Process.myPid()).redirectErrorStream(true).start();
+    ByteArrayOutputStream all = new ByteArrayOutputStream();
+    byte[] part = new byte[8192];
+    try (InputStream from = it.getInputStream()) {
+      for (int size = from.read(part); size >= 0; size = from.read(part)) all.write(part, 0, size);
+    }
+    return new String(all.toByteArray(), StandardCharsets.UTF_8);
+  }
+
+  /** What a web view says of something it refuses can have all of it in it */
+  @Test
+  public void noSecretGetsIntoTheLog() throws Exception {
+    String password = "TurnPassword5ecret", key = "IcePwd5ecret5ecret5ecret", message = "Message5ecret";
+    List<String> heard = Collections.synchronizedList(new ArrayList<>());
+    PeerConnectionFactory.InitializationOptions.Builder options = PeerConnectionFactory.InitializationOptions
+        .builder(InstrumentationRegistry.getInstrumentation().getTargetContext());
+    PeerConnectionFactory.initialize(options
+        .setInjectableLogger((text, severity, tag) -> heard.add(tag + ": " + text), Logging.Severity.LS_VERBOSE).createInitializationOptions());
+    try {
+      List<PeerConnection.IceServer> servers = new ArrayList<>();
+      // the second is only refused by the web view, the third already before
+      for (String url : new String[] {"turn:127.0.0.1:9", "turn:example.com:99999", "turn:"}) {
+        servers.add(PeerConnection.IceServer.builder(url).setUsername("somebody").setPassword(password).createIceServer());
+      }
+      Side us = new Side(new PeerConnection.RTCConfiguration(servers.subList(0, 1))), them = side();
+      DataChannel ours = us.connection.createDataChannel("secrets", new DataChannel.Init());
+      negotiate(us, them);
+      open(ours);
+      assertTrue(ours.send(text(message)));
+      assertFalse(ours.send(new DataChannel.Buffer(ByteBuffer.wrap((message + "\u00ff").getBytes(StandardCharsets.ISO_8859_1)), false)));
+      assertTrue(us.connection.setConfiguration(new PeerConnection.RTCConfiguration(servers.subList(1, 2))));
+      assertFalse(us.connection.setConfiguration(new PeerConnection.RTCConfiguration(servers.subList(2, 3))));
+      new Side(new PeerConnection.RTCConfiguration(servers.subList(1, 2)));
+      String sdp = us.connection.getLocalDescription().description;
+      String[] broken = {
+          sdp.replaceAll("a=ice-pwd:.*", "a=ice-pwd:" + key + " " + key),
+          sdp.replaceAll("a=ice-pwd:.*", "a=ice-pwd:" + key + "\r\na=setup:" + key),
+          "v=0\r\na=ice-pwd:" + key,
+      };
+      for (String it : broken) {
+        Waiting refused = new Waiting();
+        us.connection.setRemoteDescription(refused, new SessionDescription(SessionDescription.Type.OFFER, it));
+        assertNotNull("It took " + it, refused.failure());
+      }
+      assertTrue(us.connection.addIceCandidate(new IceCandidate("0", 0, "candidate:1 1 udp 1 " + key + " x typ host")));
+      // steps go in order, so once this is answered, the ones before were too
+      Waiting last = new Waiting();
+      us.connection.createOffer(last, new MediaConstraints());
+      last.failure();
+      String log = String.join("\n", heard) + "\n" + androidsLog();
+      assertTrue("Nothing was logged", log.contains("A candidate was refused"));
+      for (String secret : new String[] {password, key, message}) {
+        for (String line : log.split("\n")) assertFalse("The log has " + line, line.contains(secret));
+      }
+    } finally {
+      PeerConnectionFactory.initialize(options.setInjectableLogger(null, null).createInitializationOptions());
+    }
   }
 
   @Test

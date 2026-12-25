@@ -1,4 +1,5 @@
 import com.android.build.api.artifact.SingleArtifact
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import java.util.Properties
 
 // The API of Google's WebRTC library for Android on this library's page. In Java, as only that gives every class and method Google's signature.
@@ -43,8 +44,13 @@ tasks.withType<SignaturesTask>().configureEach {
 }
 
 kotlin {
-    // the library's; the only Kotlin here are the scripts
+    // The only Kotlin here are the scripts, but an app on Kotlin 2.2, which the Android Gradle plugin comes with, has to read that too, as in the library
     coreLibrariesVersion = "2.2.21"
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+        apiVersion.set(KotlinVersion.KOTLIN_2_2)
+        freeCompilerArgs.add("-Xsuppress-version-warnings")
+    }
 }
 
 androidComponents {

@@ -27,10 +27,10 @@ android {
         create("data")
         // audio and video, and all they can do but encrypt
         create("everything")
-        // data channels, with the API of Google's library
-        create("compat")
         // the same, encrypted
         create("encrypted")
+        // data channels, with the API of Google's library
+        create("compat")
     }
     lint {
         // the library's own lint looks at what matters

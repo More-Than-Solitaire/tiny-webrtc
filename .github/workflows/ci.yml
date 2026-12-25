@@ -30,6 +30,11 @@ jobs:
           :tiny-webrtc:publishToMavenLocal :tiny-webrtc-compose:lint :tiny-webrtc-compose:checkKotlinAbi
           :tiny-webrtc-compose:publishToMavenLocal :tiny-webrtc-compat:lint :tiny-webrtc-compat:checkSignatures
           :tiny-webrtc-compat:publishToMavenLocal :size:checkSize --continue --console=plain
+      # as an app gets it, with R8 and the Android Gradle plugin's own Kotlin; and beside a newer tiny-webrtc, which has to be a clear error
+      - run: |
+          ./gradlew -p published assembleRelease --console=plain
+          if ./gradlew -p published assembleRelease -Pbeside=99.0 --console=plain > beside.txt 2>&1; then echo "::error::It took another version"; exit 1; fi
+          grep -m1 "Cannot find a version of 'org.morethansolitaire:tiny-webrtc' that satisfies" beside.txt
       - run: node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/*.test.mjs
         if: ${{ !cancelled() }}
 

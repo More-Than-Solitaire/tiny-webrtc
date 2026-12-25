@@ -8,6 +8,9 @@ only makes ordinary calls swaps the dependency and keeps its code.
 implementation("org.morethansolitaire:tiny-webrtc-compat:<version>")
 ```
 
+An app that also uses `tiny-webrtc` itself needs both in the same version. Gradle raises an older `tiny-webrtc` to it, and fails with "Cannot find a version …
+that satisfies the version constraints" if it's newer.
+
 **So far it has offers and answers, ICE, data channels and stats.** Audio, video and the camera aren't there yet: their classes and methods are missing,
 so an app that needs them doesn't compile, and audio and video that the other side offers are turned down.
 
