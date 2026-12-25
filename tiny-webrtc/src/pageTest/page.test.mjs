@@ -60,7 +60,8 @@ class Signaling {
   }
 
   async createOffer({ iceRestart = false } = {}) {
-    return { type: 'offer', sdp: description({ id: 'us', version: ++this.version, restarts: this.restarts + (iceRestart ? 1 : 0) }) };
+    const media = this.lines.map((it) => `${it.receiver.track.kind} ${it.direction}`);
+    return { type: 'offer', sdp: description({ id: 'us', version: ++this.version, restarts: this.restarts + (iceRestart ? 1 : 0), media }) };
   }
 
   async createAnswer() {
@@ -85,12 +86,23 @@ class Signaling {
     } else {
       if (!sdp.startsWith('v=0')) throw new Error('Not an SDP');
       if (this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
+      if (type === 'answer' && side === 'remote') fits(this.localDescription.sdp, sdp);
       if (type === 'offer') this.stable = { local: this.localDescription, remote: this.remoteDescription };
       this[`${side}Description`] = { type, sdp };
       this.signalingState = type === 'offer' ? `have-${side}-offer` : 'stable';
     }
     if (this.localDescription) this.restarts = Number(/\d+$/.exec(ufrag(this.localDescription.sdp))[0]);
   }
+}
+
+/** Refuses an [answer] that sends what the [offer] doesn't take, or takes what it doesn't send, as Chrome does */
+function fits(offer, answer) {
+  const ways = (sdp) => sdp.split(/^m=(?=audio|video)/m).slice(1).map((it) => /^a=(sendrecv|sendonly|recvonly|inactive)$/m.exec(it.replaceAll('\r', ''))?.[1] ?? 'sendrecv');
+  const offered = ways(offer);
+  ways(answer).forEach((it, i) => {
+    if (!offered[i]) return;
+    if ((it.startsWith('send') && !/recv/.test(offered[i])) || (/recv/.test(it) && !offered[i].startsWith('send'))) throw new Error('Incompatible send direction');
+  });
 }
 
 const ufrag = (sdp) => /^a=ice-ufrag:(.*)$/m.exec(sdp)?.[1] ?? '';
@@ -965,6 +977,20 @@ test('when both sides offer, the one that offered first goes on, and the other t
   // it still needs what its own was for
   assert.deepEqual(asked(page, start), [0]);
   assert.notEqual(ufrag(sdpOf(await step(page, 'offerAgain', 4))), ufrag(sdpOf(await step(page, 'answerAgain', 3))));
+});
+
+test("an offer is answered with what fits it, though the other side's last description says more", async () => {
+  // the other side has two lines, of which this one uses what it needs
+  for (const [wants, theirs, ...expected] of [[RECEIVES, 'audio sendrecv', 'sendonly', 'inactive'], [SENDS, 'audio sendrecv', 'sendrecv', 'inactive'],
+    [SENDS, 'audio recvonly', 'recvonly', 'sendonly'], [SENDS, 'audio inactive', 'inactive', 'sendrecv'], [RECEIVES, 'audio recvonly', 'inactive', 'sendonly']]) {
+    const page = await answers({ audio: wants }, theirs, 'audio sendrecv');
+    await step(page, 'offerAgain', 1);
+    page.js('var answered = [], set = pc.set; pc.set = function (side, it) { if (side === "remote" && it.type === "answer") answered.push(it.sdp); return set.call(this, side, it); }');
+    await offers(page, 2, theirs, 'audio sendrecv');
+    assert.ok(page.types(2).includes('described'), `${theirs}: ${page.types(2)}`);
+    const [sdp] = page.context.answered;
+    assert.deepEqual(sdp.match(/^a=(send|recv|inactive).*(?=\r)/gm), expected.map((it) => `a=${it}`), theirs);
+  }
 });
 
 test("an offer that the other side's last description can't answer is taken back, if the web view can", async () => {
