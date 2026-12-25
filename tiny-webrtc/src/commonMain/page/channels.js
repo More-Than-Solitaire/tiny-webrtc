@@ -50,8 +50,13 @@ function use(c, key) {
     // only keeps what comes for it until then, and throws that away if the other side closes it first.
     it.settled = later($SETTLES_MS);
     const sctp = pc.sctp;
-    if (sctp && sctp.state === 'connecting') sctp.addEventListener('statechange', () => { it.ready = it.ready || c.readyState === 'open'; });
-    else it.ready = true;
+    if (sctp && sctp.state === 'connecting') {
+      // Once the channel closes, being connected proves nothing any more. A web view can get connected without saying so, so it's looked up as well.
+      const look = () => { it.ready = it.ready || (sctp.state !== 'connecting' && c.readyState === 'open'); };
+      const lookAgain = () => { look(); if (!it.ready && c.readyState === 'open') later($LOOKS_MS).then(lookAgain); };
+      sctp.addEventListener('statechange', look);
+      lookAgain();
+    } else it.ready = true;
     post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key);
     if (key === $MAIN) release();
     // see closeChannel

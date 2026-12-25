@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
+  been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
+
 ## 0.6.1 (2026-12-25)
 
 Fixes found with WebRTC's own tests of audio and video.
