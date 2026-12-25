@@ -149,8 +149,9 @@ function take(to, type, sdp) {
   const text = chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp;
   return to.setRemoteDescription({ type: type, sdp: to === pc ? prepare(text) : text });
 }
-// what a script for media makes of the other side's description for the web view, while [theirs] stays as it is
-let prepare = (sdp) => sdp;
+// what a script for media makes of the other side's description for the web view, while [theirs] stays as it is; and a second look at an [offer] that the
+// connection [trial] took, which refuses it with what it throws
+let prepare = (sdp) => sdp, judge = () => null;
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
   // web views from before 2018 have neither
@@ -298,13 +299,14 @@ let trial = null;
 function attempt(sdp) {
   const offer = sdp.replace(/^a=setup:(active|passive)/gm, 'a=setup:actpass');
   const end = () => { trial.close(); trial = null; };
+  const examine = () => take(trial, 'offer', offer).then(() => judge(trial, offer));
   const afresh = () => {
     // no reason to refuse a description that may be good
     try { trial = new RTCPeerConnection({ sdpSemantics: 'unified-plan' }); } catch (e) { return Promise.resolve(); }
-    return take(trial, 'offer', offer).catch((e) => { end(); throw e; });
+    return examine().catch((e) => { end(); throw e; });
   };
   // one that took others may refuse what doesn't go on from them
-  return trial ? take(trial, 'offer', offer).catch(() => { end(); return afresh(); }) : afresh();
+  return trial ? examine().catch(() => { end(); return afresh(); }) : afresh();
 }
 // Takes back this side's offer, as the other side's counts. The other side's last description answers the offer just as well as a rollback would take it
 // back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.

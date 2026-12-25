@@ -35,38 +35,69 @@ extras.connecting.push((configuration) => {
   watch();
 });
 extras.offering.push(guardLines);
-// The lines of which every source goes through the worker, and those of the last description that will, by their mids. If a line's sources are named when it
-// starts to receive, WebRTC only has those go through, and plays any other one a server sends in it as it is. If they aren't, it's all of them, also once some
-// are named. So the web view doesn't get to see those of a line the first time. Later, that would interrupt it.
+// The lines of which every source goes through the worker. If a line's sources are named when it starts to receive, WebRTC only has those go through, and plays
+// any other one a server sends in it as it is. If they aren't, it's all of them, also once some are named. So the web view doesn't get to see those of a line
+// the first time. Later, that would interrupt it.
 const covered = new WeakSet();
-let unnamed = [], isChanged = false;
 prepare = (sdp) => {
   const known = pc.getTransceivers().filter((line) => !line.stopped && covered.has(line)).map((line) => line.mid);
-  unnamed = [];
-  isChanged = false;
   return sdp.split(/^m=/m).map((part, i) => {
-    const mid = (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
-    if (i === 0 || known.indexOf(mid) >= 0) return part;
-    // before that, the web view may not take note of any
-    if (!/^a=(recvonly|inactive)/m.test(part)) unnamed.push(mid);
-    const text = part.replace(/^a=ssrc(-group)?:.*\r?\n?/gm, '');
-    isChanged = isChanged || text !== part;
-    return text;
+    const isKnown = i === 0 || known.indexOf((/^a=mid:([^\r\n]*)/m.exec(part) || [])[1]) >= 0;
+    return isKnown ? part : part.replace(/^a=ssrc(-group)?:.*\r?\n?/gm, '');
   }).join('m=');
 };
-const cover = () => pc.getTransceivers().forEach((line) => { if (!line.stopped && unnamed.indexOf(line.mid) >= 0) covered.add(line); });
+// What the connection [to] made of the other side's description, for each line for sound or pictures: its mid, whether the other side sends in it, and whether
+// a source is named. This is WebRTC's own text: a server can write one that WebRTC reads in another way than a script. What the server chose is in there as
+// it was, also what a script takes for the end of a line, so it's only taken apart where WebRTC does.
+function readBack(to) {
+  const parts = [];
+  to.remoteDescription.sdp.split('\r\n').forEach((text) => {
+    if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), mid: null, sends: true, isNamed: false });
+    const part = parts[parts.length - 1];
+    if (!part) return;
+    if (text.indexOf('a=mid:') === 0) part.mid = text.slice(6);
+    if (text === 'a=recvonly' || text === 'a=inactive') part.sends = false;
+    if (text.indexOf('a=ssrc') === 0) part.isNamed = true;
+  });
+  return parts.filter((part) => part.isMedia);
+}
+const lineOf = (part) => pc.getTransceivers().find((line) => !line.stopped && line.mid === part.mid);
+// refuses what the connection [to] took if a line in it has only some of its sources go through the worker
+function examine(to) {
+  const bad = readBack(to).find((part) => part.sends && part.isNamed && !covered.has(lineOf(part)));
+  if (bad) throw new Error("It names the sources of the line " + bad.mid + " in a way that would let others be played without being decrypted");
+}
+const cover = () => readBack(pc).forEach((part) => {
+  const line = lineOf(part);
+  if (line && part.sends && !part.isNamed && isGuarded(line.receiver)) covered.add(line);
+});
+// what no honest side writes, and what a script and WebRTC take apart in different ways
+extras.checking.push((sdp) => {
+  if (/\r(?!\n)|[\u2028\u2029]/.test(sdp)) return 'It has odd line breaks';
+  if (sdp.split(/^m=/m).some((part) => (part.match(/^a=mid:/gm) || []).length > 1)) return 'One of its lines has several names';
+});
+// before the connection gets to see it, which goes on as it was then
+judge = (trial, offer) => trial.setRemoteDescription({ type: 'offer', sdp: prepare(offer) }).then(() => examine(trial));
 // An offer then goes to the web view again as it is, as some servers only tell the voices of several people apart by their sources. An answer can't, but it's only
 // about this side's own lines, one for each kind.
-extras.answering.push(() => guardLines().then(() => {
+extras.answering.push(() => {
+  const isChanged = prepare(theirs) !== theirs;
+  examine(pc);
+  return guardLines().then(() => {
+    cover();
+    return isChanged ? pc.setRemoteDescription({ type: 'offer', sdp: theirs }).then(() => examine(pc)) : null;
+  });
+});
+extras.answered.push(() => {
+  // an answer can't be taken back any more
+  try { examine(pc); } catch (e) { return fail(e); }
   cover();
-  return isChanged ? pc.setRemoteDescription({ type: 'offer', sdp: theirs }) : null;
-}));
-extras.answered.push(cover);
-// the numbers of the codecs in both descriptions, for web views whose frames don't say the name
+});
+// the numbers of the codecs that both sides agreed on, for web views whose frames don't say the name
 extras.answered.push(() => {
   const all = [];
-  [pc.remoteDescription, pc.localDescription].forEach((it) => {
-    ((it && it.sdp) || '').replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (_, number, name) => { all.push([number, name]); });
+  guarded.forEach((line) => {
+    if (!line.stopped) [line.sender, line.receiver].forEach((end) => end.getParameters().codecs.forEach((it) => all.push([it.payloadType, it.mimeType.replace(/^\w+\//, '')])));
   });
   worker.postMessage(['codecs', all]);
 });
