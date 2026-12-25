@@ -86,7 +86,8 @@ function enrich(is) {
   // nothing depends on it, so a web view that can't do it goes on without
   Promise.resolve(media.audio.sender).then((sender) => {
     const all = sender.getParameters();
-    if (is) all.encodings[0].maxBitrate = $SOUND_KBITS * 1000; else delete all.encodings[0].maxBitrate;
+    // the usual rate has to be named, as iOS takes no notice if this is only left out
+    all.encodings[0].maxBitrate = (is ? $SOUND_KBITS : $VOICE_KBITS) * 1000;
     return sender.setParameters(all);
   }).catch(() => {});
 }

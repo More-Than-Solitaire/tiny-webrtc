@@ -48,7 +48,7 @@ class Signaling {
       receiver: { track: { kind }, getStats: () => this.getStats() },
       sender: { track: null, replaceTrack: async (track) => { line.sender.track = track; }, setStreams(...streams) { this.streams = streams; },
         rate: null, getParameters: () => ({ encodings: [{ ...(line.sender.rate && { maxBitrate: line.sender.rate }) }] }),
-        setParameters: async ({ encodings }) => { line.sender.rate = encodings[0].maxBitrate ?? null; } },
+        setParameters: async ({ encodings }) => { line.sender.rate = encodings[0].maxBitrate ?? line.sender.rate; } },
     };
     this.lines.push(line);
     return line;
@@ -1649,14 +1649,14 @@ test('the sound gets more bits once nothing gets lost, and fewer when much does,
   // an old web view that never says
   assert.equal(await after(10_000, null), null);
   // some loss, a clean line, some again, and too much
-  assert.deepEqual([await after(4_000, 0.03), await after(2_500, 0), await after(10_000, 0.05), await after(2_500, 0.3)], [null, 128_000, 128_000, null]);
-  assert.deepEqual([await after(28_000, 0), await after(5_000, 0), await after(2_500, 0.3)], [null, 128_000, null]);
-  assert.deepEqual([await after(58_000, 0), await after(5_000, 0)], [null, 128_000]);
-  // the microphone by itself is as it was
+  assert.deepEqual([await after(4_000, 0.03), await after(2_500, 0), await after(10_000, 0.05), await after(2_500, 0.3)], [null, 128_000, 128_000, 32_000]);
+  assert.deepEqual([await after(28_000, 0), await after(5_000, 0), await after(2_500, 0.3)], [32_000, 128_000, 32_000]);
+  assert.deepEqual([await after(58_000, 0), await after(5_000, 0)], [32_000, 128_000]);
+  // the microphone by itself is as it was; iOS takes no notice of a rate that's only left out
   page.js('stopSound(5)');
   await page.run(20);
-  assert.equal(rate(), null);
-  assert.equal(await after(10_000, 0), null);
+  assert.equal(rate(), 32_000);
+  assert.equal(await after(10_000, 0), 32_000);
 });
 
 test('beside video, the sound only gets more bits if the network can take both', async () => {

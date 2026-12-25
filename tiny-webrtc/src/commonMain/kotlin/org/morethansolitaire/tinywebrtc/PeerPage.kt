@@ -68,6 +68,9 @@ internal object PeerPage {
     /** How many kilobits a second the app's own sound gets if the network has them; WebRTC gives a voice some 30, with which music is thin */
     const val SOUND_KBITS = 128
 
+    /** How many WebRTC gives audio by itself, in kbit/s, of which 30 or so are used */
+    const val VOICE_KBITS = 32
+
     /** How long after the link went down the other side is asked, in s, in case the first one's offer can't get there */
     const val OTHER_ASKS_S = 6
 
