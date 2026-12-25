@@ -27,10 +27,15 @@ final class EncryptionWebRtcTests: XCTestCase {
     func testIsNotFooledByAnotherCodecsNumber() async throws { print(try await tests.isNotFooledByAnotherCodecsNumber()) }
 
     @MainActor
-    func testDecodesNothingPlainFromSourcesAnOfferDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true) }
+    func testDecodesNothingPlainFromSourcesAnOfferDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true, isSilentFirst: false) }
 
     @MainActor
-    func testDecodesNothingPlainFromSourcesAnAnswerDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: false) }
+    func testDecodesNothingPlainFromSourcesOfASilentLine() async throws {
+        try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true, isSilentFirst: true)
+    }
+
+    @MainActor
+    func testDecodesNothingPlainFromSourcesAnAnswerDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: false, isSilentFirst: false) }
 
     @MainActor
     func testAServerHearsWhatIsNotEncrypted() async throws { try await tests.aServerHearsWhatIsNotEncrypted() }

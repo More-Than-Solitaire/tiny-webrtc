@@ -285,15 +285,19 @@ class EncryptionTests(webRtc: TinyWebRtc) {
 
     /**
      * Sound and pictures from other sources than the server's [offer or answer][isOffered] names are treated like those it does: plain ones aren't decoded, and
-     * encrypted ones are played
+     * encrypted ones are played. It can also name them only in a second offer, for lines that were [silent][isSilentFirst] in the first.
      */
     @Throws(Exception::class)
-    suspend fun decodesNothingPlainFromSourcesNobodyNamed(isOffered: Boolean) {
+    suspend fun decodesNothingPlainFromSourcesNobodyNamed(isOffered: Boolean, isSilentFirst: Boolean) {
         val server = ListeningServer(newPage())
         val peer = library().connect(sending(EncryptionConfig(key), channel = null))
         try {
             server.sends("plain")
-            if (isOffered) {
+            if (isSilentFirst) {
+                server.accept(within("the answer") { peer.acceptOffer(server.offerSilence()) })
+                within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+                server.accept(within("the answer") { peer.acceptOffer(withOtherSources(server.offerSound())) })
+            } else if (isOffered) {
                 server.accept(within("the answer") { peer.acceptOffer(withOtherSources(server.offer())) })
             } else {
                 peer.acceptAnswer(withOtherSources(server.answer(within("the offer") { peer.createOffer() })))

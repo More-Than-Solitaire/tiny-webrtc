@@ -505,6 +505,21 @@ test('has every source of a new line go through the worker, also those the other
   // one that took the place of a line that ended is new, whatever it's called
   page.pc.lines[0].stopped = true;
   assert.equal((await answers(second, [['audio', '0']]))[0], second.replace(/a=ssrc(-group:FID 11 9|:11.*)\r\n/g, ''));
+  // a line that was silent so far is like a new one, as its sources are only named now
+  const silent = second + part('video', 5, 15).replace(/a=ssrc.*\r\n/g, '') + 'a=inactive\r\n';
+  await answers(silent, [['video', '5']]);
+  const loud = second + part('video', 5, 15);
+  assert.deepEqual(await answers(loud, []).catch(() => 'waits'), [loud.replace(/a=ssrc(-group:FID 15 9|:15.*)\r\n/g, ''), loud]);
+  // so is one this side offered, in the first answer that sends in it; that can't be given twice
+  const own = new Page().offers();
+  own.pc.lines.forEach((line, i) => { line.mid = String(i); });
+  own.pc.setRemoteDescription = async (it) => { taken.push(it.sdp); };
+  const answered = async (sdp) => { own.context.sdp = sdp; await own.run("take(pc, 'answer', sdp)"); own.run('cover()'); return taken.splice(0)[0]; };
+  const deaf = 'v=0\r\n' + ['audio', 'video'].map((kind, i) => part(kind, i, 20 + i) + 'a=recvonly\r\n').join('');
+  assert.doesNotMatch(await answered(deaf), /ssrc/);
+  const heard = deaf.replace(/recvonly/g, 'sendrecv');
+  assert.doesNotMatch(await answered(heard), /ssrc/);
+  assert.equal(await answered(heard), heard);
   // the connection that only tries an offer out never plays anything
   const trial = { setRemoteDescription: async (it) => { taken.push(it.sdp); } };
   page.context.trial = trial;

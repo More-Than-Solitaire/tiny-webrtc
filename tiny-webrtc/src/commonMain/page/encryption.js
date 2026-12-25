@@ -35,21 +35,33 @@ extras.connecting.push((configuration) => {
   watch();
 });
 extras.offering.push(guardLines);
-// Whether the last description was given to the web view without the numbers of the sources in its new lines. With them, WebRTC has only that source go
-// through the worker, and plays any other one a server sends in the line as it is. Without them, it's all sources, also once they're named.
-let isUnnamed = false;
+// The lines of which every source goes through the worker, and those of the last description that will, by their mids. If a line's sources are named when it
+// starts to receive, WebRTC only has those go through, and plays any other one a server sends in it as it is. If they aren't, it's all of them, also once some
+// are named. So the web view doesn't get to see those of a line the first time. Later, that would interrupt it.
+const covered = new WeakSet();
+let unnamed = [], isChanged = false;
 prepare = (sdp) => {
-  const known = Array.from(guarded.values()).filter((line) => !line.stopped).map((line) => line.mid);
-  isUnnamed = false;
+  const known = pc.getTransceivers().filter((line) => !line.stopped && covered.has(line)).map((line) => line.mid);
+  unnamed = [];
+  isChanged = false;
   return sdp.split(/^m=/m).map((part, i) => {
-    if (i === 0 || known.indexOf((/^a=mid:([^\r\n]*)/m.exec(part) || [])[1]) >= 0) return part;
-    const unnamed = part.replace(/^a=ssrc(-group)?:.*\r?\n?/gm, '');
-    isUnnamed = isUnnamed || unnamed !== part;
-    return unnamed;
+    const mid = (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
+    if (i === 0 || known.indexOf(mid) >= 0) return part;
+    // before that, the web view may not take note of any
+    if (!/^a=(recvonly|inactive)/m.test(part)) unnamed.push(mid);
+    const text = part.replace(/^a=ssrc(-group)?:.*\r?\n?/gm, '');
+    isChanged = isChanged || text !== part;
+    return text;
   }).join('m=');
 };
-// then with them, as some servers only tell the voices of several people apart by that
-extras.answering.push(() => guardLines().then(() => (isUnnamed ? pc.setRemoteDescription({ type: 'offer', sdp: theirs }) : null)));
+const cover = () => pc.getTransceivers().forEach((line) => { if (!line.stopped && unnamed.indexOf(line.mid) >= 0) covered.add(line); });
+// An offer then goes to the web view again as it is, as some servers only tell the voices of several people apart by their sources. An answer can't, but it's only
+// about this side's own lines, one for each kind.
+extras.answering.push(() => guardLines().then(() => {
+  cover();
+  return isChanged ? pc.setRemoteDescription({ type: 'offer', sdp: theirs }) : null;
+}));
+extras.answered.push(cover);
 // the numbers of the codecs in both descriptions, for web views whose frames don't say the name
 extras.answered.push(() => {
   const all = [];

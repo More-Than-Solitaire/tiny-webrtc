@@ -93,6 +93,12 @@ internal class ListeningServer(private val page: ScriptPage) {
     /** The answer to another offer of the library */
     suspend fun answerAgain(offer: String): String = ask("answerAgain(${inPage(onlyWith("VP8", offer) ?: offer)})")
 
+    /** A first offer with the same lines as [offer], in which nobody sends yet */
+    suspend fun offerSilence(): String = ask("offerSilence()")
+
+    /** A new offer in which the server sends in the lines that are there already */
+    suspend fun offerSound(): String = ask("offerSound()")
+
     /** Takes the library's answer to its offer */
     suspend fun accept(answer: String) = ask("pc.setRemoteDescription({ type: 'answer', sdp: ${inPage(answer)} })")
 
@@ -246,6 +252,16 @@ internal class ListeningServer(private val page: ScriptPage) {
             async function offerOtherLines() {
               for (const line of pc.getTransceivers()) { if (!line.stopped) line.direction = 'inactive'; }
               return offerLines(['audio', 'video']);
+            }
+            async function offerSilence() {
+              for (const kind of ['audio', 'video']) prefer(pc.addTransceiver(kind, { direction: 'inactive' }));
+              await pc.setLocalDescription(await pc.createOffer());
+              return described();
+            }
+            async function offerSound() {
+              for (const line of pc.getTransceivers()) await send(line);
+              await pc.setLocalDescription(await pc.createOffer());
+              return described();
             }
             async function offerInPlaceOf(kind) {
               pc.getTransceivers().find((line) => !line.stopped && line.receiver.track.kind === kind).stop();
