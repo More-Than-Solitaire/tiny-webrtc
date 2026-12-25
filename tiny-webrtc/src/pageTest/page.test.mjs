@@ -979,6 +979,24 @@ test('when both sides offer, the one that offered first goes on, and the other t
   assert.notEqual(ufrag(sdpOf(await step(page, 'offerAgain', 4))), ufrag(sdpOf(await step(page, 'answerAgain', 3))));
 });
 
+test("a line that web views before Chrome 71 can't read is left out for them, wherever the other side's descriptions go", async () => {
+  for (const [chrome, isLeftOut] of [[69, true], [70, true], [71, false], [159, false]]) {
+    const page = new Page({ chrome });
+    page.js(`var gotten = [], set = RTCPeerConnection.prototype.set;
+      RTCPeerConnection.prototype.set = function (side, it) { if (side === 'remote') gotten.push(it.type + ' ' + it.sdp); return set.call(this, side, it); }`);
+    const newer = (options) => description(options).replace('a=ice-ufrag', 'a=extmap-allow-mixed\r\na=ice-ufrag');
+    page.js(`answer({}, ${JSON.stringify(newer())})`);
+    await page.run(20);
+    await step(page, 'offerAgain', 1);
+    assert.equal(outcome(await step(page, 'answerAgain', 2, newer({ version: 3 }))), 'described');
+    await step(page, 'offerAgain', 3);
+    assert.equal(outcome(await step(page, 'accept', 4, newer({ version: 4 }))), 'accepted');
+    // the first, the one that's tried and used at the same moment as this side's, whose answer is in between, and an answer
+    assert.deepEqual([...page.context.gotten].map((it) => it.split(' ')[0]), ['offer', 'offer', 'answer', 'offer', 'answer']);
+    for (const it of page.context.gotten) assert.equal(!it.includes('a=extmap-allow-mixed'), isLeftOut, `Chrome ${chrome}: ${it}`);
+  }
+});
+
 test("an offer is answered with what fits it, though the other side's last description says more", async () => {
   // the other side has two lines, of which this one uses what it needs
   for (const [wants, theirs, ...expected] of [[RECEIVES, 'audio sendrecv', 'sendonly', 'inactive'], [SENDS, 'audio sendrecv', 'sendrecv', 'inactive'],

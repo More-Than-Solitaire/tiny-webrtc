@@ -138,11 +138,16 @@ function answer(configuration, sdp, all) {
     agree(all);
     post('data', hasData(sdp));
     dropChannels();
-    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
+    take(pc, 'offer', sdp).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       each('answered');
       made($MAIN);
     }).catch(fail);
   } catch (e) { fail(e); }
+}
+// Gives the connection [to] the other side's description. Web views before Chrome 71 refuse it for a line that today's all have, and need no other
+// for it.
+function take(to, type, sdp) {
+  return to.setRemoteDescription({ type: type, sdp: chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp });
 }
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
@@ -195,7 +200,7 @@ function answerAgain(number, sdp) {
     const before = theirs;
     return (own ? undo(sdp) : Promise.resolve()).then(() => {
       theirs = sdp;
-      return pc.setRemoteDescription({ type: 'offer', sdp: sdp });
+      return take(pc, 'offer', sdp);
     }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       // new candidates are what this side wanted too
       if (ufrags(sdp)[0] !== ufrags(before)[0]) restart = false;
@@ -222,7 +227,7 @@ function accept(number, sdp) {
     theirs = sdp;
     // before the web view closes the channels for it, which mustn't end the connection
     if (!before) post('data', hasData(sdp));
-    return pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
+    return take(pc, 'answer', sdp).then(() => {
       asked = null;
       if (!before) {
         // the answer was taken, so there won't be a better one
@@ -275,12 +280,12 @@ function asAnswer(sdp, own) {
 // back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.
 function undo(sdp) {
   const trial = new RTCPeerConnection();
-  return trial.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
+  return take(trial, 'offer', sdp).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
     if (asked.restarts) restart = true;
     asked = null;
     say('undone');
     current = [];
-    return pc.setRemoteDescription({ type: 'answer', sdp: asAnswer(theirs, pc.localDescription.sdp) }).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
+    return take(pc, 'answer', asAnswer(theirs, pc.localDescription.sdp)).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
   });
 }
 // asks the app for an offer if one is needed and can be made
