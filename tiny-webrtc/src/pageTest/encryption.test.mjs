@@ -545,6 +545,22 @@ test('sends a track that is started while a new line waits for the worker once i
   }
 });
 
+test('fails if a line can not be guarded, and takes it for none that is', async () => {
+  for (const [end, has] of [['sender', {}], ['receiver', {}], ['sender', { transform: false }], ['receiver', { transform: false }]]) {
+    const page = new Page({ has }).offers(), line = page.pc.addTransceiver('video');
+    if (has.transform === false) line[end].createEncodedStreams = () => { throw new Error('Too late'); };
+    else Object.defineProperty(line[end], 'transform', { set() { throw new Error('Too late'); } });
+    let isDone = false;
+    page.run("theirs = ''; Promise.all(each('answering', pc.getTransceivers()))").then(() => { isDone = true; });
+    page.takes();
+    await soon();
+    assert.equal(isDone, false);
+    assert.match(page.posts.at(-1), /^failed Encrypting failed: Error: Too late/);
+    page.context.line = line;
+    assert.equal(page.run('nameOf(line)'), undefined);
+  }
+});
+
 test('sends no track in a line that does not go through the worker', async () => {
   const page = new Page().offers();
   page.hears('ready', 0, true);

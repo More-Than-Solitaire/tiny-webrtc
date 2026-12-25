@@ -84,7 +84,7 @@ function heard(what, name, detail) {
   else if (what === 'echo') {
     // The worker says that a line runs before Safari goes on with it. By the first answer after that, the page has told the worker to go on, and by
     // the second, the worker has.
-    if (detail > 0) worker.postMessage(['echo', name, detail - 1]); else if (name) confirmed.get(name)();
+    if (detail > 0) worker.postMessage(['echo', name, detail - 1]); else if (confirmed.has(name)) confirmed.get(name)();
   } else if (what === 'ready') {
     if (detail) hasKey = true;
     if (hasKey) kept.forEach((track, sender) => { if (sure.has(sender)) sender.replaceTrack(track).catch(() => {}); });
@@ -101,8 +101,15 @@ function heard(what, name, detail) {
 function guardLines() {
   return Promise.all(pc.getTransceivers().filter((line) => !line.stopped && !nameOf(line)).map((line) => {
     const name = String(guarded.size + 1);
-    guarded.set(name, line);
-    return Promise.all([guard(line.sender, name, true), guard(line.receiver, name, false)]);
+    try {
+      const both = [guard(line.sender, name, true), guard(line.receiver, name, false)];
+      guarded.set(name, line);
+      return Promise.all(both);
+    } catch (e) {
+      // it can't be tried again, as half of it may be done, so nothing goes on after this
+      heard('failed', '', e);
+      return new Promise(() => {});
+    }
   }));
 }
 function guard(end, name, encrypts) {
