@@ -18,7 +18,8 @@ import kotlin.time.Duration
 
 /**
  * A network between two sides that every packet between them goes through, with a UDP socket for each. A side that's given the other's
- * socket as its only candidate can't reach it any other way.
+ * socket as its only candidate can't reach it any other way. An ICE restart can interrupt the link here for up to 0.3 s if candidates are in the SDP, as the
+ * old way and the new one share it; without such a network, it never did.
  */
 interface Network {
     /** The IPv4 address of both sockets */
