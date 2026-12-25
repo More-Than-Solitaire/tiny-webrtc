@@ -24,7 +24,7 @@ export async function encryptingClient(url, room, name, number, { secret, codec 
     const { Room, RoomEvent, ExternalE2EEKeyProvider } = LivekitClient, keyProvider = new ExternalE2EEKeyProvider();
     await keyProvider.setKey(${JSON.stringify(secret)});
     window.room = new Room({ encryption: { keyProvider, worker: new Worker('/worker.js') } });
-    room.on(RoomEvent.EncryptionError, (e) => failures.push(String(e)));
+    room.on(RoomEvent.EncryptionError, (e, participant) => failures.push((participant ? participant.identity : e.participantIdentity || 'nobody') + ': ' + e));
     room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
       const it = track.attach();
       it.muted = track.kind === 'video';
@@ -40,7 +40,7 @@ export async function encryptingClient(url, room, name, number, { secret, codec 
   return {
     /** What this client has of `who`: the size of their pictures, how many it decoded, how loud they are, and what it says about encrypting */
     sees: (who) => page.run(`(async () => {
-      const video = elements['${who} video'], audio = elements['${who} audio'], all = { failures: failures.splice(0) };
+      const video = elements['${who} video'], audio = elements['${who} audio'], all = { failures: Array.from(new Set(failures)).join() };
       if (video) Object.assign(all, { size: video.it.videoWidth + 'x' + video.it.videoHeight, videoIsEncrypted: video.isEncrypted() });
       if (audio) all.audioIsEncrypted = audio.isEncrypted();
       for (const [kind, it] of [['video', video], ['audio', audio]]) {

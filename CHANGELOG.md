@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+An app can encrypt audio and video from device to device, so that a server in between can't hear or see them. **Nobody independent has reviewed it**, so it
+takes an `@OptIn(UnreviewedEncryption::class)`, and connections with it are refused on iOS until it was tried on a real iPhone.
+
+Code that uses `PeerConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
+
+- `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` encrypts audio and video with a secret that everybody in the call has, in LiveKit's
+  format, and plays only what it can decrypt. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a call, and `isDecrypted` of
+  `AudioTrack` and `VideoTrack` tells whether this side has the right one. Data channels aren't covered. The README says what else isn't.
+
 ## 0.6.0 (2026-12-24)
 
 An app can send its own sound, so a shared Android screen can have its sound too. Like all audio and video, that **hasn't been tried on a real iPhone**,

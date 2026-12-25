@@ -120,7 +120,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override val microphone: StateFlow<MicrophoneState> get() = media?.microphone ?: MutableStateFlow(MicrophoneState.OFF)
 
     /** The index of the key this side encrypts with, or null if there's none yet */
-    private val usedKey = MutableStateFlow(config.encryption?.key?.index)
+    @Volatile private var usedKey = config.encryption?.key?.index
 
     /** Follows the page */
     private val listener =
@@ -531,7 +531,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     @UnreviewedEncryption
     override fun setEncryptionKey(key: EncryptionKey, isUsed: Boolean) {
         checkEncrypts()
-        if (isUsed) usedKey.value = key.index else checkUnused(key.index)
+        if (isUsed) usedKey = key.index else checkUnused(key.index)
         run(PeerPage.key(key, isUsed))
     }
 
@@ -547,7 +547,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
     /** Throws an [IllegalStateException] if this side encrypts with the key [index], as it couldn't go on sending without it */
     private fun checkUnused(index: Int) =
-        check(index != usedKey.value) { "This side encrypts with the key $index; have it use another one first" }
+        check(index != usedKey) { "This side encrypts with the key $index; have it use another one first" }
 
     override suspend fun startCamera(config: CameraConfig) {
         check(this.config.video?.camera == true) { "The camera needs PeerConfig(video = VideoConfig(camera = true))" }

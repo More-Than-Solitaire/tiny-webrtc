@@ -242,6 +242,43 @@ peer.stopMicrophone()
   `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
+### Encrypted from device to device
+
+WebRTC always encrypts what goes over the network, but a server that passes a call on, as in most [group calls](#group-calls), can hear and see all of
+it. With a secret that only the people in the call have, it can't:
+
+```kotlin
+@OptIn(UnreviewedEncryption::class)
+val encryption = EncryptionConfig(EncryptionKey(secret)) // at least 16 random bytes, which everybody has
+val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true), video = VideoConfig(camera = true), encryption = encryption))
+peer.remoteVideos.value.first().isDecrypted!!.collect { println(it) } // false: not encrypted, or with another secret, and not shown
+```
+
+It encrypts audio and video so that a server in between can't hear or see them. It doesn't hide who is in the call, when, for how long, or how much is
+sent, and the first bytes of most frames stay readable. A server can still leave out or repeat frames. Everyone with the key can decrypt all of it, and
+could pass as someone else in the call. Messages in data channels aren't covered: a server they go through can read them, unless the app encrypts them
+itself. It's only as good as the way the app hands out its keys. The key has to be random, not a password someone made up, and has to change when
+somebody leaves. **Nobody independent has reviewed this**, which is why it takes an `@OptIn`.
+
+- **Nothing goes out or is played as it is**, whatever goes wrong: without a key nothing is sent, and if the encryption fails, the connection closes with a
+  `failure`. So it does from the start in web views that can't encrypt, such as Chrome 74. Chrome 124 can.
+- **Not on iOS yet**: connections with an `EncryptionConfig` close with a `failure` there, until it was tried on a real iPhone.
+- **To change the key during a call**, give everyone the next one with `peer.setEncryptionKey(EncryptionKey(next, index = 1), isUsed = false)`, which only
+  decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. There can be 16, so everybody can also
+  send with one of their own.
+- With `EncryptionConfig()`, the key can come later; what the app starts to send waits for it.
+- **One key is good for some 4 billion frames** in all, on all devices together, which is a month of 16 people talking and filming. A connection fails once it
+  encrypted a sixteenth of that with one. Better take a new secret for each call.
+- An encrypted frame is 30 bytes longer, which is 12 kbit/s for a voice. On a phone, a video of 1280 x 720 each way took 8% more processor time, and no longer
+  to arrive.
+- **It has the format of [LiveKit](https://livekit.io)**, so people in a call with LiveKit's own apps understand each other, if those have the same secret as a text and
+  the server is told that the tracks are encrypted (`encryption: GCM`). CI tries that with LiveKit's client for browsers. These are different here:
+  - A secret needs 16 bytes. LiveKit takes shorter ones.
+  - The key is made with PBKDF2, as LiveKit does it with a text. The HKDF its JavaScript client uses for binary secrets isn't there.
+  - Keys only change when the app says so. LiveKit's can also be derived from the one before ("ratcheting"), which this doesn't follow.
+  - AV1 and H.265 aren't used, as LiveKit's client for browsers can't encrypt the first either.
+  - Frames that LiveKit's server adds unencrypted, which are silent or black, are left out. LiveKit's clients play them.
+
 ### The app's own sound
 
 An app can also send sound of its own, such as that of a video it shares, a synthesizer or a computer's voice. It takes no permission:
@@ -522,7 +559,7 @@ peer.stats().audioTracks // how loud each one is
 - Android's WebView sends Google anonymous usage statistics. To turn that off for your app, add this to the `<application>` of your manifest:
   `<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />`
 
-The page has no address (one that can use the microphone or the camera has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
+The page has no address (one that encrypts or can use the microphone or the camera has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
 and what the other side sends, is never run as a script.
 
 ## Tested on

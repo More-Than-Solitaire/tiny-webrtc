@@ -43,14 +43,21 @@ internal class ListeningServer(private val page: ScriptPage) {
 
     init {
         page.load(
-            "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; worker-src blob:\">" +
+            "<!doctype html><meta http-equiv=\"Content-Security-Policy\" " +
+                "content=\"default-src 'none'; script-src 'unsafe-inline'; worker-src blob:\">" +
                 "<script>const TAP = ${inPage(TAP)};\n$SCRIPT</script>",
             PageSetup(plays = true, encrypts = true),
             object : ScriptPageListener {
                 override fun onPosted(text: String) {
                     val (number, result, value) = text.split('\n', limit = 3)
                     val question = asked.getAndUpdate { it - number.toInt() }[number.toInt()]
-                    if (result == "done") question?.complete(value) else question?.completeExceptionally(IllegalStateException("The server failed: $value"))
+                    if (result ==
+                        "done"
+                    ) {
+                        question?.complete(value)
+                    } else {
+                        question?.completeExceptionally(IllegalStateException("The server failed: $value"))
+                    }
                 }
 
                 override fun onGone(reason: String) {
@@ -66,7 +73,9 @@ internal class ListeningServer(private val page: ScriptPage) {
         val number = questions.updateAndGet { it + 1 }
         val answer = CompletableDeferred<String>()
         asked.update { it + (number to answer) }
-        page.run("Promise.resolve().then(() => $expression).then((it) => tell($number, 'done', it), (e) => tell($number, 'failed', e + ' ' + (e && e.stack)))")
+        page.run(
+            "Promise.resolve().then(() => $expression).then((it) => tell($number, 'done', it), (e) => tell($number, 'failed', e + ' ' + (e && e.stack)))",
+        )
         return within("the server's ${expression.take(20)}") { answer.await() }
     }
 
