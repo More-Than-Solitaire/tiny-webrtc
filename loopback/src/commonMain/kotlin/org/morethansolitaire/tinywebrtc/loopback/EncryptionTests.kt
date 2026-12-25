@@ -204,8 +204,20 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         val server = ListeningServer(newPage())
         val picture = server.picture(1).also { server.close() }
         return names.filter { name ->
-            val works = runCatching { shows(name, picture, encryption = null) }.getOrDefault(false)
-            check(!works || shows(name, picture, EncryptionConfig(key))) { "It offers $name only if it doesn't encrypt" }
+            // In iOS's simulator, the encoder for H.264 made no picture at all in 1 of 12 tries without encrypting, and then never does
+            val works = (1..TRIES).any { runCatching { shows(name, picture, encryption = null) }.getOrDefault(false) }
+            val encrypted = if (works) {
+                (1..TRIES).map {
+                    lazy { runCatching { shows(name, picture, EncryptionConfig(key)) } }
+                }
+            } else {
+                emptyList()
+            }
+            check(
+                !works || encrypted.any {
+                    it.value.getOrDefault(false)
+                },
+            ) { "$name only works if it doesn't encrypt: ${encrypted.last().value}" }
             works
         }
     }
@@ -249,5 +261,10 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         val peer = webRtc.connect(sending(EncryptionConfig(key)))
         val failure = runCatching { peer.createOffer() }.exceptionOrNull()
         check(failure is PeerConnectionException && "real iPhone" in failure.message.orEmpty()) { "It ended with $failure" }
+    }
+
+    private companion object {
+        /** How often a codec gets a chance to work */
+        const val TRIES = 3
     }
 }
