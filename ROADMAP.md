@@ -34,6 +34,9 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **On iOS, one page plays at a time**, unless both set `navigator.audioSession.type` to `ambient` or `transient`: otherwise iOS pauses one. It matters
   to an app with two connections. The app's own audio session made no difference, and its own sound wasn't interrupted.
 - **On iOS, a page with the microphone open gives out the device's real address** in its candidates. Without it, that's hidden behind an mDNS name.
+- **A voice was silent for a minute once in iOS's simulator**, on a Mac so busy that WebKit's process for sound and pictures hung and was started again. It
+  couldn't be repeated: with that process ended, hanging, or lost twice in a row right before somebody joined, everybody arrived and played (9 tries).
+  The page doesn't call `play()` again by itself, as two connections could then keep taking the sound from each other on iOS.
 - **On iOS, the volume of the page's audio is the user's.** What a script sets is forgotten a moment later, except for `muted`. Playing through Web Audio
   has a volume, but should follow the silent switch, which has to be tried on an iPhone first.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
