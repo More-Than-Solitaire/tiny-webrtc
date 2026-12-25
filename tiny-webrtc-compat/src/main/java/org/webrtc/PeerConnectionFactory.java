@@ -88,6 +88,7 @@ public class PeerConnectionFactory {
 
       /** Does nothing */
       public Builder setEnableInternalTracer(boolean enableInternalTracer) {
+        if (enableInternalTracer) Unavailable.ignore("setEnableInternalTracer", "there's no trace");
         return this;
       }
 

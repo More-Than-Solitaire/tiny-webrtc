@@ -9,8 +9,8 @@ final class Unavailable {
   /** What the log says for it all */
   private static final String TAG = "tiny-webrtc";
 
-  /** What was logged already */
-  private static final Set<String> told = Collections.synchronizedSet(new HashSet<>());
+  /** What was logged already; tests start anew */
+  static final Set<String> told = Collections.synchronizedSet(new HashSet<>());
 
   /** Not for objects */
   private Unavailable() {}

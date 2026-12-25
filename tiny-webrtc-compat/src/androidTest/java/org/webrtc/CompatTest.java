@@ -519,6 +519,38 @@ public class CompatTest {
     }
   }
 
+  @Test
+  public void whatDoesNothingIsLoggedOnce() {
+    List<String> heard = Collections.synchronizedList(new ArrayList<>());
+    PeerConnectionFactory.InitializationOptions.Builder options = PeerConnectionFactory.InitializationOptions
+        .builder(InstrumentationRegistry.getInstrumentation().getTargetContext());
+    PeerConnection connection = side().connection;
+    // other tests in this process may have had it logged
+    Unavailable.told.clear();
+    PeerConnectionFactory.initialize(options
+        .setInjectableLogger((message, severity, tag) -> heard.add(message), Logging.Severity.LS_WARNING).createInitializationOptions());
+    try {
+      MediaConstraints constraints = new MediaConstraints();
+      constraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"));
+      constraints.mandatory.add(new MediaConstraints.KeyValuePair("IceRestart", "true"));
+      connection.createOffer(new Waiting(), constraints);
+      connection.createDataChannel("usual", new DataChannel.Init());
+      assertEquals(Collections.emptyList(), heard);
+      constraints.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"));
+      DataChannel.Init init = new DataChannel.Init();
+      init.id = 5;
+      for (int i = 0; i < 2; i++) {
+        connection.createOffer(new Waiting(), constraints);
+        assertNotNull(connection.createDataChannel("id", init));
+        assertTrue(connection.setBitrate(null, 100_000, null));
+        options.setEnableInternalTracer(true);
+      }
+      assertEquals(heard.toString(), 4, heard.size());
+    } finally {
+      PeerConnectionFactory.initialize(options.setInjectableLogger(null, null).createInitializationOptions());
+    }
+  }
+
   /** Google removed these since, but apps for its published versions still use them */
   @Test
   public void anInjectedLoggerHearsWhatIsLogged() {

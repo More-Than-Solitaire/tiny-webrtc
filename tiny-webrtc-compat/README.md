@@ -16,6 +16,11 @@ so an app that needs them doesn't compile, and audio and video that the other si
 Each `PeerConnectionFactory` has one web page that nobody sees, with all its connections. What an app reads, such as `signalingState()`, is what the page said
 last; what it does goes to the page in order. All observers are called on one thread, which isn't the main one.
 
+**Don't block the main thread until an observer is called,** such as with a `CountDownLatch`: a web view runs there, so nothing would ever come. With Google's
+library, that works.
+
+What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
+
 ## What's different
 
 | | |
@@ -23,16 +28,25 @@ last; what it does goes to the page in order. All observers are called on one th
 | Candidates | A web view gives out one address of the device, or a name instead (mDNS), where Google's library gives all |
 | Closing | `close()` reports `CLOSED` at once, as Google's does, but what was sent before still goes out. The other side can hear of it some seconds later. Before Chrome 80, it now and then doesn't hear that the channels closed, and only its `onConnectionChange` tells. Nor do its own channels close when the other side ends the connection |
 | If the other side closes a channel right after sending | Web views up to Chrome 143 sometimes never hear that it closed, though every message came. It happened with a page in Chrome on the other side, and in none of 120 tries with Google's library there. Closing a second after `bufferedAmount` is 0 avoids it |
+| If the web view goes | Android can end it, to update it or for want of memory, and a few devices have none. Every connection of the factory then reports `FAILED`, its channels `CLOSED`, and what hasn't arrived is lost. Close them and make new ones, also with the same factory |
+| A channel that closes before this side is ready | It's `CLOSED`, and what the other side sent in it may be lost. Only the log says so, as Google's API has no word for it |
 | `DataChannel.send` | Returns false for a message that's too large, for more than 16 MB that wait, for a text that isn't UTF-8, and before Chrome 100 for an empty message, which web views from around 2019 lose. Google's closes the channel for the first two |
 | Many messages at once | They slow down all of the app's connections, also those of another factory, as all web views share a process. On a cheap phone, others answered after 1.1 s instead of 0.2 to 0.6 while one kept 1 MB waiting in messages of 16 KB, and after 5 s with 16 MB. Small messages are worse: some 400 a second is the most. So watch `bufferedAmount`, and join small messages |
 | `setConfiguration`, `addIceCandidate` | Return true once the page has them to do. If the web view refuses them later, that's in the log, or goes to the `AddIceObserver` |
 | Old `getStats(StatsObserver, …)` | Has the standard names as the new one does, and none that start with `goog` |
 | Rollback | Needs Chrome 80; before, `onSetFailure` is called |
 
-**Ignored, and logged once:** field trials, traces, dumps and event logs; `Options`; `GATHER_CONTINUALLY` (after a change of the network, the connection
-needs an ICE restart); port ranges, intervals, limits and preferences in `RTCConfiguration`; `CryptoOptions.Srtp`; `TLS_CERT_POLICY_INSECURE_NO_CHECK`,
-as the web view always checks; `removeIceCandidates`. `onIceConnectionReceivingChange`, `onIceCandidatesRemoved` and `onSelectedCandidatePairChanged` are
-never called.
+**Ignored, and logged once:**
+
+- **Connecting:** `GATHER_CONTINUALLY` (after a change of the network, the connection needs an ICE restart); `CandidateNetworkPolicy.LOW_COST` and
+  `Options.networkIgnoreMask`, so it may use a network that costs money; `TcpCandidatePolicy.DISABLED`; port ranges, intervals, limits and preferences in
+  `RTCConfiguration`; `removeIceCandidates`.
+- **Encryption:** `Options.disableEncryption`, `CryptoOptions.Srtp` and `RtcpMuxPolicy.NEGOTIATE`; `TLS_CERT_POLICY_INSECURE_NO_CHECK`, as the web view always
+  checks; `hostname`, `tlsAlpnProtocols` and `tlsEllipticCurves` of an `IceServer`.
+- **Data channels:** `DataChannel.Init.id` without `negotiated`.
+- **The rest:** `MediaConstraints` other than `IceRestart`, such as `OfferToReceiveAudio`; `setBitrate`; field trials, traces, dumps and event logs.
+
+`onIceConnectionReceivingChange`, `onIceCandidatesRemoved` and `onSelectedCandidatePairChanged` are never called, and those about streams and tracks not yet.
 
 **Throws an `UnsupportedOperationException`,** as the app would go on without something it relies on: `IceTransportsType.NONE` and `NOHOST`, which are there to
 keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertificateVerifier`; and everything that's a pointer to native code, which a web view can't
