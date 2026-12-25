@@ -13,6 +13,7 @@ import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 
 /**
@@ -29,11 +30,39 @@ interface Network {
     /** The port the offering side reaches the answering side at */
     val answeringPort: Int
 
+    /** What happens to the packets, which can be changed at any time */
+    val line: Line
+
     /** Whether every packet is lost */
     var isDown: Boolean
+        get() = line.isDown
+        set(value) {
+            line.isDown = value
+        }
 
     /** Ends it for good */
     fun close()
+}
+
+/** What a [Network] does to its packets: nothing, unless it's told to */
+class Line {
+    /** Whether every packet is lost */
+    @Volatile var isDown = false
+
+    /** The most bytes a packet gets through with, without the headers of UDP and IP */
+    @Volatile var largestPacket = Int.MAX_VALUE
+
+    /** How long a packet takes, in ms: any time in here, so that one can overtake another */
+    @Volatile var delayMs = 0..0
+
+    /** How many packets came, lost or not */
+    val count = MutableStateFlow(0)
+
+    /** In how many ms a packet of [length] bytes goes on, or null if it's lost */
+    fun take(length: Int): Int? {
+        count.update { it + 1 }
+        return if (isDown || length > largestPacket) null else delayMs.random()
+    }
 }
 
 /** What two apps send each other to connect */
