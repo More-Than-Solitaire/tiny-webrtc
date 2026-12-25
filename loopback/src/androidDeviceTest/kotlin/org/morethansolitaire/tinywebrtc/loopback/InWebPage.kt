@@ -4,13 +4,15 @@ import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.selects.select
 import org.json.JSONTokener
 import org.junit.Assume.assumeTrue
-import kotlin.coroutines.resume
 
 /** Runs [block] with an empty page in a WebView, which can make sound without a tap */
 @SuppressLint("SetJavaScriptEnabled")
@@ -18,20 +20,42 @@ internal fun inWebPage(block: suspend (WebPage) -> Unit) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     // the web view's own post waits until it's in a window
     val main = Handler(Looper.getMainLooper())
+    // completes when the system ends the page, which would end the app if nobody took note
+    var gone = CompletableDeferred<Unit>()
     lateinit var web: WebView
-    instrumentation.runOnMainSync {
+    val make = {
+        gone = CompletableDeferred()
+        val end = gone
         web =
             WebView(instrumentation.targetContext).apply {
                 settings.javaScriptEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
+                webViewClient =
+                    object : WebViewClient() {
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
+                            end.complete(Unit).let { true }
+                    }
             }
     }
+    instrumentation.runOnMainSync { make() }
     val page =
         object : WebPage {
-            override suspend fun run(script: String): String = suspendCancellableCoroutine { result ->
-                main.post { web.evaluateJavascript(script) { result.resume(JSONTokener(it).nextValue().toString()) } }
+            override suspend fun run(script: String): String {
+                val result = CompletableDeferred<String>()
+                main.post { web.evaluateJavascript(script) { result.complete(JSONTokener(it).nextValue().toString()) } }
+                return select {
+                    result.onAwait { it }
+                    gone.onAwait { error("The system ended the page") }
+                }
             }
         }
+    // the process that the last test left empty can end when this page already uses it
+    if (runBlocking { runCatching { page.run("1") } }.isFailure) {
+        instrumentation.runOnMainSync {
+            web.destroy()
+            make()
+        }
+    }
     try {
         runBlocking { block(page) }
     } finally {
