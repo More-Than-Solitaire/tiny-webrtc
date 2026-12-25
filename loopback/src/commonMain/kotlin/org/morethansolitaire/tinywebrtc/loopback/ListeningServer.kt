@@ -91,7 +91,7 @@ internal class ListeningServer(private val page: ScriptPage) {
     suspend fun offer(): String = ask("offerLines(['audio', 'video'])")
 
     /** The answer to another offer of the library */
-    suspend fun answerAgain(offer: String): String = ask("answerAgain(${inPage(offer)})")
+    suspend fun answerAgain(offer: String): String = ask("answerAgain(${inPage(onlyWith("VP8", offer) ?: offer)})")
 
     /** Takes the library's answer to its offer */
     suspend fun accept(answer: String) = ask("pc.setRemoteDescription({ type: 'answer', sdp: ${inPage(answer)} })")
@@ -261,17 +261,21 @@ internal class ListeningServer(private val page: ScriptPage) {
     }
 }
 
-/** [sdp] with no codec for video but [name], or null if it doesn't have that */
+/** [sdp] with no codec for video but [name] in any line, or null if none has that */
 internal fun onlyWith(name: String, sdp: String): String? {
-    val start = sdp.indexOf("m=video")
-    val end = sdp.indexOf("\r\nm=", start).let { if (it < 0) sdp.length else it }
-    val lines = sdp.substring(start, end).split("\r\n")
     val number = Regex("""a=rtpmap:(\d+) (\S+)/""")
-    val all = lines.mapNotNull { number.find(it)?.destructured }.associate { (n, codec) -> n to codec }
-    val kept = all.filterValues { it == name }.keys
-    if (kept.isEmpty()) return null
     val about = Regex("""a=(rtpmap|fmtp|rtcp-fb):(\d+) """)
-    val changed = lines.drop(1).filter { line -> about.find(line)?.let { it.groupValues[2] in kept } ?: true }
-    val head = lines[0].split(' ').take(3) + kept
-    return sdp.substring(0, start) + (listOf(head.joinToString(" ")) + changed).joinToString("\r\n") + sdp.substring(end)
+    var isThere = false
+    val parts =
+        sdp.split("\r\nm=").map { part ->
+            val lines = part.split("\r\n")
+            val kept = lines.mapNotNull { number.find(it)?.destructured }.filter { (_, codec) -> codec == name }.map { (n) -> n }
+            // a line that ended may have nothing any more
+            if (!part.startsWith("video") || kept.isEmpty()) return@map part
+            isThere = true
+            val head = lines[0].split(' ').take(3) + kept
+            val rest = lines.drop(1).filter { line -> about.find(line)?.let { it.groupValues[2] in kept } ?: true }
+            (listOf(head.joinToString(" ")) + rest).joinToString("\r\n")
+        }
+    return if (isThere) parts.joinToString("\r\nm=") else null
 }
