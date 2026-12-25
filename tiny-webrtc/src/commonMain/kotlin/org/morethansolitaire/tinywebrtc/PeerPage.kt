@@ -100,6 +100,7 @@ internal object PeerPage {
         // what encrypts, which is part of the script too
         (if (config.encryption == null) "" else "; worker-src blob:") + "\">\n" +
         "<script>\n" +
+        PageScripts.CHANNELS + "\n" +
         PageScripts.PEER + "\n" +
         (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
         (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +

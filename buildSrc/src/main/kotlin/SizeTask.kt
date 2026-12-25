@@ -80,7 +80,11 @@ abstract class SizeTask : DefaultTask() {
             problems += "An app that doesn't encrypt has code for that in it: ${inEverything.joinToString()}"
         }
         // if these weren't found, the checks above would never find anything either
-        val missing = (functions("peer.js") + media + encryption).filterNot(code(apps.getValue("encrypted"))::contains)
+        val missing = (
+            functions(
+                "channels.js",
+            ) + functions("peer.js") + media + encryption
+            ).filterNot(code(apps.getValue("encrypted"))::contains)
         if (missing.isNotEmpty()) {
             problems +=
                 "An app that encrypts doesn't have these of the page's functions: ${missing.joinToString()}"

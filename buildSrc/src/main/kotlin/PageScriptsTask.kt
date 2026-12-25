@@ -43,6 +43,7 @@ abstract class PageScriptsTask : DefaultTask() {
     private companion object {
         /** The Kotlin object whose constants each script uses, as `$NAME` */
         val OWNERS = mapOf(
+            "channels.js" to "PeerPage",
             "peer.js" to "PeerPage",
             "media.js" to "PeerPage",
             "audio.js" to "PeerPage",
