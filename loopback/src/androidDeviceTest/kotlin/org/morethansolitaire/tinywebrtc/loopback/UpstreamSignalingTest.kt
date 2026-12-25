@@ -8,13 +8,20 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 /** [UpstreamSignalingTests] in the device's WebView */
 class UpstreamSignalingTest {
     /** The tests, with the library under test */
-    private val upstream = UpstreamSignalingTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
+    private val upstream = UpstreamSignalingTests(
+        TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext),
+        lenient =
+        webViewVersion() < 80,
+    )
 
     @Test
     fun candidatesCanComeTwice() = runBlocking { upstream.candidatesCanComeTwice() }
 
     @Test
     fun refusesBadIceNames() = runBlocking { upstream.refusesBadIceNames() }
+
+    @Test
+    fun goesOnAfterABadOffer() = runBlocking { upstream.goesOnAfterABadOffer() }
 
     @Test
     fun twoRestartsNeedOneOffer() = runBlocking { upstream.twoRestartsNeedOneOffer() }

@@ -58,9 +58,13 @@ class Line {
     /** How many packets came, lost or not */
     val count = MutableStateFlow(0)
 
+    /** How many bytes the longest packet had */
+    val longest = MutableStateFlow(0)
+
     /** In how many ms a packet of [length] bytes goes on, or null if it's lost */
     fun take(length: Int): Int? {
         count.update { it + 1 }
+        longest.update { maxOf(it, length) }
         return if (isDown || length > largestPacket) null else delayMs.random()
     }
 }

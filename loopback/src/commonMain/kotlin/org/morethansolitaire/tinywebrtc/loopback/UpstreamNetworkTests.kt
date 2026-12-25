@@ -97,11 +97,20 @@ class UpstreamNetworkTests(private val webRtc: TinyWebRtc, private val safePacke
 
     /** WebRTC EndToEndCallWithSctpDataChannelLowestSafeMtu: messages of any size get through a network whose packets have 1225 bytes at most, or 1229 for web views from 2019 */
     @Throws(Exception::class)
-    suspend fun smallPacketsAreEnough() = through(prepare = { it.largestPacket = safePacket }) { first, second, _ ->
+    suspend fun smallPacketsAreEnough() = through(prepare = { it.largestPacket = safePacket }) { first, second, line ->
         for (size in (1..64 * 1_024 step 5_003) + (1_100..1_250)) {
             val text = "a".repeat(size)
             check(first.send(text) && second.send(text)) { "Not sent" }
-            check(second.nextText() == text && first.nextText() == text) { "$size bytes arrived wrong" }
+            val got =
+                try {
+                    second.nextText() to first.nextText()
+                } catch (ex: IllegalStateException) {
+                    throw IllegalStateException(
+                        "$size bytes never arrived; the longest packet has ${line.longest.value} of $safePacket",
+                        ex,
+                    )
+                }
+            check(got == text to text) { "$size bytes arrived wrong" }
         }
     }
 

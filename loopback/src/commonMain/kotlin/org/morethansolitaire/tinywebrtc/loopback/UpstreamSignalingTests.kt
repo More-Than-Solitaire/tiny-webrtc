@@ -8,13 +8,24 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.IceCandidate
 import org.morethansolitaire.tinywebrtc.PeerConnection
+import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** [UpstreamTests] of offers, answers and candidates that are odd, bad, or come at the wrong time. Each throws if it fails. */
-class UpstreamSignalingTests(private val webRtc: TinyWebRtc) {
+/** [UpstreamTests] of offers, answers and candidates that are odd, bad, or come at the wrong time. [lenient] web views take more than others. Each throws if it fails. */
+class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient: Boolean = false) {
+    /** What leaves out a name ICE needs */
+    private val missing = listOf<(String) -> String>({ it.without("a=ice-ufrag:") }, { it.without("a=ice-pwd:") })
+
+    /** What gives one a character it can't have */
+    private val odd =
+        listOf<(String) -> String>(
+            { it.replace(Regex("a=ice-ufrag:\\S+"), "a=ice-ufrag:ab%cd") },
+            { it.replace(Regex("a=ice-pwd:\\S{4}"), "a=ice-pwd:%%%%") },
+        )
+
     /** Connects two sides whose offer and answer arrive as [offered] and [answered] make them, runs [block], and closes both */
     private suspend fun connected(
         offered: (String) -> String = { it },
@@ -54,33 +65,41 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc) {
     }
 
     /**
-     * WebRTC SetRemoteDescriptionFailsIfNoIceCredentials, and WPT protocol/ice-ufragpwd.html: an SDP without the names ICE needs, or with
-     * characters they can't have, is refused, and a connection there is goes on
+     * WebRTC SetRemoteDescriptionFailsIfNoIceCredentials, and WPT protocol/ice-ufragpwd.html: a first offer without the names ICE needs is refused, and one
+     * with characters they can't have, but for web views from 2019 if this one is [lenient]
      */
     @Throws(Exception::class)
     suspend fun refusesBadIceNames() {
-        val bad =
-            listOf<(String) -> String>(
-                { it.without("a=ice-ufrag:") },
-                { it.without("a=ice-pwd:") },
-                { it.replace(Regex("a=ice-ufrag:\\S+"), "a=ice-ufrag:ab%cd") },
-                { it.replace(Regex("a=ice-pwd:\\S{4}"), "a=ice-pwd:%%%%") },
-            )
-        for (change in bad) {
+        for (change in if (lenient) missing else missing + odd) {
             webRtc.unconnected(offeringTrickles = false, answeringTrickles = false) { offering, answering ->
                 val offer = offering.createOffer()
                 failure { answering.acceptOffer(change(offer)) }
                 check(answering.state.value == PeerConnectionState.CLOSED) { "It should have closed" }
             }
         }
-        connected { offering, answering ->
-            for (change in bad) {
+    }
+
+    /** The same for a later offer: the connection goes on, and takes the next good offer and answer, whichever side offers */
+    @Throws(Exception::class)
+    suspend fun goesOnAfterABadOffer() {
+        val stuck = mutableListOf<String>()
+        for ((name, change) in listOf("no ufrag" to missing[0], "no pwd" to missing[1], "odd ufrag" to odd[0], "odd pwd" to odd[1])) {
+            if (lenient && name.startsWith("odd")) continue
+            connected { offering, answering ->
                 offering.restartIce()
                 val offer = offering.createOffer()
                 refused(offering, answering) { answering.acceptOffer(change(offer)) }
-                offering.acceptAnswer(answering.acceptOffer(offer))
+                try {
+                    offering.acceptAnswer(answering.acceptOffer(offer))
+                    answering.restartIce()
+                    answering.acceptAnswer(offering.acceptOffer(answering.createOffer()))
+                    answering.checkConnected(offering)
+                } catch (ex: PeerConnectionException) {
+                    stuck += "after $name: ${ex.message}"
+                }
             }
         }
+        check(stuck.isEmpty()) { "Good offers fail $stuck" }
     }
 
     /**
@@ -135,7 +154,11 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc) {
         }
         val early = webRtc.connect()
         try {
-            failure { early.acceptAnswer(answer) }
+            check(
+                runCatching {
+                    early.acceptAnswer(answer)
+                }.exceptionOrNull() is IllegalStateException,
+            ) { "It took an answer without an offer" }
         } finally {
             early.close()
         }
@@ -215,7 +238,9 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc) {
         var answer = ""
         webRtc.unconnected(offeringTrickles = false, answeringTrickles = false) { offering, answering ->
             answer = answering.acceptOffer(offering.createOffer().trimEnd() + "\r\n" + more)
-            check(Regex("m=hologram 0 ").containsMatchIn(answer)) { "It isn't turned down: $answer" }
+            check(Regex("m=hologram 0 ").containsMatchIn(answer)) {
+                "It isn't turned down: ${answer.lines().filter { it.startsWith("m=") }}"
+            }
             // the web view that offered knows nothing of that line
             offering.acceptAnswer(answer.substringBefore("m=hologram"))
             answering.checkConnected(offering)
