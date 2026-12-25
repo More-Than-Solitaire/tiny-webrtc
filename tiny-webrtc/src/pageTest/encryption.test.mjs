@@ -369,7 +369,7 @@ function reads(sdp) {
     if (line.startsWith('m=')) parts.push([line]);
     const part = parts.at(-1);
     if (line.startsWith('a=mid:')) part.mid = line;
-    else if (/^a=(msid:|ssrc|sendrecv$|sendonly$|recvonly$|inactive$|fmtp:)/.test(line)) part.push(line);
+    else if (/^a=(msid:|ssrc|sendrecv$|sendonly$|recvonly$|inactive$|bundle-only$|fmtp:)/.test(line)) part.push(line);
   }
   return parts.map((part, i) => (i ? [part[0], part.mid, ...part.slice(1)] : ['v=0'])).flat().join('\r\n') + '\r\n';
 }
@@ -574,6 +574,19 @@ test('refuses an offer whose lines WebRTC takes for others than they seem to be,
       assert.deepEqual(await answers(next, [['audio', '4']]), [known + without(part('audio', 4, 14)), next]);
     }
   }
+});
+
+test('goes on after a line that ended, though it still names its sources', async () => {
+  const { page, answers } = answering();
+  const ended = 'v=0\r\n' + part('audio', 0, 11) + part('audio', 1, 12).replace('audio 9', 'audio 0');
+  await answers('v=0\r\n' + part('audio', 0, 11) + part('audio', 1, 12), [['audio', '0'], ['audio', '1']]);
+  // WebRTC has stopped it by the time it took the offer, and there may be others like that
+  page.pc.lines[1].stopped = true;
+  for (let i = 0; i < 2; i++) assert.equal((await answers(ended)).at(-1), ended);
+  // one that only goes along with another line isn't over
+  page.run('extras.checking.length = 0');
+  const along = ended + `m=audio 0 X 0\r\na=mid:0\r\na=mid:3\r\na=bundle-only\r\na=ssrc:66 cname:c\r\n`;
+  assert.match((await answers(along, [['audio', '3']]))[0], /names the sources of the line 3/);
 });
 
 test('refuses it on the connection itself too, if there is no other to try it on', async () => {

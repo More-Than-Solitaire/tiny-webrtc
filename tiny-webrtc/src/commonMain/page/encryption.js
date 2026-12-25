@@ -52,14 +52,16 @@ prepare = (sdp) => {
 function readBack(to) {
   const parts = [];
   to.remoteDescription.sdp.split('\r\n').forEach((text) => {
-    if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), mid: null, sends: true, isNamed: false });
+    if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), mid: null, sends: true, isNamed: false, isOff: isOff(text.slice(2)) });
     const part = parts[parts.length - 1];
     if (!part) return;
     if (text.indexOf('a=mid:') === 0) part.mid = text.slice(6);
     if (text === 'a=recvonly' || text === 'a=inactive') part.sends = false;
     if (text.indexOf('a=ssrc') === 0) part.isNamed = true;
+    if (text === 'a=bundle-only') part.isOff = false;
   });
-  return parts.filter((part) => part.isMedia);
+  // one that ended can still name them
+  return parts.filter((part) => part.isMedia && !part.isOff);
 }
 const lineOf = (part) => pc.getTransceivers().find((line) => !line.stopped && line.mid === part.mid);
 // refuses what the connection [to] took if a line in it has only some of its sources go through the worker

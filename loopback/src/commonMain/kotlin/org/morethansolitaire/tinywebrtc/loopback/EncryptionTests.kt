@@ -399,6 +399,15 @@ class EncryptionTests(webRtc: TinyWebRtc) {
                 server.accept(within("the answer") { peer.acceptOffer(server.offerAgain()) })
                 check(peer.remoteAudios.value.size == 2) { "It has ${peer.remoteAudios.value.size} voices" }
                 within("both voices") { peer.remoteAudios.value.forEach { voice -> voice.isDecrypted!!.first { it } } }
+                // The server ends the last line, though it still names its sources, and starts another one
+                val next = server.offerInAddition("audio").split("\r\nm=")
+                val ended = own.find(next[3] + "\r\n")!!.groupValues[1]
+                val session = next[0].replace(Regex("(a=group:BUNDLE.*) $ended\\b"), "$1")
+                check("a=ssrc" in next[3]) { "The line that ends names no sources" }
+                val offer = listOf(session, next[1], next[2], next[3].replace(Regex("^audio \\d+"), "audio 0"), next[4])
+                server.accept(within("the answer to a line that ended") { peer.acceptOffer(offer.joinToString("\r\nm=")) })
+                check(peer.remoteAudios.value.size == 2) { "It has ${peer.remoteAudios.value.size} voices after one ended" }
+                within("the new voice") { peer.remoteAudios.value.forEach { voice -> voice.isDecrypted!!.first { it } } }
             }
         }
     }
