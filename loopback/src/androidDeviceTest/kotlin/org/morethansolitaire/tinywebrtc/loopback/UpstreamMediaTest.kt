@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
@@ -17,6 +18,12 @@ class UpstreamMediaTest {
         UpstreamMediaTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), isOld = webViewVersion() < 80)
 
     @Test
+    fun aCallGoesBothWays() = inWebPage { upstream.aCallGoesBothWays(it) }
+
+    @Test
+    fun mediaGoesOneWay() = inWebPage { upstream.mediaGoesOneWay(it) }
+
+    @Test
     fun anAnswerTurnsDownMedia() = inWebPage { upstream.anAnswerTurnsDownMedia(it) }
 
     @Test
@@ -24,6 +31,39 @@ class UpstreamMediaTest {
         assumeWebView(80, "takes no such offer from its own page")
         inWebPage { upstream.theChannelsLineCanEnd(it) }
     }
+
+    @Test
+    fun turnsDownWhatTheAppDoesNotWant() {
+        assumeWebView(72, "takes audio and video nobody asked for, so the other side can't tell")
+        inWebPage { upstream.turnsDownWhatTheAppDoesNotWant(it) }
+    }
+
+    @Test
+    fun mediaEndsAndComesBack() {
+        assumeWebView(80, "doesn't tell the other side which line its page stopped")
+        inWebPage { upstream.mediaEndsAndComesBack(it) }
+    }
+
+    @Test
+    fun mediaJoinsAConnectionWithChannelsOnly() = inWebPage { upstream.mediaJoinsAConnectionWithChannelsOnly(it) }
+
+    @Test
+    fun offersTurnMediaAround() = inWebPage { upstream.offersTurnMediaAround(it) }
+
+    @Test
+    fun answersHaveWhatBothWant() = inWebPage { upstream.answersHaveWhatBothWant(it) }
+
+    @Test
+    fun offersCanLeaveOutWhoseItIs() = inWebPage { upstream.offersCanLeaveOutWhoseItIs(it) }
+
+    @Test
+    fun linesCanHaveNoNames() {
+        assumeWebView(80, "takes no answer without names, or stays silent then")
+        inWebPage { upstream.linesCanHaveNoNames(it) }
+    }
+
+    @Test
+    fun twoVideosAreToldApart() = inWebPage { upstream.twoVideosAreToldApart(it) }
 
     @Test
     fun theFirstLineCanEnd() {
@@ -38,11 +78,26 @@ class UpstreamMediaTest {
     }
 
     @Test
+    fun mediaFlowsThroughIceRestarts() = inWebPage { upstream.mediaFlowsThroughIceRestarts(it) }
+
+    @Test
     fun mediaFlowsWhenBothOfferAtOnce() = inWebPage { upstream.mediaFlowsWhenBothOfferAtOnce(it) }
 
     @Test
     fun mediaJoinsWhileThisSideOffers() = inWebPage { upstream.mediaJoinsWhileThisSideOffers(it) }
 
     @Test
+    fun turnedPicturesArriveTurned() = inWebPage { upstream.turnedPicturesArriveTurned(it) }
+
+    @Test
     fun closesWhileFramesCome() = inWebPage { upstream.closesWhileFramesCome(it) }
+
+    @Test
+    fun aServerMayWantSeveralSizes() {
+        assumeTrue("Chrome 74 sends all of them, which its own page can't show", webViewVersion() !in 70..79)
+        inWebPage { upstream.aServerMayWantSeveralSizes(it) }
+    }
+
+    @Test
+    fun linesCanComeLittleByLittle() = inWebPage { upstream.linesCanComeLittleByLittle(it) }
 }

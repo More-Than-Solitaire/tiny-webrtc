@@ -707,24 +707,41 @@ test('a channel that closes before this side is ready says that something may be
   assert.match(page.posts.find((it) => it.type === 'refused').value, /may be lost/);
 });
 
-test('it says so too if this side only gets ready while the channel closes', async () => {
-  const { page, channel, connects } = await arrived('connecting');
-  channel.readyState = 'closing';
-  connects();
-  channel.onclose();
-  assert.deepEqual(await ending(page, 300), ['refused']);
-});
+for (const says of [true, false]) {
+  test(`it says so too if this side only gets ready while the channel closes${says ? '' : ', though the web view never says so'}`, async () => {
+    const { page, channel, connects } = await arrived('connecting');
+    await page.run(1_000);
+    channel.readyState = 'closing';
+    if (says) connects(); else page.js("pc.sctp.state = 'connected'");
+    await page.run(1_000);
+    channel.onclose();
+    assert.deepEqual(await ending(page, 300), ['refused']);
+  });
+}
+
+for (const says of [true, false]) {
+  test(`it says so too if the connection for channels ends before this side is ready${says ? '' : ', though the web view never says so'}`, async () => {
+    const { page, channel } = await arrived('connecting');
+    page.js("pc.sctp.state = 'closed'");
+    if (says) page.js("pc.sctp.dispatchEvent(new Event('statechange'))");
+    await page.run(1_000);
+    channel.onclose();
+    assert.deepEqual(await ending(page, 300), ['refused']);
+  });
+}
 
 for (const [what, sctp, happen] of [
   ['once this side is ready', 'connecting', ({ connects }) => connects()],
+  // from OnStartCompleted() in Chromium's rtc_sctp_transport.cc
+  ['once this side is ready, though the web view never says so', 'connecting', async ({ page }) => { page.js("pc.sctp.state = 'connected'"); await page.run(1_000); }],
   ['once a message came', 'connecting', ({ channel }) => channel.onmessage({ data: 'hi' })],
   ['if this side was ready before it', 'connected', () => {}],
   ['if the web view does not tell', null, () => {}],
-  ['if this side closes it', 'connecting', ({ page }) => page.js('closeChannel(0)')],
+  ['if this side closes it', 'connecting', ({ page }) => { page.js('closeChannel(0)'); }],
 ]) {
   test(`a channel closes without a failure ${what}`, async () => {
     const it = await arrived(sctp);
-    happen(it);
+    await happen(it);
     if (what !== 'if this side closes it') it.channel.onclose();
     assert.deepEqual(await ending(it.page, 1_000), ['closed']);
   });

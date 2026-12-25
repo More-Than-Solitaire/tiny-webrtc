@@ -53,6 +53,9 @@ internal object PeerPage {
      */
     const val SETTLES_MS = 1500
 
+    /** How often the page looks whether this side is connected too, in ms, while a channel is open and it isn't yet */
+    const val LOOKS_MS = 100
+
     /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back; old web views wait up to 60 s before they send something again */
     const val GIVE_UP_LATE_S = 70
 
