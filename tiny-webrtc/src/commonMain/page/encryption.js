@@ -1,15 +1,16 @@
 // Goes after cryptor.js and the scripts for media in the pages of connections that encrypt it. What this can't encrypt isn't sent, and what it can't
 // decrypt isn't played, whatever goes wrong.
 let worker = null;
-// The tracks that wait for the first key, by what sends them, or null once there's one. A phone whose first pictures were dropped instead never
-// sent any more.
-let kept = new Map();
+// The tracks that wait for the first key or for the worker to have their line, by what sends them, and whether there's a key. A phone whose first
+// pictures were dropped instead never sent any more.
+const kept = new Map();
+let hasKey = false;
 // the lines whose frames go through the worker, by the names they have there
 const guarded = new Map();
 const nameOf = (line) => Array.from(guarded.keys()).find((it) => guarded.get(it) === line);
-// What sends or receives through the worker for sure, and what's called once that's known of others. That a transform is set isn't enough: in
+// What sends or receives through the worker for sure, what's called once that's known of others, and a promise of it for each. That a transform is set isn't enough: in
 // Safari, frames go out as they are until it got to the worker, back to the page and to the worker again.
-const sure = new WeakSet(), confirmed = new Map();
+const sure = new WeakSet(), confirmed = new Map(), taking = new Map();
 const isGuarded = (end) => sure.has(end) && (!window.RTCRtpScriptTransform || !!end.transform);
 // LiveKit's format has nothing for AV1, and leaves a byte readable that's sound itself in others than Opus, which RED only repeats
 if (setups.video) without = /h265|av1/i;
@@ -57,7 +58,13 @@ extras.answered.push(() => {
   });
   worker.postMessage(['codecs', all]);
 });
-extras.closing.push(() => { if (worker) worker.terminate(); });
+let letGo;
+const closing = new Promise((done) => { letGo = done; });
+extras.closing.push(() => {
+  if (worker) worker.terminate();
+  // what waits for it mustn't go on recording
+  letGo();
+});
 // how often the worker was asked for a sign of life since it last said anything
 let unanswered = 0;
 // Fails once the worker is gone, which not every web view says. If the system held the page, its timer can be due before the answer that waits.
@@ -79,11 +86,8 @@ function heard(what, name, detail) {
     // the second, the worker has.
     if (detail > 0) worker.postMessage(['echo', name, detail - 1]); else if (name) confirmed.get(name)();
   } else if (what === 'ready') {
-    if (detail && kept) {
-      const all = kept;
-      kept = null;
-      all.forEach((track, sender) => sender.replaceTrack(track).catch(() => {}));
-    }
+    if (detail) hasKey = true;
+    if (hasKey) kept.forEach((track, sender) => { if (sure.has(sender)) sender.replaceTrack(track).catch(() => {}); });
     // the connection's first key is no step
     if (name) post('accepted', '', name);
   // about a track, and the app knows whether it still has that one
@@ -109,21 +113,27 @@ function guard(end, name, encrypts) {
     worker.postMessage(['run', name, encrypts, both, { readable: streams.readable, writable: streams.writable }], [streams.readable, streams.writable]);
   }
   later($WORKER_MS).then(() => { if (!sure.has(end) && !ending) heard('failed', '', "its worker didn't take a line"); });
-  return new Promise((done) => {
+  taking.set(end, new Promise((done) => {
     confirmed.set(both, () => {
       sure.add(end);
       done();
     });
-  });
+  }));
+  return taking.get(end);
 }
-// Every track this page sends goes this way, so that no script has to think of it
+// Every track this page sends goes this way, so that no script has to think of it. One for a line that the worker doesn't have yet waits for that, as an
+// app can start to send at any time, and one without a key counts as sent.
 const setTrack = window.RTCRtpSender && RTCRtpSender.prototype.replaceTrack;
 if (setTrack) {
   RTCRtpSender.prototype.replaceTrack = function (track) {
-    if (track && !isGuarded(this)) return Promise.reject(new Error("It wouldn't be encrypted"));
-    if (!kept) return setTrack.call(this, track);
-    if (track) kept.set(this, track); else kept.delete(this);
-    return Promise.resolve();
+    kept.delete(this);
+    if (!track) return setTrack.call(this, null);
+    if (!taking.has(this) || (sure.has(this) && !isGuarded(this))) return Promise.reject(new Error("It wouldn't be encrypted"));
+    if (isGuarded(this) && hasKey) return setTrack.call(this, track);
+    kept.set(this, track);
+    if (sure.has(this)) return Promise.resolve();
+    // unless another one took its place
+    return Promise.race([taking.get(this), closing]).then(() => (sure.has(this) && kept.get(this) === track ? this.replaceTrack(track) : null));
   };
 }
 Object.keys(players).forEach((kind) => {

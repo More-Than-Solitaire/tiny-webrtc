@@ -512,6 +512,39 @@ test('has every source of a new line go through the worker, also those the other
   assert.deepEqual(taken, [second + part('video', 3, 14)]);
 });
 
+test('sends a track that is started while a new line waits for the worker once it has it, and tells the truth about it', async () => {
+  // what the page has for the microphone, so far without a device
+  const asks = () => {
+    const page = new Page().offers(), tracks = [];
+    page.context.navigator.mediaDevices = { getUserMedia: async () => { const track = { live: true, stop() { this.live = false; } }; tracks.push(track); return { getAudioTracks: () => [track] }; } };
+    page.hears('ready', 0, true);
+    const line = page.pc.addTransceiver('audio');
+    page.context.line = line;
+    page.run("theirs = ''; Promise.all(each('answering', pc.getTransceivers())); media.audio = line; startMicrophone(7, true)");
+    return { page, line, tracks, told: () => page.posts.filter((it) => /^(accepted|rejected|microphone)/.test(it)) };
+  };
+  {
+    const { page, line, tracks, told } = asks();
+    await soon();
+    assert.deepEqual([line.sender.track, tracks[0].live, told()], [null, true, []]);
+    page.takes();
+    await soon();
+    assert.deepEqual([line.sender.track, tracks[0].live, told()], [tracks[0], true, ['microphone ON', 'accepted ']]);
+  }
+  // stopped, started anew, or closed meanwhile
+  for (const what of ['stopMicrophone()', 'startMicrophone(8, true)', "each('closing')"]) {
+    const { page, line, tracks, told } = asks();
+    await soon();
+    page.run(what);
+    await soon();
+    if (!what.includes('closing')) page.takes();
+    await soon();
+    assert.equal(tracks[0].live, false, what);
+    assert.ok(told().some((it) => it.startsWith('rejected It was turned off')), what);
+    assert.equal(line.sender.track, tracks[1] || null, what);
+  }
+});
+
 test('sends no track in a line that does not go through the worker', async () => {
   const page = new Page().offers();
   page.hears('ready', 0, true);
