@@ -234,23 +234,28 @@ class UpstreamNetworkTests(private val webRtc: TinyWebRtc, private val safePacke
         val opened = mutableListOf<DataChannel>()
         webRtc.connected(before = { offering, _ ->
             repeat(TOO_MANY) { opened += offering.openChannel(ChannelConfig(label = "$it")) }
-        }) { offering, _ ->
+        }) { offering, answering ->
             val states = opened.map { channel ->
                 within("channel ${channel.config.label}", 90.seconds) { channel.state.first { it != PeerConnectionState.CONNECTING } }
             }
             val refused = opened.filterIndexed { i, _ -> states[i] == PeerConnectionState.CLOSED }
-            check(refused.isNotEmpty() && refused.size < TOO_MANY) { "${refused.size} of $TOO_MANY closed" }
+            // today's web views take all of them
+            check(refused.size < TOO_MANY) { "All of them closed" }
             check(
                 refused.all {
                     it.failure != null
                 },
             ) { "${refused.count { it.failure == null }} of ${refused.size} closed without a failure" }
             check(offering.state.value == PeerConnectionState.OPEN) { "The connection closed: ${offering.failure}" }
+            val last = opened.last { it.state.value == PeerConnectionState.OPEN }
+            check(last.send("the last one")) { "It can't send" }
+            val there = within("the last channel") { answering.incomingChannels.first { it.config.label == last.config.label } }
+            check(there.nextText() == "the last one") { "Not what was sent" }
         }
     }
 
     private companion object {
-        /** More channels than any web view has, which take 1,024 at most */
+        /** More channels than old web views have, which take 1,024 at most */
         const val TOO_MANY = 1_100
     }
 }
