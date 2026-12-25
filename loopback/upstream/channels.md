@@ -5,18 +5,17 @@ and what this library does about it. `media.md` has the others.
 
 - **covered**: the test named would fail if an app of this library could no longer rely on that. For WPT, which has several cases in a file, that's about
   those an app can see anything of.
-- **to be ported**: it applies, and nothing tests it yet.
 - **not ours**: it's inside the web view, or an app can't do it.
 
-905 cases: 160 covered, 96 to be ported, 275 not ours, 374 about audio and video.
+905 cases: 254 covered, 277 not ours, 374 about audio and video.
 
 ## pc/data_channel_integrationtest.cc
 
-40 cases: 20 covered, 12 to be ported, 8 not ours, 0 about audio and video.
+40 cases: 32 covered, 8 not ours, 0 about audio and video.
 
 | Case | | |
 |---|---|---|
-| DataChannelWhileDisconnected | **to be ported** | the same without an ICE restart |
+| DataChannelWhileDisconnected | covered | `UpstreamNetworkTests.dataSentInAShortOutageArrives` |
 | DataChannelWhileDisconnectedIceRestart | covered | `UpstreamRenegotiationTests.dataSentInAnOutageArrives` |
 | EndToEndCallWithSctpDataChannel | covered | `CallServerTest.sendsAndReceivesOnOneConnection` |
 | EndToEndCallWithSctpDataChannelVariousSizes | covered | `UpstreamTests.sendsVariousSizes` |
@@ -24,23 +23,23 @@ and what this library does about it. `media.md` has the others.
 | SendFromOnDataChannelSucceeds | covered | `UpstreamChannelTests.anIncomingChannelCanSendAtOnce` |
 | EndToEndCallWithSctpDataChannelFullBuffer | covered | `UpstreamTests.deliversAFullBufferOfTextOnClose` |
 | EndToEndCallWithSctpDataChannelEmptyMessages | covered | `Loopback.carriesEmptyMessages` |
-| EndToEndCallWithSctpDataChannelLowestSafeMtu | **to be ported** | with a network that drops larger packets |
-| EndToEndCallWithSctpDataChannelHarmfulMtu | **to be ported** | what an app sees of it; nothing may be lost without a word |
+| EndToEndCallWithSctpDataChannelLowestSafeMtu | covered | `UpstreamNetworkTests.smallPacketsAreEnough` |
+| EndToEndCallWithSctpDataChannelHarmfulMtu | covered | `UpstreamNetworkTests.tooSmallPacketsLoseNothing` |
 | CalleeClosesSctpDataChannel | covered | `UpstreamTests.theAnsweringSideCanClose` |
 | SctpDataChannelConfigSentToOtherSide | covered | `UpstreamChannelTests.theOtherSideGetsTheConfiguration` |
 | StressTestUnorderedSctpDataChannel | covered | `UpstreamTests.sendsUnordered` |
 | StressTestOpenCloseChannelNoDelay | covered | `UpstreamChannelTests.manyChannelsOpenAndCloseFromBothSides` |
-| StressTestOpenCloseChannelWithDelay | **to be ported** | with a network that takes 20 ms, give or take 5 |
-| SctpDataChannelToAudioVideoUpgrade | **to be ported** | the microphone starts while a channel is busy, and a web page adds audio to a call with channels |
-| ClosingConnectionStopsPacketFlow | **to be ported** | counted by the made-up network |
+| StressTestOpenCloseChannelWithDelay | covered | `UpstreamNetworkTests.channelsOpenAndCloseOnASlowNetwork` |
+| SctpDataChannelToAudioVideoUpgrade | covered | `UpstreamMediaTests.mediaJoinsAConnectionWithChannelsOnly` |
+| ClosingConnectionStopsPacketFlow | covered | `UpstreamNetworkTests.nothingIsSentAfterClosing` |
 | DtlsRoleIsSetNormally | covered | `UpstreamChannelTests.channelsOfBothSidesStayApart` |
-| DtlsRoleIsSetWhenReversed | **to be ported** | the main channel is known by its id, which depends on the role |
-| DtlsRoleIsSetWhenReversedWithChannelCollision | **to be ported** | the main channel is known by its id, which depends on the role |
+| DtlsRoleIsSetWhenReversed | covered | `UpstreamNetworkTests.theOfferingSideCanBeTheClient` |
+| DtlsRoleIsSetWhenReversedWithChannelCollision | covered | `UpstreamNetworkTests.theOfferingSideCanBeTheClient` |
 | TransportStatsReportedForDataChannelOnlyConnection | covered | `Loopback.tellsHowItIsDoing` |
-| CreateDataChannelInvalidatesStatsCache | **to be ported** | a channel that just opened is in `stats()` |
-| QueuedPacketsGetDeliveredInReliableMode | **to be ported** | what's sent in an outage, for each kind of channel |
-| QueuedPacketsGetDroppedInUnreliableMode | **to be ported** | what's sent in an outage, for each kind of channel |
-| QueuedPacketsGetDroppedInLifetimeLimitedMode | **to be ported** | what's sent in an outage, for each kind of channel |
+| CreateDataChannelInvalidatesStatsCache | covered | `UpstreamSignalingTests.aNewChannelIsInTheStats` |
+| QueuedPacketsGetDeliveredInReliableMode | covered | `UpstreamNetworkTests.whatIsSentInAnOutageFollowsItsChannel` |
+| QueuedPacketsGetDroppedInUnreliableMode | covered | `UpstreamNetworkTests.whatIsSentInAnOutageFollowsItsChannel` |
+| QueuedPacketsGetDroppedInLifetimeLimitedMode | covered | `UpstreamNetworkTests.whatIsSentInAnOutageFollowsItsChannel` |
 | EndToEndCallWithBundledSctpDataChannel | covered | `CallServerTest.sendsAndReceivesOnOneConnection` |
 | EndToEndCallWithDataChannelOnlyConnects | covered | `Loopback.carriesMessages` |
 | DataChannelClosesWhenClosed | covered | `UpstreamChannelTests.closingAChannelClosesItOnTheOtherSide` |
@@ -59,7 +58,7 @@ Not ours:
 
 ## pc/peer_connection_data_channel_unittest.cc
 
-9 cases: 3 covered, 0 to be ported, 6 not ours, 0 about audio and video.
+9 cases: 3 covered, 6 not ours, 0 about audio and video.
 
 | Case | | |
 |---|---|---|
@@ -74,7 +73,7 @@ Not ours:
 
 ## pc/sctp_utils_unittest.cc
 
-7 cases: 0 covered, 0 to be ported, 7 not ours, 0 about audio and video.
+7 cases: 0 covered, 7 not ours, 0 about audio and video.
 
 Not ours:
 
@@ -82,7 +81,7 @@ Not ours:
 
 ## pc/peer_connection_end_to_end_unittest.cc
 
-13 cases: 8 covered, 2 to be ported, 1 not ours, 2 about audio and video.
+13 cases: 10 covered, 1 not ours, 2 about audio and video.
 
 | Case | | |
 |---|---|---|
@@ -92,8 +91,8 @@ Not ours:
 | DataChannelIdAssignment | covered | `UpstreamChannelTests.channelsOfBothSidesStayApart` |
 | MessageTransferBetweenTwoPairsOfDataChannels | covered | `UpstreamChannelTests.channelsOfBothSidesStayApart` |
 | DataChannelFromOpenWorksAfterPreviousChannelClosed | covered | `UpstreamChannelTests.channelsOpenEchoAndCloseRepeatedly` |
-| CloseDataChannelRemotelyWhileNotReferenced | **to be ported** | the app forgets an arriving channel, and the other side closes it |
-| TooManyDataChannelsOpenedBeforeConnecting | **to be ported** | more channels than SCTP has; each has to open or say why not |
+| CloseDataChannelRemotelyWhileNotReferenced | covered | `UpstreamClosingTests.nobodyHasToHoldAChannel` |
+| TooManyDataChannelsOpenedBeforeConnecting | covered | `UpstreamNetworkTests.tooManyChannelsSaySo` |
 | MaxMessageSizePropagated | covered | `UpstreamTests.followsTheOtherSidesMaximum` |
 | CanRestartIce | covered | `RenegotiationTests.channelsGoOnThroughNewOffers` |
 
@@ -105,19 +104,19 @@ About audio and video, see [media.md](media.md): Call, CallWithCustomCodec
 
 ## pc/peer_connection_ice_unittest.cc
 
-57 cases: 31 covered, 7 to be ported, 19 not ours, 0 about audio and video.
+57 cases: 38 covered, 19 not ours, 0 about audio and video.
 
 | Case | | |
 |---|---|---|
 | OfferContainsGatheredCandidates | covered | `UpstreamTrickleTests.candidatesOfOneSideAreEnough` |
 | AnswerContainsGatheredCandidates | covered | `TrickleTests.onlyTheOfferingSideTrickles` |
 | CanSetRemoteSessionDescriptionWithRemoteCandidates | covered | `Loopback.carriesMessages` |
-| SetRemoteDescriptionFailsIfNoIceCredentials | **to be ported** | an SDP without `a=ice-ufrag` is refused, first and later |
+| SetRemoteDescriptionFailsIfNoIceCredentials | covered | `UpstreamSignalingTests.refusesBadIceNames` |
 | NoIceCandidatesBeforeSetLocalDescription | covered | unit test `aSideThatDoesNotTrickleHandsOverNoCandidates` |
 | NoIceCandidatesBeforeAnswerSetAsLocalDescription | covered | unit test `aSideThatDoesNotTrickleHandsOverNoCandidates` |
 | CannotAddCandidateWhenRemoteDescriptionNotSet | covered | page test “candidates wait for the other side's description, whatever comes before it” |
 | CannotAddCandidateWhenPeerConnectionClosed | covered | `UpstreamTrickleTests.refusesCandidatesAfterClosing` |
-| DuplicateIceCandidateIgnoredWhenAdded | **to be ported** | each candidate comes twice |
+| DuplicateIceCandidateIgnoredWhenAdded | covered | `UpstreamSignalingTests.candidatesCanComeTwice` |
 | CandidateInSubsequentOfferIsAddedToRemoteDescription | covered | `RenegotiationTests.channelsGoOnThroughNewOffers` |
 | TrickledSingleCandidateAddedToRemoteDescription | covered | `TrickleTests.bothSidesTrickle` |
 | TwoTrickledCandidatesAddedToRemoteDescription | covered | `TrickleTests.bothSidesTrickle` |
@@ -139,12 +138,12 @@ About audio and video, see [media.md](media.md): Call, CallWithCustomCodec
 | RestartIceWhileLocalOfferIsPendingCausesNegotiationNeededWhenStable | covered | `UpstreamRenegotiationTests.aRestartWaitsForTheAnswer` |
 | RestartIceWhileRemoteOfferIsPendingCausesNegotiationNeededWhenStable | covered | `UpstreamRenegotiationTests.aRestartSurvivesTheOtherSidesOffer` |
 | RestartIceTriggeredByRemoteSideCauseNegotiationNotNeeded | covered | `UpstreamRenegotiationTests.theOtherSidesRestartIsEnough` |
-| RestartIceTwiceDoesNotFireNegotiationNeededTwice | **to be ported** | two restarts in a row make one offer, and one after it another |
-| RestartIceWhileOfferIsPendingCausesNegotiationNeededImmediately | **to be ported** | two restarts in a row make one offer, and one after it another |
-| RestartIceTwiceDoesFireNegotiationNeededTwice | **to be ported** | two restarts in a row make one offer, and one after it another |
+| RestartIceTwiceDoesNotFireNegotiationNeededTwice | covered | `UpstreamSignalingTests.twoRestartsNeedOneOffer` |
+| RestartIceWhileOfferIsPendingCausesNegotiationNeededImmediately | covered | `UpstreamSignalingTests.twoRestartsNeedOneOffer` |
+| RestartIceTwiceDoesFireNegotiationNeededTwice | covered | `UpstreamSignalingTests.twoRestartsNeedOneOffer` |
 | TestIncludedInAnswer | covered | `UpstreamRenegotiationTests.theOtherSidesRestartIsEnough` |
-| OfferFromLiteIceControlledAndAnswerFromFullIceControlling | **to be ported** | servers are ICE lite: Janus and LiveKit are tested, but no offer or answer that says `a=ice-lite` itself |
-| OfferFromLiteIceControllingAndAnswerFromLiteIceControlled | **to be ported** | servers are ICE lite: Janus and LiveKit are tested, but no offer or answer that says `a=ice-lite` itself |
+| OfferFromLiteIceControlledAndAnswerFromFullIceControlling | covered | `UpstreamSignalingTests.theOtherSideCanBeIceLite` |
+| OfferFromLiteIceControllingAndAnswerFromLiteIceControlled | covered | `UpstreamSignalingTests.theOtherSideCanBeIceLite` |
 | IceRestartAfterRemoteAnswerChangesCredentials | covered | `UpstreamRenegotiationTests.aRestartMakesFreshUfrags` |
 | PrefersMidOverMLineIndex | covered | `UpstreamTrickleTests.takesCandidatesThatSayLess` |
 
@@ -157,13 +156,13 @@ Not ours:
 
 ## pc/peer_connection_stability_integrationtest.cc
 
-3 cases: 0 covered, 0 to be ported, 0 not ours, 3 about audio and video.
+3 cases: 0 covered, 0 not ours, 3 about audio and video.
 
 About audio and video, see [media.md](media.md): BasicOfferAnswerPayloadTypesStable, DISABLED_BasicOfferAnswerPayloadTypesStable, DumpAsResultingCodecListProducesExpectedOutput
 
 ## pc/peer_connection_bundle_unittest.cc
 
-28 cases: 0 covered, 0 to be ported, 28 not ours, 0 about audio and video.
+28 cases: 0 covered, 28 not ours, 0 about audio and video.
 
 Not ours:
 
@@ -173,12 +172,12 @@ Not ours:
 
 ## pc/peer_connection_signaling_unittest.cc
 
-96 cases: 17 covered, 23 to be ported, 42 not ours, 14 about audio and video.
+96 cases: 40 covered, 42 not ours, 14 about audio and video.
 
 | Case | | |
 |---|---|---|
 | SetLocalOfferTwiceWorks | covered | page test “an offer goes out again as it is until it is answered, and the next is a new one” |
-| SetRemoteOfferTwiceWorks | **to be ported** | the other side's offer arrives twice |
+| SetRemoteOfferTwiceWorks | covered | `UpstreamSignalingTests.theSameOfferCanComeTwice` |
 | FailToSetNullRemoteDescription | covered | `Loopback.refusesABadDescription` |
 | CreateOffer | covered | `Loopback.carriesMessages` |
 | CreateAnswer | covered | `Loopback.carriesMessages` |
@@ -186,37 +185,37 @@ Not ours:
 | SetLocalAnswer | covered | `Loopback.carriesMessages` |
 | SetRemoteOffer | covered | `Loopback.carriesMessages` |
 | SetRemoteAnswer | covered | `Loopback.carriesMessages` |
-| CreateAnswerFailsIfStable | **to be ported** | `acceptAnswer` without an offer, and after the answer was taken |
+| CreateAnswerFailsIfStable | covered | `UpstreamSignalingTests.refusesAnAnswerNobodyAskedFor` |
 | SessionVersionIncrementedInSubsequentDifferentOffer | covered | `RenegotiationTests.refusesWhatIsOutOfDate` |
 | SessionVersionIncrementedInSubsequentDifferentAnswer | covered | `RenegotiationTests.refusesWhatIsOutOfDate` |
-| CreateOffersAndShutdown | **to be ported** | `close()` before, during and after `createOffer`, which has to throw or return, never hang |
-| CloseCreateOfferAndShutdown | **to be ported** | `close()` before, during and after `createOffer`, which has to throw or return, never hang |
-| ImplicitCreateOfferAndShutdown | **to be ported** | `close()` before, during and after `createOffer`, which has to throw or return, never hang |
-| CloseBeforeImplicitCreateOfferAndShutdown | **to be ported** | `close()` before, during and after `createOffer`, which has to throw or return, never hang |
-| CloseAfterImplicitCreateOfferAndShutdown | **to be ported** | `close()` before, during and after `createOffer`, which has to throw or return, never hang |
-| CloseInSetLocalOfferCompleteCallback | **to be ported** | `close()` the moment `createOffer`, `acceptOffer` or `acceptAnswer` returns |
-| CloseInSetLocalAnswerCompleteCallback | **to be ported** | `close()` the moment `createOffer`, `acceptOffer` or `acceptAnswer` returns |
-| CloseInSetRemoteAnswerCompleteCallback | **to be ported** | `close()` the moment `createOffer`, `acceptOffer` or `acceptAnswer` returns |
+| CreateOffersAndShutdown | covered | `UpstreamClosingTests.closingEndsEveryStep` |
+| CloseCreateOfferAndShutdown | covered | `UpstreamClosingTests.closingEndsEveryStep` |
+| ImplicitCreateOfferAndShutdown | covered | `UpstreamClosingTests.closingEndsEveryStep` |
+| CloseBeforeImplicitCreateOfferAndShutdown | covered | `UpstreamClosingTests.closingEndsEveryStep` |
+| CloseAfterImplicitCreateOfferAndShutdown | covered | `UpstreamClosingTests.closingEndsEveryStep` |
+| CloseInSetLocalOfferCompleteCallback | covered | `UpstreamClosingTests.canCloseAfterEachStep` |
+| CloseInSetLocalAnswerCompleteCallback | covered | `UpstreamClosingTests.canCloseAfterEachStep` |
+| CloseInSetRemoteAnswerCompleteCallback | covered | `UpstreamClosingTests.canCloseAfterEachStep` |
 | CreateOfferBlocksSetRemoteDescription | covered | page test “when both sides offer, the one that offered first goes on” |
 | CreateOfferWaitsForResultDeliveryBeforeStartingNextOperation | covered | page test “when both sides offer, the one that offered first goes on” |
 | CreateAnswerWaitsForResultDeliveryBeforeStartingNextOperation | covered | page test “when both sides offer, the one that offered first goes on” |
 | SetLocalDescriptionWaitsForResultDeliveryBeforeStartingNextOperation | covered | page test “when both sides offer, the one that offered first goes on” |
-| ParameterlessSetLocalDescriptionCloseBeforeCreatingOffer | **to be ported** | `close()` before, during and after `createOffer`, which has to throw or return, never hang |
-| ParameterlessSetLocalDescriptionCloseWhileCreatingOffer | **to be ported** | `close()` before, during and after `createOffer`, which has to throw or return, never hang |
+| ParameterlessSetLocalDescriptionCloseBeforeCreatingOffer | covered | `UpstreamClosingTests.closingEndsEveryStep` |
+| ParameterlessSetLocalDescriptionCloseWhileCreatingOffer | covered | `UpstreamClosingTests.closingEndsEveryStep` |
 | ShouldFireNegotiationNeededWhenNoChangesArePending | covered | page test “an ICE restart waits until the offer under way is answered” |
 | SuppressNegotiationNeededWhenOperationChainIsNotEmpty | covered | page test “an ICE restart waits until the offer under way is answered” |
 | SuppressNegotiationNeededWhenSignalingStateIsNotStable | covered | page test “an ICE restart waits until the offer under way is answered” |
-| LoopbackSdpIsPossible | **to be ported** | an app that hands its own offer back to itself |
-| TeardownInOnRenegotiationNeededDuringRestartIce | **to be ported** | `close()` while collecting `offers` |
-| TeardownInOnIceCandidate | **to be ported** | `close()` while collecting `candidates` |
-| TeardownInOnIceConnectionChangeDuringConnectivity | **to be ported** | `close()` while collecting `state`, also when it's closing |
-| TeardownInOnDataChannel | **to be ported** | `close()` while collecting `incomingChannels` |
-| ReentrantTeardownInOnIceConnectionChangeDuringClose | **to be ported** | `close()` while collecting `state`, also when it's closing |
-| ReentrantTeardownInOnConnectionChangeDuringClose | **to be ported** | `close()` while collecting `state`, also when it's closing |
-| TeardownInOnRenegotiationNeededAfterSetLocalAnswer | **to be ported** | `close()` while collecting `offers` |
-| TeardownInOnRenegotiationNeededAfterSetRemoteAnswer | **to be ported** | `close()` while collecting `offers` |
-| ReentrantCloseInOnIceConnectionChangeCompletesTeardown | **to be ported** | `close()` while collecting `state`, also when it's closing |
-| ReentrantCloseInOnConnectionChangeCompletesTeardown | **to be ported** | `close()` while collecting `state`, also when it's closing |
+| LoopbackSdpIsPossible | covered | `UpstreamSignalingTests.refusesItsOwnOffer` |
+| TeardownInOnRenegotiationNeededDuringRestartIce | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| TeardownInOnIceCandidate | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| TeardownInOnIceConnectionChangeDuringConnectivity | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| TeardownInOnDataChannel | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| ReentrantTeardownInOnIceConnectionChangeDuringClose | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| ReentrantTeardownInOnConnectionChangeDuringClose | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| TeardownInOnRenegotiationNeededAfterSetLocalAnswer | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| TeardownInOnRenegotiationNeededAfterSetRemoteAnswer | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| ReentrantCloseInOnIceConnectionChangeCompletesTeardown | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| ReentrantCloseInOnConnectionChangeCompletesTeardown | covered | `UpstreamClosingTests.canCloseInsideACollector` |
 
 Not ours:
 
@@ -229,7 +228,7 @@ About audio and video, see [media.md](media.md): ReceiveFlexFec, ReceiveFlexFecR
 
 ## pc/peer_connection_jsep_unittest.cc
 
-108 cases: 13 covered, 2 to be ported, 18 not ours, 75 about audio and video.
+108 cases: 15 covered, 18 not ours, 75 about audio and video.
 
 | Case | | |
 |---|---|---|
@@ -237,8 +236,8 @@ About audio and video, see [media.md](media.md): ReceiveFlexFec, ReceiveFlexFecR
 | MultipleDataChannelsCreateOnlyOneDataSection | covered | `UpstreamChannelTests.channelsOfBothSidesStayApart` |
 | DataChannelDoesNotRecycleMediaSection | covered | `RenegotiationTests.channelsGoOnThroughNewOffers` |
 | CalleeDoesReoffer | covered | `RenegotiationTests.channelsGoOnThroughNewOffers` |
-| AnswerBeforeOfferFails | **to be ported** | `acceptAnswer` without an offer, and after the answer was taken |
-| LegacyNoMidTwoRemoteOffers | **to be ported** | two offers without `a=mid`, as other libraries may send them |
+| AnswerBeforeOfferFails | covered | `UpstreamSignalingTests.refusesAnAnswerNobodyAskedFor` |
+| LegacyNoMidTwoRemoteOffers | covered | `UpstreamSignalingTests.linesNeedNoMid` |
 | RollbackSupportedInUnifiedPlan | covered | page test “when both sides offer, the one that offered first goes on” |
 | RollbackImplicitly | covered | page test “when both sides offer, the one that offered first goes on” |
 | RollbackImplicitlyNegotatiationNotNeeded | covered | page test “when both sides offer, the one that offered first goes on” |
@@ -259,7 +258,7 @@ About audio and video, see [media.md](media.md): EmptyInitialOffer, AudioOnlyIni
 
 ## pc/peer_connection_interface_unittest.cc
 
-123 cases: 21 covered, 3 to be ported, 35 not ours, 64 about audio and video.
+123 cases: 24 covered, 35 not ours, 64 about audio and video.
 
 | Case | | |
 |---|---|---|
@@ -276,9 +275,9 @@ About audio and video, see [media.md](media.md): EmptyInitialOffer, AudioOnlyIni
 | CreateSctpDataChannelWithInvalidIdShouldFail | covered | unit test `anIdHasARange` |
 | SctpDuplicatedLabelAllowed | covered | `UpstreamChannelTests.channelsCanHaveTheSameLabel` |
 | TestRejectSctpDataChannelInAnswer | covered | `NoChannelTests.endsIfChannelsAreAllItHas` |
-| ReceiveFireFoxOffer | **to be ported** | an offer as Firefox writes it |
-| SetConfigurationReturnsSyntaxErrorFromBadIceUrls | **to be ported** | a `PeerConfig` with a bad address of a server, or a TURN server without a password: the first step fails and says why |
-| SetConfigurationReturnsInvalidParameterIfCredentialsMissing | **to be ported** | a `PeerConfig` with a bad address of a server, or a TURN server without a password: the first step fails and says why |
+| ReceiveFireFoxOffer | covered | `UpstreamSignalingTests.answersFirefox` |
+| SetConfigurationReturnsSyntaxErrorFromBadIceUrls | covered | `UpstreamTurnTest.aServerThatCannotBeSaysSo` |
+| SetConfigurationReturnsInvalidParameterIfCredentialsMissing | covered | `UpstreamTurnTest.aServerThatCannotBeSaysSo` |
 | CloseAndTestStreamsAndStates | covered | unit test `theEndEndsEveryStep` |
 | CloseAndTestMethods | covered | unit test `theEndEndsEveryStep` |
 | CloseAndGetStats | covered | `UpstreamStatsTests.statsWorkOnNewAndClosedConnections` |
@@ -301,7 +300,7 @@ About audio and video, see [media.md](media.md): CnameGenerationInOffer, CnameGe
 
 ## Android: PeerConnectionEndToEndTest.java
 
-8 cases: 3 covered, 0 to be ported, 2 not ours, 3 about audio and video.
+8 cases: 3 covered, 2 not ours, 3 about audio and video.
 
 | Case | | |
 |---|---|---|
@@ -317,16 +316,16 @@ About audio and video, see [media.md](media.md): testCompleteSession, testTrackR
 
 ## Android: PeerConnectionTest.java
 
-15 cases: 0 covered, 6 to be ported, 5 not ours, 4 about audio and video.
+15 cases: 6 covered, 5 not ours, 4 about audio and video.
 
 | Case | | |
 |---|---|---|
-| testDisposeOnFactoryCreationThreadWaitsForTeardown | **to be ported** | `connect` and `close()` on the main thread, which mustn't block it |
-| testDisposeInSdpObserverCallback | **to be ported** | `close()` the moment `createOffer`, `acceptOffer` or `acceptAnswer` returns |
-| testDisposeInStatsCallback | **to be ported** | `close()` the moment `stats()` returns, and while it's asking |
-| testDisposeDataChannelWithObserverInCallback | **to be ported** | `close()` of a channel, and of the connection, while collecting `incoming` |
-| testCallInCallbackDuringPendingDispose | **to be ported** | `close()` while collecting `state`, and what's called after it |
-| testDisposeInObserverCallback | **to be ported** | `close()` while collecting `state`, and what's called after it |
+| testDisposeOnFactoryCreationThreadWaitsForTeardown | covered | `UpstreamClosingTest.theMainThreadNeverWaits` |
+| testDisposeInSdpObserverCallback | covered | `UpstreamClosingTests.canCloseAfterEachStep` |
+| testDisposeInStatsCallback | covered | `UpstreamClosingTests.canCloseAfterEachStep` |
+| testDisposeDataChannelWithObserverInCallback | covered | `UpstreamClosingTests.canCloseAChannelInsideItsCollector` |
+| testCallInCallbackDuringPendingDispose | covered | `UpstreamClosingTests.canCloseInsideACollector` |
+| testDisposeInObserverCallback | covered | `UpstreamClosingTests.canCloseInsideACollector` |
 
 Not ours:
 
@@ -336,22 +335,21 @@ About audio and video, see [media.md](media.md): testDisposeTrackInCallbackDurin
 
 ## pc/peer_connection_integrationtest.cc
 
-160 cases: 4 covered, 9 to be ported, 45 not ours, 102 about audio and video.
+160 cases: 12 covered, 46 not ours, 102 about audio and video.
 
 | Case | | |
 |---|---|---|
-| IceRoleIsControlledAfterImplicitRollbackOfInitialOffer | **to be ported** | both sides make their first offer at once: what an app is told, and that a new connection works |
+| IceRoleIsControlledAfterImplicitRollbackOfInitialOffer | covered | `UpstreamSignalingTests.bothFirstOffersAreRefused` |
 | EndToEndCallWithDtls | covered | `Loopback.carriesMessages` |
 | IceStatesReachCompletion | covered | `Loopback.carriesMessages` |
-| IceStatesReachCompletionWithRemoteHostname | **to be ported** | a candidate with a name instead of an address |
-| IceStateSetupFailure | **to be ported** | a link that never comes up closes both sides with a `failure`, in WebRTC's time |
-| NoDisconnectionDuringIceRestart | **to be ported** | `state` stays `OPEN` all the time |
-| AddMediaToConnectedBundleDoesNotRestartIce | **to be ported** | a web page adds audio to a call with channels, and the channels go on |
-| TCPUsedForTurnConnections | **to be ported** | a TURN server that's only there over TCP |
+| IceStatesReachCompletionWithRemoteHostname | covered | `UpstreamSignalingTests.candidatesNobodyCanReachDoNoHarm` |
+| IceStateSetupFailure | covered | `UpstreamNetworkTests.aLinkThatNeverComesUpFails` |
+| NoDisconnectionDuringIceRestart | covered | `UpstreamSignalingTests.aRestartIsNotSeen` |
+| AddMediaToConnectedBundleDoesNotRestartIce | covered | `UpstreamMediaTests.mediaJoinsAConnectionWithChannelsOnly` |
 | MediaFlowsWhenCandidatesSetOnlyInSdp | covered | `Loopback.carriesMessages` |
-| OnIceCandidateError | **to be ported** | a TURN server that refuses, that never answers, and that answers late |
-| OnIceCandidateErrorWithEmptyAddress | **to be ported** | a TURN server that refuses, that never answers, and that answers late |
-| OnIceCandidateErrorWithEmptyAddressForTurns | **to be ported** | a TURN server that refuses, that never answers, and that answers late |
+| OnIceCandidateError | covered | `UpstreamTurnTest.whoNeedsABadServerIsTold` |
+| OnIceCandidateErrorWithEmptyAddress | covered | `UpstreamTurnTest.whoNeedsABadServerIsTold` |
+| OnIceCandidateErrorWithEmptyAddressForTurns | covered | `UpstreamTurnTest.whoNeedsABadServerIsTold` |
 | ImplicitRollbackVisitsStableState | covered | page test “when both sides offer, the one that offered first goes on” |
 
 Not ours:
@@ -363,6 +361,7 @@ Not ours:
 - **Inside the web view: how fast it connects, on a clock of its own** EndToEndConnectionTimeWithTurnTurnPair
 - **Inside the web view: stats can be 50 ms old, which the library allows for** OnIceCandidateFlushesGetStatsCache, AddIceCandidateFlushesGetStatsCache, ConnectionStateChangeFlushesGetStatsCache
 - **C++ only: parts an app of the C++ library can replace** TurnCustomizerUsedForTurnConnections, SSLCertificateVerifierUsedForTurnConnections, IceTransportFactoryUsedForConnections
+- **Inside the web view: how it reaches a TURN server that's only there over TCP** TCPUsedForTurnConnections
 - **The API can't do it: `PeerConfig` is fixed once a connection is made** RegatherAfterChangingIceTransportType
 - **The API can't do it: it has no provisional answers** PrAnswerStateTransitions, PrAnswerStateTransitionsAsymmetric, PrAnswerStateTransitionsAsymmetricScrambled, BundleEstablishedInPrAnswerThenRemovedInFinalAnswer, RejectLocalPrAnswerWithoutRemoteFingerprintForUnbundledDataChannel
 
@@ -370,53 +369,52 @@ About audio and video, see [media.md](media.md): RtpReceiverObserverOnFirstPacke
 
 ## WPT, webrtc/
 
-172 cases: 34 covered, 24 to be ported, 47 not ours, 67 about audio and video.
+172 cases: 57 covered, 48 not ours, 67 about audio and video.
 
 | Case | | |
 |---|---|---|
-| RTCConfiguration-iceServers.html | **to be ported** | a `PeerConfig` with a bad address of a server, or a TURN server without a password: the first step fails and says why |
+| RTCConfiguration-iceServers.html | covered | `UpstreamTurnTest.aServerThatCannotBeSaysSo` |
 | RTCConfiguration-iceTransportPolicy.html | covered | `UpstreamStatsTests.aRelayPolicyFindsNoCandidatesToOffer` |
-| RTCConfiguration-validation.html | **to be ported** | the same |
-| RTCDataChannel-GC.html | **to be ported** | the app forgets a channel; what it sent still goes out, and what arrives isn't lost |
-| RTCDataChannel-bufferedAmount.html | **to be ported** | what `bufferedAmount` says after each `send`, of text and bytes, and after closing |
+| RTCConfiguration-validation.html | covered | `UpstreamTurnTest.aServerThatCannotBeSaysSo` |
+| RTCDataChannel-GC.html | covered | `UpstreamClosingTests.nobodyHasToHoldAChannel` |
+| RTCDataChannel-bufferedAmount.html | covered | `UpstreamClosingTests.bufferedAmountCountsBytes` |
 | RTCDataChannel-close.html | covered | `UpstreamChannelTests.closingAChannelClosesItOnTheOtherSide` |
 | RTCDataChannel-iceRestart.html | covered | `UpstreamRenegotiationTests.aChannelIsUsableAfterARestart` |
 | RTCDataChannel-id.html | covered | `UpstreamNegotiatedTests.announcedChannelsGetOtherIds` |
-| RTCDataChannel-send-blob-order.html | **to be ported** | a large message of bytes between texts keeps its place, from a web page that sends blobs too |
-| RTCDataChannel-send-close-array-buffer-negotiated.window.js | **to be ported** | a full buffer in a channel with an agreed id, closed at once |
+| RTCDataChannel-send-close-array-buffer-negotiated.window.js | covered | `UpstreamClosingTests.deliversAFullBufferWithAnId` |
 | RTCDataChannel-send-close-array-buffer.window.js | covered | `UpstreamTests.deliversAFullBufferOfBytesOnClose` |
-| RTCDataChannel-send-close-string-negotiated.window.js | **to be ported** | a full buffer in a channel with an agreed id, closed at once |
+| RTCDataChannel-send-close-string-negotiated.window.js | covered | `UpstreamClosingTests.deliversAFullBufferWithAnId` |
 | RTCDataChannel-send-close-string.window.js | covered | `UpstreamTests.deliversAFullBufferOfTextOnClose` |
 | RTCDataChannel-send.html | covered | `UpstreamTests.sendsDifferentTypesInOrder` |
 | RTCDataChannelInit-maxPacketLifeTime-enforce-range.html | covered | unit test `aLabelAndAProtocolHaveAMaximum` |
 | RTCDataChannelInit-maxRetransmits-enforce-range.html | covered | unit test `aLabelAndAProtocolHaveAMaximum` |
-| RTCDtlsTransport-onerror.html | **to be ported** | an answer with a wrong fingerprint: no channel ever opens, and both sides have a `failure` |
-| RTCDtlsTransport-state.html | **to be ported** | both sides close, whichever does first, and say why |
+| RTCDtlsTransport-onerror.html | covered | `UpstreamNetworkTests.aWrongFingerprintNeverConnects` |
+| RTCDtlsTransport-state.html | covered | `UpstreamSignalingTests.theStatesComeInOrder` |
 | RTCIceCandidate-constructor.html | covered | `UpstreamTrickleTests.candidatesSayWhereTheyBelong` |
-| RTCIceTransport-peer-reflexive-remote.html | **to be ported** | one side gets no candidates at all, and connects where the other one finds it |
-| RTCPeerConnection-GC.https.html | **to be ported** | the app forgets an open connection without closing it: messages still arrive, and `close()` isn't needed for them |
-| RTCPeerConnection-SLD-SRD-timing.https.html | **to be ported** | steps of both sides at once, in any order, each answered |
+| RTCIceTransport-peer-reflexive-remote.html | covered | `UpstreamTrickleTests.candidatesOfOneSideAreEnough` |
+| RTCPeerConnection-GC.https.html | covered | `UpstreamClosingTest.nobodyHasToHoldAConnection` |
+| RTCPeerConnection-SLD-SRD-timing.https.html | covered | `UpstreamSignalingTests.offersCanMeetAnyTime` |
 | RTCPeerConnection-addIceCandidate-connectionSetup.html | covered | `UpstreamTrickleTests.candidatesOfOneSideAreEnough` |
-| RTCPeerConnection-addIceCandidate-timing.https.html | **to be ported** | a candidate that comes while a description is being taken, before and after it |
+| RTCPeerConnection-addIceCandidate-timing.https.html | covered | page test “candidates wait for the other side's description, whatever comes before it” |
 | RTCPeerConnection-addIceCandidate.html | covered | `UpstreamTrickleTests.refusesBadCandidates` |
-| RTCPeerConnection-addTcpIceCandidate.html | **to be ported** | TCP candidates, with a port and without, end nothing |
+| RTCPeerConnection-addTcpIceCandidate.html | covered | `UpstreamSignalingTests.candidatesNobodyCanReachDoNoHarm` |
 | RTCPeerConnection-canTrickleIceCandidates.html | covered | `TrickleTests.bothSidesTrickle` |
-| RTCPeerConnection-candidate-in-sdp.https.html | **to be ported** | a candidate in an SDP of a later offer |
-| RTCPeerConnection-connectionState.https.html | **to be ported** | `state` in order, on both sides, and `CLOSED` at once after `close()` |
+| RTCPeerConnection-candidate-in-sdp.https.html | covered | `UpstreamSignalingTests.anOfferHasOnlyNewCandidates` |
+| RTCPeerConnection-connectionState.https.html | covered | `UpstreamSignalingTests.theStatesComeInOrder` |
 | RTCPeerConnection-createAnswer.html | covered | `Loopback.carriesMessages` |
 | RTCPeerConnection-createDataChannel.html | covered | `UpstreamChannelTests.theOtherSideGetsTheConfiguration` |
 | RTCPeerConnection-createOffer.html | covered | `Loopback.carriesMessages` |
-| RTCPeerConnection-description-candidate-replaced.https.html | **to be ported** | the offer after an ICE restart has only the new candidates |
+| RTCPeerConnection-description-candidate-replaced.https.html | covered | `UpstreamSignalingTests.anOfferHasOnlyNewCandidates` |
 | RTCPeerConnection-getStats.https.html | covered | `UpstreamStatsTests.statsWorkOnNewAndClosedConnections` |
-| RTCPeerConnection-iceConnectionState-disconnected.https.html | **to be ported** | the other side goes away without a word, and this one notices |
-| RTCPeerConnection-iceConnectionState.https.html | **to be ported** | `state` in order, on both sides, and `CLOSED` at once after `close()` |
+| RTCPeerConnection-iceConnectionState-disconnected.https.html | covered | `RenegotiationTests.aLinkThatIsGoneClosesTheConnection` |
+| RTCPeerConnection-iceConnectionState.https.html | covered | `UpstreamSignalingTests.theStatesComeInOrder` |
 | RTCPeerConnection-iceGatheringState.html | covered | `TrickleTests.bothSidesTrickle` |
 | RTCPeerConnection-ondatachannel.html | covered | `UpstreamChannelTests.anIncomingChannelCanSendAtOnce` |
-| RTCPeerConnection-onicecandidateerror.https.html | **to be ported** | a TURN server that refuses, that never answers, and that answers late |
+| RTCPeerConnection-onicecandidateerror.https.html | covered | `UpstreamTurnTest.whoNeedsABadServerIsTold` |
 | RTCPeerConnection-onnegotiationneeded.html | covered | unit test `offersComeWhenTheyAreNeeded` |
 | RTCPeerConnection-operations.https.html | covered | page test “an ICE restart waits until the offer under way is answered” |
-| RTCPeerConnection-perfect-negotiation-stress-glare-linear.https.html | **to be ported** | both sides offer over and over while channels are busy, in each role |
-| RTCPeerConnection-perfect-negotiation-stress-glare.https.html | **to be ported** | both sides offer over and over while channels are busy, in each role |
+| RTCPeerConnection-perfect-negotiation-stress-glare-linear.https.html | covered | `UpstreamSignalingTests.offersCanMeetAnyTime` |
+| RTCPeerConnection-perfect-negotiation-stress-glare.https.html | covered | `UpstreamSignalingTests.offersCanMeetAnyTime` |
 | RTCPeerConnection-perfect-negotiation.https.html | covered | `UpstreamRenegotiationTests.offersMadeAtOnce` |
 | RTCPeerConnection-restartIce-onnegotiationneeded.https.html | covered | `UpstreamRenegotiationTests.aRestartMakesFreshUfrags` |
 | RTCPeerConnection-restartIce.https.html | covered | `UpstreamRenegotiationTests.aRestartMakesFreshUfrags` |
@@ -428,8 +426,8 @@ About audio and video, see [media.md](media.md): RtpReceiverObserverOnFirstPacke
 | RTCPeerConnection-setRemoteDescription-offer.html | covered | `Loopback.refusesABadDescription` |
 | RTCPeerConnection-setRemoteDescription-rollback.html | covered | page test “when both sides offer, the one that offered first goes on” |
 | RTCPeerConnection-setRemoteDescription.html | covered | `Loopback.refusesABadDescription` |
-| RTCSctpTransport-events.html | **to be ported** | the main channel's `state` in order, with a late and with a missing answer |
-| RTCSctpTransport-maxChannels.html | **to be ported** | more channels than SCTP has; each has to open or say why not |
+| RTCSctpTransport-events.html | covered | `UpstreamSignalingTests.theStatesComeInOrder` |
+| RTCSctpTransport-maxChannels.html | covered | `UpstreamNetworkTests.tooManyChannelsSaySo` |
 | RTCSctpTransport-maxMessageSize.html | covered | `UpstreamTests.followsTheOtherSidesMaximum` |
 | no-media-call.html | covered | `Loopback.carriesMessages` |
 
@@ -437,7 +435,7 @@ Not ours:
 
 - **The API can't do it: `PeerConfig` has no certificates, bundle policy, RTCP policy or pool** RTCCertificate-postMessage-to-workers.https.html, RTCCertificate-postMessage.html, RTCCertificate.html, RTCConfiguration-bundlePolicy.html, RTCConfiguration-certificates.html, RTCConfiguration-iceCandidatePoolSize.html, RTCConfiguration-rtcpMuxPolicy.html, RTCDtlsTransport-getRemoteCertificates.html, RTCDtlsTransport-getRemoteCertificates.https.html, RTCPeerConnection-generateCertificate.html
 - **JavaScript only: objects and events of the browser's API that an app of this library never sees** RTCDataChannel-binaryType.window.js, RTCDataChannel-worker-GC.html, RTCDataChannelEvent-constructor.html, RTCError.html, RTCIceCandidatePair.https.html, RTCIceConnectionState-candidate-pair.https.html, RTCIceTransport.html, RTCPeerConnection-certificateStats.https.html, RTCPeerConnection-constructor.html, RTCPeerConnection-description-attributes-timing.https.html, RTCPeerConnection-explicit-rollback-iceGatheringState.html, RTCPeerConnection-getStats-timestamp.https.html, RTCPeerConnection-mandatory-getStats.https.html, RTCPeerConnection-onsignalingstatechanged.https.html, RTCPeerConnection-setLocalDescription-parameterless.https.html, RTCPeerConnection-transport-stats.https.html, RTCPeerConnectionIceErrorEvent.html, RTCPeerConnectionIceEvent-constructor.html, RTCSctpTransport-constructor.html, RollbackEvents.https.html, getstats.html, idlharness.https.window.js, toJSON.html, transfer-datachannel.html
-- **JavaScript only: an app of this library has no blobs** RTCDataChannel-send-close-blob-negotiated.window.js, RTCDataChannel-send-close-blob.window.js
+- **JavaScript only: an app of this library has no blobs** RTCDataChannel-send-blob-order.html, RTCDataChannel-send-close-blob-negotiated.window.js, RTCDataChannel-send-close-blob.window.js
 - **JavaScript only: what browsers no longer have, and WPT's own helpers** RTCPeerConnection-helper-test.html, historical.html
 - **Gone from browsers: Plan B and the old stats** RTCPeerConnection-plan-b-is-not-supported.html
 - **The API can't do it: it has no provisional answers** RTCPeerConnection-pranswer-description-types.html, RTCPeerConnection-setLocalDescription-pranswer-parameterless.html, RTCPeerConnection-setLocalDescription-pranswer.html, RTCPeerConnection-setRemoteDescription-pranswer.html
@@ -447,24 +445,24 @@ About audio and video, see [media.md](media.md): RTCDTMFSender-insertDTMF.https.
 
 ## WPT, webrtc/protocol, webrtc/legacy and webrtc/simulcast
 
-66 cases: 6 covered, 8 to be ported, 12 not ours, 40 about audio and video.
+66 cases: 14 covered, 12 not ours, 40 about audio and video.
 
 | Case | | |
 |---|---|---|
 | protocol/candidate-exchange.https.html | covered | `UpstreamTrickleTests.candidatesOfOneSideAreEnough` |
-| protocol/dtls-close.html | **to be ported** | both sides close, whichever does first, and say why |
-| protocol/dtls-fingerprint-validation.html | **to be ported** | an answer with a wrong fingerprint: no channel ever opens, and both sides have a `failure` |
-| protocol/dtls-setup.https.html | **to be ported** | the main channel is known by its id, which depends on the role |
+| protocol/dtls-close.html | covered | `UpstreamSignalingTests.theStatesComeInOrder` |
+| protocol/dtls-fingerprint-validation.html | covered | `UpstreamNetworkTests.aWrongFingerprintNeverConnects` |
+| protocol/dtls-setup.https.html | covered | `UpstreamNetworkTests.theOfferingSideCanBeTheClient` |
 | protocol/fingerprint-change-requires-ice-restart.html | covered | page test “what is out of date or of another connection is refused, and changes nothing” |
 | protocol/handover-datachannel.html | covered | page test “what is out of date or of another connection is refused, and changes nothing” |
 | protocol/handover-failure.html | covered | page test “what is out of date or of another connection is refused, and changes nothing” |
 | protocol/handover-torture.html | covered | page test “what is out of date or of another connection is refused, and changes nothing” |
 | protocol/handover.html | covered | page test “what is out of date or of another connection is refused, and changes nothing” |
-| protocol/ice-state.https.html | **to be ported** | a link that never comes up closes both sides with a `failure`, in WebRTC's time |
-| protocol/ice-ufragpwd.html | **to be ported** | an SDP with characters in `a=ice-ufrag` and `a=ice-pwd` that can't be there is refused |
-| protocol/missing-fields.html | **to be ported** | an offer and an answer without `a=mid`, with channels only |
-| protocol/unknown-media-types-negotiation.html | **to be ported** | an offer with a line of a kind nobody knows, next to that for channels, first and later |
-| protocol/unknown-mediatypes.html | **to be ported** | an offer with a line of a kind nobody knows, next to that for channels, first and later |
+| protocol/ice-state.https.html | covered | `UpstreamNetworkTests.aLinkThatNeverComesUpFails` |
+| protocol/ice-ufragpwd.html | covered | `UpstreamSignalingTests.refusesBadIceNames` |
+| protocol/missing-fields.html | covered | `UpstreamSignalingTests.linesNeedNoMid` |
+| protocol/unknown-media-types-negotiation.html | covered | `UpstreamSignalingTests.turnsDownWhatNobodyKnows` |
+| protocol/unknown-mediatypes.html | covered | `UpstreamSignalingTests.turnsDownWhatNobodyKnows` |
 
 Not ours:
 
