@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A microphone could be on though the app was told that it didn't start**: if the other side's offer ended the line for sound just as `startMicrophone` ran, that threw,
+  but the microphone went on recording, and the other side heard it in the next line. The same way, a camera stayed open, though it wasn't sent. Now both stop.
+
 ## 0.6.1 (2026-12-25)
 
 Fixes found with WebRTC's own tests of audio and video.

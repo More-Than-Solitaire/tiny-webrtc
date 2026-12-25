@@ -146,7 +146,8 @@ function openCamera(constraints) {
     checked(track);
     // it takes the place of the app's pictures
     drawing = null;
-    return transmit('video', track).then(() => {
+    // the web view refuses it for a line that just ended, and then nothing may go on filming
+    return transmit('video', track).catch((e) => { track.stop(); throw e; }).then(() => {
       checked(track);
       busy = null;
       camera = track;
