@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- On Android, a connection that began right after the app's last one ended could fail at once with "The system ended the WebView": Android may end the
+  process of the last web view when the new one already uses it. Now its page loads again, once. Nothing the app asked for meanwhile is lost.
+- An offer or answer that changes which side starts the encryption, as only a broken server sends it, had a connection refuse every later one too. Now it's
+  refused before WebRTC sees it, and the next good one is taken.
+
 ## 0.6.2 (2026-12-25)
 
 **If your app uses the microphone or the camera, please update**, for the first of these. The last two were found with WebRTC's own tests of connections and
