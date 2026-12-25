@@ -5,8 +5,8 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 | | What | In a hidden web view? |
 |---|---|---|
 | 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265 and the background | They work in the simulator, which has a made-up camera |
-| 2 | **Several cameras or pictures of one's own at once** | Android and iOS: should, with a new offer for each. Several of the other side work |
-| 3 | **Sharing the screen** | No: neither web view can capture it. See [below](#what-video-takes) |
+| 2 | **Sound of the app's own**, such as that of a video it plays | Android and iOS: should, through Web Audio; nothing was tried yet |
+| | **Several cameras at once** | No: see [below](#what-video-takes) |
 
 ## What audio takes
 
@@ -86,8 +86,15 @@ iOS **only in the simulator** (iOS 26.2).
 - **iOS's encoder for H.264** keeps pictures back: when a line gets another source with `replaceTrack`, up to 8 pictures of the one before are sent
   first. That matters to whoever forwards such a line to somebody else; in the simulator it happened in about half the tries, and not to VP8.
 - **Lines that are turned down cost time too**: 100 took a computer 0.4 s, and 400 took 3.6 s.
-- **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. An app can draw
-  its own pictures into the page as JPEGs and send that, of which 8 to 19 a second arrived at 720 by 1280. That's enough for slides, not for a game.
+- **Several cameras or lines of one's own** aren't worth it. On iOS, the web view ends the first camera's track when a second one opens
+  ([WebKit bug 238492](https://bugs.webkit.org/show_bug.cgi?id=238492)), and on Android, two at once are [up to who makes the
+  phone](https://source.android.com/docs/core/camera/concurrent-streaming): one of 2026 from Samsung can't. A screen beside the camera can go over a
+  second connection.
+- **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. So the app captures it
+  and hands over pictures, as JPEGs in the script's text that an `<img>` decodes. That was faster than decoding them in the script, or fetching them from
+  the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only
+  Chrome has that. With `contentHint` set to `detail`, WebRTC keeps the size, at the same rate; without it, a phone sent 1080 by 2400 as 720 by 1600. iOS
+  doesn't follow that, but `degradationPreference`.
 - **H.265 on iOS never worked.** With two videos in the simulator, the web view sometimes changed one from H.264 to H.265, in 3 of 25 tries. That
   encoder never made a key frame, however often the other side asked, so the video never showed, and restarting it didn't help. The library leaves
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.
@@ -110,7 +117,7 @@ whether the wait helps.
 **Before Chrome 80, a channel with an agreed id can lose what was sent last**, without a word, if the line lets nothing through for 9 seconds or longer while
 it closes. After 10 seconds, the page takes it that the other side never opened the channel. Newer web views wait 25 seconds, with which messages arrived
 after 9 and 12 seconds in Chrome 69 and 74 too. But Chrome 69 seems to lock up more often if closing takes longer (see below): with all of 0.4.1's waits,
-7 of 12 full test runs on Android 9 failed or didn't end, with only this one 3 of 12, and with 0.4.0 none of 8. An app that can't connect any more is the
+7 of 12 full test runs on Android 9 failed or didn't end, with only this one 3 of 12, and with 0.4.0 2 of 18. An app that can't connect any more is the
 greater harm, so closing is as it was in 0.4.0 there.
 
 **Closing can get stuck in Chrome 69 and 74** when packets get lost: no channel ever hears that it closed. All messages arrive, but the other side only

@@ -1,0 +1,286 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.CameraConfig
+import org.morethansolitaire.tinywebrtc.CameraState
+import org.morethansolitaire.tinywebrtc.PeerConfig
+import org.morethansolitaire.tinywebrtc.PeerConnection
+import org.morethansolitaire.tinywebrtc.PeerConnectionException
+import org.morethansolitaire.tinywebrtc.PeerConnectionState
+import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoConfig
+import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/** Checks of the app's own pictures with [webRtc], which a web page draws and gets back. Only [givesWayToTheCameraAndTakesItBack] uses a camera, which has to be made up. */
+class SendPicturesTests(private val webRtc: TinyWebRtc) {
+    /** Sends pictures of other sizes and shapes, as of a phone that's turned, and keeps the last one while the app has no new one */
+    @Throws(Exception::class)
+    suspend fun sendsPicturesOfAnySize(page: WebPage) = showing(page) { peer ->
+        val pictures = listOf(page.picture(320, 240, 0, "jpeg"), page.picture(240, 320, 1, "png"), page.picture(640, 480, 2, "jpeg"))
+        for ((picture, shown) in pictures.zip(listOf("320x240 rgbw", "240x320 gbwr", "640x480 bwrg"))) {
+            sending(peer, picture) { page.shows(shown) }
+        }
+        // one series with all of them, of which the last one stays
+        coroutineScope {
+            val left = ArrayDeque(pictures + pictures.first())
+            val sending = launch { peer.sendPictures { left.removeFirstOrNull() ?: awaitCancellation() } }
+            page.shows("320x240 rgbw")
+            val before = page.decoded()
+            // far longer than the 3 seconds after which the other side would take it that there are none
+            delay(5.seconds)
+            val more = page.decoded() - before
+            check(more >= 3) { "Only $more pictures came in 5 seconds" }
+            page.shows("320x240 rgbw")
+            sending.cancelAndJoin()
+        }
+    }
+
+    /** Sends what [next] gives, and fails unless [page] gets to show [what] */
+    @Throws(Exception::class)
+    suspend fun sends(page: WebPage, what: String, next: suspend () -> ByteArray) = showing(page) { peer ->
+        coroutineScope {
+            val sending = launch { peer.sendPictures(next) }
+            page.shows(what)
+            sending.cancelAndJoin()
+        }
+    }
+
+    /** Has [start] send pictures, fails unless [page] gets to show [what], and unless that's over after [end] */
+    suspend fun shares(page: WebPage, what: String, start: suspend CoroutineScope.(PeerConnection) -> Job, end: suspend () -> Unit) =
+        showing(page) { peer ->
+            coroutineScope {
+                val sharing = start(peer)
+                page.shows(what)
+                end()
+                within("the end", limit = 10.seconds) { sharing.join() }
+                check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
+            }
+        }
+
+    /** Goes on while the app isn't on screen, once [leave] took it away, as when another app's screen is shared */
+    @Throws(Exception::class)
+    suspend fun goesOnInTheBackground(page: WebPage, leave: suspend () -> Unit) = showing(page) { peer ->
+        val pictures = listOf(page.picture(720, 1280, 0, "jpeg"), page.picture(1280, 720, 1, "jpeg"))
+        var turned = false
+        coroutineScope {
+            val sending = launch { peer.sendPictures { pictures[if (turned) 1 else 0].also { delay(50.milliseconds) } } }
+            page.shows("720x1280 rgbw")
+            leave()
+            delay(8.seconds)
+            val before = page.decoded()
+            delay(5.seconds)
+            val more = page.decoded() - before
+            check(more >= 10) { "Only $more pictures came in 5 seconds" }
+            // what it shows is new, not from before
+            turned = true
+            page.shows("1280x720 gbwr")
+            sending.cancelAndJoin()
+        }
+    }
+
+    /** Refuses what isn't a picture or is too large, passes on what the app throws, and works again after each */
+    @Throws(Exception::class)
+    suspend fun refusesWhatIsNoPicture(page: WebPage) = showing(page) { peer ->
+        val good = page.picture(320, 240, 0, "jpeg")
+        val script = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><script>window.broken = 1</script></svg>"
+        val bad =
+            listOf(
+                "not a picture".encodeToByteArray(),
+                ByteArray(0),
+                good.copyOf(100),
+                script.encodeToByteArray(),
+                page.picture(5000, 4000, 0, "jpeg"),
+            )
+        for (bytes in bad) {
+            // as the first one, and after others
+            failure { peer.sendPictures { bytes } }
+            var number = 0
+            failure { peer.sendPictures { if (number++ < 2) good else bytes } }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It's ${peer.state.value}" }
+        }
+        val thrown = runCatching { peer.sendPictures { throw IllegalStateException("mine") } }.exceptionOrNull()
+        check(thrown is IllegalStateException && thrown.message == "mine") { "It threw $thrown" }
+        sending(peer, good) { page.shows("320x240 rgbw") }
+    }
+
+    /** Returns when the connection closes, though the app is still making a picture, and when another one takes its place */
+    @Throws(Exception::class)
+    suspend fun endsWithTheConnection(page: WebPage) = showing(page) { peer ->
+        val (first, second) = listOf(page.picture(320, 240, 0, "jpeg"), page.picture(320, 240, 1, "jpeg"))
+        coroutineScope {
+            val before = async { peer.sendPictures { first.also { delay(100.milliseconds) } } }
+            page.shows("320x240 rgbw")
+            var given = false
+            val after = async { peer.sendPictures { if (given) awaitCancellation() else second.also { given = true } } }
+            within("the first ones to end") { before.await() }
+            page.shows("320x240 gbwr")
+            peer.close()
+            within("the end", limit = 5.seconds) { after.await() }
+        }
+        // there's nothing left to send them to
+        within("the end") { peer.sendPictures { first } }
+    }
+
+    /** Sends no more pictures once the connection closes, though what was sent in the channel still goes out, all of it */
+    @Throws(Exception::class)
+    suspend fun endsBeforeTheLastMessage(page: WebPage) = showing(page) { peer ->
+        val picture = page.picture(320, 240, 0, "jpeg")
+        page.runSoon("got = 0; ''")
+        coroutineScope {
+            val sending = async { peer.sendPictures { picture.also { delay(30.milliseconds) } } }
+            page.shows("320x240 rgbw")
+            val text = "x".repeat(60_000)
+            repeat(MESSAGES) { check(peer.send(text)) { "Not sent" } }
+            peer.close()
+            within("the end", limit = 2.seconds) { sending.await() }
+            // those on their way
+            delay(700.milliseconds)
+            val before = page.decoded()
+            delay(1.seconds)
+            check(page.decoded() == before) { "Pictures still come" }
+            within("the messages") { while (page.runSoon("String(got)").toInt() < MESSAGES) delay(100.milliseconds) }
+        }
+    }
+
+    /** Sends nothing to a side that takes no video */
+    @Throws(Exception::class)
+    suspend fun isRefusedIfNobodyLooks(page: WebPage) {
+        page.runSoon(TALKING_PAGE)
+        page.runSoon(SCREEN_PAGE)
+        val picture = page.picture(320, 240, 0, "jpeg")
+        webRtc.connected(offeringConfig = PeerConfig(video = VideoConfig(pictures = true))) { offering, answering ->
+            val refusal = runCatching { within("the refusal") { offering.sendPictures { picture } } }.exceptionOrNull()
+            check(refusal is PeerConnectionException && "takes no video" in refusal.message.orEmpty()) { "It ended with $refusal" }
+            check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
+        }
+    }
+
+    /** Of the camera and the pictures, the one that starts last is sent */
+    @Throws(Exception::class)
+    suspend fun givesWayToTheCameraAndTakesItBack(page: WebPage) = showing(page, VideoConfig(camera = true, pictures = true)) { peer ->
+        val picture = page.picture(320, 240, 0, "jpeg")
+        coroutineScope {
+            val sending = async { peer.sendPictures { picture.also { delay(50.milliseconds) } } }
+            page.shows("320x240 rgbw")
+            // which has nothing to stop
+            peer.stopCamera()
+            delay(500.milliseconds)
+            check(sending.isActive) { "The pictures ended" }
+            within("the camera") { peer.startCamera(CameraConfig(width = 640, height = 480)) }
+            within("the pictures to end") { sending.await() }
+        }
+        within("the camera to be seen") { while (page.seen().startsWith("320x240")) delay(100.milliseconds) }
+        check(peer.camera.value == CameraState.ON) { "It's ${peer.camera.value}" }
+        sending(peer, picture) {
+            page.shows("320x240 rgbw")
+            check(peer.camera.value == CameraState.OFF && peer.localVideo.value == null) { "It's ${peer.camera.value}" }
+        }
+    }
+
+    /** Runs [block] while [peer] sends [picture] again and again */
+    private suspend fun sending(peer: PeerConnection, picture: ByteArray, block: suspend CoroutineScope.() -> Unit) = coroutineScope {
+        val sending = launch { peer.sendPictures { picture.also { delay(50.milliseconds) } } }
+        block()
+        sending.cancelAndJoin()
+    }
+
+    /** Runs [block] with a connection that can send this [video], which [page] shows */
+    private suspend fun showing(page: WebPage, video: VideoConfig = VideoConfig(pictures = true), block: suspend (PeerConnection) -> Unit) {
+        page.runSoon(TALKING_PAGE)
+        page.runSoon(SCREEN_PAGE)
+        val peer = webRtc.connect(PeerConfig(video = video))
+        try {
+            page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
+            peer.acceptAnswer(page.next("sdp"))
+            within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+            block(peer)
+        } finally {
+            peer.close()
+        }
+    }
+
+    /** A picture this large of the [type] jpeg or png, whose corners are [VideoPage.CORNERS] moved on by [turn] */
+    private suspend fun WebPage.picture(width: Int, height: Int, turn: Int, type: String): ByteArray =
+        Base64.decode(runSoon("drawn($width, $height, $turn, '$type')"))
+
+    /** What the page shows: the size, and the colors of the corners */
+    private suspend fun WebPage.seen(): String = runSoon("seen()")
+
+    /** Fails unless the page gets to show [what] */
+    private suspend fun WebPage.shows(what: String) {
+        var last = ""
+        try {
+            within(what, limit = 30.seconds) {
+                while (last != what) {
+                    last = seen()
+                    delay(50.milliseconds)
+                }
+            }
+        } catch (ex: IllegalStateException) {
+            throw IllegalStateException("${ex.message}; it shows $last", ex)
+        }
+    }
+
+    /** How many pictures the page got */
+    private suspend fun WebPage.decoded(): Int {
+        runSoon("decoded(); ''")
+        return next("pictures").toInt()
+    }
+
+    private companion object {
+        /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
+        const val MESSAGES = 200
+
+        /** What a page with [TALKING_PAGE] needs to show a video, and to make pictures */
+        val SCREEN_PAGE =
+            """
+            add = () => {};
+            var got = 0;
+            pc.ondatachannel = (e) => { e.channel.onmessage = () => { got++; }; };
+            var shownVideo = document.createElement('video'), pictures = '';
+            shownVideo.muted = true;
+            shownVideo.setAttribute('playsinline', '');
+            document.body.appendChild(shownVideo);
+            pc.ontrack = (e) => { shownVideo.srcObject = new MediaStream([e.track]); shownVideo.play().catch(() => {}); };
+            function drawn(width, height, turn, type) {
+              var canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), colors = ['#f00', '#0f0', '#00f', '#fff'];
+              canvas.width = width;
+              canvas.height = height;
+              for (var i = 0; i < 4; i++) {
+                pen.fillStyle = colors[(i + turn) % 4];
+                pen.fillRect(i % 2 * width / 2, Math.floor(i / 2) * height / 2, width / 2, height / 2);
+              }
+              return canvas.toDataURL('image/' + type, 0.8).split(',')[1];
+            }
+            function seen() {
+              if (!shownVideo.videoWidth) return 'nothing';
+              var canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
+              canvas.width = canvas.height = 40;
+              pen.drawImage(shownVideo, 0, 0, 40, 40);
+              return shownVideo.videoWidth + 'x' + shownVideo.videoHeight + ' ' + [[8, 10], [32, 10], [8, 30], [32, 30]].map((at) => {
+                var p = pen.getImageData(at[0], at[1], 1, 1).data, r = p[0] > 150, g = p[1] > 150, b = p[2] > 150;
+                return r && g && b ? 'w' : r && !g && !b ? 'r' : g && !r && !b ? 'g' : b && !r && !g ? 'b' : '?';
+              }).join('');
+            }
+            function decoded() {
+              pictures = '';
+              pc.getStats().then((all) => {
+                var count = 0;
+                all.forEach((s) => { if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'video') count += s.framesDecoded || 0; });
+                pictures = String(count);
+              }).catch(failed);
+            }
+            ''
+            """.trimIndent()
+    }
+}

@@ -11,22 +11,23 @@ import org.morethansolitaire.tinywebrtc.VideoConfig
 
 /** Checks of the page [webRtc] runs, as it is in the library */
 class PageTests(private val webRtc: TinyWebRtc) {
-    /** The page can't load anything or go anywhere, also if it has an address for the microphone or can open pages for videos */
+    /** The page can't load anything or go anywhere, also if it has an address for the microphone, can open pages for videos or draws the app's pictures */
     @Throws(Exception::class)
     suspend fun anAddressBlocksAsMuch() {
         val rules = listOf("connect-src", "frame-src", "img-src", "script-src")
-        for ((setup, origin) in listOf(
-            PageSetup() to "null",
-            PageSetup(microphone = true) to "https://tiny-webrtc.invalid",
-            PageSetup(plays = true, opens = true) to "null",
+        for ((setup, origin, pictures) in listOf(
+            Triple(PageSetup(), "null", false),
+            Triple(PageSetup(microphone = true), "https://tiny-webrtc.invalid", false),
+            Triple(PageSetup(plays = true, opens = true), "null", false),
+            Triple(PageSetup(plays = true, opens = true), "null", true),
         )) {
-            val tried = tryToLoad(setup)
+            val tried = tryToLoad(setup, pictures)
             check(tried == listOf(origin) + rules) { "At $origin, the page was kept from $tried, and not from $rules" }
         }
     }
 
-    /** The origin of the page with [setup], and the rules that kept it from loading something in every way there is, once it also tried to leave */
-    private suspend fun tryToLoad(setup: PageSetup): List<String> {
+    /** The origin of the page with [setup], which may draw [pictures] or not, and the rules that kept it from loading something in every way there is, once it also tried to leave */
+    private suspend fun tryToLoad(setup: PageSetup, pictures: Boolean): List<String> {
         val posted = CompletableDeferred<String>()
         val page = (webRtc as PageWebRtc).newPage()
         try {
@@ -40,7 +41,7 @@ class PageTests(private val webRtc: TinyWebRtc) {
                         posted.completeExceptionally(IllegalStateException(reason))
                     }
                 }
-            val config = PeerConfig(video = VideoConfig().takeIf { setup.opens })
+            val config = PeerConfig(video = VideoConfig(pictures = pictures).takeIf { setup.opens })
             page.load(PeerPage.html(config, ATTEMPTS), setup, listener)
             return within("the page") { posted.await() }.split('\n')
         } finally {

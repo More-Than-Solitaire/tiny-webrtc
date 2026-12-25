@@ -73,12 +73,15 @@ internal object PeerPage {
 
     /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
     fun html(config: PeerConfig, start: String): String = "<!doctype html>\n" +
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">\n" +
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'" +
+        // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
+        (if (config.video?.pictures == true) "; img-src data:" else "") + "\">\n" +
         "<script>\n" +
         PageScripts.PEER + "\n" +
         (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
         (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
         (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
+        (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
         start + "\n</script>"
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
@@ -195,7 +198,7 @@ internal object PeerPage {
         val wants =
             listOfNotNull(
                 config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone} }" },
-                config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera} }" },
+                config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera || it.pictures} }" },
             )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.AudioConfig
+import org.morethansolitaire.tinywebrtc.AudioStats
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
@@ -40,10 +41,10 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         val (anna, ben) = peer.remoteVideos.value
         anna.hasSize(0)
         ben.hasSize(1)
-        peer.hears(0.1, 0.2)
+        peer.hears(page, 0.1, 0.2)
         check(peer.remoteVideo.value === anna) { "The first video isn't the first of all" }
         peer.remoteAudios.value[1].volume = 0.0
-        peer.hears(0.1, 0.0)
+        peer.hears(page, 0.1, 0.0)
 
         page.runSoon("leave(0); ''")
         page.negotiate(peer)
@@ -51,7 +52,7 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         check(peer.remoteVideos.value[0] === ben) { "Who stays has another track now" }
         check(anna.size.value == null) { "Who left still has pictures" }
         peer.remoteVideos.value[1].hasSize(2)
-        peer.hears(0.0, 0.3)
+        peer.hears(page, 0.0, 0.3)
 
         // somebody gets the line of another, whose camera isn't on yet
         page.runSoon("sit(1, 'dora', 3, 0.4, true); ''")
@@ -68,7 +69,7 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
             dora.hasSize(3)
             check(sizes.await().all { it == null || it == size(3) }) { "The video was somebody else's: ${sizes.await()}" }
         }
-        peer.hears(0.4, 0.3)
+        peer.hears(page, 0.4, 0.3)
         check(peer.send("hello") && peer.nextText() == "HELLO") { "The channel doesn't work" }
     }
 
@@ -184,15 +185,15 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
         check(videos == names.toList() && audios == names.toList()) { "The videos are of $videos and the voices of $audios" }
     }
 
-    /** Fails unless the voices are as loud as these [levels], in that order, or silent if they can be */
-    private suspend fun PeerConnection.hears(vararg levels: Double) {
-        var last = emptyList<Double>()
+    /** Fails unless the voices are as loud as these [levels], in that order, or silent if they can be; says then whether they play, and what [page] sends */
+    private suspend fun PeerConnection.hears(page: WebPage, vararg levels: Double) {
+        var last = emptyList<AudioStats>()
         try {
             within("the voices", limit = if (canBeSilent) 10.seconds else 60.seconds) {
                 while (true) {
-                    last = stats().audioTracks.values.map { it.level }
+                    last = stats().audioTracks.values.toList()
                     if (last.size == levels.size &&
-                        last.zip(levels.toList()).all { (level, expected) -> level in expected * 0.7..expected * 1.3 }
+                        last.zip(levels.toList()).all { (voice, expected) -> voice.level in expected * 0.7..expected * 1.3 }
                     ) {
                         break
                     }
@@ -201,8 +202,16 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
             }
         } catch (ex: IllegalStateException) {
             if (canBeSilent && stats().audioTracks.values.count { it.isPlaying } == levels.size) return
-            throw IllegalStateException("${ex.message}; they were at $last", ex)
+            val heard = last.map { "${it.level}, playing: ${it.isPlaying}" }
+            val sent = List(2) { page.sends().also { delay(1.seconds) } }
+            throw IllegalStateException("${ex.message}; they were at $heard; the page sent $sent, a second apart", ex)
         }
+    }
+
+    /** Whether the page's sound runs, and for each person how many packets of their voice went out and how loud it is, if the web view tells */
+    private suspend fun WebPage.sends(): String {
+        runSoon("count(); ''")
+        return next("voices")
     }
 
     /** Fails unless so [many] voices play */
@@ -249,7 +258,7 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
             """
             pc = new RTCPeerConnection({ sdpSemantics: 'unified-plan' });
             use(pc.createDataChannel('data'));
-            var seats = [], names = new Map();
+            var seats = [], names = new Map(), voices = '';
             function drawn(number) {
               var canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), frame = 0;
               var colors = ['#f00', '#0f0', '#00f', '#fff'], width = canvas.width = 160 + 16 * number, height = canvas.height = 120;
@@ -285,6 +294,17 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
             }
             function start(seat) { seats[seat].lines.forEach((line, i) => line.sender.replaceTrack(seats[seat].tracks[i]).catch(failed)); }
             function leave(seat) { seats[seat].lines.forEach((line) => { line.direction = 'inactive'; line.sender.replaceTrack(null); }); }
+            function count() {
+              voices = '';
+              Promise.all(seats.map((it) => it.lines[0].sender.getStats().then((stats) => {
+                var packets = 0, level = 'unknown';
+                stats.forEach((s) => {
+                  if (s.type === 'outbound-rtp') packets = s.packetsSent;
+                  if (s.type === 'media-source' && typeof s.audioLevel === 'number') level = s.audioLevel;
+                });
+                return names.get(it.lines[0]) + ': ' + packets + ' at ' + level;
+              }))).then((all) => { voices = context.state + ', ' + all.join(', '); }).catch(failed);
+            }
             // the offer as such a server would write it, as a page can't choose the ids of its streams
             function named(text) {
               return text.split(/\r\n(?=m=)/).map((part) => {

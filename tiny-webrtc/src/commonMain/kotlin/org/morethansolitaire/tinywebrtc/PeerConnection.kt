@@ -134,6 +134,19 @@ public interface PeerConnection {
      */
     public suspend fun startCamera(config: CameraConfig = CameraConfig())
 
+    /**
+     * Sends the app's own pictures as the video, if [PeerConfig.video] has [pictures][VideoConfig.pictures], such as those of its screen: each a JPEG or
+     * PNG of up to 16 megapixels, which can be of another size than the one before. It calls [next] for each once there's room for one, up to some 30
+     * times a second. [next] can take as long as it likes: meanwhile the last picture stays.
+     *
+     * It goes on until it's cancelled. It also returns once the connection closes, the other side takes no more video, or something else is sent
+     * instead: of the camera and this, what started last is sent, and the other is off. [localVideo] doesn't have these pictures.
+     * @throws PeerConnectionException if the other side takes no video, or a picture can't be read or is too large; nothing is sent then, and the
+     * connection goes on. What [next] throws is thrown here too.
+     * @throws IllegalStateException if [PeerConfig.video] doesn't have that, or there's no offer or answer yet
+     */
+    public suspend fun sendPictures(next: suspend () -> ByteArray)
+
     /** Stops sending the camera and lets go of it; does nothing if it's off */
     public fun stopCamera()
 

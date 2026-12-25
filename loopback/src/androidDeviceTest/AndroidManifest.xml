@@ -5,7 +5,12 @@
     <!-- without it, the WebView finds no microphone -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- for the example of README.md, which shares the screen -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <application>
+        <activity android:name="org.morethansolitaire.tinywebrtc.loopback.AskActivity" android:exported="false" />
+        <service android:name="org.morethansolitaire.tinywebrtc.loopback.ShareService" android:exported="false" android:foregroundServiceType="mediaProjection" />
         <activity android:name="org.morethansolitaire.tinywebrtc.loopback.VideoActivity" android:exported="false" />
         <activity android:name="org.morethansolitaire.tinywebrtc.loopback.ComposeActivity" android:exported="false" />
     </application>
