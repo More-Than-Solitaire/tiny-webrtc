@@ -162,9 +162,15 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
         val states = listOf(audio.isDecrypted!!, video.isDecrypted!!)
         suspend fun plays(what: String) {
-            within("both to be decrypted $what", limit = 40.seconds) { states.forEach { state -> state.first { it } } }
-            within("the pictures $what", limit = 40.seconds) { video.size.first { it != null } }
-            within("the sound $what", limit = 40.seconds) { while ((peer.stats().audio?.level ?: 0.0) < 0.03) delay(200.milliseconds) }
+            try {
+                within("the sound to be decrypted $what", limit = 40.seconds) { states[0].first { it } }
+                within("the pictures to be decrypted $what", limit = 40.seconds) { states[1].first { it } }
+                within("the pictures $what", limit = 40.seconds) { video.size.first { it != null } }
+                within("the sound $what", limit = 40.seconds) { while ((peer.stats().audio?.level ?: 0.0) < 0.03) delay(200.milliseconds) }
+            } catch (ex: IllegalStateException) {
+                val has = "sound ${states[0].value} ${peer.stats().audio?.level}, pictures ${states[1].value} ${video.size.value}"
+                throw IllegalStateException("${ex.message}; this side has $has, and the server: ${server.state()}", ex)
+            }
         }
         plays("at first")
         for (what in listOf("plain", "foreign", "broken")) {

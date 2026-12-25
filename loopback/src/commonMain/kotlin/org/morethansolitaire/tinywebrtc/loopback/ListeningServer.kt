@@ -109,6 +109,9 @@ internal class ListeningServer(private val page: ScriptPage) {
         }
     }
 
+    /** What it sent so far, and how what makes that is doing, to say why something didn't arrive */
+    suspend fun state(): String = ask("state()")
+
     /** A JPEG of one color, which [turn] says, as an app would send it */
     suspend fun picture(turn: Int): ByteArray = Base64.decode(ask("picture($turn)"))
 
@@ -125,7 +128,7 @@ internal class ListeningServer(private val page: ScriptPage) {
         /** What it does with frames, in a worker as iOS has no other way */
         private val TAP =
             """
-            const keys = [], heard = { audio: 0, video: 0, plain: 0 };
+            const keys = [], heard = { audio: 0, video: 0, plain: 0 }, spoken = { audio: 0, video: 0 };
             let sends = 'encrypted';
             const make = async (text) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 },
               await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']);
@@ -139,6 +142,7 @@ internal class ListeningServer(private val page: ScriptPage) {
               } catch (e) { heard.plain++; }
             }
             async function speak(frame, to) {
+              spoken['type' in frame ? 'video' : 'audio']++;
               if (sends === 'nothing') return;
               const data = new Uint8Array(frame.data), start = readable(frame), head = data.slice(0, start);
               if (sends === 'broken') {
@@ -163,6 +167,7 @@ internal class ListeningServer(private val page: ScriptPage) {
             onmessage = (e) => {
               if (e.data.sends) sends = e.data.sends;
               if (e.data.readable) run(e.data);
+              if (e.data.asks) postMessage('sent ' + spoken.audio + ' frames of sound and ' + spoken.video + ' of pictures');
               if (e.data.counts) { postMessage([heard.audio, heard.video, heard.plain].join(' ')); heard.audio = heard.video = heard.plain = 0; }
             };
             """.trimIndent()
@@ -175,7 +180,11 @@ internal class ListeningServer(private val page: ScriptPage) {
               if (window.${PeerPage.BRIDGE_NAME}) ${PeerPage.BRIDGE_NAME}.post(text); else webkit.messageHandlers.${PeerPage.BRIDGE_NAME}.postMessage(text);
             };
             const spy = new Worker(URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' })));
-            const count = () => new Promise((done) => { spy.onmessage = (e) => done(e.data); spy.postMessage({ counts: true }); });
+            const askSpy = (it) => new Promise((done) => { spy.onmessage = (e) => done(e.data); spy.postMessage(it); });
+            const count = () => askSpy({ counts: true });
+            // what makes its sound and pictures, which a web view may end once nothing else has them
+            const makers = [];
+            const state = async () => [await askSpy({ asks: true })].concat(makers.map((it) => it.state || it.width), pc.connectionState, document.visibilityState).join(', ');
             const isStandard = !!window.RTCRtpScriptTransform, pc = new RTCPeerConnection(isStandard ? {} : { encodedInsertableStreams: true });
             const tapped = [];
             function tap(end, listens) {
@@ -194,10 +203,10 @@ internal class ListeningServer(private val page: ScriptPage) {
             const canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
             const picture = (turn) => { const it = canvas(320, 240); colors(it, turn); return it.toDataURL('image/jpeg').split(',')[1]; };
             const own = {
-              video: () => { const it = canvas(160, 120); let turn = 0; colors(it, 0); setInterval(() => colors(it, turn++), 50); return it.captureStream(20).getVideoTracks()[0]; },
+              video: () => { const it = canvas(160, 120); let turn = 0; colors(it, 0); makers.push(it); setInterval(() => colors(it, turn++), 50); return it.captureStream(20).getVideoTracks()[0]; },
               audio: () => {
                 const it = new (window.AudioContext || webkitAudioContext)(), from = it.createOscillator(), quiet = it.createGain(), to = it.createMediaStreamDestination();
-                quiet.gain.value = 0.1; from.connect(quiet); quiet.connect(to); from.start(); it.resume().catch(() => {});
+                quiet.gain.value = 0.1; from.connect(quiet); quiet.connect(to); from.start(); it.resume().catch(() => {}); makers.push(it, from, quiet, to);
                 return to.stream.getAudioTracks()[0];
               },
             };
