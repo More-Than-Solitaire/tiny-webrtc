@@ -71,7 +71,7 @@ abstract class SizeTask : DefaultTask() {
                 "An app that uses data channels only has code for audio or video in it: ${inData.joinToString()}"
         }
         // if these weren't found, the check above would never find anything either
-        val missing = (functions("peer.js") + media).filterNot(code(apps.getValue("everything"))::contains)
+        val missing = (functions("channels.js") + functions("peer.js") + media).filterNot(code(apps.getValue("everything"))::contains)
         if (missing.isNotEmpty()) {
             problems +=
                 "An app that uses everything doesn't have these of the page's functions: ${missing.joinToString()}"
