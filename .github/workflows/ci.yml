@@ -59,8 +59,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # for OtherVersionTest, which connects old web views with today's Chrome
-      - if: matrix.api-level < 35
+      # for OtherVersionTest, which connects these web views with today's Chrome
+      - if: matrix.api-level != 33
         run: node servers/pages.mjs > pages.log 2>&1 &
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -68,7 +68,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: adb shell dumpsys package com.google.android.webview | grep -m1 versionName; ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level < 35 }} ${{ matrix.tests }}
+          script: adb shell dumpsys package com.google.android.webview | grep -m1 versionName; ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level != 33 }} ${{ matrix.tests }}
       - name: Say how many tests ran, and which ones were skipped
         if: always()
         run: python3 .github/tests.py loopback/build/outputs/androidTest-results
