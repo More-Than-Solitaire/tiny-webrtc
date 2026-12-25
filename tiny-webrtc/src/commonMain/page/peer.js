@@ -198,7 +198,7 @@ function answerAgain(number, sdp) {
       throw 'This side made an offer too, and that one counts';
     }
     const before = theirs;
-    return (own ? undo(sdp) : Promise.resolve()).then(() => {
+    return attempt(sdp).then(() => own && undo()).then(() => {
       theirs = sdp;
       return take(pc, 'offer', sdp);
     }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
@@ -209,7 +209,14 @@ function answerAgain(number, sdp) {
       taken(before);
     }, (e) => {
       theirs = before;
-      const refuse = () => { each('refused'); settle(); throw e; };
+      const refuse = () => {
+        // an answer to this side's offer may still have the same ones
+        if (pc.signalingState === 'have-local-offer') outdone += sdp + '\n';
+        else forget(sdp, theirs);
+        each('refused');
+        settle();
+        throw e;
+      };
       return pc.signalingState === 'have-remote-offer' ? pc.setRemoteDescription({ type: 'rollback' }).then(refuse, refuse) : refuse();
     });
   });
@@ -275,18 +282,20 @@ function asAnswer(sdp, own) {
     return line.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/m, '') + 'a=' + (out && back ? 'sendrecv' : out ? 'sendonly' : back ? 'recvonly' : 'inactive') + '\r\n';
   }).join('m=');
 }
-// Takes back this side's offer, as the other side's [sdp] counts. That one is tried on another connection first: once this
-// side's is gone, there's no way back from a bad one. The other side's last description answers the offer just as well as a rollback would take it
-// back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.
-function undo(sdp) {
+// Tries the other side's offer on a connection of its own, as there may be no way back from a bad one: when WebRTC finds out halfway, that connection
+// refuses every later description too.
+function attempt(sdp) {
   const trial = new RTCPeerConnection();
-  return take(trial, 'offer', sdp).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
-    if (asked.restarts) restart = true;
-    asked = null;
-    say('undone');
-    current = [];
-    return take(pc, 'answer', asAnswer(theirs, pc.localDescription.sdp)).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
-  });
+  return take(trial, 'offer', sdp).then(() => trial.close(), (e) => { trial.close(); throw e; });
+}
+// Takes back this side's offer, as the other side's counts. The other side's last description answers the offer just as well as a rollback would take it
+// back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.
+function undo() {
+  if (asked.restarts) restart = true;
+  asked = null;
+  say('undone');
+  current = [];
+  return take(pc, 'answer', asAnswer(theirs, pc.localDescription.sdp)).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
 }
 // asks the app for an offer if one is needed and can be made
 function settle() {

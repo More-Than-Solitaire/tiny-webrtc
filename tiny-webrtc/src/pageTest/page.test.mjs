@@ -43,6 +43,8 @@ class Signaling {
   takesBack = false;
   /** What there was before the offer under way */
   stable = {};
+  /** Why it refuses every description from now on, or null: WebRTC does once one turned out bad after it began to use it */
+  broken = null;
   lines = [];
 
   getTransceivers() { return this.lines; }
@@ -72,6 +74,8 @@ class Signaling {
   async setLocalDescription(it) { this.set('local', it); }
 
   async setRemoteDescription(it) {
+    if (/^a=ice-ufrag:.*!/m.test(it.sdp)) this.broken = 'Invalid ICE parameters';
+    if (this.broken) throw new Error(this.broken);
     this.set('remote', it);
     for (const text of it.sdp?.split(/^m=(?=audio|video)/m).slice(1 + this.lines.length) ?? []) {
       this.addTransceiver(/^\w+/.exec(text)[0], { direction: 'recvonly' }, /^a=mid:(.*)$/m.exec(text)[1].trim());
@@ -954,6 +958,26 @@ test('an answer that keeps its candidates is not one to an offer for new ones', 
   await step(page, 'offerAgain', 2);
   assert.equal(outcome(await step(page, 'accept', 3, description({ version: 3 }))), 'It answers an earlier offer');
   assert.equal(outcome(await step(page, 'accept', 4, description({ version: 4, restarts: 1 }))), 'accepted');
+});
+
+test('an offer that WebRTC finds bad halfway leaves the connection as it was, and the next good one is answered', async () => {
+  const bad = (options) => description(options).replace(/^(a=ice-ufrag:.*?)(\r?)$/m, '$1!$2');
+  for (const own of [false, true]) {
+    const page = takeCandidates(await linked({ offers: false }));
+    if (own) await step(page, 'offerAgain', 1);
+    const before = page.js('[pc.signalingState, theirs, restart].join()');
+    page.js("addCandidate(1, { candidate: 'early', usernameFragment: 'them1!' })");
+    assert.equal(outcome(await step(page, 'answerAgain', 2, bad({ version: 3, restarts: 1 }))), 'Error: Invalid ICE parameters');
+    assert.equal(page.js('[pc.signalingState, theirs, restart].join()'), before);
+    // while this side's own offer waits, its answer could still have them
+    const refused = '1\nIt belongs to an earlier description, or to one that was refused';
+    assert.deepEqual(added(page), own ? [] : [refused]);
+    assert.equal(outcome(await step(page, 'answerAgain', 3, description({ version: 4, restarts: 1 }))), 'described');
+    page.js("addCandidate(2, { candidate: 'good', usernameFragment: 'them1' })");
+    await page.run(50);
+    assert.deepEqual([...page.context.given], ['good']);
+    assert.deepEqual(added(page), [refused, '2\n']);
+  }
 });
 
 test('when both sides offer, the one that offered first goes on, and the other takes its own back', async () => {
