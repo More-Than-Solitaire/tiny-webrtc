@@ -293,7 +293,7 @@ function asAnswer(sdp, own) {
 let trial = null;
 // Tries the other side's offer or answer on a connection of its own, as there may be no way back from a bad one: when WebRTC finds out halfway, that
 // connection refuses every later description too. An answer does for an offer once it leaves open which side starts the encryption. The same connection
-// takes one after another, as Chrome only allows some 500 in a page, and may count closed ones for long.
+// takes one after another, as Chrome only allows some 500 in all pages of an app together, and may count closed ones for long.
 function attempt(sdp) {
   const offer = sdp.replace(/^a=setup:(active|passive)/gm, 'a=setup:actpass');
   const end = () => { trial.close(); trial = null; };

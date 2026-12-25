@@ -121,7 +121,7 @@ class Page {
   /** When it said that something still goes out, in ms, which gives a closing page another 30 s */
   signs = [];
   memory = true;
-  /** How many connections it made, and how many it can: some 500 in Chrome, closed ones included until it frees them */
+  /** How many connections it made, and how many it can: some 500 in Chrome, those of other pages of the app and closed ones that aren't freed yet included */
   made = 0;
   most = 500;
   now = 0;
