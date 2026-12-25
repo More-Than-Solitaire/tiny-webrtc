@@ -115,6 +115,41 @@ class VideoViewTest {
         assertShows(screen, VideoPage.CORNERS, wide)
     }
 
+    /**
+     * From WebRTC's RendererCommonTest at a99b1de360ea, whose license is in loopback/licenses/: "testDisplaySizePerfectFit",
+     * "testLandscapeVideoInPortraitDisplay", "testPortraitVideoInLandscapeDisplay" and "testFourToThreeVideoInSixteenToNineDisplay", in which the
+     * sizes on the right are those of the pictures that fit
+     */
+    @Test
+    fun fitsPicturesOfAnyShape() = runBlocking<Unit> {
+        val (landscape, portrait) = listOf(VideoSize(192, 108), VideoSize(108, 192))
+        for ((size, box, fits) in listOf(
+            Triple(landscape, VideoSize(192, 108), VideoSize(192, 108)),
+            Triple(portrait, VideoSize(108, 192), VideoSize(108, 192)),
+            Triple(landscape, VideoSize(108, 192), VideoSize(108, 61)),
+            Triple(portrait, VideoSize(192, 108), VideoSize(61, 108)),
+            Triple(VideoSize(160, 120), VideoSize(192, 108), VideoSize(144, 108)),
+        )) {
+            val track = track(answering(picture = "picture('p', 0, ${size.width}, ${size.height}, 15)"))
+            val screen = screens.activity()
+            val all = FrameLayout.LayoutParams(box.width, box.height).apply { topMargin = Screens.BOX.topMargin }
+            val view = screens.onMain { VideoView(screen).also { it.track = track } }
+            screens.onMain { screen.root.addView(view, all) }
+            val middle = FrameLayout.LayoutParams(fits.width, fits.height).apply {
+                topMargin = all.topMargin + (box.height - fits.height) / 2
+                leftMargin = (box.width - fits.width) / 2
+            }
+            assertShows(screen, VideoPage.CORNERS, middle)
+            // with room beside or above it, if it hasn't the view's shape
+            val room = if (fits.width < box.width) middle.leftMargin to box.height else box.width to middle.topMargin - all.topMargin
+            if (fits != box) {
+                assertShows(screen, "????", FrameLayout.LayoutParams(room.first, room.second).apply { topMargin = all.topMargin })
+            }
+            screens.onMain { view.scale = VideoScale.FILL }
+            assertShows(screen, VideoPage.CORNERS, all)
+        }
+    }
+
     @Test
     fun getsVideoAsTheSideThatOffers() = runBlocking<Unit> {
         page.ask(PICTURE)
@@ -190,9 +225,9 @@ class VideoViewTest {
     /** A connection with this [config], which closes after the test */
     private fun connect(config: PeerConfig): PeerConnection = TinyWebRtc(context).connect(config).also { peers += it }
 
-    /** An open connection that answered the page, which sends its picture */
-    private suspend fun answering(video: VideoConfig? = VideoConfig()): PeerConnection {
-        page.ask(PICTURE)
+    /** An open connection that answered the page, which sends its [picture] */
+    private suspend fun answering(video: VideoConfig? = VideoConfig(), picture: String = PICTURE): PeerConnection {
+        page.ask(picture)
         val peer = connect(PeerConfig(video = video))
         val answer = peer.acceptOffer(page.askText("offer(['p'])"))
         page.ask("accept(${JSONObject.quote(answer)})")

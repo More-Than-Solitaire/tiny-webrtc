@@ -24,8 +24,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
- * [UpstreamTests] of audio and video: WebRTC's pc/ and Android tests at a99b1de360ea, and WPT's webrtc/ at 970f4ae8f727. Each throws if it
- * fails.
+ * [UpstreamTests] of audio and video: WebRTC's pc/ and Android tests at a99b1de360ea, and WPT's webrtc/ at 970f4ae8f727. `loopback/upstream/media.md`
+ * has every case there, and what became of it. Each throws if it fails.
  *
  * The other side is a web page, or a second connection of this library. What they send is made up: a tone and pictures, of which the page's are of
  * another size each time, so that what arrives is new. Neither plays anything the tests make, but for the page's quiet tone, which this library
@@ -41,6 +41,48 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
 
     /** Receives eight of each */
     private val eight = PeerConfig(audio = AudioConfig(maxIncoming = 8), video = VideoConfig(maxIncoming = 8))
+
+    /**
+     * Android PeerConnectionEndToEndTest "testCompleteSession", peer_connection_integrationtest.cc "EndToEndCallWithDtls" and
+     * "Send1280By720ResolutionAndReceive16To9AspectRatio", WPT simplecall.https.html and RTCPeerConnection-transceivers.https.html "Can setup two-way
+     * call using a single transceiver": a call both ways with a channel, whichever side offers, in which the pictures keep their shape
+     */
+    @Throws(Exception::class)
+    suspend fun aCallGoesBothWays(page: WebPage) = listOf(true, false).forEach { pageOffers ->
+        calling(page) { call ->
+            page.runSoon("want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+            if (pageOffers) call.pageOffers() else call.libraryOffers()
+            call.opens()
+            call.sends(width = 1280, height = 720)
+            call.libraryGets(audio = true, video = true, size = VideoSize(640, 360))
+            call.pageGets(audio = true, video = true, shape = 16.0 / 9)
+            call.echoes()
+        }
+    }
+
+    /**
+     * peer_connection_integrationtest.cc "OneWayMediaCall", "EndToEndCallWithSendOnlyVideo", "EndToEndCallWithReceiveOnlyVideo" and
+     * "ReverseRolesOneAudioLocalToOneVideoRemote": one side sends everything, whichever offers, or each sends what the other doesn't
+     */
+    @Throws(Exception::class)
+    suspend fun mediaGoesOneWay(page: WebPage) {
+        val listens = PeerConfig(audio = AudioConfig(), video = VideoConfig())
+        val speaks = PeerConfig(audio = AudioConfig(sound = true), video = VideoConfig())
+        val shows = PeerConfig(audio = AudioConfig(), video = VideoConfig(pictures = true))
+        page.runSoon(MEDIA_PAGE)
+        for ((first, second) in listOf(both to listens, listens to both, speaks to shows)) {
+            webRtc.connected(offeringConfig = first, answeringConfig = second) { offering, answering ->
+                coroutineScope {
+                    for ((peer, config) in listOf(offering to first, answering to second)) {
+                        sending(page, peer, config.audio!!.sound, config.video!!.pictures)
+                    }
+                    offering.gets(second)
+                    answering.gets(first)
+                    currentCoroutineContext().cancelChildren()
+                }
+            }
+        }
+    }
 
     /**
      * peer_connection_integrationtest.cc "AnswererRejectsAudioSection", "AnswererRejectsVideoSection", "AnswererRejectsAudioAndVideoSections" (with
@@ -59,6 +101,220 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
             if (!audio) failure { call.peer.sendSound { ShortArray(960) } }
             if (!video) failure { call.peer.sendPictures { ByteArray(1) } }
             call.echoes()
+        }
+    }
+
+    /**
+     * The same with this library as the side that answers, which wants only some of what's offered: WPT RTCPeerConnection-ontrack.https.html "ontrack
+     * should not fire for rejected media sections"
+     */
+    @Throws(Exception::class)
+    suspend fun turnsDownWhatTheAppDoesNotWant(page: WebPage) =
+        listOf(false to true, true to false, false to false).forEach { (audio, video) ->
+            calling(page, PeerConfig(audio = both.audio.takeIf { audio }, video = both.video.takeIf { video })) { call ->
+                page.runSoon("want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+                call.pageOffers()
+                call.opens()
+                call.sends(audio, video)
+                call.libraryGets(audio, video)
+                call.pageGets(audio, video)
+                val directions = page.runSoon("directions()")
+                val expected = "audio ${if (audio) "sendrecv" else "inactive"}, video ${if (video) "sendrecv" else "inactive"}"
+                check(directions == expected) { "The page's lines are $directions" }
+                call.echoes()
+            }
+        }
+
+    /**
+     * peer_connection_integrationtest.cc "VideoRejectedInSubsequentOffer", "EnableAudioAfterRejecting",
+     * "VideoFlowsAfterMediaSectionIsRejectedAndRecycled", "StopTransceiverEndsIncomingAudioTrack" and "StopTransceiverEndsIncomingVideoTrack", and
+     * Android PeerConnectionEndToEndTest "testTrackRemovalAndAddition": a line ends while the other goes on, and another one takes its place
+     */
+    @Throws(Exception::class)
+    suspend fun mediaEndsAndComesBack(page: WebPage) = listOf("audio", "video").forEach { kind ->
+        calling(page) { call ->
+            page.runSoon("want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+            call.pageOffers()
+            call.opens()
+            call.sends()
+            call.libraryGets(audio = true, video = true)
+            call.pageGets(audio = true, video = true)
+            page.runSoon("want('$kind', 'stop'); ''")
+            val (offer, _) = call.pageOffers()
+            check(offer.isOff(kind)) { "The page didn't end it: $offer" }
+            call.libraryGets(audio = kind != "audio", video = kind != "video")
+            call.pageGets(audio = kind != "audio", video = kind != "video")
+            page.runSoon("want('$kind', 'sendrecv'); ''")
+            val (again, _) = call.pageOffers()
+            check(again.lines().count { it.startsWith("m=") } == 3 && !again.isOff(kind)) { "The line isn't used again: $again" }
+            call.sends(audio = kind == "audio", video = kind == "video")
+            call.libraryGets(audio = true, video = true)
+            call.pageGets(audio = true, video = true)
+            call.echoes()
+        }
+    }
+
+    /**
+     * peer_connection_integrationtest.cc "AudioToVideoUpgrade", "AddAudioToVideoOnlyCall", "AddMediaToConnectedBundleDoesNotRestartIce" and
+     * "NewTracksDoNotCauseNewCandidates", WPT RTCPeerConnection-addTrack.https.html "Adding more tracks does not generate more candidates if bundled":
+     * audio and video join a connection that had only channels, one after the other, without another ICE start or a moment without a link
+     */
+    @Throws(Exception::class)
+    suspend fun mediaJoinsAConnectionWithChannelsOnly(page: WebPage) =
+        listOf(listOf("audio", "video"), listOf("video", "audio")).forEach { kinds ->
+            calling(page) { call ->
+                val before = call.pageOffers()
+                call.opens()
+                call.echoes()
+                val states = mutableListOf<PeerConnectionState>()
+                launch { call.peer.state.collect { states += it } }
+                for ((i, kind) in kinds.withIndex()) {
+                    page.runSoon("want('$kind', 'sendrecv'); ''")
+                    val after = call.pageOffers()
+                    check(ufrag(before.first) == ufrag(after.first) && ufrag(before.second) == ufrag(after.second)) { "ICE started again" }
+                    val same =
+                        after.first.candidates() == before.first.candidates() && after.second.candidates() == before.second.candidates()
+                    check(same || isOld) {
+                        "There are other candidates than ${before.first.candidates()} and ${before.second.candidates()}"
+                    }
+                    call.sends(audio = kind == "audio", video = kind == "video")
+                    call.libraryGets(audio = kind == "audio" || i == 1, video = kind == "video" || i == 1)
+                    call.pageGets(audio = kind == "audio" || i == 1, video = kind == "video" || i == 1)
+                }
+                call.echoes()
+                check(states == listOf(PeerConnectionState.OPEN) || isOld) { "It went through $states" }
+            }
+        }
+
+    /**
+     * peer_connection_integrationtest.cc "EndToEndCallAddReceiveVideoToSendOnlyCall", "EndToEndCallAddSendVideoToReceiveOnlyCall",
+     * "EndToEndCallRemoveReceiveVideoFromSendReceiveCall" and "EndToEndCallRemoveSendVideoFromSendReceiveCall", peer_connection_rtp_unittest.cc
+     * "SetDirectionHoldCallsOnTrackTwice", WPT recvonly-transceiver-can-become-sendrecv.https.html and RTCPeerConnection-remote-track-mute.https.html
+     * "Changing transceiver direction to 'inactive' mutes the remote track" and "... 'sendrecv' unmutes ...": each side starts and stops sending with
+     * new offers, down to a call on hold
+     */
+    @Throws(Exception::class)
+    suspend fun offersTurnMediaAround(page: WebPage) = calling(page) { call ->
+        var isSending = false
+        val all = listOf("recvonly", "sendrecv", "sendonly", "sendrecv", "inactive", "sendonly", "inactive", "recvonly", "sendrecv")
+        for (direction in all) {
+            page.runSoon("want('audio', '$direction'); want('video', '$direction'); ''")
+            call.pageOffers()
+            call.opens()
+            val listens = "recv" in direction
+            // what the library sent ended with the other side's interest in it
+            if (listens && !isSending) call.sends()
+            isSending = listens
+            call.libraryGets(audio = "send" in direction, video = "send" in direction)
+            call.pageGets(audio = listens, video = listens)
+        }
+        call.echoes()
+    }
+
+    /**
+     * peer_connection_media_unittest.cc "VerifyDirection" and "AnswerHasDifferentDirectionsForAudioVideo", and WPT
+     * RTCPeerConnection-transceivers.https.html "setLocalDescription(answer): transceiver.currentDirection is ...": an answer has what the offer and the
+     * app have in common
+     */
+    @Throws(Exception::class)
+    suspend fun answersHaveWhatBothWant(page: WebPage) {
+        val speaks = mapOf("sendrecv" to "sendrecv", "sendonly" to "recvonly", "recvonly" to "sendonly", "inactive" to "inactive")
+        val listens = mapOf("sendrecv" to "recvonly", "sendonly" to "recvonly", "recvonly" to "inactive", "inactive" to "inactive")
+        // audio that's spoken and heard, and video that's only seen
+        val config = PeerConfig(audio = AudioConfig(sound = true), video = VideoConfig())
+        for (offered in speaks.keys) {
+            calling(page, config) { call ->
+                page.runSoon("want('audio', '$offered'); want('video', '$offered'); ''")
+                val (_, answer) = call.pageOffers()
+                val directions = listOf("audio", "video").map { kind ->
+                    answer.split("m=$kind ")[1].lines().first {
+                        it.startsWith("a=send") || it.startsWith("a=recv") || it == "a=inactive"
+                    }.removePrefix("a=")
+                }
+                check(directions == listOf(speaks[offered], listens[offered])) { "The answer to $offered is $directions" }
+                check((call.peer.remoteVideo.value != null) == ("send" in offered)) {
+                    "The video is ${call.peer.remoteVideo.value} after $offered"
+                }
+            }
+        }
+    }
+
+    /**
+     * peer_connection_integrationtest.cc "EndToEndCallWithoutSsrcOrMsidSignaling", "EndToEndCallWithoutSsrcSignaling", "NoStreamsMsidLinePresent",
+     * "NoStreamsMsidLineMissing" and "GetStatsForUnsignaledStreamWithNewStatsApi", WPT simplecall-no-ssrcs.https.html and
+     * RTCPeerConnection-setRemoteDescription-nomsid.html: offers that don't say which packets or whose stream it is, as of older systems
+     */
+    @Throws(Exception::class)
+    suspend fun offersCanLeaveOutWhoseItIs(page: WebPage) {
+        val withoutSsrcs = { sdp: String -> sdp.without(Regex("a=ssrc(-group)?:.*")) }
+        val withoutBoth = { sdp: String -> withoutSsrcs(sdp).without(Regex("a=(msid|msid-semantic):.*")) }
+        val withNoStream = { sdp: String -> withoutSsrcs(sdp).replace(Regex("a=msid:\\S+"), "a=msid:-") }
+        for ((change, hasStream) in listOf(withoutSsrcs to true, withoutBoth to false, withNoStream to false)) {
+            for (pageOffers in listOf(true, false)) {
+                calling(page) { call ->
+                    page.runSoon("want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+                    if (pageOffers) call.pageOffers(change) else call.libraryOffers(change = change)
+                    call.opens()
+                    call.sends()
+                    call.libraryGets(audio = true, video = true)
+                    call.pageGets(audio = true, video = true)
+                    if (pageOffers) {
+                        val ids = listOf(call.peer.remoteAudios.value.single().streamId, call.peer.remoteVideos.value.single().streamId)
+                        check(ids.all { it.isNullOrEmpty() != hasStream }) { "The streams are $ids" }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * WPT RTCRtpTransceiver.https.html "checkNoMidOffer" and "checkNoMidAnswer": descriptions that don't even name their lines, so each has a way of its
+     * own
+     */
+    @Throws(Exception::class)
+    suspend fun linesCanHaveNoNames(page: WebPage) {
+        val withoutMids = { sdp: String ->
+            sdp.without(Regex("a=(mid|group):.*|a=extmap:.*sdes:(mid|rtp-stream-id|repaired-rtp-stream-id)"))
+        }
+        for (pageOffers in listOf(true, false)) {
+            calling(page) { call ->
+                page.runSoon("connect({ bundlePolicy: 'max-compat' }); want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+                if (pageOffers) call.pageOffers(withoutMids) else call.libraryOffers(change = withoutMids, changeAnswer = withoutMids)
+                call.opens()
+                call.sends()
+                call.libraryGets(audio = true, video = true)
+                call.pageGets(audio = true, video = true)
+            }
+        }
+    }
+
+    /**
+     * peer_connection_integrationtest.cc "EndToEndCallWithTwoVideoTracks", "EndToEndCallWithTwoVideoTracksAndNoSignaledSsrc" and
+     * "EndToEndCallWithTwoVideoTracksNoBundleNoSignaledSsrcAndNoMid": two videos are told apart, though the offer says less and less about them
+     */
+    @Throws(Exception::class)
+    suspend fun twoVideosAreToldApart(page: WebPage) {
+        val withoutSsrcs = { sdp: String -> sdp.without(Regex("a=ssrc(-group)?:.*")) }
+        val withoutBundle = { sdp: String ->
+            withoutSsrcs(sdp).without(Regex("a=group:BUNDLE.*|a=extmap:.*sdes:(mid|rtp-stream-id|repaired-rtp-stream-id)"))
+        }
+        for (change in listOf({ sdp: String -> sdp }, withoutSsrcs, withoutBundle)) {
+            calling(page, PeerConfig(video = VideoConfig(maxIncoming = 2))) { call ->
+                page.runSoon("connect({ bundlePolicy: 'max-compat' }); want('video', 'sendonly'); want('video2', 'sendonly'); ''")
+                call.pageOffers(change)
+                call.opens()
+                page.runSoon("resize(192, 120); resize(96, 160, 'video2'); ''")
+                val sizes = listOf(VideoSize(192, 120), VideoSize(96, 160))
+                check(call.peer.remoteVideos.value.size == 2) { "There are ${call.peer.remoteVideos.value.size}" }
+                call.peer.remoteVideos.value.zip(sizes).forEach { (track, size) ->
+                    within("$size, not ${track.size.value}") {
+                        track.size.first {
+                            it ==
+                                size
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -130,6 +386,36 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     }
 
     /**
+     * peer_connection_integrationtest.cc "MediaContinuesFlowingAfterIceRestart", "NoDisconnectionDuringIceRestart" and
+     * "BundlingEnabledWhileIceRestartOccurs": either side restarts ICE while everything flows, and the link stays
+     */
+    @Throws(Exception::class)
+    suspend fun mediaFlowsThroughIceRestarts(page: WebPage) = calling(page) { call ->
+        page.runSoon("want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+        val before = call.pageOffers()
+        call.opens()
+        call.sends()
+        call.libraryGets(audio = true, video = true)
+        val (audio, video) = call.peer.remoteAudios.value to call.peer.remoteVideos.value
+        val states = mutableListOf<PeerConnectionState>()
+        launch { call.peer.state.collect { states += it } }
+        call.peer.restartIce()
+        val mine = call.libraryOffers(within("an offer") { call.peer.offers.first() })
+        check(ufrag(mine.first) != ufrag(before.second) && ufrag(mine.second) != ufrag(before.first)) { "ICE didn't restart" }
+        call.libraryGets(audio = true, video = true)
+        call.pageGets(audio = true, video = true)
+        page.runSoon("restarts = true; ''")
+        val theirs = call.pageOffers()
+        check(ufrag(theirs.first) != ufrag(mine.second) && ufrag(theirs.second) != ufrag(mine.first)) { "ICE didn't restart" }
+        call.libraryGets(audio = true, video = true)
+        call.pageGets(audio = true, video = true)
+        call.echoes()
+        // peer_connection_rtp_unittest.cc "ReofferDoesNotCallOnTrack"
+        check(call.peer.remoteAudios.value == audio && call.peer.remoteVideos.value == video) { "The tracks are new ones" }
+        check(states == listOf(PeerConnectionState.OPEN)) { "It went through $states" }
+    }
+
+    /**
      * Android PeerConnectionEndToEndTest "testRollback", peer_connection_integrationtest.cc "AudioKeepsFlowingAfterImplicitRollback" (disabled there):
      * both sides offer at the same time while media flows both ways
      */
@@ -184,6 +470,29 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     }
 
     /**
+     * peer_connection_integrationtest.cc "Send1280By720ResolutionAndReceive16To9AspectRatio" and "RotatedVideoWithoutCVOExtension", as far as an app's
+     * pictures go, which say how they're turned by their size: between two apps, the size is what was sent, also when that's turned
+     */
+    @Throws(Exception::class)
+    suspend fun turnedPicturesArriveTurned(page: WebPage) {
+        page.runSoon(MEDIA_PAGE)
+        webRtc.connected(offeringConfig = both, answeringConfig = both) { offering, answering ->
+            coroutineScope {
+                val sizes = listOf(VideoSize(1280, 720), VideoSize(720, 1280), VideoSize(640, 480), VideoSize(480, 640))
+                val pictures = sizes.map { Base64.decode(page.runSoon("drawn(${it.width}, ${it.height}, 0)")) }
+                var now = 0
+                val sending = launch { offering.sendPictures { pictures[now].also { delay(50.milliseconds) } } }
+                val track = checkNotNull(answering.remoteVideo.value)
+                for ((i, size) in sizes.withIndex()) {
+                    now = i
+                    within("$size, not ${track.size.value}") { track.size.first { it == size } }
+                }
+                sending.cancel()
+            }
+        }
+    }
+
+    /**
      * peer_connection_rtp_unittest.cc "CanClosePeerConnectionWithoutCrashing", WPT RTCPeerConnection-remote-track-mute.https.html "pc.close() on one side
      * causes mute events on the other" and RTCPeerConnection-transceivers.https.html "Closing the PC stops the transceivers": either side closes, or
      * both do, while everything flows both ways
@@ -210,6 +519,65 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
                     // without an error, too
                     within("the end of what's sent") { all.forEach { it.join() } }
                     check(all.none { it.isCancelled }) { "Sending failed" }
+                }
+            }
+        }
+    }
+
+    /**
+     * WPT RTCPeerConnection-setRemoteDescription-simulcast.https.html and peer_connection_simulcast_unittest.cc "ServerSendsOfferToReceiveSimulcast": a
+     * server would take three sizes of the video, which the web view agrees to by itself, and pictures come
+     */
+    @Throws(Exception::class)
+    suspend fun aServerMayWantSeveralSizes(page: WebPage) = calling(page) { call ->
+        page.runSoon("want('video', 'recvonly'); ''")
+        call.pageOffers { offer ->
+            offer.trimEnd().replace("a=recvonly", "a=recvonly\r\na=rid:h recv\r\na=rid:m recv\r\na=rid:l recv\r\na=simulcast:recv h;m;l") +
+                "\r\n"
+        }
+        call.opens()
+        call.sends(audio = false)
+        call.pageGets(audio = false, video = true)
+        call.echoes()
+    }
+
+    /**
+     * peer_connection_integrationtest.cc "RenegotiateManyAudioTransceivers" and "RenegotiateManyVideoTransceiversAndWatchAudioDelay": twice as many
+     * lines with each offer, up to 8 of each kind, which takes no longer than there, and those there were go on
+     */
+    @Throws(Exception::class)
+    suspend fun linesCanComeLittleByLittle(page: WebPage) = calling(page, eight) { call ->
+        var audios = emptyList<Any>()
+        var videos = emptyList<Any>()
+        for (many in if (isOld) listOf(1, 2, 4) else listOf(1, 2, 4, 8)) {
+            page.runSoon(
+                "for (var i = 1; i <= $many; i++) { want('audio' + (i > 1 ? i : ''), 'sendonly'); want('video' + (i > 1 ? i : ''), 'sendonly'); } ''",
+            )
+            val from = TimeSource.Monotonic.markNow()
+            call.pageOffers()
+            println("$many of each took ${from.elapsedNow()}")
+            call.opens()
+            val (nowAudios, nowVideos) = call.peer.remoteAudios.value to call.peer.remoteVideos.value
+            check(nowAudios.size == many && nowVideos.size == many) { "There are ${nowAudios.size} and ${nowVideos.size}, not $many" }
+            check(nowAudios.containsAll(audios) && nowVideos.containsAll(videos)) { "Some of those there were are new ones" }
+            audios = nowAudios
+            videos = nowVideos
+            // each of them, as each has a size of its own
+            for ((i, track) in nowVideos.withIndex()) {
+                val size = VideoSize(160 + 16 * i, 96 + 16 * audios.size)
+                page.runSoon("resize(${size.width}, ${size.height}, 'video${if (i > 0) i + 1 else ""}'); ''")
+                within("$size in line $i") { track.size.first { it == size } }
+            }
+            // where audio can be silent, it's only the first one that's waited for
+            if (isOld) {
+                call.libraryGets(audio = true, video = true)
+            } else {
+                within("every voice") {
+                    while (call.peer.stats().audioTracks.values.count { it.isPlaying && it.level > 0.005 } <
+                        many
+                    ) {
+                        delay(200.milliseconds)
+                    }
                 }
             }
         }
