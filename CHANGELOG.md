@@ -4,6 +4,8 @@
 
 - A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
   been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
+- The same `failure` was missing when the other side sent something and closed the whole connection before this side was connected, though what it sent was
+  lost.
 
 ## 0.6.1 (2026-12-25)
 

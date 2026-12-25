@@ -52,7 +52,7 @@ function use(c, key) {
     const sctp = pc.sctp;
     if (sctp && sctp.state === 'connecting') {
       // Once the channel closes, being connected proves nothing any more. A web view can get connected without saying so, so it's looked up as well.
-      const look = () => { it.ready = it.ready || (sctp.state !== 'connecting' && c.readyState === 'open'); };
+      const look = () => { it.ready = it.ready || (sctp.state === 'connected' && c.readyState === 'open'); };
       const lookAgain = () => { look(); if (!it.ready && c.readyState === 'open') later($LOOKS_MS).then(lookAgain); };
       sctp.addEventListener('statechange', look);
       lookAgain();
@@ -65,9 +65,9 @@ function use(c, key) {
   // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
   c.onclose = () => {
     if (it.closing) return later(300).then(it.end);
-    // without SCTP, one of the sides takes no channels, and nothing was sent
+    // without SCTP, one of the sides takes no channels, and nothing was sent; but it also ends that way for a channel that was open
     const sctp = pc.sctp;
-    if (!it.ready && sctp && sctp.state !== 'closed' && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
+    if (!it.ready && sctp && (sctp.state !== 'closed' || it.settled) && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
     it.end();
   };
   c.onbufferedamountlow = () => report(it);

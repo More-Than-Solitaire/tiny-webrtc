@@ -719,6 +719,17 @@ for (const says of [true, false]) {
   });
 }
 
+for (const says of [true, false]) {
+  test(`it says so too if the connection for channels ends before this side is ready${says ? '' : ', though the web view never says so'}`, async () => {
+    const { page, channel } = await arrived('connecting');
+    page.js("pc.sctp.state = 'closed'");
+    if (says) page.js("pc.sctp.dispatchEvent(new Event('statechange'))");
+    await page.run(1_000);
+    channel.onclose();
+    assert.deepEqual(await ending(page), ['refused']);
+  });
+}
+
 for (const [what, sctp, happen] of [
   ['once this side is ready', 'connecting', ({ connects }) => connects()],
   // from OnStartCompleted() in Chromium's rtc_sctp_transport.cc
