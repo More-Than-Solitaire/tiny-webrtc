@@ -5,7 +5,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -1508,4 +1510,99 @@ class PagePeerConnectionTest {
         assertFailsWith<PeerConnectionException> { peer.addCandidate(IceCandidate("candidate:2", sdpMid = "0")).await() }
         assertEquals(scripts, page.scripts)
     }
+
+    @Test
+    fun onlyAnAppWithSoundHasAPageThatCanPlayIt() = runTest {
+        for (audio in listOf(null, AudioConfig(), AudioConfig(microphone = true))) {
+            assertFalse("playSound" in PeerPage.html(PeerConfig(audio = audio), ""))
+        }
+        val peer = sounding()
+        assertContains(page.html, "playSound")
+        assertContains(page.html, "content=\"default-src 'none'; script-src 'unsafe-inline'\">")
+        assertContains(page.html, "wants = { audio: { most: 1, sends: true } }")
+        // no permission of the app, and no address
+        assertTrue(!page.setup!!.microphone && page.setup!!.address == null)
+        for (rate in listOf(-1, 7_999, 96_001)) assertFailsWith<IllegalArgumentException> { peer.sendSound(rate) { ShortArray(1) } }
+        assertFailsWith<IllegalStateException> {
+            PagePeerConnection(page, PeerConfig(audio = AudioConfig(microphone = true))).sendSound { ShortArray(1) }
+        }
+        assertFailsWith<IllegalStateException> {
+            PagePeerConnection(page, PeerConfig(audio = AudioConfig(sound = true))).sendSound { ShortArray(1) }
+        }
+    }
+
+    @Test
+    fun sendsSoundInPartsAndOnlyAsMuchAsThePageHasRoomFor() = runTest {
+        val peer = sounding()
+        val blocks = ArrayDeque(listOf(shortArrayOf(1, -2), ShortArray(0), ShortArray(10_000)))
+        val sending = start { peer.sendSound(8_000) { blocks.removeFirstOrNull() ?: awaitCancellation() } }
+        testScheduler.advanceUntilIdle()
+        fun sizes() = page.scripts.filter {
+            it.startsWith("playSound")
+        }.map { Base64.decode(it.substringAfter('\'').substringBefore('\'')).size }
+        // the first one tells whether it can be played, and an empty one is waited for
+        assertEquals("playSound(1, 1, 8000, 'AQD+/w==')", page.scripts.last())
+        posts("accepted 1\n")
+        testScheduler.advanceUntilIdle()
+        assertEquals("playSound(2, 1, 8000, '')", page.scripts.last())
+        posts("accepted 2\n")
+        testScheduler.advanceUntilIdle()
+        // the long one goes in parts of 0.1 s, and no more of them than the page has room for
+        assertEquals(listOf(4, 0, 1600, 1600, 1600, 1600), sizes())
+        posts("accepted 3\n")
+        testScheduler.advanceUntilIdle()
+        assertEquals(7, sizes().size)
+        peer.close()
+        assertTrue(sending.await().isSuccess)
+    }
+
+    @Test
+    fun soundEndsWithWhatThePageSaysAndWithTheApp() = runTest {
+        val peer = sounding()
+        fun last() = Regex("playSound\\((\\d+), (\\d+), .*").matchEntire(
+            page.scripts.last {
+                it.startsWith("playSound")
+            },
+        )!!.groupValues.drop(1).map { it.toInt() }
+        suspend fun sending() = start { peer.sendSound { ShortArray(4_800) } }.also { testScheduler.advanceUntilIdle() }
+        val replaced = sending()
+        posts("undone ${last()[1]}\n")
+        assertTrue(replaced.await().isSuccess)
+        assertEquals("stopSound(1)", page.scripts.last())
+        val refused = sending()
+        posts("rejected ${last()[1]}\nNo audio")
+        assertEquals("No audio", assertIs<PeerConnectionException>(refused.await().exceptionOrNull()).message)
+        val series = last()[1]
+        // the app's own mistake
+        val thrown = start { peer.sendSound { throw IllegalStateException("mine") } }
+        assertEquals("mine", thrown.await().exceptionOrNull()?.message)
+        // its source is gone, which isn't a failure
+        val source = Channel<ShortArray>()
+        val ended = start { peer.sendSound { source.receive() } }
+        testScheduler.advanceUntilIdle()
+        source.cancel()
+        assertTrue(ended.await().isSuccess)
+        val cancelled = sending()
+        val now = last()[1]
+        assertTrue(now > series)
+        cancelled.cancelAndJoin()
+        assertEquals("stopSound($now)", page.scripts.last())
+        // and what gives nothing and never waits can be ended too
+        val nothing = start { peer.sendSound { ShortArray(0) } }
+        testScheduler.advanceUntilIdle()
+        nothing.cancelAndJoin()
+        assertTrue(page.scripts.last().startsWith("stopSound("))
+    }
+
+    /** A connection that can send the app's own sound, and has made its offer */
+    private suspend fun CoroutineScope.sounding(): PeerConnection {
+        val peer = PagePeerConnection(page, PeerConfig(audio = AudioConfig(sound = true)))
+        val offer = start { peer.createOffer() }
+        listOf("sdp 0\na=candidate:", "described 0\n", "gathered 0\n").forEach(::posts)
+        offer.await().getOrThrow()
+        return peer
+    }
+
+    /** Posts [text] as the page's script does */
+    private fun posts(text: String) = page.listener!!.onPosted(text)
 }

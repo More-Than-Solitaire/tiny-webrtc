@@ -528,16 +528,18 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override suspend fun sendPictures(next: suspend () -> ByteArray) {
         check(config.video?.pictures == true) { "Pictures need PeerConfig(video = VideoConfig(pictures = true))" }
         check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
-        coroutineScope {
-            val sending = launch { draw(next) }
-            // next() can take long, and nobody needs what it gives then
-            val watching = launch {
-                state.first { it == PeerConnectionState.CLOSED }
-                sending.cancel()
-            }
-            sending.join()
-            watching.cancel()
+        untilClosed { draw(next) }
+    }
+
+    /** Runs [block], but not longer than the connection is open: what the app gives can take long, and nobody needs it then */
+    private suspend fun untilClosed(block: suspend () -> Unit) = coroutineScope {
+        val sending = launch { block() }
+        val watching = launch {
+            state.first { it == PeerConnectionState.CLOSED }
+            sending.cancel()
         }
+        sending.join()
+        watching.cancel()
     }
 
     /** Sends what [next] gives, one after another, until something else is sent or the connection closes */
@@ -560,6 +562,56 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             series?.let { run(VideoScript.stopPictures(it)) }
         }
     }
+
+    override suspend fun sendSound(sampleRate: Int, next: suspend () -> ShortArray) {
+        require(sampleRate in 8_000..96_000) { "sampleRate must be from 8000 to 96000, and it's $sampleRate" }
+        check(config.audio?.sound == true) { "Sound needs PeerConfig(audio = AudioConfig(sound = true))" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        untilClosed { play(sampleRate, next) }
+    }
+
+    /** Plays what [next] gives, [rate] samples a second, until other sound is sent or the connection closes */
+    private suspend fun play(rate: Int, next: suspend () -> ShortArray) {
+        // What the page has and hasn't said yet that there's room after, some 0.3 s. Waiting for that after each block would be too slow.
+        val away = mutableListOf<Part>()
+        var series: Int? = null
+        try {
+            while (true) {
+                val block = next()
+                var from = 0
+                do {
+                    val part = Part(stepped.updateAndGet { it + 1 } - 1, minOf(rate / 10, block.size - from))
+                    away += part
+                    steps.update { it + (part.number to part.step) }
+                    // it may have ended before it could see this step
+                    if (end.value != null) return
+                    // The first one says whether any can be played. An empty one is waited for too, or this could never be ended if the app has nothing
+                    // and doesn't wait either.
+                    var room = if (series == null || part.size == 0) -1 else rate * 3 / 10
+                    val first = series ?: part.number.also { series = it }
+                    run(PeerPage.play(part.number, first, rate, block, from, part.size))
+                    from += part.size
+                    for (it in away) room -= it.size
+                    while (room < 0 && away.isNotEmpty()) {
+                        val oldest = away[0]
+                        oldest.step.described.await()
+                        if (oldest.step.undone) return
+                        steps.update { it - oldest.number }
+                        away.removeAt(0)
+                        room += oldest.size
+                    }
+                } while (from < block.size)
+            }
+        } catch (ex: PeerConnectionException) {
+            if (end.value == null) throw ex
+        } finally {
+            for (part in away) steps.update { it - part.number }
+            series?.let { run(PeerPage.stopSound(it)) }
+        }
+    }
+
+    /** So many samples of the app's own sound that the page got as the step [number], which ends once there's room for more after them */
+    private class Part(val number: Int, val size: Int, val step: Step = Step())
 
     // before there's a page, there's no camera to stop
     override fun stopCamera() {

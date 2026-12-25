@@ -59,6 +59,18 @@ internal object PeerPage {
     /** How long after the link went down the side that made the first offer is asked for an ICE restart, in s; WebRTC may get it back before */
     const val FIRST_ASKS_S = 2
 
+    /**
+     * How far ahead the app's own sound is played, in ms, so that it doesn't break off when the page is busy; after a break it's as much again,
+     * so what comes too late once is in time from then on
+     */
+    const val AHEAD_MS = 100
+
+    /** How many kilobits a second the app's own sound gets if the network has them; WebRTC gives a voice some 30, with which music is thin */
+    const val SOUND_KBITS = 128
+
+    /** How many WebRTC gives audio by itself, in kbit/s, of which 30 or so are used */
+    const val VOICE_KBITS = 32
+
     /** How long after the link went down the other side is asked, in s, in case the first one's offer can't get there */
     const val OTHER_ASKS_S = 6
 
@@ -80,6 +92,7 @@ internal object PeerPage {
         PageScripts.PEER + "\n" +
         (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
         (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
+        (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
         (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
         (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
         start + "\n</script>"
@@ -154,6 +167,18 @@ internal object PeerPage {
     /** The script that stops sending the microphone and lets go of it */
     const val STOP_MICROPHONE = "stopMicrophone()"
 
+    /**
+     * The script that sends [size] of the 16-bit [samples] of one channel [from] there on, [rate] a second, as step [number], and posts `accepted` once
+     * there's room for more, `undone` if other sound is sent by now, or `rejected`. [series] is the number of the first step of all that belong together.
+     */
+    fun play(number: Int, series: Int, rate: Int, samples: ShortArray, from: Int, size: Int): String {
+        val bytes = ByteArray(size * 2) { (samples[from + it / 2].toInt() shr it % 2 * 8).toByte() }
+        return "playSound($number, $series, $rate, '${Base64.encode(bytes)}')"
+    }
+
+    /** The script that ends a [series] of sound, unless other sound is sent by now */
+    fun stopSound(series: Int): String = "stopSound($series)"
+
     /** The script that says whether the system gives the page silence instead of the microphone */
     fun silence(isSilenced: Boolean): String = "silence($isSilenced)"
 
@@ -197,7 +222,7 @@ internal object PeerPage {
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
         val wants =
             listOfNotNull(
-                config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone} }" },
+                config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone || it.sound} }" },
                 config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera || it.pictures} }" },
             )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")

@@ -44,6 +44,10 @@ function setVoice(key, level) {
 // the microphone's track while it's sent, whether the system gives it silence, which the page isn't told, and how often it was turned
 // on or off
 let microphone = null, silenced = false, turns = 0;
+// while the app's own sound is sent too, what makes one track of that and the microphone's
+let mixing = null;
+// sends the microphone's [track], or none if it's null
+const speak = (track) => transmit('audio', mixing ? mixing(track) : track);
 const tellMicrophone = () => post('microphone', !microphone ? 'OFF' : silenced || microphone.muted ? 'SILENCED' : 'ON');
 function silence(is) {
   silenced = is;
@@ -64,7 +68,7 @@ function startMicrophone(number, echoCancellation) {
   }).then((stream) => {
     const track = stream.getAudioTracks()[0];
     checked(track);
-    return transmit('audio', track).then(() => {
+    return speak(track).then(() => {
       checked(track);
       if (microphone) microphone.stop();
       microphone = track;
@@ -78,7 +82,7 @@ function startMicrophone(number, echoCancellation) {
 }
 function stopMicrophone() {
   turns++;
-  transmit('audio', null).catch(() => {});
+  speak(null).catch(() => {});
   if (!microphone) return;
   microphone.stop();
   microphone = null;

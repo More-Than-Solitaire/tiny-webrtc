@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 (2026-12-24)
+
+An app can send its own sound, so a shared Android screen can have its sound too. Like all audio and video, that **hasn't been tried on a real iPhone**,
+only in the simulator.
+
+Code that uses `AudioConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
+
+- `PeerConnection.sendSound` sends the app's own sound, beside the microphone if that's on, with `PeerConfig(audio = AudioConfig(sound = true))`. It takes no
+  permission. The README has an example that sends the sound of a shared Android screen. If such a connection sends video too, the audio and the video
+  of an Android app have the same `streamId`, so that the other side keeps them together.
+
 ## 0.5.1 (2026-12-24)
 
 A fix for the web views that Android 9 and 10 came with, if they were never updated.

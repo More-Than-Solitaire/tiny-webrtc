@@ -1,0 +1,43 @@
+import LoopbackKit
+import XCTest
+
+/// The app's own sound (SendSoundTests.kt), in iOS's real web view. The simulator has to be told before that the app may use the microphone.
+final class SendSoundWebRtcTests: XCTestCase {
+    private let tests = IosLoopbackKt.iosSendSoundTests()
+
+    @MainActor
+    func testSendsSoundAtAnyRate() async throws {
+        try await inWebPage { try await tests.sendsSoundAtAnyRate(page: $0) }
+    }
+
+    @MainActor
+    func testGoesOnBesideTheMicrophone() async throws {
+        #if !targetEnvironment(simulator)
+            throw XCTSkip("It's a real device")
+        #endif
+        try await inWebPage { try await tests.goesOnBesideTheMicrophone(page: $0) }
+    }
+
+    @MainActor
+    func testHasBitsForMusic() async throws {
+        try await inWebPage { try await tests.hasBitsForMusic(page: $0) }
+    }
+
+    @MainActor
+    func testRefusesWhatIsNoSound() async throws {
+        try await inWebPage { try await tests.refusesWhatIsNoSound(page: $0) }
+    }
+
+    @MainActor
+    func testEndsWithTheConnection() async throws {
+        try await inWebPage { try await tests.endsWithTheConnection(page: $0) }
+    }
+
+    @MainActor
+    func testEndsBeforeTheLastMessage() async throws {
+        try await inWebPage { try await tests.endsBeforeTheLastMessage(page: $0) }
+    }
+
+    @MainActor
+    func testIsRefusedIfNobodyListens() async throws { try await tests.isRefusedIfNobodyListens() }
+}

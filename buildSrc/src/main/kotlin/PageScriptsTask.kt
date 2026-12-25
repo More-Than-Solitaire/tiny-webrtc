@@ -46,6 +46,7 @@ abstract class PageScriptsTask : DefaultTask() {
             "peer.js" to "PeerPage",
             "media.js" to "PeerPage",
             "audio.js" to "PeerPage",
+            "sound.js" to "PeerPage",
             "video.js" to "VideoScript",
             "pictures.js" to "VideoScript",
         )

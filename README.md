@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.5.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.6.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -24,7 +24,7 @@ without a web view, such as tvOS. DitchOoM/webrtc is a good choice for data chan
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.5.1")
+    implementation("org.morethansolitaire:tiny-webrtc:0.6.0")
 }
 ```
 
@@ -242,6 +242,27 @@ peer.stopMicrophone()
   `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
+### The app's own sound
+
+An app can also send sound of its own, such as that of a video it shares, a synthesizer or a computer's voice. It takes no permission:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true, sound = true))) // or without the microphone
+// once there's an offer or answer
+launch { peer.sendSound { nextSamples() } } // 16-bit ones of one channel, 48,000 a second; cancel it to stop
+```
+
+- **The other side hears it beside the microphone**, if that's on; each starts and stops by itself. On this device nothing is played, so an app that wants to
+  hear it too has to play it.
+- **Your function is asked for each block of samples**, a little before it's needed, and there's silence while it has none. Blocks can be of any length: with 100
+  ms, a test took a quarter less processor time than with 20, but live sound is that much later.
+- On an Android phone, live sound took some 0.3 seconds to the other side. If the connection sends video too, the pictures wait for it there, so that both
+  fit: they came 0.1 seconds later, and it takes up to 15 seconds to settle. On iOS nothing waits.
+- **It gets up to 128 kbit/s**, some seconds after it starts, as music sounds thin with the 30 that WebRTC gives a voice. If too much gets lost, or there's too
+  little room beside the video, it's 30 again. Old web views, such as Chrome 74, stay at 30.
+- `sendSound` throws if the other side takes no audio. When the connection closes, it returns.
+- On Android, it goes on in the background.
+
 ### Stats
 
 `peer.stats()` tells how the connection is doing at that moment:
@@ -286,7 +307,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.5.1`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.6.0`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -395,7 +416,58 @@ fun toJpeg(image: Image): ByteArray {
 Call it on the main thread. When the phone is turned, the display keeps its size, and what's on it gets smaller, with bars, unless the app resizes the display and
 gives it a reader of the new size.
 
-On iOS an app can only send its own screen, as the system stops the web view while another app is in front. To send the screen and the camera at once, use a
+**Its sound** goes beside it, from Android 10 on, with the permission `RECORD_AUDIO` and `AudioConfig(sound = true)`. Android only gives what apps play as media, games or
+nothing special, not calls, and an app can forbid it:
+
+```kotlin
+fun CoroutineScope.shareSound(peer: PeerConnection, projection: MediaProjection, notOf: Int = Process.myUid()): Job = launch {
+    val sounds =
+        AudioPlaybackCaptureConfiguration.Builder(projection)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .excludeUid(notOf) // your own app, which plays the others' voices, and they would hear them again
+            .build()
+    val format =
+        AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(48_000)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .build()
+    val recorder = AudioRecord.Builder().setAudioPlaybackCaptureConfig(sounds).setAudioFormat(format).build()
+    val blocks = Channel<ShortArray>(5, BufferOverflow.DROP_OLDEST) // what waits longer would make all the rest late
+    val reading =
+        launch(Dispatchers.IO) {
+            recorder.startRecording()
+            while (isActive) {
+                val block = ShortArray(960) // 20 ms
+                if (recorder.read(block, 0, block.size) < 0) break
+                blocks.trySend(block)
+            }
+        }
+    // also if the recorder fails; without blocks, sendSound ends too
+    reading.invokeOnCompletion {
+        recorder.release()
+        blocks.cancel()
+    }
+    val callback =
+        object : MediaProjection.Callback() {
+            // the user can end it at any time, and there would be silence from then on
+            override fun onStop() = reading.cancel()
+        }
+    projection.registerCallback(callback, Handler(Looper.getMainLooper()))
+    try {
+        peer.sendSound { blocks.receive() }
+    } finally {
+        reading.cancel()
+    }
+}
+```
+
+If this phone also plays that sound aloud, a microphone that's on may pick it up, and the others would hear it twice. The web view's echo cancellation probably
+doesn't know it, as it's another app's, which hasn't been tried. So use headphones, or stop the microphone meanwhile.
+
+On iOS an app can only send its own screen and sound, as the system stops the web view while another app is in front. To send the screen and the camera at once, use a
 connection for each.
 
 ### Group calls
