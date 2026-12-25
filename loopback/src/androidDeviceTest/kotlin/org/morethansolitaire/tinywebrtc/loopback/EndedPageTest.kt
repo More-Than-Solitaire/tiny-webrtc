@@ -1,5 +1,8 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import android.os.Handler
+import android.os.Looper
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
@@ -10,9 +13,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.PageSetup
 import org.morethansolitaire.tinywebrtc.PageWebRtc
+import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.ScriptPage
+import org.morethansolitaire.tinywebrtc.ScriptPageListener
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.milliseconds
@@ -23,54 +29,69 @@ class EndedPageTest {
     /** The library under test */
     private val webRtc = TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext) as PageWebRtc
 
-    /** The pages of [watched], in the order they were made */
-    private val pages = CopyOnWriteArrayList<ScriptPage>()
+    /** The main thread, where the library's pages do everything */
+    private val main = Handler(Looper.getMainLooper())
 
-    /** [webRtc], whose pages are in [pages] */
-    private val watched = PageWebRtc(isSupported = true) { webRtc.newPage().also { pages += it } }
+    /** The page that [connect] made last */
+    private lateinit var page: EndingPage
 
-    /** The WebView of [page] right now, or null if it has none; only used on the main thread */
-    private fun webOf(page: ScriptPage): WebView? =
-        page.javaClass.getDeclaredField("web").apply { isAccessible = true }.get(page) as WebView?
+    /** A connection whose page [ends] that often, each time right after it was loaded; [first] runs before the first end */
+    private fun connect(ends: Int, first: (PeerConnection) -> Unit = {}): PeerConnection {
+        lateinit var peer: PeerConnection
+        peer = PageWebRtc(isSupported = true) { EndingPage(webRtc.newPage(), ends) { first(peer) }.also { page = it } }.connect()
+        return peer
+    }
 
-    /** Returns once [page] has no WebView, and nothing holds the page any more for being loaded */
-    private suspend fun untilGone(page: ScriptPage) = within("the page to go", 40.seconds) {
-        val loaded = Class.forName("org.morethansolitaire.tinywebrtc.WebViewScriptPageKt").getDeclaredField("loaded").apply {
-            isAccessible =
-                true
+    /**
+     * A [page] that's told that the system ended its process, when it can't have said anything yet. Really ending it with `chrome://crash` takes some 3 s on a
+     * phone, and until then the page may say something or be closed.
+     */
+    private inner class EndingPage(private val page: ScriptPage, private var ends: Int, private val first: () -> Unit) :
+        ScriptPage by page {
+        /** The WebView it had after each time it could have loaded, or null for none; only used on the main thread until it's settled */
+        val views = CopyOnWriteArrayList<Any>()
+
+        override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
+            page.load(html, setup, listener)
+            // the main thread does all of this in one go, so the page can't say anything in between
+            first()
+            main.post(::loaded)
         }
-        var isThere = true
-        while (isThere) {
-            delay(100.milliseconds)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                isThere =
-                    webOf(page) != null || page in (loaded.get(null) as Set<*>)
-            }
+
+        /** Runs right after the page was loaded, or would have been */
+        private fun loaded() {
+            views += web() ?: "none"
+            if (ends-- <= 0) return
+            web()?.let { it.webViewClient.onRenderProcessGone(it, Killed) }
+            main.post(::loaded)
+        }
+
+        /** The page's WebView right now, or null if it has none */
+        private fun web() = page.javaClass.getDeclaredField("web").apply { isAccessible = true }.get(page) as WebView?
+
+        /** Whether the page has a WebView, or something holds the page for being loaded */
+        fun isThere(): Boolean {
+            val loaded = Class.forName("org.morethansolitaire.tinywebrtc.WebViewScriptPageKt").getDeclaredField("loaded")
+            loaded.isAccessible = true
+            return web() != null || page in (loaded.get(null) as Set<*>)
         }
     }
 
-    /** Ends the process of the page that's made [number]th as soon as it has another WebView than [before], and returns that */
-    private suspend fun endAtOnce(number: Int, before: WebView? = null): WebView = within("the page's web view") {
-        var ended: WebView? = null
-        while (ended == null) {
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                // it takes the place of what the page is loading
-                ended = pages.getOrNull(number)?.let(::webOf)?.takeIf { it !== before }?.also { it.loadUrl("chrome://crash") }
-            }
-            delay(1.milliseconds)
-        }
-        ended!!
+    /** That Android ended the process, as it does to have more memory */
+    private object Killed : RenderProcessGoneDetail() {
+        override fun didCrash() = false
+
+        override fun rendererPriorityAtExit() = WebView.RENDERER_PRIORITY_BOUND
     }
 
     /** One that said nothing yet loads again, and has all that the app asked for meanwhile, once */
     @Test
     fun aPageThatSaidNothingLoadsAgain() = runBlocking {
-        val offering = watched.connect()
-        val answering = watched.connect()
+        val offering = connect(ends = 1)
+        val answering = webRtc.connect()
         try {
             coroutineScope {
                 val offer = async(Dispatchers.Default) { offering.createOffer() }
-                endAtOnce(0)
                 val channels = listOf("one", "two").map { offering.openChannel(ChannelConfig(label = it)) }
                 val answer = answering.acceptOffer(within("the offer") { offer.await() })
                 within("the answer to be taken") { offering.acceptAnswer(answer) }
@@ -83,6 +104,7 @@ class EndedPageTest {
                 check(there.map { it.nextText() } == listOf("one", "two")) { "Not what was sent" }
                 val count = answering.stats().channels.size
                 check(count == 3) { "There are $count channels" }
+                check(page.views.distinct().size == 2 && "none" !in page.views) { "It had ${page.views}" }
             }
         } finally {
             offering.close()
@@ -96,13 +118,10 @@ class EndedPageTest {
         val offering = webRtc.connect()
         val offer = within("the offer") { offering.createOffer() }
         offering.close()
-        val answering = watched.connect()
+        val answering = connect(ends = 1)
         try {
-            coroutineScope {
-                val answer = async(Dispatchers.Default) { answering.acceptOffer(offer) }
-                endAtOnce(0)
-                check("a=candidate:" in within("the answer") { answer.await() }) { "The answer has no ICE candidates" }
-            }
+            check("a=candidate:" in within("the answer") { answering.acceptOffer(offer) }) { "The answer has no ICE candidates" }
+            check(page.views.distinct().size == 2 && "none" !in page.views) { "It had ${page.views}" }
         } finally {
             answering.close()
         }
@@ -111,29 +130,28 @@ class EndedPageTest {
     /** The second end is a failure, and doesn't take long */
     @Test
     fun aSecondEndIsAFailure() = runBlocking {
-        val offering = watched.connect()
-        coroutineScope {
-            val offer = async(Dispatchers.Default) { runCatching { offering.createOffer() } }
-            endAtOnce(0, before = endAtOnce(0))
-            val failure = within("the failure", 10.seconds) { offer.await() }.exceptionOrNull()
-            check(failure != null && offering.state.value == PeerConnectionState.CLOSED && offering.failure != null) { "It's $failure" }
-            untilGone(pages[0])
-        }
+        val offering = connect(ends = 2)
+        val failure = within("the failure", 10.seconds) { runCatching { offering.createOffer() } }.exceptionOrNull()
+        check(failure != null && offering.state.value == PeerConnectionState.CLOSED && offering.failure != null) { "It's $failure" }
+        within("the page to go", 10.seconds) { while (onMain { page.isThere() }) delay(100.milliseconds) }
+        check(page.views.distinct().size == 3 && page.views.last() == "none") { "It had ${page.views}" }
     }
 
-    /** One that's closed while it would load again stays closed, without a failure or a WebView */
+    /** One whose process ends after it was closed stays closed, without a failure or another WebView */
     @Test
     fun aClosedPageDoesNotLoadAgain() = runBlocking {
-        val offering = watched.connect()
-        coroutineScope {
-            val offer = async(Dispatchers.Default) { runCatching { offering.createOffer() } }
-            endAtOnce(0)
-            offering.close()
-            check(within("the offer to end", 10.seconds) { offer.await() }.isFailure) { "There's an offer" }
-            check(offering.failure == null) { "It failed: ${offering.failure}" }
-            // it would have loaded by then
-            delay(2.seconds)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { check(webOf(pages[0]) == null) { "It loaded again" } }
-        }
+        val offering = connect(ends = 1) { it.close() }
+        val failure = within("the offer to end", 10.seconds) { runCatching { offering.createOffer() } }.exceptionOrNull()
+        check(failure != null && offering.failure == null) { "It's $failure, and it failed: ${offering.failure}" }
+        within("what comes after the end", 10.seconds) { while (page.views.size < 2) delay(10.milliseconds) }
+        check(page.views.last() == "none") { "It loaded again" }
+    }
+
+    /** What [block] returns on the main thread */
+    private fun <T> onMain(block: () -> T): T {
+        var result: T? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result = block() }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
     }
 }

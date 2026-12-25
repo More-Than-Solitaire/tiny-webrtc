@@ -18,7 +18,8 @@ with it are refused **on iOS**, until it was tried on a real iPhone, and in **we
 Two fixes besides:
 
 - On Android, a connection that began right after the app's last one ended could fail at once with "The system ended the WebView": Android may end the
-  process of the last web view when the new one already uses it. Now its page loads again, once. Nothing the app asked for meanwhile is lost.
+  process of the last web view when the new one already uses it. Now its page loads again, once, if it hadn't started
+  to work yet. Nothing the app asked for meanwhile is lost.
 - An offer or answer that changes which side starts the encryption that every connection has, as only a broken server sends it, had a connection refuse every later one too. Now it's
   refused before WebRTC sees it, and the next good one is taken.
 
