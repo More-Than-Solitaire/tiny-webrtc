@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- In web views from 2019, the first message of a channel could come before the channel was `OPEN`, so an app couldn't answer it at once.
+
 ## 0.7.0 (2026-12-25)
 
 An app can encrypt the audio and video of a call from device to device, so that a server in between can't hear or see them. Everybody in the call has the same
