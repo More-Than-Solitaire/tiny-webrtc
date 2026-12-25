@@ -108,6 +108,15 @@ internal class ListeningServer(private val page: ScriptPage) {
     /** A new offer that ends the line for this [kind], audio or video, and has another one instead; that for audio is the one all share their way with */
     suspend fun offerInPlaceOf(kind: String): String = ask("offerInPlaceOf('$kind')")
 
+    /** A new offer with one more line for this [kind], audio or video */
+    suspend fun offerInAddition(kind: String): String = ask("offerLines(['$kind'])")
+
+    /** The last offer once more, which the library refused */
+    suspend fun offerAgain(): String = ask("offerAgain()")
+
+    /** A first offer with a line for sound in which it sends silence, encrypted, and one in which it sends a tone, not encrypted */
+    suspend fun offerSilenceAndATone(): String = ask("offerSilenceAndATone()")
+
     /** Has it send [what]: `encrypted`, `plain`, `foreign`, which is with a key nobody has, `broken`, which is anything at all, or `nothing` */
     suspend fun sends(what: String) = ask("spy.postMessage({ sends: '$what' })")
 
@@ -162,7 +171,7 @@ internal class ListeningServer(private val page: ScriptPage) {
                 heard['type' in frame ? 'video' : 'audio']++;
               } catch (e) { heard.plain++; heard.plainEver++; }
             }
-            async function speak(frame, to) {
+            async function speak(frame, to, isPlain) {
               spoken['type' in frame ? 'video' : 'audio']++;
               if (sends === 'nothing') return;
               const data = new Uint8Array(frame.data), start = readable(frame), head = data.slice(0, start);
@@ -173,18 +182,18 @@ internal class ListeningServer(private val page: ScriptPage) {
                 all.set(head);
                 if (Math.random() < 0.5 && all.length > start + 2) all.set([12, Math.floor(Math.random() * 20)], all.length - 2);
                 frame.data = all.buffer;
-              } else if (sends !== 'plain') {
+              } else if (sends !== 'plain' && !isPlain) {
                 const index = sends === 'foreign' ? 2 : 0, iv = crypto.getRandomValues(new Uint8Array(12));
                 const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: head }, keys[index], data.slice(start)));
                 frame.data = new Uint8Array([...head, ...body, ...iv, 12, index]).buffer;
               }
               to.enqueue(frame);
             }
-            const run = ({ listens, readable, writable }) => readable.pipeThrough(new TransformStream({ async transform(frame, to) {
+            const run = ({ listens, isPlain, readable, writable }) => readable.pipeThrough(new TransformStream({ async transform(frame, to) {
               await ready;
-              if (frame.data.byteLength) await (listens ? listen(frame) : speak(frame, to));
+              if (frame.data.byteLength) await (listens ? listen(frame) : speak(frame, to, isPlain));
             } })).pipeTo(writable).catch(() => {});
-            onrtctransform = (e) => run({ listens: e.transformer.options, readable: e.transformer.readable, writable: e.transformer.writable });
+            onrtctransform = (e) => run({ ...e.transformer.options, readable: e.transformer.readable, writable: e.transformer.writable });
             onmessage = (e) => {
               if (e.data.sends) sends = e.data.sends;
               if (e.data.readable) run(e.data);
@@ -209,12 +218,12 @@ internal class ListeningServer(private val page: ScriptPage) {
             const codecs = async () => { const all = []; (await pc.getStats()).forEach((it) => { if (it.type === 'codec') all.push(it.mimeType); }); return all.join(' and '); };
             const isStandard = !!window.RTCRtpScriptTransform, pc = new RTCPeerConnection(isStandard ? {} : { encodedInsertableStreams: true });
             const tapped = [];
-            function tap(end, listens) {
+            function tap(end, listens, isPlain = false) {
               if (tapped.includes(end)) return;
               tapped.push(end);
-              if (isStandard) { end.transform = new RTCRtpScriptTransform(spy, listens); return; }
+              if (isStandard) { end.transform = new RTCRtpScriptTransform(spy, { listens, isPlain }); return; }
               const { readable, writable } = end.createEncodedStreams();
-              spy.postMessage({ listens, readable, writable }, [readable, writable]);
+              spy.postMessage({ listens, isPlain, readable, writable }, [readable, writable]);
             }
             pc.ontrack = (e) => tap(e.receiver, true);
             const colors = (canvas, turn) => {
@@ -226,9 +235,9 @@ internal class ListeningServer(private val page: ScriptPage) {
             const picture = (turn) => { const it = canvas(320, 240); colors(it, turn); return it.toDataURL('image/jpeg').split(',')[1]; };
             const own = {
               video: () => { const it = canvas(160, 120); let turn = 0; colors(it, 0); makers.push(it); setInterval(() => colors(it, turn++), 50); return it.captureStream(20).getVideoTracks()[0]; },
-              audio: () => {
+              audio: (volume = 0.1) => {
                 const it = new (window.AudioContext || webkitAudioContext)(), from = it.createOscillator(), quiet = it.createGain(), to = it.createMediaStreamDestination();
-                quiet.gain.value = 0.1; from.connect(quiet); quiet.connect(to); from.start(); it.resume().catch(() => {}); makers.push(it, from, quiet, to);
+                quiet.gain.value = volume; from.connect(quiet); quiet.connect(to); from.start(); it.resume().catch(() => {}); makers.push(it, from, quiet, to);
                 return to.stream.getAudioTracks()[0];
               },
             };
@@ -260,6 +269,20 @@ internal class ListeningServer(private val page: ScriptPage) {
             }
             async function offerSound() {
               for (const line of pc.getTransceivers()) await send(line);
+              await pc.setLocalDescription(await pc.createOffer());
+              return described();
+            }
+            async function offerAgain() {
+              await pc.setLocalDescription({ type: 'rollback' });
+              await pc.setLocalDescription(await pc.createOffer());
+              return described();
+            }
+            async function offerSilenceAndATone() {
+              for (const [volume, isPlain] of [[0, false], [0.3, true]]) {
+                const line = pc.addTransceiver('audio', { direction: 'sendonly' });
+                tap(line.sender, false, isPlain);
+                await line.sender.replaceTrack(own.audio(volume));
+              }
               await pc.setLocalDescription(await pc.createOffer());
               return described();
             }

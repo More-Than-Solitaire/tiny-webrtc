@@ -69,6 +69,12 @@ class EncryptionTest {
     }
 
     @Test
+    fun playsNothingPlainBesideWhatIsEncrypted() = encrypting { tests.playsNothingPlainBesideWhatIsEncrypted() }
+
+    @Test
+    fun refusesLinesThatSeemToBeOthers() = encrypting { tests.refusesLinesThatSeemToBeOthers() }
+
+    @Test
     fun aServerHearsWhatIsNotEncrypted() = encrypting { tests.aServerHearsWhatIsNotEncrypted() }
 
     @Test

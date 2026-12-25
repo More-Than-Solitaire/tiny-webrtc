@@ -323,6 +323,86 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         }
     }
 
+    /**
+     * A plain tone from another source isn't heard beside what's encrypted in the same line, of which the app is told that it's decrypted. If the library didn't
+     * have every source go through the worker, it would be.
+     */
+    @Throws(Exception::class)
+    suspend fun playsNothingPlainBesideWhatIsEncrypted() {
+        val careless =
+            library {
+                it.changed(
+                    "return isKnown ? part : part.replace(" to "return true ? part : part.replace(",
+                    "if (bad) throw new Error(" to "if (false) throw new Error(",
+                )
+            }
+        for ((library, isHeard) in listOf(library() to false, careless to true)) {
+            val server = ListeningServer(newPage())
+            val peer = library.connect(PeerConfig(channel = null, audio = AudioConfig(maxIncoming = 4), encryption = EncryptionConfig(key)))
+            try {
+                val offer = server.offerSilenceAndATone().split("\r\nm=")
+                // The library hears nothing of the second line, and that the first one's packets have no mid, by which they could be told apart
+                val hidden = Regex("a=(ssrc.*|msid:.*)\r\n?").replace(offer[2] + "\r\n", "").trimEnd().replace("a=sendonly", "a=inactive")
+                val seen = Regex(
+                    "a=extmap:\\d+ urn:ietf:params:rtp-hdrext:sdes:mid\r\n",
+                ).replace(listOf(offer[0], offer[1], hidden).joinToString("\r\nm=") + "\r\n", "")
+                val answer = within("the answer") { peer.acceptOffer(seen) }.split("\r\nm=")
+                check(answer.size == 3 && "a=inactive" in answer[2]) { "It answers ${answer.size - 1} lines" }
+                server.accept(listOf(answer[0], answer[1], answer[2].replace("a=inactive", "a=recvonly")).joinToString("\r\nm="))
+                val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
+                within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
+                delay(3.seconds)
+                val (_, sound) = decoded()
+                check((sound > 0.001) == isHeard) {
+                    "It played $sound of sound, which should be ${if (isHeard) "the tone" else "nothing"}; the server: ${server.state()}"
+                }
+            } finally {
+                peer.close()
+                server.close()
+            }
+        }
+    }
+
+    /**
+     * An offer with a line that WebRTC takes for another than its text seems to say is refused, also if only WebRTC's own text shows it, and the connection goes on
+     * as before, with the next good offer too
+     */
+    @Throws(Exception::class)
+    suspend fun refusesLinesThatSeemToBeOthers() {
+        val trusting =
+            library { it.changed("return 'It has odd line breaks'" to "0", "return 'One of its lines has several names'" to "0") }
+        for (library in listOf(library(), trusting)) {
+            offered(library = library) { peer, server ->
+                val tracks = peer.remoteAudios.value + peer.remoteVideos.value
+                server.offerInAddition("audio")
+                val own = Regex("a=mid:(\\S+)\r\n")
+                // the mid of the first line, which goes through the worker already
+                val tricks: List<(String) -> String> =
+                    listOf(
+                        { "a=mid:0\r\n$it" },
+                        { "${it}a=x-foo:\rm=audio\ra=mid:0\r\n" },
+                        { "${it}a=x-foo:\u2028m=audio\u2028a=mid:0\r\n" },
+                    )
+                for (trick in tricks) {
+                    val parts = withOtherSources(server.offerAgain()).split("\r\nm=")
+                    val last = own.replace(parts.last()) { trick(it.value) }
+                    val refusal = runCatching {
+                        within("the refusal") { peer.acceptOffer((parts.dropLast(1) + last).joinToString("\r\nm=")) }
+                    }.exceptionOrNull()
+                    check(refusal is PeerConnectionException) { "It ended with $refusal" }
+                    println("Refused: ${refusal.message}")
+                    check(peer.state.value == PeerConnectionState.OPEN && peer.remoteAudios.value + peer.remoteVideos.value == tracks) {
+                        "It's not as before: ${peer.failure}"
+                    }
+                    talking(peer, server) { server.hearsOnlyEncrypted("after a refused offer") }
+                }
+                server.accept(within("the answer") { peer.acceptOffer(server.offerAgain()) })
+                check(peer.remoteAudios.value.size == 2) { "It has ${peer.remoteAudios.value.size} voices" }
+                within("both voices") { peer.remoteAudios.value.forEach { voice -> voice.isDecrypted!!.first { it } } }
+            }
+        }
+    }
+
     /** [sdp] with other numbers for the sources of its sound and pictures than their packets have */
     private fun withOtherSources(sdp: String): String {
         val number = Regex("(?<=a=ssrc:)\\d+")

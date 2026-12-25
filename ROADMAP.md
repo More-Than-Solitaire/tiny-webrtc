@@ -26,6 +26,11 @@ The library can encrypt audio and video from device to device, in `cryptor.js` a
   or decoded them, in all web views and with both ways. If a line has no source yet when it gets its transform, WebRTC keeps it for all that nobody named, and goes on doing that once
   one is named. So the offer goes to the web view without the sources of new lines first, and as it is once the worker has the lines. Taking them out for good would leave
   servers that don't write the line's `mid` into each packet with no way to tell several voices apart.
+- **Whether that worked is read from WebRTC's own text**, `remoteDescription.sdp`, not from the server's. A script and WebRTC read some descriptions differently: of two
+  `a=mid` in a line, WebRTC takes the last, and it doesn't end a line at a lone CR or at U+2028, as a regular expression does. With each of these, a server could make a
+  new line look like one that's covered, and plain sound from it was played. So an offer is refused if a line that isn't covered still names a source in WebRTC's text, on
+  the connection that descriptions are tried on first, so that the real one goes on as it was. The numbers of the codecs come from `getParameters()` for the same reason. Odd
+  line breaks and several `a=mid` are refused at once too, but nothing relies on that. **Whoever changes this: never decide from the server's text what's safe to play.**
 - **Dropping the first frames can stop a phone's video for good**: it sent 3 and no more, not even with another track. So a track waits for the first key.
 - **Chrome reads a number from a key frame of H.264 before it's decrypted**, and drops the frame if that's wrong. It can be past the bytes that stay readable, so
   such a frame is encrypted again until it's right by chance, as LiveKit does it.
