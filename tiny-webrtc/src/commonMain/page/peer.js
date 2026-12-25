@@ -528,8 +528,8 @@ function traffic() {
 // sent yet. Before Chrome 125, and in WebKit for all this page knows, that's up to 2 MB that aren't in the buffered amount. They can wait for a
 // lost packet, which WebRTC only sends again every 3 s if it keeps getting lost.
 // `giveUp` is how long the other side has to close a channel whose id was agreed on, in s, and `tells` whether it hears that something may be lost.
-// Chrome 69 and 74 have an older SCTP that sends it all, and Chrome 69 locks up more often if closing takes longer. So before Chrome 80 all of it is
-// as it was in 0.4.0, though what's sent last in a channel with an id can get lost.
+// Chrome 69 and 74 have an older SCTP that sends it all. Before Chrome 80 all of it is as it was in 0.4.0, though what's sent last in a channel with an
+// id can get lost: with longer waits, Chrome 69 locked up more often, before the page stopped asking for stats then (see ROADMAP.md).
 // `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, no other of the app may work any more after that.
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
 const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, locksUp: true } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, locksUp: false };
