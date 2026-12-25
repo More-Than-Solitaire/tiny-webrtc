@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-25)
 
 Fixes found with WebRTC's own tests of audio and video.
 
