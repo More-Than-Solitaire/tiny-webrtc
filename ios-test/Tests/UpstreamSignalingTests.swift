@@ -15,6 +15,9 @@ final class UpstreamSignalingWebRtcTests: XCTestCase {
     func testGoesOnAfterABadOffer() async throws { try await upstream.goesOnAfterABadOffer() }
 
     @MainActor
+    func testGoesOnAfterABadAnswer() async throws { try await upstream.goesOnAfterABadAnswer() }
+
+    @MainActor
     func testTwoRestartsNeedOneOffer() async throws { try await upstream.twoRestartsNeedOneOffer() }
 
     @MainActor

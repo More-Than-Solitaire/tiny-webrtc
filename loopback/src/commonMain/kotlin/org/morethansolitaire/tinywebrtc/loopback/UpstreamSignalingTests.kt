@@ -104,6 +104,30 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
         check(stuck.isEmpty()) { "Good offers fail $stuck" }
     }
 
+    /** The same for an answer, the first or a later one: this side still waits for one, and takes the next good one */
+    @Throws(Exception::class)
+    suspend fun goesOnAfterABadAnswer() {
+        val stuck = mutableListOf<String>()
+        for ((name, change) in listOf("no ufrag" to missing[0], "no pwd" to missing[1], "odd ufrag" to odd[0], "odd pwd" to odd[1])) {
+            if (lenient && name.startsWith("odd")) continue
+            webRtc.unconnected(offeringTrickles = false, answeringTrickles = false) { offering, answering ->
+                try {
+                    for (time in listOf("first", "later")) {
+                        if (time == "later") offering.restartIce()
+                        val answer = answering.acceptOffer(offering.createOffer())
+                        failure { offering.acceptAnswer(change(answer)) }
+                        check(offering.state.value != PeerConnectionState.CLOSED) { "The $time answer with $name closed it" }
+                        offering.acceptAnswer(answer)
+                        answering.checkConnected(offering)
+                    }
+                } catch (ex: PeerConnectionException) {
+                    stuck += "after $name: ${ex.message}"
+                }
+            }
+        }
+        check(stuck.isEmpty()) { "Good answers fail $stuck" }
+    }
+
     /**
      * WebRTC RestartIceTwiceDoesNotFireNegotiationNeededTwice, RestartIceWhileOfferIsPendingCausesNegotiationNeededImmediately and
      * RestartIceTwiceDoesFireNegotiationNeededTwice: two restarts at once need one offer, and one that comes after an offer needs another

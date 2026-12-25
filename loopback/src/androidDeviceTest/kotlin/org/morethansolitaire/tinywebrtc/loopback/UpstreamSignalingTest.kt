@@ -24,6 +24,9 @@ class UpstreamSignalingTest {
     fun goesOnAfterABadOffer() = runBlocking { upstream.goesOnAfterABadOffer() }
 
     @Test
+    fun goesOnAfterABadAnswer() = runBlocking { upstream.goesOnAfterABadAnswer() }
+
+    @Test
     fun twoRestartsNeedOneOffer() = runBlocking { upstream.twoRestartsNeedOneOffer() }
 
     @Test

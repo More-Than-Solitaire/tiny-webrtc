@@ -980,6 +980,24 @@ test('an offer that WebRTC finds bad halfway leaves the connection as it was, an
   }
 });
 
+test('an answer that WebRTC finds bad halfway leaves the offer as it was, and the next good one is taken', async () => {
+  const bad = (options) => description(options).replace(/^(a=ice-ufrag:.*?)(\r?)$/m, '$1!$2');
+  for (const first of [true, false]) {
+    const page = takeCandidates(first ? await offering() : await linked({ offers: true }));
+    page.js('restartIce()');
+    if (!first) await step(page, 'offerAgain', 1);
+    const before = page.js('[pc.signalingState, theirs, JSON.stringify(asked)].join()');
+    page.js("addCandidate(1, { candidate: 'early', usernameFragment: 'them1!' })");
+    assert.equal(outcome(await step(page, 'accept', 2, bad({ version: 3, restarts: 1, setup: 'active' }))), 'Error: Invalid ICE parameters');
+    assert.equal(page.js('[pc.signalingState, theirs, JSON.stringify(asked)].join()'), before);
+    assert.equal(outcome(await step(page, 'accept', 3, description({ version: 3, restarts: 1, setup: 'active' }))), 'accepted');
+    page.js("addCandidate(2, { candidate: 'good', usernameFragment: 'them1' })");
+    await page.run(50);
+    assert.deepEqual([...page.context.given], ['good']);
+    assert.deepEqual(added(page), ['1\nIt belongs to an earlier description, or to one that was refused', '2\n']);
+  }
+});
+
 test('when both sides offer, the one that offered first goes on, and the other takes its own back', async () => {
   const first = await linked({ offers: true });
   const page = await linked({ offers: false });
@@ -1015,8 +1033,8 @@ test("a line that web views before Chrome 71 can't read is left out for them, wh
     assert.equal(outcome(await step(page, 'answerAgain', 2, newer({ version: 3 }))), 'described');
     await step(page, 'offerAgain', 3);
     assert.equal(outcome(await step(page, 'accept', 4, newer({ version: 4 }))), 'accepted');
-    // the first, the one that's tried and used at the same moment as this side's, whose answer is in between, and an answer
-    assert.deepEqual([...page.context.gotten].map((it) => it.split(' ')[0]), ['offer', 'offer', 'answer', 'offer', 'answer']);
+    // the first, the one that's tried and used at the same moment as this side's, whose answer is in between, and an answer, which is tried as an offer
+    assert.deepEqual([...page.context.gotten].map((it) => it.split(' ')[0]), ['offer', 'offer', 'answer', 'offer', 'offer', 'answer']);
     for (const it of page.context.gotten) assert.equal(!it.includes('a=extmap-allow-mixed'), isLeftOut, `Chrome ${chrome}: ${it}`);
   }
 });
