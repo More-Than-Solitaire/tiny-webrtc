@@ -45,6 +45,9 @@ node --test tiny-webrtc/src/pageTest/*.test.mjs # tests of the page's script on 
 ./gradlew :size:checkSize                        # fails if the library got larger; updateSize accepts it
 ```
 
+If a job of CI fails and its report says `INSTRUMENTATION_ABORTED: System has crashed`, the emulator's Android went down, as it does on Android 10 now and
+then when it runs out of memory. It isn't the fault of any test: repeat the job.
+
 On macOS, with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```
