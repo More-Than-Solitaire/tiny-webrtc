@@ -46,8 +46,13 @@ function setVoice(key, level) {
 let microphone = null, silenced = false, turns = 0;
 // while the app's own sound is sent too, what makes one track of that and the microphone's
 let mixing = null;
-// sends the microphone's [track], or none if it's null
-const speak = (track) => transmit('audio', mixing ? mixing(track) : track);
+// sends the microphone's [track], or none if it's null; and which one that was last, unless the web view refused to mix it
+let speaking = null;
+const speak = (track) => {
+  const all = mixing ? mixing(track) : track;
+  speaking = track;
+  return transmit('audio', all);
+};
 const tellMicrophone = () => post('microphone', !microphone ? 'OFF' : silenced || microphone.muted ? 'SILENCED' : 'ON');
 function silence(is) {
   silenced = is;
@@ -61,15 +66,15 @@ function startMicrophone(number, echoCancellation) {
     if (turn !== turns) throw 'It was turned off, or on again, meanwhile';
     if (!isReceived('audio')) throw 'The other side takes no audio';
   };
-  const checked = (track) => { try { check(); } catch (e) { track.stop(); throw e; } };
+  let track = null;
   new Promise((done) => {
     check();
     done(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: echoCancellation } }));
   }).then((stream) => {
-    const track = stream.getAudioTracks()[0];
-    checked(track);
+    track = stream.getAudioTracks()[0];
+    check();
     return speak(track).then(() => {
-      checked(track);
+      check();
       if (microphone) microphone.stop();
       microphone = track;
       track.onmute = track.onunmute = tellMicrophone;
@@ -78,7 +83,14 @@ function startMicrophone(number, echoCancellation) {
       tellMicrophone();
       post('accepted', '', number);
     });
-  }).catch((e) => post('rejected', e, number));
+  }).catch((e) => {
+    // Nothing may be recorded or sent of one that didn't start, also not later in another line: the web view refuses it for one that just ended.
+    if (track && track !== microphone) {
+      track.stop();
+      if (speaking === track) new Promise((done) => { done(speak(microphone)); }).catch(() => {});
+    }
+    post('rejected', e, number);
+  });
 }
 function stopMicrophone() {
   turns++;
