@@ -106,7 +106,9 @@ function arrive(c) {
   const options = [c.ordered, limit(c.maxRetransmits), limit(old ? c.maxRetransmitTime : c.maxPacketLifeTime), c.label.length];
   post('channel', options.join('\n') + '\n' + c.label + c.protocol, key);
   use(c, key);
-  // Web views like Chrome 124 say that it's open a moment before WebRTC has opened it, and drop what's sent until then without an error
+  // Web views like Chrome 124 say that it's open a moment before WebRTC has opened it, and drop what's sent until then without an error. Chrome 69
+  // and 74 don't drop it.
+  if (closes.locksUp) return;
   const it = channels.get(key);
   it.early = [];
   const flush = () => {
@@ -119,7 +121,7 @@ function arrive(c) {
 // Returns once WebRTC says that the channel [id] isn't connecting any more, or after [tries] if it says nothing about it. That can take a
 // few, as what it says can be 50 ms old.
 function reallyOpen(id, tries) {
-  return pc.getStats().then((stats) => {
+  return ask(pc).then((stats) => {
     let state;
     // the second name is Chrome 74's
     stats.forEach((s) => { if (s.type === 'data-channel' && (s.dataChannelIdentifier === id || s.datachannelid === id)) state = s.state; });
@@ -497,9 +499,19 @@ function count(it, size) {
   clear();
 }
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
+// the questions for stats that aren't answered yet
+const asking = new Set();
+// asks [of], which is the connection or one of its receivers, for its stats
+function ask(of) {
+  const answer = of.getStats();
+  const end = () => asking.delete(answer);
+  asking.add(answer);
+  answer.then(end, end);
+  return answer;
+}
 // how many bytes the connection has sent and received, but for media, and whether it has some; and what the app had given it for its channels
 function traffic() {
-  return pc.getStats().then((stats) => {
+  return ask(pc).then((stats) => {
     const bytes = { sent: 0, received: 0, media: false, handed: handed };
     stats.forEach((s) => {
       // media is never quiet, and says nothing about the channels
@@ -518,8 +530,9 @@ function traffic() {
 // `giveUp` is how long the other side has to close a channel whose id was agreed on, in s, and `tells` whether it hears that something may be lost.
 // Chrome 69 and 74 have an older SCTP that sends it all, and Chrome 69 locks up more often if closing takes longer. So before Chrome 80 all of it is
 // as it was in 0.4.0, though what's sent last in a channel with an id can get lost.
+// `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, no other of the app may work any more after that.
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
-const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true };
+const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, locksUp: true } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, locksUp: false };
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
 // what other channels send, and says false then.
 const again = (then, now) => !now.media && now.handed === then.handed && now.sent - then.sent > 1000 + now.received - then.received;
@@ -615,7 +628,11 @@ function drop(it) {
 }
 function shut() {
   // The other side takes a goodbye as a sign that it has everything. Without one it has a `failure`, once it notices.
-  const finish = () => { if (pc && !unsure) pc.close(); post('shut'); };
+  const end = () => { if (pc && !unsure) pc.close(); post('shut'); };
+  // the app may end the page 500 ms after the last channel closed, answered or not
+  const finish = () => {
+    if (closes.locksUp && asking.size > 0) Promise.race([Promise.all(Array.from(asking, (it) => it.catch(() => {}))), later(400)]).then(end); else end();
+  };
   ending = true;
   // nobody expects to be heard or seen after closing, though what was sent before may take a while
   each('closing');
@@ -630,7 +647,7 @@ function shut() {
 // received, a line with those of each channel, and what audio.js has; empty for what isn't known. Goes past post, as running out of memory for this loses no message.
 function stats(question) {
   const known = (n) => (typeof n === 'number' ? n : '');
-  pc.getStats().then((all) => {
+  ask(pc).then((all) => {
     let transport = {};
     const lines = [];
     all.forEach((s) => {

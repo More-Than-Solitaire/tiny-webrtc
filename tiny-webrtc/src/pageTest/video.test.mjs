@@ -56,6 +56,7 @@ class Page {
         },
       },
       post: (type, value, number) => page.posts.push([type, String(value).replace('\n', ' ').trim(), number].filter((it) => it !== undefined && it !== '').join(' ')),
+      ask: (of) => of.getStats(),
       later: (ms) => new Promise((done) => page.timers.push({ at: page.now + ms, done })),
       document: { createElement: (name) => { if (name === 'canvas') return page.canvas(); page.made++; return element; }, body: { appendChild() {} } },
       MediaStream: class {},

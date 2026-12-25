@@ -1079,6 +1079,41 @@ test("what's sent in the other side's channel before WebRTC has really opened it
   assert.equal(channel.lost, 0);
 });
 
+for (const chrome of [69, 74, 124]) {
+  test(`Chrome ${chrome} ${chrome < 80 ? 'sends at once in a channel that arrives, without asking' : 'asks for stats until a channel that arrives is open'}`, async () => {
+    const page = new Page({ chrome });
+    page.js('pc = new RTCPeerConnection()');
+    const channel = page.channel('main', { id: 1, readyState: 'open' });
+    page.context.arriving = channel;
+    page.js('arrive(arriving)');
+    channel.onopen();
+    page.js("send(0, 'first', 5)");
+    assert.deepEqual(channel.taken, chrome < 80 ? ['first'] : []);
+    await page.run(100);
+    assert.deepEqual(channel.taken, ['first']);
+    assert.equal(page.looks > 0, chrome >= 80);
+  });
+}
+
+// how long the answer takes, and when the connection closes then, both in ms; the app may end the page 500 ms after the last channel closed
+for (const [chrome, answers, closes] of [[69, 200, 200], [74, 200, 200], [69, 10_000, 400], [124, 200, 0]]) {
+  test(`Chrome ${chrome} closes a connection after ${closes} ms if it answers a question for stats after ${answers}`, async () => {
+    const page = new Page({ chrome });
+    page.js("offer({}, 'main', {})");
+    await page.run(1_000);
+    let closed = null;
+    page.context.goodbye = () => { closed = page.now; };
+    page.context.slowly = () => new Promise((done) => page.timers.push({ at: page.now + answers, block: () => done(new Map()) }));
+    // without a channel, there's nothing else to wait for
+    page.js('channels.clear(); pc.close = goodbye; pc.getStats = slowly; stats(7)');
+    const start = page.now;
+    page.js('shut()');
+    await page.run(1_000);
+    assert.ok(Math.abs(closed - start - closes) <= 20, `It took ${closed - start} ms`);
+    assert.ok(page.types(0).includes('shut'));
+  });
+}
+
 /** Has the page's `getStats` give `stats`, by their ids, and returns the lines it posts as the answer to question 7 */
 async function answered(page, stats) {
   page.context.report = async () => new Map(Object.entries(stats));
