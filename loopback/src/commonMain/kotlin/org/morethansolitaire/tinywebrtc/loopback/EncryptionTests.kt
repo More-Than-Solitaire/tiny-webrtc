@@ -232,21 +232,6 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         }
     }
 
-    /** [sdp] with no codec for video but [name], or null if it doesn't have that */
-    private fun onlyWith(name: String, sdp: String): String? {
-        val start = sdp.indexOf("m=video")
-        val end = sdp.indexOf("\r\nm=", start).let { if (it < 0) sdp.length else it }
-        val lines = sdp.substring(start, end).split("\r\n")
-        val number = Regex("""a=rtpmap:(\d+) (\S+)/""")
-        val all = lines.mapNotNull { number.find(it)?.destructured }.associate { (n, codec) -> n to codec }
-        val kept = all.filterValues { it == name }.keys
-        if (kept.isEmpty()) return null
-        val about = Regex("""a=(rtpmap|fmtp|rtcp-fb):(\d+) """)
-        val changed = lines.drop(1).filter { line -> about.find(line)?.let { it.groupValues[2] in kept } ?: true }
-        val head = lines[0].split(' ').take(3) + kept
-        return sdp.substring(0, start) + (listOf(head.joinToString(" ")) + changed).joinToString("\r\n") + sdp.substring(end)
-    }
-
     /** In a web view that can't encrypt, there's no offer, and the connection says why */
     @Throws(Exception::class)
     suspend fun failsWhereTheWebViewCannotEncrypt() {

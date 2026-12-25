@@ -79,8 +79,11 @@ internal class ListeningServer(private val page: ScriptPage) {
         return within("the server's ${expression.take(20)}") { answer.await() }
     }
 
-    /** The answer to the library's first [offer], in which the server sends too; it takes only the codecs whose names are in [codecs] */
-    suspend fun answer(offer: String, codecs: String = "VP8"): String = ask("take(${inPage(offer)}, '$codecs')")
+    /**
+     * The answer to the library's first [offer], in which the server sends too. It only gets to see VP8, whose frames it can take apart: iOS answers with what
+     * it's told to prefer, but sends what the offer has first.
+     */
+    suspend fun answer(offer: String): String = ask("take(${inPage(onlyWith("VP8", offer) ?: offer)})")
 
     /** Takes the library's answer to [offer] */
     suspend fun accept(answer: String) = ask("pc.setRemoteDescription({ type: 'answer', sdp: ${inPage(answer)} })")
@@ -133,7 +136,8 @@ internal class ListeningServer(private val page: ScriptPage) {
             const make = async (text) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 },
               await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']);
             const ready = (async () => { keys[0] = await make('$SECRET'); keys[1] = await make('$NEXT_SECRET'); keys[2] = await make('nobody has this one'); })();
-            const readable = (frame) => !('type' in frame) ? 1 : /vp9/i.test(String(frame.getMetadata().mimeType)) ? 0 : frame.type === 'key' ? 10 : 3;
+            // of sound and of VP8, the only codec it takes
+            const readable = (frame) => !('type' in frame) ? 1 : frame.type === 'key' ? 10 : 3;
             async function listen(frame) {
               const data = new Uint8Array(frame.data), start = readable(frame), key = keys[data[data.length - 1]];
               try {
@@ -184,7 +188,8 @@ internal class ListeningServer(private val page: ScriptPage) {
             const count = () => askSpy({ counts: true });
             // what makes its sound and pictures, which a web view may end once nothing else has them
             const makers = [];
-            const state = async () => [await askSpy({ asks: true })].concat(makers.map((it) => it.state || it.width), pc.connectionState, document.visibilityState).join(', ');
+            const state = async () => [await askSpy({ asks: true })].concat(makers.map((it) => it.state).filter((it) => it), pc.connectionState, (await codecs())).join(', ');
+            const codecs = async () => { const all = []; (await pc.getStats()).forEach((it) => { if (it.type === 'codec') all.push(it.mimeType); }); return all.join(' and '); };
             const isStandard = !!window.RTCRtpScriptTransform, pc = new RTCPeerConnection(isStandard ? {} : { encodedInsertableStreams: true });
             const tapped = [];
             function tap(end, listens) {
@@ -211,25 +216,39 @@ internal class ListeningServer(private val page: ScriptPage) {
               },
             };
             const send = async (line) => { tap(line.sender, false); line.direction = 'sendrecv'; await line.sender.replaceTrack(own[line.receiver.track.kind]()); };
-            const prefer = (line, names) => {
-              if (line.receiver.track.kind !== 'video' || !line.setCodecPreferences) return;
-              line.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter((it) => names.includes(it.mimeType.slice(6))));
+            const prefer = (line) => {
+              if (line.receiver.track.kind === 'video') line.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter((it) => it.mimeType === 'video/VP8'));
             };
             // some 2 seconds are enough within one device
             const described = async () => { for (let i = 0; i < 40 && pc.iceGatheringState !== 'complete'; i++) await new Promise((done) => setTimeout(done, 50)); return pc.localDescription.sdp; };
-            async function take(sdp, names) {
+            async function take(sdp) {
               await pc.setRemoteDescription({ type: 'offer', sdp });
-              for (const line of pc.getTransceivers()) { prefer(line, names); await send(line); }
+              for (const line of pc.getTransceivers()) await send(line);
               await pc.setLocalDescription(await pc.createAnswer());
               return described();
             }
             async function offerOtherLines() {
               for (const line of pc.getTransceivers()) { line.direction = 'inactive'; }
-              for (const kind of ['audio', 'video']) { const line = pc.addTransceiver(kind); prefer(line, 'VP8'); await send(line); }
+              for (const kind of ['audio', 'video']) { const line = pc.addTransceiver(kind); prefer(line); await send(line); }
               await pc.setLocalDescription(await pc.createOffer());
               return described();
             }
             tell(0, 'done');
             """.trimIndent()
     }
+}
+
+/** [sdp] with no codec for video but [name], or null if it doesn't have that */
+internal fun onlyWith(name: String, sdp: String): String? {
+    val start = sdp.indexOf("m=video")
+    val end = sdp.indexOf("\r\nm=", start).let { if (it < 0) sdp.length else it }
+    val lines = sdp.substring(start, end).split("\r\n")
+    val number = Regex("""a=rtpmap:(\d+) (\S+)/""")
+    val all = lines.mapNotNull { number.find(it)?.destructured }.associate { (n, codec) -> n to codec }
+    val kept = all.filterValues { it == name }.keys
+    if (kept.isEmpty()) return null
+    val about = Regex("""a=(rtpmap|fmtp|rtcp-fb):(\d+) """)
+    val changed = lines.drop(1).filter { line -> about.find(line)?.let { it.groupValues[2] in kept } ?: true }
+    val head = lines[0].split(' ').take(3) + kept
+    return sdp.substring(0, start) + (listOf(head.joinToString(" ")) + changed).joinToString("\r\n") + sdp.substring(end)
 }
