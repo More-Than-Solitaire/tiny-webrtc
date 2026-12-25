@@ -39,6 +39,16 @@ internal class PageDataChannel(
     /** Makes [state] [to] if it's [from] */
     fun change(from: PeerConnectionState, to: PeerConnectionState) = _state.update { if (it == from) to else it }
 
+    /** Whether the other side closed the channel, though its last messages may still come; only used by what the page calls, one call at a time */
+    var isClosing = false
+        private set
+
+    /** The other side closed the channel: nothing can be sent any more, but messages may still come until [end] */
+    fun closing() {
+        isClosing = true
+        _state.value = PeerConnectionState.CLOSED
+    }
+
     /** Keeps [message] for [incoming] */
     fun received(message: Message) {
         messages.trySend(message)

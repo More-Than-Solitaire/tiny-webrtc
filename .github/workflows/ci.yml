@@ -79,6 +79,7 @@ jobs:
           path: |
             pages.log
             loopback/build/reports
+            loopback/build/outputs/connected_android_test_additional_output
 
   servers:
     name: Real call servers

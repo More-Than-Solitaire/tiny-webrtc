@@ -589,9 +589,14 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 
 - **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
 - **On iOS**, the web view has to be in a window, or iOS pauses its script. tiny-webrtc puts it, one point in size, behind everything in your app's
-  window, so make connections while your app is on screen. It doesn't work in app extensions.
+  window, the first one if there are several, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
+- **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
+  `incoming` doesn't end, though every message came. That was so in up to half of the tries, and nothing tells the page. Have that side say which message is the last, or
+  close a second after its `bufferedAmount` is 0. This library waits by itself.
+- **A web page that makes the offer**, and sends and closes the moment its channel opens, often loses that message: Chrome 159 receives it but doesn't
+  hand it over, in some 6 of 10 tries. Have the page wait for an answer before it closes, or for a second. This library waits by itself.
 - **Web views from 2018** never say so if the other side isn't the one that its offer or answer was for: the connection stays `CONNECTING`, so set
   yourself a time limit. Nothing gets through to a stranger, and later web views close it with a `failure`.
 - **Web views from 2018**, such as the Chrome 69 that Android 9 came with, still receive audio or video you didn't ask for, though it isn't played or

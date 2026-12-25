@@ -15,8 +15,14 @@ with it are refused **on iOS**, until it was tried on a real iPhone, and in **we
   `removeEncryptionKey`, which need the `@OptIn` too. One that doesn't encrypt can throw in both.
 - Code that makes a `PeerConfig` has to be compiled again, but not changed.
 
-Two fixes besides:
+Fixes besides:
 
+- On iOS, a connection could stop without a word, still `OPEN`, if it was made while a window was in front that the app only had for a while, such as that
+  of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the app's first window now, and moves
+  to another if that one goes. If there's none, also when you connect before your app shows its first, it waits for one.
+- The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
+  to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
+  as before.
 - On Android, a connection that began right after the app's last one ended could fail at once with "The system ended the WebView": Android may end the
   process of the last web view when the new one already uses it. Now its page loads again, once, if it hadn't started
   to work yet. Nothing the app asked for meanwhile is lost.

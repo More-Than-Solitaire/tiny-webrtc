@@ -107,13 +107,15 @@ class SendPicturesTest {
             val metrics = context.resources.displayMetrics
             // even, and about what an emulator shows
             val (width, height) = metrics.widthPixels / 2 * 2 to metrics.heightPixels / 2 * 2
-            tests.shares(
-                page,
-                "${width}x$height ${VideoPage.CORNERS}",
-                start = { peer -> screens.onMain { shareScreen(peer, projection, width, height, metrics.densityDpi) } },
-                // as the user does from the status bar
-                end = { projection.stop() },
-            )
+            screens.tellingWhatCovers("sharesTheScreen") {
+                tests.shares(
+                    page,
+                    "${width}x$height ${VideoPage.CORNERS}",
+                    start = { peer -> screens.onMain { shareScreen(peer, projection, width, height, metrics.densityDpi) } },
+                    // as the user does from the status bar
+                    end = { projection.stop() },
+                )
+            }
         }
         context.stopService(Intent(context, ShareService::class.java))
     }
