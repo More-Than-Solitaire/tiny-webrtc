@@ -46,7 +46,10 @@ class UpstreamNetworkTest {
     }
 
     @Test
-    fun aWrongFingerprintNeverConnects() = runBlocking { upstream.aWrongFingerprintNeverConnects() }
+    fun aWrongFingerprintNeverConnects() {
+        assumeWebView(70, "never says that it can't connect")
+        runBlocking { upstream.aWrongFingerprintNeverConnects() }
+    }
 
     @Test
     fun tooManyChannelsSaySo() = runBlocking { upstream.tooManyChannelsSaySo() }
