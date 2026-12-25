@@ -123,14 +123,18 @@ class CallServerTest {
                         eraseColor(Color.GREEN)
                     }.compress(Bitmap.CompressFormat.JPEG, 90, it)
                 }.toByteArray()
-                val tone = ShortArray(4_800) { (sin(2 * PI * 440 * it / 48_000) * 9_830).toInt().toShort() }
+                // LiveKit asks for DTX, with which a phone takes a tone that stays the same for silence after some seconds, and stops sending it
+                val melody = listOf(440, 550, 660, 770, 880).map { hertz ->
+                    ShortArray(4_800) { (sin(2 * PI * hertz * it / 48_000) * 9_830).toInt().toShort() }
+                }
+                var played = 0
                 coroutineScope {
                     val sending =
                         listOf(
                             launch {
                                 sender.sendPictures { picture.also { delay(50.milliseconds) } }
                             },
-                            launch { sender.sendSound { tone } },
+                            launch { sender.sendSound { melody[played++ % melody.size] } },
                         )
                     bridge.joinEncrypting("anna", ListeningServer.SECRET, codec)
                     bridge.joinEncrypting("ben", "somebody else's secret", codec)

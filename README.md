@@ -315,6 +315,8 @@ launch { peer.sendSound { nextSamples() } } // 16-bit ones of one channel, 48,00
   fit: they came 0.1 seconds later, and it takes up to 15 seconds to settle. On iOS nothing waits.
 - **It gets up to 128 kbit/s**, some seconds after it starts, as music sounds thin with the 30 that WebRTC gives a voice. If too much gets lost, or there's too
   little room beside the video, it's 30 again. Old web views, such as Chrome 74, stay at 30.
+- **A held note can fade away on Android** after some seconds if the other side asks for DTX, which saves data during silence: WebRTC takes the note for noise.
+  LiveKit asks for it unless your app sets `disableDtx` when it adds the track. A tone that changed ten times a second stayed as it was.
 - `sendSound` throws if the other side takes no audio. When the connection closes, it returns.
 - On Android, it goes on in the background.
 
