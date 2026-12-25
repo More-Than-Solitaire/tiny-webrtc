@@ -3,7 +3,6 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
 import kotlin.concurrent.Volatile
 
 /** What the other side of a [PeerConnection] sends of one voice or another sound, which plays by itself */

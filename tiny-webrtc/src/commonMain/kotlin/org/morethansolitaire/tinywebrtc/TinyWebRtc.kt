@@ -13,6 +13,10 @@ public interface TinyWebRtc {
 }
 
 /** [TinyWebRtc] over the pages [newPage] makes; [cannotEncrypt] says why they aren't to encrypt audio and video, or is null if they may */
-internal class PageWebRtc(override val isSupported: Boolean, private val cannotEncrypt: String? = null, internal val newPage: () -> ScriptPage) : TinyWebRtc {
+internal class PageWebRtc(
+    override val isSupported: Boolean,
+    private val cannotEncrypt: String? = null,
+    internal val newPage: () -> ScriptPage,
+) : TinyWebRtc {
     override fun connect(config: PeerConfig): PeerConnection = PagePeerConnection(newPage(), config, cannotEncrypt)
 }

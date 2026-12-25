@@ -24,7 +24,8 @@ import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
 
 /** [PeerConnection] with the WebRTC of [page], which is never shown. If [cannotEncrypt] says why it can't encrypt, one that has to fails with that. */
-internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig, cannotEncrypt: String? = null) : PeerConnection {
+internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig, cannotEncrypt: String? = null) :
+    PeerConnection {
     /** Backs [state] */
     private val _state = MutableStateFlow(PeerConnectionState.CONNECTING)
     override val state: StateFlow<PeerConnectionState> = _state.asStateFlow()
@@ -104,7 +105,13 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private val asked = MutableStateFlow(mapOf<Int, CompletableDeferred<ConnectionStats>>())
 
     /** The audio and video of both sides, or null for a connection with neither, so that R8 leaves out the code for them where all are */
-    private val media = if (config.audio == null && config.video == null) null else PageMedia(page, config.encryption != null) { end.value != null }
+    private val media = if (config.audio == null &&
+        config.video == null
+    ) {
+        null
+    } else {
+        PageMedia(page, config.encryption != null) { end.value != null }
+    }
     override val remoteVideo: StateFlow<VideoTrack?> get() = media?.remoteVideo ?: MutableStateFlow(null)
     override val remoteVideos: StateFlow<List<VideoTrack>> get() = media?.remoteVideos ?: MutableStateFlow(emptyList())
     override val remoteAudios: StateFlow<List<AudioTrack>> get() = media?.remoteAudios ?: MutableStateFlow(emptyList())
@@ -539,7 +546,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun checkEncrypts() = check(config.encryption != null) { "Keys need PeerConfig(encryption = EncryptionConfig())" }
 
     /** Throws an [IllegalStateException] if this side encrypts with the key [index], as it couldn't go on sending without it */
-    private fun checkUnused(index: Int) = check(index != usedKey.value) { "This side encrypts with the key $index; have it use another one first" }
+    private fun checkUnused(index: Int) =
+        check(index != usedKey.value) { "This side encrypts with the key $index; have it use another one first" }
 
     override suspend fun startCamera(config: CameraConfig) {
         check(this.config.video?.camera == true) { "The camera needs PeerConfig(video = VideoConfig(camera = true))" }

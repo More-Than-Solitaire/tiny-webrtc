@@ -3,8 +3,8 @@ package org.morethansolitaire.tinywebrtc.loopback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.EncryptionConfig
@@ -49,8 +49,11 @@ class EncryptionTests(webRtc: TinyWebRtc) {
     }
 
     /** A connection's settings that send the app's own sound and pictures */
-    private fun sending(encryption: EncryptionConfig?) =
-        PeerConfig(audio = AudioConfig(sound = true, maxIncoming = 4), video = VideoConfig(pictures = true, maxIncoming = 4), encryption = encryption)
+    private fun sending(encryption: EncryptionConfig?) = PeerConfig(
+        audio = AudioConfig(sound = true, maxIncoming = 4),
+        video = VideoConfig(pictures = true, maxIncoming = 4),
+        encryption = encryption,
+    )
 
     /** Runs [block] with a connection to a server */
     private suspend fun connected(
@@ -76,7 +79,13 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         val pictures = List(4) { server.picture(it) }
         val samples = ShortArray(4_800) { (sin(2 * PI * 440 * it / 48_000) * 9_830).toInt().toShort() }
         var number = 0
-        val jobs = listOf(launch { peer.sendPictures { pictures[number++ % 4].also { delay(50.milliseconds) } } }, launch { peer.sendSound { samples } })
+        val jobs =
+            listOf(
+                launch {
+                    peer.sendPictures { pictures[number++ % 4].also { delay(50.milliseconds) } }
+                },
+                launch { peer.sendSound { samples } },
+            )
         block()
         jobs.forEach { it.cancel() }
     }
@@ -168,7 +177,11 @@ class EncryptionTests(webRtc: TinyWebRtc) {
             repeat(10) {
                 delay(200.milliseconds)
                 val level = peer.stats().audio?.level ?: 0.0
-                check(video.size.value == null && level < 0.001 && states.none { it.value }) { "It plays $what frames: ${video.size.value}, $level" }
+                check(
+                    video.size.value == null && level < 0.001 && states.none {
+                        it.value
+                    },
+                ) { "It plays $what frames: ${video.size.value}, $level" }
             }
             server.sends("encrypted")
             plays("after $what frames")
@@ -228,7 +241,9 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         val peer = library().connect(sending(EncryptionConfig(key)))
         val failure = runCatching { within("the failure") { peer.createOffer() } }.exceptionOrNull()
         check(failure is PeerConnectionException && "can't encrypt" in failure.message.orEmpty()) { "It ended with $failure" }
-        check(peer.state.value == PeerConnectionState.CLOSED && "can't encrypt" in peer.failure?.message.orEmpty()) { "It's ${peer.state.value}" }
+        check(peer.state.value == PeerConnectionState.CLOSED && "can't encrypt" in peer.failure?.message.orEmpty()) {
+            "It's ${peer.state.value}"
+        }
     }
 
     /** iOS's library refuses to encrypt until it was tried on a real iPhone, and [webRtc] is what apps get there */

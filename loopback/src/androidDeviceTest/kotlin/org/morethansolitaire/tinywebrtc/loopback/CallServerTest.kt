@@ -1,6 +1,8 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import android.Manifest
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -17,18 +19,24 @@ import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.CameraConfig
 import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.EncryptionConfig
+import org.morethansolitaire.tinywebrtc.EncryptionKey
 import org.morethansolitaire.tinywebrtc.IceCandidate
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
 import org.morethansolitaire.tinywebrtc.VideoConfig
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -83,6 +91,96 @@ class CallServerTest {
             check(peer.send("hello") && "hello" in peer.nextText()) { "Not what was sent" }
         } finally {
             peer.close()
+        }
+    }
+
+    @Test
+    fun understandsLiveKitsOwnClientWithVp8() = encryptsWithLiveKitsClient("vp8")
+
+    @Test
+    fun understandsLiveKitsOwnClientWithVp9() = encryptsWithLiveKitsClient("vp9")
+
+    /**
+     * Encrypts a call on LiveKit with LiveKit's own client in a browser, whose pictures use this [codec]: each side sees and hears the other with the same
+     * secret, and nobody with another one
+     */
+    @OptIn(UnreviewedEncryption::class)
+    private fun encryptsWithLiveKitsClient(codec: String) = onServer("livekit") { bridge ->
+        val encryption = EncryptionConfig(EncryptionKey(ListeningServer.SECRET.encodeToByteArray()))
+        val sender = webRtc.connect(
+            PeerConfig(audio = AudioConfig(sound = true), video = VideoConfig(pictures = true), encryption = encryption),
+        )
+        val listener = webRtc.connect(
+            PeerConfig(audio = AudioConfig(maxIncoming = 8), video = VideoConfig(maxIncoming = 8), encryption = encryption),
+        )
+        try {
+            listening(bridge, listener) {
+                bridge.own = sender
+                val offer = sender.createOffer()
+                sender.acceptAnswer(bridge.ask("publish", "name" to "me", "sdp" to offer, "isEncrypted" to true).getString("sdp"))
+                val picture = ByteArrayOutputStream().also {
+                    Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888).apply {
+                        eraseColor(Color.GREEN)
+                    }.compress(Bitmap.CompressFormat.JPEG, 90, it)
+                }.toByteArray()
+                val tone = ShortArray(4_800) { (sin(2 * PI * 440 * it / 48_000) * 9_830).toInt().toShort() }
+                coroutineScope {
+                    val sending =
+                        listOf(
+                            launch {
+                                sender.sendPictures { picture.also { delay(50.milliseconds) } }
+                            },
+                            launch { sender.sendSound { tone } },
+                        )
+                    bridge.joinEncrypting("anna", ListeningServer.SECRET, codec)
+                    bridge.joinEncrypting("ben", "somebody else's secret", codec)
+
+                    var seen = JSONObject()
+                    within("LiveKit's client to see and hear this side") {
+                        while (true) {
+                            seen = bridge.ask("sees", "name" to "anna", "who" to "me")
+                            if (seen.optString("size") == "320x240" && seen.optInt("pictures") > 20 &&
+                                seen.optDouble("level", 0.0) in 0.15..0.45
+                            ) {
+                                break
+                            }
+                            bridge.note("LiveKit's client has so far: $seen")
+                            delay(1.seconds)
+                        }
+                    }
+                    check(seen.getBoolean("videoIsEncrypted") && seen.getBoolean("audioIsEncrypted")) { "$seen" }
+                    bridge.note("LiveKit's client has of this side: $seen")
+
+                    // number 0, so 160 wide and a tenth as loud as it could be; ben's can't be decrypted
+                    within("this side to see and hear LiveKit's client") {
+                        while (true) {
+                            val videos = listener.remoteVideos.value.associateBy { bridge.whose(it.mid, it.streamId) }
+                            val voices = listener.stats().audioTracks.mapKeys { (track) -> bridge.whose(track.mid, track.streamId) }
+                            val (anna, ben) = videos["anna"] to videos["ben"]
+                            val level = voices["anna"]?.level ?: 0.0
+                            if (anna?.size?.value?.width == 160 && anna.isDecrypted!!.value && level in 0.07..0.13 && ben != null &&
+                                "ben" in voices
+                            ) {
+                                bridge.note("This side has of LiveKit's client: ${anna.size.value}, $level")
+                                break
+                            }
+                            delay(200.milliseconds)
+                        }
+                    }
+                    delay(3.seconds)
+                    val ben = listener.remoteVideos.value.first { bridge.whose(it.mid, it.streamId) == "ben" }
+                    val voice = listener.stats().audioTracks.entries.first { (track) -> bridge.whose(track.mid, track.streamId) == "ben" }
+                    check(ben.size.value == null && !ben.isDecrypted!!.value) { "It shows somebody with another secret" }
+                    check(voice.value.level < 0.001 && !voice.key.isDecrypted!!.value) {
+                        "It plays somebody with another secret: ${voice.value.level}"
+                    }
+                    val his = bridge.ask("sees", "name" to "ben", "who" to "me")
+                    check(his.optInt("pictures") == 0 && his.optDouble("level", 0.0) < 0.001) { "Somebody with another secret has $his" }
+                    sending.forEach { it.cancel() }
+                }
+            }
+        } finally {
+            sender.close()
         }
     }
 
@@ -292,6 +390,11 @@ class CallServerTest {
         /** Has [name], one of [NAMES], join the call and send */
         suspend fun join(name: String, simulcast: Boolean = false) {
             ask("join", "name" to name, "number" to NAMES.indexOf(name), "simulcast" to simulcast)
+        }
+
+        /** Has [name], one of [NAMES], join with LiveKit's own client, which encrypts with [secret] and sends pictures with [codec] */
+        suspend fun joinEncrypting(name: String, secret: String, codec: String) {
+            ask("joinEncrypting", "name" to name, "number" to NAMES.indexOf(name), "secret" to secret, "codec" to codec)
         }
 
         /** Puts [text] into the bridge's log */
