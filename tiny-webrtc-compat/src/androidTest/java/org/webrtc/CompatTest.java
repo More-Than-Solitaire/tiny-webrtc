@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 import android.os.Build;
+import android.os.Handler;
 import android.os.Looper;
 import android.webkit.WebSettings;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -25,6 +26,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
@@ -403,6 +406,62 @@ public class CompatTest {
     assertNotNull(refused.failure());
     assertEquals(PeerConnection.SignalingState.HAVE_LOCAL_OFFER, them.connection.signalingState());
     assertNull(them.connection.getRemoteDescription());
+  }
+
+  /** Sends back whatever comes, and has the only reference to its channel, so that nothing outside of the connections holds on to them */
+  private static class Player implements DataChannel.Observer {
+    private final DataChannel channel;
+    private final AtomicInteger count;
+    private final AtomicBoolean stops;
+
+    Player(DataChannel channel, AtomicInteger count, AtomicBoolean stops) {
+      this.channel = channel;
+      this.count = count;
+      this.stops = stops;
+    }
+
+    @Override
+    public void onBufferedAmountChange(long previousAmount) {}
+
+    @Override
+    public void onStateChange() {}
+
+    @Override
+    public void onMessage(DataChannel.Buffer buffer) {
+      count.incrementAndGet();
+      if (stops.get()) channel.close(); else new Handler(Looper.getMainLooper()).postDelayed(() -> channel.send(text("ball")), 20);
+    }
+  }
+
+  /** Has two sides play ping-pong, and forgets them */
+  private void play(AtomicInteger count, AtomicBoolean stops) throws Exception {
+    Side us = side(), them = side();
+    DataChannel ours = us.connection.createDataChannel("ball", new DataChannel.Init());
+    negotiate(us, them);
+    open(ours);
+    ours.registerObserver(new Player(ours, count, stops));
+    DataChannel theirs = them.channels.poll(PATIENCE_S, TimeUnit.SECONDS);
+    theirs.registerObserver(new Player(theirs, count, stops));
+    assertTrue(ours.send(text("ball")));
+    sides.clear();
+    factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+  }
+
+  /** Google's library goes on until something is disposed, and apps may only keep what they were told */
+  @Test
+  public void goesOnThoughTheAppHoldsOnToNothing() throws Exception {
+    AtomicInteger count = new AtomicInteger();
+    AtomicBoolean stops = new AtomicBoolean();
+    play(count, stops);
+    for (int i = 0; i < 10; i++) {
+      Runtime.getRuntime().gc();
+      System.runFinalization();
+      Thread.sleep(300);
+    }
+    int before = count.get();
+    Thread.sleep(3000);
+    stops.set(true);
+    assertTrue("Nothing came any more after " + before + " messages", count.get() > before);
   }
 
   @Test
