@@ -52,10 +52,13 @@ class EndedPageTest {
         val views = CopyOnWriteArrayList<Any>()
 
         override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
-            page.load(html, setup, listener)
-            // the main thread does all of this in one go, so the page can't say anything in between
-            first()
-            main.post(::loaded)
+            // Queued from the main thread, these run right after one another, and the page can't say anything in between. From another thread, which may have to
+            // wait between two of them, it could.
+            main.post {
+                page.load(html, setup, listener)
+                first()
+                main.post(::loaded)
+            }
         }
 
         /** Runs right after the page was loaded, or would have been */
