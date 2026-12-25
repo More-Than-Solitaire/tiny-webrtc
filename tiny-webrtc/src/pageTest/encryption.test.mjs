@@ -44,7 +44,7 @@ class Cryptor {
   constructor({ most } = {}) {
     let code = script('cryptor', 'PeerPage');
     if (most) code = code.replace('> 268435456', `> ${most}`);
-    const subtle = { importKey: crypto.subtle.importKey.bind(crypto.subtle), deriveKey: crypto.subtle.deriveKey.bind(crypto.subtle), decrypt: crypto.subtle.decrypt.bind(crypto.subtle),
+    const subtle = { importKey: crypto.subtle.importKey.bind(crypto.subtle), deriveKey: crypto.subtle.deriveKey.bind(crypto.subtle), digest: crypto.subtle.digest.bind(crypto.subtle), decrypt: crypto.subtle.decrypt.bind(crypto.subtle),
       encrypt: (how, ...rest) => { this.ivs.push(hex(how.iv)); return crypto.subtle.encrypt(how, ...rest); } };
     const context = { crypto: { subtle, getRandomValues: crypto.getRandomValues.bind(crypto) }, TransformStream, TextEncoder, Uint8Array };
     this.it = vm.runInNewContext(`${code}; cryptor`, context)((...all) => this.reports.push(all));
@@ -130,6 +130,21 @@ test('sends nothing more with a key that encrypted as much as it safely can, and
   assert.equal(await it.encrypt(frame('opus', undefined, random(20))), null);
   assert.match(it.reports.at(-1).join(' '), /^broken sends .*as many frames as it safely can/);
   assert.equal(it.ivs.length, 9);
+});
+
+test('goes on counting for the same secret, whatever index it has, and starts anew for another', async () => {
+  const it = await Cryptor.with(SECRET, 3, { most: 5 }), send = () => it.encrypt(frame('opus', undefined, random(20)));
+  for (let i = 0; i < 2; i++) assert.ok(await send());
+  await it.it.key(3, SECRET.slice(), true);
+  for (let i = 0; i < 2; i++) assert.ok(await send());
+  // another one meanwhile, which has a count of its own
+  await it.it.key(3, random(16), true);
+  for (let i = 0; i < 5; i++) assert.ok(await send());
+  it.it.remove(3);
+  await it.it.key(9, SECRET.slice(), true);
+  assert.ok(await send());
+  assert.equal(await send(), null);
+  assert.match(it.reports.at(-1).join(' '), /^broken .*safely can/);
 });
 
 test('keeps the settings of a key frame of H.264 readable, which Chrome looks at before it is decrypted', async () => {

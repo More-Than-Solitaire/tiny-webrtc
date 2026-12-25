@@ -1,8 +1,9 @@
 // What encrypts and decrypts frames, in LiveKit's format: a few bytes that stay readable, the rest with AES-GCM, the IV, its length and the
 // number of the key. It runs in a worker of its own (encryption.js), so it uses nothing of the other scripts, and tells the page with [report].
 function cryptor(report) {
-  // the keys by their numbers, how many frames each has encrypted, which one is in use, or -1 for none, and the codecs by their numbers in the SDP
-  const keys = [], counts = [], states = {}, codecs = {};
+  // the keys by their numbers, as the key itself and what its secret is known by here; how many frames each secret encrypted, also one that comes
+  // back; which key is in use, or -1 for none; and the codecs by their numbers in the SDP
+  const keys = [], counts = {}, states = {}, codecs = {}, salt = crypto.getRandomValues(new Uint8Array(16));
   let current = -1;
   const join = (parts) => {
     const all = new Uint8Array(parts.reduce((sum, it) => sum + it.length, 0));
@@ -91,9 +92,9 @@ function cryptor(report) {
     const head = isH264 ? spell(data.subarray(0, length)) : data.slice(0, length), wanted = isH264 ? settings(data.subarray(length - 2)) : -1;
     const attempt = (left) => {
       // more than a key can take safely, as two frames with the same IV would give both away
-      if (++counts[index] > $MOST_FRAMES) return Promise.reject(new Error('The key has encrypted as many frames as it safely can'));
+      if (++counts[key.id] > $MOST_FRAMES) return Promise.reject(new Error('The key has encrypted as many frames as it safely can'));
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: head }, key, data.subarray(length)).then((body) => {
+      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: head }, key.itself, data.subarray(length)).then((body) => {
         const rest = join([new Uint8Array(body), iv, [12, index]]), all = join([head, isH264 ? escape(rest) : rest]);
         // Chrome reads this before it's decrypted, and drops a key frame whose settings it doesn't know. It can be past the readable bytes, and
         // then it's right by chance.
@@ -111,22 +112,26 @@ function cryptor(report) {
     const end = rest.length - 14, key = keys[rest[end + 13]];
     // what AES-GCM adds is 16 bytes, so there's nothing shorter
     if (!key || end < 16 || rest[end + 12] !== 12) return Promise.resolve(null);
-    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: rest.slice(end, end + 12), additionalData: head }, key, rest.slice(0, end))
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: rest.slice(end, end + 12), additionalData: head }, key.itself, rest.slice(0, end))
       .then((body) => join([head, new Uint8Array(body)]), () => null);
   };
   return {
     // makes the key [index] from [secret], and forgets the one before it, and that text
-    key: (index, secret, isUsed) => crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveKey'])
-      .then((it) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 }, it,
-        { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']))
-      .then((it) => {
-        secret.fill(0);
-        keys[index] = it;
-        counts[index] = 0;
-        if (!isUsed) return;
-        current = index;
-        report('ready');
-      }),
+    key: (index, secret, isUsed) => {
+      const salted = join([salt, secret]);
+      return Promise.all([crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveKey']), crypto.subtle.digest('SHA-256', salted)])
+        .then(([it, digest]) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 }, it,
+          { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']).then((itself) => ({ itself: itself, id: new Uint8Array(digest).join() })))
+        .then((it) => {
+          secret.fill(0);
+          salted.fill(0);
+          keys[index] = it;
+          counts[it.id] = counts[it.id] || 0;
+          if (!isUsed) return;
+          current = index;
+          report('ready');
+        });
+    },
     remove: (index) => { delete keys[index]; },
     // Takes note of the numbers of codecs, as pairs. One that ever had two names has none any more: a server could have a frame taken for one of
     // another codec that way, which leaves other bytes readable.
