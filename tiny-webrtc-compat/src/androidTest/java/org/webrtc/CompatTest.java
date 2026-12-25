@@ -11,7 +11,6 @@ import static org.junit.Assume.assumeTrue;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.webkit.WebSettings;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -183,12 +182,6 @@ public class CompatTest {
     }
   }
 
-  /** The version of Chrome the web view has; those of Android 9 and 10 are from 2018 and 2019 if they're never updated */
-  static int webViewVersion() {
-    String agent = WebSettings.getDefaultUserAgent(InstrumentationRegistry.getInstrumentation().getTargetContext());
-    return Integer.parseInt(agent.replaceFirst(".*Chrome/(\\d+).*", "$1"));
-  }
-
   private static PeerConnection.RTCConfiguration config() {
     return new PeerConnection.RTCConfiguration(Collections.emptyList());
   }
@@ -267,7 +260,7 @@ public class CompatTest {
     assertEquals("text the end", it);
     assertEquals(50, blocks);
     String closing = got.all.poll(PATIENCE_S, TimeUnit.SECONDS);
-    if (closing == null && webViewVersion() < 80) {
+    if (closing == null && WebViewVersion.get() < 80) {
       // now and then, those never hear that a channel closed (see ROADMAP.md); nothing is lost
       System.out.println("closing got stuck");
       return;
@@ -291,7 +284,7 @@ public class CompatTest {
     assertTrue(theirs.send(new DataChannel.Buffer(ByteBuffer.wrap(new byte[] {0, -1, 127}), true)));
     // old web views would lose it, and then it isn't sent
     boolean sendsEmpty = theirs.send(text(""));
-    assertEquals(webViewVersion() >= 100, sendsEmpty);
+    assertEquals(WebViewVersion.get() >= 100, sendsEmpty);
     assertEquals("state OPEN", log.next());
     assertEquals("text hello \"</script>\u2028é😀", log.next());
     assertEquals("bytes [0, -1, 127]", log.next());

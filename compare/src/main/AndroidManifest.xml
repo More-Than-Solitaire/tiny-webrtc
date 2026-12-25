@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- so that one flavor finds the other -->
+    <queries>
+        <package android:name="org.webrtc.compare.compat" />
+        <package android:name="org.webrtc.compare.google" />
+    </queries>
+    <application android:label="Compare">
+        <!-- the tests of the other flavor use it, which is an app of its own -->
+        <service android:name=".PeerService" android:exported="true" />
+    </application>
+</manifest>

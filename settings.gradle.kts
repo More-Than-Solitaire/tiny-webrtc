@@ -18,5 +18,6 @@ rootProject.name = "tiny-webrtc-root"
 include(":tiny-webrtc")
 include(":tiny-webrtc-compose")
 include(":tiny-webrtc-compat")
+include(":compare")
 include(":loopback")
 include(":size")
