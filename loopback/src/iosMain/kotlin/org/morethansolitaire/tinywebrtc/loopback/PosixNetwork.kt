@@ -16,8 +16,12 @@ import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.darwin.DISPATCH_TIME_NOW
+import platform.darwin.NSEC_PER_MSEC
+import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
+import platform.darwin.dispatch_time
 import platform.darwin.freeifaddrs
 import platform.darwin.getifaddrs
 import platform.darwin.ifaddrs
@@ -63,7 +67,7 @@ internal class PosixNetwork : Network {
     override val offeringPort: Int get() = offering.port
     override val answeringPort: Int get() = answering.port
 
-    @Volatile override var isDown = false
+    override val line = Line()
 
     /** Who the packets are for that say so, each as a `sockaddr_in` */
     private val routes = IceRoutes<ByteArray>()
@@ -120,9 +124,30 @@ internal class PosixNetwork : Network {
                 val source = sender.ptr.readBytes(sizeOf<sockaddr_in>().toInt())
                 from.client = source
                 val client = routes.target(packet.readBytes(length.toInt()), length.toInt(), source) ?: to.client
-                if (client != null && !isDown) {
+                val delay = line.take(length.toInt())
+                if (client == null || delay == null) continue
+                if (delay == 0) {
                     client.usePinned {
                         sendto(to.socket, packet, length.convert(), 0, it.addressOf(0).reinterpret(), client.size.convert())
+                    }
+                } else {
+                    val copy = packet.readBytes(length.toInt())
+                    dispatch_after(
+                        dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_MSEC.toLong()),
+                        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED.convert(), 0u),
+                    ) {
+                        copy.usePinned { bytes ->
+                            client.usePinned {
+                                sendto(
+                                    to.socket,
+                                    bytes.addressOf(0),
+                                    copy.size.convert(),
+                                    0,
+                                    it.addressOf(0).reinterpret(),
+                                    client.size.convert(),
+                                )
+                            }
+                        }
                     }
                 }
             }

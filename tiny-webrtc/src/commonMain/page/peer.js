@@ -181,8 +181,8 @@ function offerAgain(number) {
     }, (e) => { restart = restart || restarts; throw e; });
   });
 }
-// The other side's offers that didn't count, as this side made one too. It may answer that one with the same username fragment, so whether their
-// candidates are of use only shows then.
+// The other side's offers that didn't count, as this side made one too, and its answers that weren't taken. Its next answer may have the same username
+// fragment, so whether their candidates are of use only shows then.
 let outdone = '';
 // Answers a new offer. When both sides made one, each has to know which counts without asking: that of the side that offered first.
 function answerAgain(number, sdp) {
@@ -198,7 +198,7 @@ function answerAgain(number, sdp) {
       throw 'This side made an offer too, and that one counts';
     }
     const before = theirs;
-    return (own ? undo(sdp) : Promise.resolve()).then(() => {
+    return attempt(sdp).then(() => own && undo()).then(() => {
       theirs = sdp;
       return take(pc, 'offer', sdp);
     }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
@@ -209,7 +209,14 @@ function answerAgain(number, sdp) {
       taken(before);
     }, (e) => {
       theirs = before;
-      const refuse = () => { each('refused'); settle(); throw e; };
+      const refuse = () => {
+        // an answer to this side's offer may still have the same ones
+        if (pc.signalingState === 'have-local-offer') outdone += sdp + '\n';
+        else forget(sdp, theirs);
+        each('refused');
+        settle();
+        throw e;
+      };
       return pc.signalingState === 'have-remote-offer' ? pc.setRemoteDescription({ type: 'rollback' }).then(refuse, refuse) : refuse();
     });
   });
@@ -224,10 +231,12 @@ function accept(number, sdp) {
     else if (offered && offered !== origin(pc.localDescription.sdp).join(' ')) refusal = 'It answers another offer';
     else if (asked && asked.restarts && ufrags(sdp)[0] === ufrags(before)[0]) refusal = 'It answers an earlier offer';
     if (refusal) throw refusal;
-    theirs = sdp;
-    // before the web view closes the channels for it, which mustn't end the connection
-    if (!before) post('data', hasData(sdp));
-    return take(pc, 'answer', sdp).then(() => {
+    return attempt(sdp).then(() => {
+      theirs = sdp;
+      // before the web view closes the channels for it, which mustn't end the connection
+      if (!before) post('data', hasData(sdp));
+      return take(pc, 'answer', sdp);
+    }).then(() => {
       asked = null;
       if (!before) {
         // the answer was taken, so there won't be a better one
@@ -237,7 +246,12 @@ function accept(number, sdp) {
       each('answered');
       post('accepted', '', number);
       taken(before);
-    }, (e) => { theirs = before; throw e; });
+    }, (e) => {
+      theirs = before;
+      // the next answer may still have the same ones
+      outdone += sdp + '\n';
+      throw e;
+    });
   });
 }
 // Why [sdp] can't follow the other side's last description, or undefined if WebRTC may take it. WebRTC would take both, and lose the
@@ -275,18 +289,30 @@ function asAnswer(sdp, own) {
     return line.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/m, '') + 'a=' + (out && back ? 'sendrecv' : out ? 'sendonly' : back ? 'recvonly' : 'inactive') + '\r\n';
   }).join('m=');
 }
-// Takes back this side's offer, as the other side's [sdp] counts. That one is tried on another connection first: once this
-// side's is gone, there's no way back from a bad one. The other side's last description answers the offer just as well as a rollback would take it
+// what the other side's descriptions are tried on, or null before the first and after a bad one
+let trial = null;
+// Tries the other side's offer or answer on a connection of its own, as there may be no way back from a bad one: when WebRTC finds out halfway, that
+// connection refuses every later description too. An answer does for an offer once it leaves open which side starts the encryption. The same connection
+// takes one after another, as Chrome only allows some 500 in all pages of an app together, and may count closed ones for long.
+function attempt(sdp) {
+  const offer = sdp.replace(/^a=setup:(active|passive)/gm, 'a=setup:actpass');
+  const end = () => { trial.close(); trial = null; };
+  const afresh = () => {
+    // no reason to refuse a description that may be good
+    try { trial = new RTCPeerConnection({ sdpSemantics: 'unified-plan' }); } catch (e) { return Promise.resolve(); }
+    return take(trial, 'offer', offer).catch((e) => { end(); throw e; });
+  };
+  // one that took others may refuse what doesn't go on from them
+  return trial ? take(trial, 'offer', offer).catch(() => { end(); return afresh(); }) : afresh();
+}
+// Takes back this side's offer, as the other side's counts. The other side's last description answers the offer just as well as a rollback would take it
 // back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.
-function undo(sdp) {
-  const trial = new RTCPeerConnection();
-  return take(trial, 'offer', sdp).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
-    if (asked.restarts) restart = true;
-    asked = null;
-    say('undone');
-    current = [];
-    return take(pc, 'answer', asAnswer(theirs, pc.localDescription.sdp)).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
-  });
+function undo() {
+  if (asked.restarts) restart = true;
+  asked = null;
+  say('undone');
+  current = [];
+  return take(pc, 'answer', asAnswer(theirs, pc.localDescription.sdp)).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
 }
 // asks the app for an offer if one is needed and can be made
 function settle() {
