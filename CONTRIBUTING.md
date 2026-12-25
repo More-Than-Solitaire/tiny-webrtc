@@ -46,7 +46,8 @@ node --test tiny-webrtc/src/pageTest/*.test.mjs # tests of the page's script on 
 ```
 
 If a job of CI fails and its report says `INSTRUMENTATION_ABORTED: System has crashed`, the emulator's Android went down, as it does on Android 10 now and
-then when it runs out of memory. It isn't the fault of any test: repeat the job.
+then when it runs out of memory. It isn't the fault of any test: repeat the job. With `Process crashed`, it was the app itself. `errors.log`, which is kept
+with the reports, says why.
 
 On macOS, with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 

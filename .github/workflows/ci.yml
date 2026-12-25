@@ -68,7 +68,11 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: adb shell dumpsys package com.google.android.webview | grep -m1 versionName; ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level != 33 }} ${{ matrix.tests }}
+          # what went wrong in the app or in Android itself, as a report only says that something crashed
+          script: |
+            adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
+            adb shell dumpsys package com.google.android.webview | grep -m1 versionName
+            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level != 33 }} ${{ matrix.tests }}
       - name: Say how many tests ran, and which ones were skipped
         if: always()
         run: python3 .github/tests.py loopback/build/outputs/androidTest-results
@@ -77,6 +81,7 @@ jobs:
         with:
           name: android-${{ matrix.api-level }}-reports
           path: |
+            errors.log
             pages.log
             loopback/build/reports
             loopback/build/outputs/connected_android_test_additional_output
@@ -126,6 +131,7 @@ jobs:
           disable-animations: true
           # an emulator's camera and microphone are made up
           script: |
+            adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
             sh servers/await-network.sh
             ./gradlew :loopback:connectedAndroidDeviceTest --console=plain '-Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.CallServerTest' '-Pandroid.testInstrumentationRunnerArguments.callServers=true'
       - if: always()
