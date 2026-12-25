@@ -289,11 +289,21 @@ function asAnswer(sdp, own) {
     return line.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/m, '') + 'a=' + (out && back ? 'sendrecv' : out ? 'sendonly' : back ? 'recvonly' : 'inactive') + '\r\n';
   }).join('m=');
 }
+// what the other side's descriptions are tried on, or null before the first and after a bad one
+let trial = null;
 // Tries the other side's offer or answer on a connection of its own, as there may be no way back from a bad one: when WebRTC finds out halfway, that
-// connection refuses every later description too. An answer does for an offer once it leaves open which side starts the encryption.
+// connection refuses every later description too. An answer does for an offer once it leaves open which side starts the encryption. The same connection
+// takes one after another, as Chrome only allows some 500 in a page, and may count closed ones for long.
 function attempt(sdp) {
-  const trial = new RTCPeerConnection();
-  return take(trial, 'offer', sdp.replace(/^a=setup:(active|passive)/gm, 'a=setup:actpass')).then(() => trial.close(), (e) => { trial.close(); throw e; });
+  const offer = sdp.replace(/^a=setup:(active|passive)/gm, 'a=setup:actpass');
+  const end = () => { trial.close(); trial = null; };
+  const afresh = () => {
+    // no reason to refuse a description that may be good
+    try { trial = new RTCPeerConnection({ sdpSemantics: 'unified-plan' }); } catch (e) { return Promise.resolve(); }
+    return take(trial, 'offer', offer).catch((e) => { end(); throw e; });
+  };
+  // one that took others may refuse what doesn't go on from them
+  return trial ? take(trial, 'offer', offer).catch(() => { end(); return afresh(); }) : afresh();
 }
 // Takes back this side's offer, as the other side's counts. The other side's last description answers the offer just as well as a rollback would take it
 // back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.

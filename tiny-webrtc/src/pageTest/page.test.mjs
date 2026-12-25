@@ -89,9 +89,11 @@ class Signaling {
       Object.assign(this, { signalingState: 'stable', localDescription: this.stable.local, remoteDescription: this.stable.remote });
     } else {
       if (!sdp.startsWith('v=0')) throw new Error('Not an SDP');
-      if (this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
+      // the other side's next offer may take the place of one that has no answer yet
+      const another = type === 'offer' && side === 'remote' && offered;
+      if (!another && this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
       if (type === 'answer' && side === 'remote') fits(this.localDescription.sdp, sdp);
-      if (type === 'offer') this.stable = { local: this.localDescription, remote: this.remoteDescription };
+      if (type === 'offer' && !another) this.stable = { local: this.localDescription, remote: this.remoteDescription };
       this[`${side}Description`] = { type, sdp };
       this.signalingState = type === 'offer' ? `have-${side}-offer` : 'stable';
     }
@@ -119,6 +121,9 @@ class Page {
   /** When it said that something still goes out, in ms, which gives a closing page another 30 s */
   signs = [];
   memory = true;
+  /** How many connections it made, and how many it can: some 500 in Chrome, closed ones included until it frees them */
+  made = 0;
+  most = 500;
   now = 0;
   timers = [];
   /** What `getStats` counts */
@@ -156,6 +161,7 @@ class Page {
       setTimeout: (block, ms) => page.timers.push({ at: page.now + ms * late, block }),
       RTCPeerConnection: class extends Signaling {
         constructor() {
+          if (++page.made > page.most) throw new Error('Cannot create so many PeerConnections');
           super();
           if (page.onlyIce) delete this.connectionState;
         }
@@ -1013,6 +1019,22 @@ test('an answer that WebRTC finds bad halfway leaves the offer as it was, and th
     assert.deepEqual([...page.context.given], ['good']);
     assert.deepEqual(added(page), ['1\nIt belongs to an earlier description, or to one that was refused', '2\n']);
   }
+});
+
+test('a page makes few connections, however often there is a new offer, and needs none for a good one', async () => {
+  const page = await linked({ offers: true });
+  for (let i = 0; i < 300; i++) {
+    await step(page, 'offerAgain', 3 * i + 2);
+    assert.equal(outcome(await step(page, 'accept', 3 * i + 3, description({ version: 2 * i + 3, setup: 'active' }))), 'accepted');
+    assert.equal(outcome(await step(page, 'answerAgain', 3 * i + 4, description({ version: 2 * i + 4 }))), 'described');
+  }
+  assert.equal(page.made, 2);
+  // a bad one takes the place of that for trying, and so does what comes after it
+  page.most = page.made + 1;
+  const bad = description({ version: 700, restarts: 1 }).replace(/^(a=ice-ufrag:.*?)(\r?)$/m, '$1!$2');
+  assert.equal(outcome(await step(page, 'answerAgain', 1_000, bad)), 'Error: Invalid ICE parameters');
+  assert.equal(outcome(await step(page, 'answerAgain', 1_001, description({ version: 701 }))), 'described');
+  assert.equal(page.made, page.most + 1);
 });
 
 test('when both sides offer, the one that offered first goes on, and the other takes its own back', async () => {
