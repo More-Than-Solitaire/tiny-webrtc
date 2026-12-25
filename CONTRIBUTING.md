@@ -28,6 +28,8 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   `UpstreamRenegotiationTests` those of new offers and ICE restarts. For a test that loses the network, use `Network`, which every packet goes
   through. `TurnServer` is a small TURN server for the Android tests.
 - `ios-test/`: the app those tests run in on iOS.
+- `published/`: a release app that gets `tiny-webrtc-compat` from Maven local, as any other app gets it from Maven Central; a build of its own. Run `publishToMavenLocal` for both
+  artifacts first, then `./gradlew -p published assembleRelease`. The app logs `published: hello` if it works.
 - `size/`: an app without the library, one that uses data channels only, one that uses everything but encryption, one that encrypts too and one with `tiny-webrtc-compat`, to measure what the library adds. Not
   published. CI fails if that's 2 KB more than `sizes.properties` says, or if the one with data channels only has code for audio or video in it. If
   a change is worth its size, run `updateSize`, commit the file, and say in the pull request what it's for.
