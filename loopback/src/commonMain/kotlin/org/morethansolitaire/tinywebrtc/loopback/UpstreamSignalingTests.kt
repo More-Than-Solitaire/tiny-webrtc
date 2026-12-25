@@ -6,6 +6,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.IceCandidate
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
@@ -341,10 +342,16 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
                 (sending + receiving).awaitAll()
             }
             // what was asked for last is done too
-            for ((side, other) in listOf(first to second, second to first)) side.offer(other)
+            for ((side, other) in listOf(first to second, second to first)) offerUntilAnswered(side, other)
             second.peer.checkConnected(first.peer)
             check(first.peer.state.value == PeerConnectionState.OPEN && second.peer.state.value == PeerConnectionState.OPEN) { "It closed" }
         }
+    }
+
+    /** Has [other] answer an offer of [side]; one that meets one of its own can be turned down, and goes out again, as an app has to do */
+    private suspend fun offerUntilAnswered(side: Side, other: Side) {
+        repeat(6) { if (withTimeoutOrNull(10.seconds) { side.offer(other) } != null) return }
+        error("No offer was answered in a minute; refused: ${side.refused.value} and ${other.refused.value}")
     }
 
     private companion object {

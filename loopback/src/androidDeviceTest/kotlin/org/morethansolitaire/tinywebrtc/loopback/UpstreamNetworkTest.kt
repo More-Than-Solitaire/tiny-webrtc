@@ -10,7 +10,11 @@ class UpstreamNetworkTest {
     /** The tests, with the library under test */
     private val upstream = UpstreamNetworkTests(
         TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext),
-        safePacket = if (webViewVersion() < 80) 1_229 else 1_225,
+        safePacket = when (webViewVersion()) {
+            in 70..79 -> 1_237
+            in 1..69 -> 1_229
+            else -> 1_225
+        },
         ::UdpNetwork,
     )
 

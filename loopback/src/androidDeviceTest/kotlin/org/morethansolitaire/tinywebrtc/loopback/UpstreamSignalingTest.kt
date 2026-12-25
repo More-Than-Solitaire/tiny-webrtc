@@ -48,7 +48,10 @@ class UpstreamSignalingTest {
     fun linesNeedNoMid() = runBlocking { upstream.linesNeedNoMid() }
 
     @Test
-    fun turnsDownWhatNobodyKnows() = runBlocking { upstream.turnsDownWhatNobodyKnows() }
+    fun turnsDownWhatNobodyKnows() {
+        assumeWebView(80, "leaves such a line out of its answer")
+        runBlocking { upstream.turnsDownWhatNobodyKnows() }
+    }
 
     @Test
     fun answersFirefox() = runBlocking { upstream.answersFirefox() }
