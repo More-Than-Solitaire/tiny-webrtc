@@ -141,7 +141,7 @@ class UpstreamClosingTest {
         val contexts = connectWithContexts(sides)
         try {
             within("the contexts to go") {
-                while (contexts.any { it.get() != null }) {
+                while (areHeld(contexts)) {
                     Runtime.getRuntime().gc()
                     delay(50.milliseconds)
                 }
@@ -151,6 +151,9 @@ class UpstreamClosingTest {
             sides.forEach { it.close() }
         }
     }
+
+    /** Whether something still holds one of [references]; a function of its own, as what called `get` can hold the object itself until it returns */
+    private fun areHeld(references: List<WeakReference<out Any>>): Boolean = references.any { it.get() != null }
 
     /** Connects two [sides], each made with a context of its own that stands for an activity, and returns those */
     private suspend fun connectWithContexts(sides: MutableList<PeerConnection>): List<WeakReference<Context>> {
