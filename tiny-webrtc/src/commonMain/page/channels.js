@@ -1,0 +1,344 @@
+// A connection's channels: what comes and goes in them, and how they close without losing any of it. peer.js comes after it, with this library's own
+// offers and answers, and with `tell`, which hands something to the app.
+let full = false;
+// Android throws when the app has no memory left for a message
+function post(type, value, key) {
+  if (full) return;
+  try { tell(type, value, key); } catch (e) { overflow(); }
+}
+// Fails the connection for a message the app has no room for. What comes after it, from any channel, mustn't arrive as if
+// nothing were missing, not even that a channel closed; and telling the app can take a few tries, as that needs memory too.
+function overflow() {
+  full = true;
+  try { tell('failed', 'The app has no memory left for a message'); full = false; } catch (e) { later(100).then(overflow); }
+}
+const fail = (e) => post('failed', e);
+// spreading all the bytes at once overflows the stack
+function encode(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
+const decode = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+// the channels there are, by what the app calls them
+const channels = new Map();
+// what opens the app's channels that can't be made yet
+const held = new Map();
+let pc, theirs = '', offering = false, named = false, main = false, ending = false, arrived = 0, largest = 0, handed = 0;
+// the largest message in the other side's SDP, for web views that don't say or, like Chrome 74, don't follow it; WebRTC assumes 65536 when it isn't there, and 0 is no limit
+function described() {
+  const size = /^a=max-message-size:(\d+)/m.exec(theirs);
+  return size ? Number(size[1]) || Infinity : 65536;
+}
+// the event fires once the buffer falls to the threshold, so halving it each time follows a long send down to 0
+function report(it) {
+  const waiting = it.c.bufferedAmount;
+  it.c.bufferedAmountLowThreshold = Math.floor(waiting / 2);
+  post('sent', Math.max(0, it.taken - waiting), it.key);
+}
+function use(c, key) {
+  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null };
+  it.gone = new Promise((done) => {
+    it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
+  });
+  channels.set(key, it);
+  c.binaryType = 'arraybuffer';
+  // a web view that doesn't say how much it can send itself sends 256 KB at most, and breaks up what's longer
+  c.onopen = () => {
+    // The other side can be connected a second or more before this one, if a packet gets lost. WebRTC says that a channel is open all the same, but
+    // only keeps what comes for it until then, and throws that away if the other side closes it first.
+    it.settled = later($SETTLES_MS);
+    const sctp = pc.sctp;
+    if (sctp && sctp.state === 'connecting') sctp.addEventListener('statechange', () => { it.ready = it.ready || c.readyState === 'open'; });
+    else it.ready = true;
+    post('open', Math.min((pc.sctp && pc.sctp.maxMessageSize) || 262144, described()), key);
+    if (key === $MAIN) release();
+    // see closeChannel
+    if (it.closing) finishClosing(it);
+  };
+  // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
+  c.onclose = () => {
+    if (it.closing) return later(300).then(it.end);
+    // without SCTP, one of the sides takes no channels, and nothing was sent
+    const sctp = pc.sctp;
+    if (!it.ready && sctp && sctp.state !== 'closed' && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
+    it.end();
+  };
+  c.onbufferedamountlow = () => report(it);
+  c.onmessage = (e) => {
+    it.ready = true;
+    if (typeof e.data === 'string') return post('text', e.data, key);
+    let text;
+    try { text = encode(e.data); } catch (error) { return overflow(); }
+    post('bytes', text, key);
+  };
+}
+// the ids of the channels that aren't announced
+const agreed = [];
+// the lowest id WebRTC has for a channel of the side that uses [id]: one has the even ones, and the other the odd ones
+function lowest(id) {
+  let it = id % 2;
+  while (agreed.indexOf(it) >= 0) it += 2;
+  return it;
+}
+// Takes a channel the other side opened. Its main one comes first, unless the network lost it and was quicker with another; ids start
+// at the lowest there is and go up.
+function arrive(c) {
+  const overtook = c.id > lowest(c.id) && theirs.indexOf('$MAIN_IS_FIRST') >= 0;
+  const key = main || overtook ? --arrived : $MAIN;
+  if (key === $MAIN) main = true;
+  // Chrome 74 has another name for the lifetime, and 65535 for no limit
+  const old = c.maxPacketLifeTime === undefined;
+  const limit = (n) => (n === null || n === undefined || (old && n === 65535) ? '' : n);
+  const options = [c.ordered, limit(c.maxRetransmits), limit(old ? c.maxRetransmitTime : c.maxPacketLifeTime), c.label.length];
+  post('channel', options.join('\n') + '\n' + c.label + c.protocol, key);
+  use(c, key);
+  // Web views like Chrome 124 say that it's open a moment before WebRTC has opened it, and drop what's sent until then without an error. Chrome 69
+  // and 74 don't drop it.
+  if (closes.locksUp) return;
+  const it = channels.get(key);
+  it.early = [];
+  const flush = () => {
+    const early = it.early;
+    it.early = null;
+    early.forEach((message) => put(it, message.data, message.size));
+  };
+  reallyOpen(c.id, 50).then(flush, flush);
+}
+// Returns once WebRTC says that the channel [id] isn't connecting any more, or after [tries] if it says nothing about it. That can take a
+// few, as what it says can be 50 ms old.
+function reallyOpen(id, tries) {
+  return ask(pc).then((stats) => {
+    let state;
+    // the second name is Chrome 74's
+    stats.forEach((s) => { if (s.type === 'data-channel' && (s.dataChannelIdentifier === id || s.datachannelid === id)) state = s.state; });
+    if (state === 'connecting' || (!state && tries > 0)) return later(10).then(() => reallyOpen(id, tries - 1));
+  });
+}
+// whether a line of an SDP, from after its `m=`, is turned down or ended
+const isOff = (line) => /^\S+ 0 /.test(line) && !/^a=bundle-only/m.test(line);
+// the lines of an SDP that are in use
+const usedLines = (sdp) => sdp.split(/^m=/m).slice(1).filter((it) => !isOff(it));
+const isData = (line) => line.indexOf('application') === 0;
+// whether an SDP has a line for channels that's in use
+const hasData = (sdp) => usedLines(sdp).some(isData);
+// ends this side's channels if the other side takes none, as not every web view does, and one would wait forever
+function dropChannels() {
+  if (hasData(theirs)) return;
+  held.forEach((make, key) => post('refused', $NO_DATA, key));
+  held.clear();
+  channels.forEach((it) => drop(it));
+}
+// makes the channels that waited for the main one
+function release() {
+  const all = Array.from(held.values());
+  held.clear();
+  all.forEach((make) => make());
+}
+// What the script for media (media.js) and those after it do besides: before the connection is made, with its configuration; before the first
+// offer; with the other side's next description, which one that returns a reason refuses; before an answer, with all the lines for media;
+// once an answer is in place, or was refused after all; when the connection closes; and for the stats, a promise of lines for the app
+const extras = { connecting: [], offering: [], checking: [], answering: [], answered: [], refused: [], closing: [], stats: [] };
+const each = (when, what) => extras[when].forEach((it) => it(what));
+// The state of the link. Web views from before 2019, such as Chrome 69, only tell that of ICE, which has other names for two of them.
+function linkState() {
+  return pc.connectionState || { checking: 'connecting', completed: 'connected' }[pc.iceConnectionState] || pc.iceConnectionState;
+}
+// has [follow] run whenever that changes, and nothing else
+function onLink(follow) {
+  if (pc.connectionState) pc.onconnectionstatechange = follow; else pc.oniceconnectionstatechange = follow;
+}
+const lost = () => linkState() === 'disconnected' || linkState() === 'failed';
+// for how many more seconds with a link something that was sent in an outage may still be waiting, as old web views can take long to try it again
+let resending = 0;
+// For how many seconds after an outage nothing going out says nothing. WebRTC takes the outage for the time an answer takes, and waits up to 3 times
+// as long before it sends something again. A web view needs up to 6 s until it says that the link is down.
+let deaf = 0;
+const isDeaf = () => resending > $GIVE_UP_LATE_S - deaf;
+// Counts those down once the link is back. Closing waits for them, though nothing goes out meanwhile; without a link, it doesn't.
+function recover() {
+  let down = 6;
+  resending = $GIVE_UP_LATE_S;
+  deaf = 3 * down;
+  const tick = () => later(1000).then(() => {
+    if (linkState() === 'closed') return;
+    if (lost()) {
+      resending = $GIVE_UP_LATE_S;
+      deaf = Math.min(resending, 3 * ++down);
+    } else {
+      resending--;
+    }
+    if (ending && !lost()) post('sending');
+    if (resending > 0) tick();
+  });
+  tick();
+}
+function send(key, data, size) {
+  const it = channels.get(key);
+  if (!it) return;
+  it.used = true;
+  if (it.early) it.early.push({ data: data, size: size }); else put(it, data, size);
+}
+function put(it, data, size) {
+  if (it.c.readyState !== 'open') return;
+  try { it.c.send(data); count(it, size); report(it); } catch (e) { post('refused', e, it.key); closeChannel(it.key); }
+}
+// counts a message, and those among the last 3 MB of its channel at least
+function count(it, size) {
+  it.taken += size;
+  // an empty one counts too
+  handed += size + 1;
+  it.recent += size;
+  it.count++;
+  if (it.recent > 3e6) { it.before = it.count; it.recent = it.count = 0; }
+  largest = Math.max(largest, size);
+  if (closes.lull === 1 || clearing) return;
+  clearing = true;
+  clear();
+}
+const later = (ms) => new Promise((done) => setTimeout(done, ms));
+// the questions for stats that aren't answered yet
+const asking = new Set();
+// asks [of], which is the connection or one of its receivers, for its stats
+function ask(of) {
+  const answer = of.getStats();
+  const end = () => asking.delete(answer);
+  asking.add(answer);
+  answer.then(end, end);
+  return answer;
+}
+// how many bytes the connection has sent and received, but for media, and whether it has some; and what the app had given it for its channels
+function traffic() {
+  return ask(pc).then((stats) => {
+    const bytes = { sent: 0, received: 0, media: false, handed: handed };
+    stats.forEach((s) => {
+      // media is never quiet, and says nothing about the channels
+      const sign = { 'candidate-pair': 1, 'outbound-rtp': -1, 'inbound-rtp': -1 }[s.type] || 0;
+      if (sign < 0) bytes.media = true;
+      bytes.sent += sign * ((s.bytesSent || 0) + (s.headerBytesSent || 0));
+      bytes.received += sign * ((s.bytesReceived || 0) + (s.headerBytesReceived || 0));
+    });
+    return bytes;
+  });
+}
+// How channels close, by the web view, whose Chrome has this version, or NaN in WebKit.
+// `lull` is for how many quarters of a second nothing may go out until there's nothing left. WebRTC throws away what a channel that closes hasn't
+// sent yet. Before Chrome 125, and in WebKit for all this page knows, that's up to 2 MB that aren't in the buffered amount. They can wait for a
+// lost packet, which WebRTC only sends again every 3 s if it keeps getting lost.
+// `giveUp` is how long the other side has to close a channel whose id was agreed on, in s, and `tells` whether it hears that something may be lost.
+// Chrome 69 and 74 have an older SCTP that sends it all. Before Chrome 80 all of it is as it was in 0.4.0, though what's sent last in a channel with an
+// id can get lost: with longer waits, Chrome 69 locked up more often, before the page stopped asking for stats then (see ROADMAP.md).
+// `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, no other of the app may work any more after that.
+const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
+const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, locksUp: true } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, locksUp: false };
+// Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
+// what other channels send, and says false then.
+const again = (then, now) => !now.media && now.handed === then.handed && now.sent - then.sent > 1000 + now.received - then.received;
+// what `handed` was when all of it was known to be out, and whether the page is finding that out
+let cleared = 0, clearing = false;
+// Looks whether everything is out once the app has sent nothing for a second, so that a channel that closes later needn't wait. [quiet] is the
+// traffic at the first look, and the second is 4 s after it. Shortly after an outage, that says nothing.
+function clear(quiet) {
+  const last = handed;
+  later(quiet ? 4000 : 1000).then(() => (handed === last && !isDeaf() ? traffic() : null)).then((now) => {
+    if (!now || !quiet || again(quiet, now) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
+    cleared = now.handed;
+    clearing = false;
+  }).catch(() => { clearing = false; });
+}
+// Waits until nothing more of a channel goes out. [since] is what the connection had sent when the buffer was empty, [quiet] its traffic when
+// it fell silent, and [quarters] for how long it's been. Says `sending` as long as something goes out, however slowly.
+function drained(it, since, quiet, quarters) {
+  if (it.c.readyState !== 'open') return Promise.resolve();
+  if (it.early) return later(10).then(() => drained(it));
+  if (it.c.bufferedAmount > 0) {
+    if (it.c.bufferedAmount !== it.waiting) post('sending');
+    it.waiting = it.c.bufferedAmount;
+    return later(50).then(() => drained(it));
+  }
+  return traffic().then((before) => later(250).then(traffic).then((after) => {
+    const sent = after.sent - before.sent;
+    const from = since === undefined ? before.sent : since;
+    // Other channels may never be quiet, but they take turns, a message each. So what this one has left, a little over 2 MB at most, is out
+    // once each of the others could have sent its largest message for every one of this. The rest is room for headers and resends.
+    const others = channels.size - 1;
+    const enough = others > 0 ? 3e6 * channels.size + (it.before + it.count) * largest * others : Infinity;
+    // answering what the other side sends takes bytes too, but far fewer than it sends
+    if (sent > 2000 + (after.received - before.received) / 5) {
+      if (after.sent - from >= enough) return;
+      post('sending');
+      return drained(it, from);
+    }
+    if (closes.lull === 1 || !it.used || cleared === handed) return;
+    // a packet that's sent again isn't worth a `sending`, which would go on forever if the other side hangs.
+    const start = quiet || before;
+    if (isDeaf() || again(start, after)) return drained(it, from);
+    const silent = (quarters || 0) + 1;
+    if (silent < closes.lull) return drained(it, from, start, silent);
+  }));
+}
+// closes a channel once what waits in it is out, and returns when it's gone
+function closeChannel(key) {
+  if (held.delete(key)) return post('closed', '', key);
+  const it = channels.get(key);
+  if (!it || it.closing) return it && it.gone;
+  it.closing = true;
+  if (it.c.readyState !== 'connecting') {
+    if (it.used) finishClosing(it); else closeOpen(it);
+  } else if (!ending && (it.c.negotiated || (key === $MAIN && offering))) {
+    // The other side would go on sending in a channel whose id both know, or take the next one for the main one. So this one still opens,
+    // and closes then. The app needn't wait for it.
+    post('closed', '', key);
+  } else {
+    drop(it);
+  }
+  return it.gone;
+}
+// closes a channel once what waits in it is out
+function finishClosing(it) {
+  const done = () => closeOpen(it);
+  drained(it).then(() => it.settled).then(done, done);
+}
+// Closes a channel that's open. If its id was agreed on, the other side may never have opened it, and then WebRTC waits forever for
+// that side to close it too.
+function closeOpen(it) {
+  it.c.close();
+  if (it.c.negotiated) giveUp(it, closes.giveUp);
+}
+// whether what was sent in a channel may not have got there
+let unsure = false;
+// Ends a channel after [seconds] with a link. Without one, what was sent last may still be on its way, and old web views can take long
+// to try it again once the link is back.
+function giveUp(it, seconds) {
+  later(1000).then(() => {
+    if (channels.get(it.key) !== it) return;
+    // the app would end the page 30 s after the last one, and timers can run late
+    if (closes.tells && !lost()) post('sending');
+    if (seconds > 1) return giveUp(it, lost() ? $GIVE_UP_LATE_S : seconds - 1);
+    unsure = unsure || (closes.tells && it.used);
+    it.end();
+  });
+}
+// closes a channel that hasn't opened, which some web views don't tell
+function drop(it) {
+  it.c.close();
+  it.c.onclose();
+}
+function shut() {
+  // The other side takes a goodbye as a sign that it has everything. Without one it has a `failure`, once it notices.
+  const end = () => { if (pc && !unsure) pc.close(); post('shut'); };
+  // the app may end the page 500 ms after the last channel closed, answered or not
+  const finish = () => {
+    if (closes.locksUp && asking.size > 0) Promise.race([Promise.all(Array.from(asking, (it) => it.catch(() => {}))), later(400)]).then(end); else end();
+  };
+  ending = true;
+  // nobody expects to be heard or seen after closing, though what was sent before may take a while
+  each('closing');
+  held.clear();
+  channels.forEach((it) => { if (it.closing && it.c.readyState === 'connecting') drop(it); });
+  // again, for channels that arrive meanwhile
+  const next = () => (channels.size > 0 ? Promise.all(Array.from(channels.keys(), closeChannel)).then(next) : finish());
+  if (pc) onLink(() => { if (linkState() === 'failed') finish(); else if (lost() && !resending) recover(); });
+  next();
+}
