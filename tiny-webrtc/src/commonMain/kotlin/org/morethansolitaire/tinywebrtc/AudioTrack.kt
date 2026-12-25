@@ -23,6 +23,14 @@ public class AudioTrack internal constructor(
     public val isDecrypted: StateFlow<Boolean>? = decrypted?.asStateFlow()
 
     /**
+     * The [index][EncryptionKey.index] of the key it was last decrypted with, or null if it never was. If everybody has a key of their own, this tells whose it
+     * was, which [streamId] and [mid] don't: those come from the server.
+     */
+    @UnreviewedEncryption
+    @Volatile public var keyIndex: Int? = null
+        internal set
+
+    /**
      * How loud it's played, from 0, which mutes it, to 1; [PeerConnection.volume] is on top of that. On iOS anything above 0 is like 1.
      * @throws IllegalArgumentException when it's set to anything else
      */

@@ -72,7 +72,7 @@ function heard(what, name, detail) {
     // the connection's first key is no step
     if (name) post('accepted', '', name);
   // about a track, and the app knows whether it still has that one
-  } else if (what === 'decrypted') post('decrypted', name + ' ' + detail);
+  } else if (what === 'decrypted') post('decrypted', name + ' ' + (detail === undefined ? '' : detail));
   else if (what === 'failed') fail('Encrypting failed: ' + detail);
   // A line that can't go on sending, which nobody would see otherwise. One that just ended can say so before the web view does, during a step.
   else steps.then(() => { if (!guarded.get(name).stopped && !ending) fail('Encrypting failed: ' + detail); });

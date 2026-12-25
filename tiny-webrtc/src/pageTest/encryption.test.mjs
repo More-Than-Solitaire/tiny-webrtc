@@ -185,7 +185,7 @@ test('passes on nothing that is not encrypted, or with a key it does not have', 
     // LiveKit's native library takes a frame that ends like this for one of its server, and plays it as it is
     assert.equal(await it.decrypt(frame(codec, type, new Uint8Array([...plain, ...Buffer.from('LK-ROCKS')]))), null);
   }
-  assert.deepEqual(it.reports.filter(([what]) => what === 'decrypted'), [['decrypted', 5, false]]);
+  assert.deepEqual(it.reports.filter(([what]) => what === 'decrypted'), [['decrypted', 5, undefined]]);
 });
 
 test('goes on after anything the other side can send', async () => {
@@ -558,7 +558,7 @@ test('says of each track by itself whether it can be decrypted, also when a line
   follow();
   assert.ok(await reads(good));
   arrives();
-  assert.deepEqual(told(), ['decrypted 7 true']);
+  assert.deepEqual(told(), ['decrypted 7 3']);
   // anna's last ones are still on their way when ben takes over, who has another key
   assert.equal(await reads(plain), null);
   assert.ok(await reads(good));
@@ -567,7 +567,7 @@ test('says of each track by itself whether it can be decrypted, also when a line
   arrives();
   assert.equal(await reads(plain), null);
   arrives();
-  assert.deepEqual(told(), ['decrypted 7 true', 'decrypted 7 false', 'decrypted 7 true', 'decrypted 8 false']);
+  assert.deepEqual(told(), ['decrypted 7 3', 'decrypted 7 ', 'decrypted 7 3', 'decrypted 8 ']);
 });
 
 test('closes where the web view can not encrypt', () => {

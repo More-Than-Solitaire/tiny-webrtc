@@ -23,11 +23,19 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     /** Whether the microphone is sent */
     val microphone = MutableStateFlow(MicrophoneState.OFF)
 
-    /** Tells a track whether it can be decrypted, from the [value] of a `decrypted` event: its number and whether it is */
+    /** Tells a track which key it can be decrypted with, from the [value] of a `decrypted` event: its number, and the key's index or nothing */
+    @OptIn(UnreviewedEncryption::class)
     private fun decrypted(value: String) {
-        val (name, isDecrypted) = value.split(' ')
-        val state = remoteAudios.value.find { it.name == name }?.decrypted ?: remoteVideos.value.find { it.name == name }?.decrypted
-        state?.value = isDecrypted.toBoolean()
+        val (name, key) = value.split(' ')
+        val index = key.toIntOrNull()
+        remoteAudios.value.find { it.name == name }?.let {
+            it.keyIndex = index ?: it.keyIndex
+            it.decrypted?.value = index != null
+        }
+        remoteVideos.value.find { it.name == name }?.let {
+            it.keyIndex = index ?: it.keyIndex
+            it.decrypted?.value = index != null
+        }
     }
 
     /** What a new track says about being decrypted, or null if nothing is encrypted */

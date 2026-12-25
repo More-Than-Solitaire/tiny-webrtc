@@ -103,17 +103,17 @@ function cryptor(report) {
     };
     return attempt(15);
   };
-  // the decrypted frame, or null if it isn't one this side has the key for; the other side can send anything
+  // the decrypted frame and the number of its key, or null if it isn't one this side has the key for; the other side can send anything
   const decrypt = (frame) => {
     if (frame.data.byteLength > $LARGEST_FRAME) return Promise.resolve(null);
     const data = new Uint8Array(frame.data), codec = codecOf(frame), length = clear(frame, data, codec);
     if (length < 0) return Promise.resolve(null);
     const head = data.slice(0, length), rest = codec === 'h264' && 'type' in frame ? escape(data.subarray(length), true) : data.slice(length);
-    const end = rest.length - 14, key = keys[rest[end + 13]];
+    const end = rest.length - 14, index = rest[end + 13], key = keys[index];
     // what AES-GCM adds is 16 bytes, so there's nothing shorter
     if (!key || end < 16 || rest[end + 12] !== 12) return Promise.resolve(null);
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: rest.slice(end, end + 12), additionalData: head }, key.itself, rest.slice(0, end))
-      .then((body) => join([head, new Uint8Array(body)]), () => null);
+      .then((body) => ({ data: join([head, new Uint8Array(body)]), index: index }), () => null);
   };
   // once the frames that are being encrypted or decrypted now are done
   const settled = () => Promise.all(Object.keys(doing).map((it) => doing[it].catch(() => {})));
@@ -142,18 +142,19 @@ function cryptor(report) {
     // Takes note of the numbers of codecs, as pairs. One that ever had two names has none any more: a server could have a frame taken for one of
     // another codec that way, which leaves other bytes readable.
     codecs: (all) => all.forEach(([number, name]) => { codecs[number] = [undefined, name.toLowerCase()].indexOf(codecs[number]) < 0 ? '' : name.toLowerCase(); }),
-    // from now on, tells of the line [name] whether its frames can be decrypted as something about [track], who has it now
+    // from now on, tells of the line [name] which key its frames can be decrypted with as something about [track], who has it now
     follow: (name, track) => { states[name] = { track: track }; },
     // answers the page, once all before it is done
     echo: (name, left) => report('echo', name, left),
     // Has the frames of a line go through, those it sends if [encrypts], and passes on nothing else. An empty one has nothing to hide. The page
     // knows this as [both], the line and which way.
     run: (name, encrypts, both, streams) => {
-      const tell = (isDone) => {
+      // [index] is that of the key it could be decrypted with, or undefined
+      const tell = (index) => {
         const it = states[name];
-        if (!it || it.isDone === isDone) return;
-        it.isDone = isDone;
-        report('decrypted', it.track, isDone);
+        if (!it || ('index' in it && it.index === index)) return;
+        it.index = index;
+        report('decrypted', it.track, index);
       };
       streams.readable.pipeThrough(new TransformStream({
         transform: (frame, to) => {
@@ -165,13 +166,13 @@ function cryptor(report) {
           };
           doing[both] = encrypts ? encrypt(frame).then(pass)
             // whatever it is, those after it mustn't suffer
-            : Promise.resolve().then(() => decrypt(frame)).catch(() => null).then((data) => {
-              pass(data);
-              tell(!!data);
+            : Promise.resolve().then(() => decrypt(frame)).catch(() => null).then((it) => {
+              pass(it && it.data);
+              tell(it ? it.index : undefined);
             });
           return doing[both];
         },
-      })).pipeTo(streams.writable).catch((e) => { if (encrypts) report('broken', name, String(e)); else tell(false); });
+      })).pipeTo(streams.writable).catch((e) => { if (encrypts) report('broken', name, String(e)); else tell(); });
       report('running', both);
     },
   };

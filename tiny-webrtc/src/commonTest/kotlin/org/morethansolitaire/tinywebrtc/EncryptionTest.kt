@@ -205,13 +205,15 @@ class EncryptionTest {
         val (anna, ben) = peer.remoteAudios.value
         val video = peer.remoteVideos.value.single()
         assertEquals(listOf(false, false, false), listOf(anna.isDecrypted, ben.isDecrypted, video.isDecrypted).map { it!!.value })
-        page.posts("decrypted", "2 true")
-        page.posts("decrypted", "3 true")
+        page.posts("decrypted", "2 4")
+        page.posts("decrypted", "3 15")
         // one that's gone by now
-        page.posts("decrypted", "9 true")
+        page.posts("decrypted", "9 1")
         assertEquals(listOf(false, true, true), listOf(anna.isDecrypted, ben.isDecrypted, video.isDecrypted).map { it!!.value })
-        page.posts("decrypted", "3 false")
+        assertEquals(listOf(null, 4, 15), listOf(anna.keyIndex, ben.keyIndex, video.keyIndex))
+        page.posts("decrypted", "3 ")
         assertEquals(false, video.isDecrypted!!.value)
+        assertEquals(15, video.keyIndex)
     }
 
     @Test
