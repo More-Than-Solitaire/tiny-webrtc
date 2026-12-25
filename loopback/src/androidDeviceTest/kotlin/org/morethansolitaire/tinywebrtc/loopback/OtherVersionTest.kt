@@ -43,6 +43,7 @@ class OtherVersionTest {
 
     /** Runs [test] with the offering side here and the answering one on the computer, and then the other way round; the tests connect the offering one first */
     private fun bothWays(test: suspend (TinyWebRtc) -> Unit) = runBlocking {
+        assumeTrue("The tests with this web view on both sides cover a recent one", webViewVersion() < 100)
         for (isFirstHere in listOf(true, false)) {
             val number = AtomicInteger()
             val pages: () -> ScriptPage = { if ((number.getAndIncrement() % 2 == 0) == isFirstHere) here.newPage() else ComputerPage() }

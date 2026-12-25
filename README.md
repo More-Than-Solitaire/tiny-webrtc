@@ -579,6 +579,8 @@ peer.stats().audioTracks // how loud each one is
 **Not built, though a browser could do it:**
 
 - Changing the servers or other settings of a connection there already is. Make a new one instead.
+- Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
+  answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
 - Choosing the codec or the most bits a video may take, sending one video in several sizes (simulcast), and dial tones (DTMF).
 - Handing the other side's pictures and sound to your app as data. They're only shown and played.
