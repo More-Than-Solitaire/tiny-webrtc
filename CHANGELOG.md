@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-24)
+
+A fix for the web views that Android 9 and 10 came with, if they were never updated.
 
 - On Android 9 with a web view that was never updated (Chrome 69), closing a connection right after channels opened, or right after asking for `stats()`, could
   lock up all of the app's connections: none got an offer or answer any more until every one was closed. That happened within seconds when an app opened and
-  closed many connections one after another, and rarely otherwise.
+  closed many connections one after another, and rarely otherwise. The page now avoids what set it off.
 
 ## 0.5.0 (2026-12-24)
 
