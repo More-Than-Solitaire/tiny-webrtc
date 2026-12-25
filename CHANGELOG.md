@@ -2,8 +2,13 @@
 
 ## Unreleased
 
-Two fixes found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md` lists them.
+The last two were found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md`
+lists them.
 
+- A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
+  been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
+- The same `failure` was missing when the other side sent something and closed the whole connection before this side was connected, though what it sent was
+  lost.
 - An offer or answer that WebRTC finds bad only once it uses it, such as one damaged on its way, had a connection refuse every later one too. Now the
   next good one is taken. Candidates of an offer that was refused are refused as well, and don't wait forever.
 - On Android, a connection that the app keeps no reference to could stop without a word, though it was open. Now it goes on until it's closed. An app that
