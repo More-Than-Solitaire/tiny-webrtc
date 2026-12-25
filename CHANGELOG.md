@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-25)
 
 An app can encrypt the audio and video of a call from device to device, so that a server in between can't hear or see them. Everybody in the call has the same
 secret, and what can't be decrypted with it isn't played. It's LiveKit's format, so people with LiveKit's own client can be in the same call.
@@ -14,6 +14,13 @@ with it are refused **on iOS**, until it was tried on a real iPhone, and in **we
 - **For code that implements the interfaces itself**, such as a fake in tests: `PeerConnection` has two new functions without a default, `setEncryptionKey` and
   `removeEncryptionKey`, which need the `@OptIn` too. One that doesn't encrypt can throw in both.
 - Code that makes a `PeerConfig` has to be compiled again, but not changed.
+
+Two fixes besides:
+
+- On Android, a connection that began right after the app's last one ended could fail at once with "The system ended the WebView": Android may end the
+  process of the last web view when the new one already uses it. Now its page loads again, once. Nothing the app asked for meanwhile is lost.
+- An offer or answer that changes which side starts the encryption that every connection has, as only a broken server sends it, had a connection refuse every later one too. Now it's
+  refused before WebRTC sees it, and the next good one is taken.
 
 ## 0.6.2 (2026-12-25)
 

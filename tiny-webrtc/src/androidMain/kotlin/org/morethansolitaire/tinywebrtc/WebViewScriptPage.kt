@@ -22,6 +22,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.util.concurrent.atomic.AtomicReference
 
 /** WebRTC with the device's WebView; any [context] does, since only its application is kept */
 public fun TinyWebRtc(context: Context): TinyWebRtc {
@@ -74,24 +75,29 @@ private class WebViewScriptPage(private val app: Context) :
     private var closed = false
 
     override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
-        main.post {
-            if (closed) return@post
-            try {
-                web =
-                    newWebView(setup.plays).apply {
-                        settings.setSupportMultipleWindows(setup.opens)
-                        settings.javaScriptCanOpenWindowsAutomatically = setup.opens
-                        webViewClient = Client(listener)
-                        addJavascriptInterface(Poster(listener), PeerPage.BRIDGE_NAME)
-                        if (setup.microphone || setup.camera || setup.opens) webChromeClient = Doorkeeper(setup)
-                        if (setup.camera) presence = Presence()
-                        loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
-                    }
-                loaded += this
-            } catch (ex: RuntimeException) {
-                // the device has none, or it's switched off or being updated right now
-                listener.onGone("Couldn't make a WebView: $ex")
-            }
+        // Android can end the process that the app's last WebView left empty when this one already uses it
+        main.post { load(html, setup, listener, orElse = { load(html, setup, listener, orElse = null) }) }
+    }
+
+    /** Loads the page now, unless it's closed. If the system ends it before it said anything, [orElse] runs, or it's gone if that's null. */
+    private fun load(html: String, setup: PageSetup, listener: ScriptPageListener, orElse: (() -> Unit)?) {
+        if (closed) return
+        val poster = Poster(listener)
+        try {
+            web =
+                newWebView(setup.plays).apply {
+                    settings.setSupportMultipleWindows(setup.opens)
+                    settings.javaScriptCanOpenWindowsAutomatically = setup.opens
+                    webViewClient = Client(listener, poster, orElse)
+                    addJavascriptInterface(poster, PeerPage.BRIDGE_NAME)
+                    if (setup.microphone || setup.camera || setup.opens) webChromeClient = Doorkeeper(setup)
+                    if (setup.camera && presence == null) presence = Presence()
+                    loadDataWithBaseURL(setup.address, html, "text/html", "utf-8", null)
+                }
+            loaded += this
+        } catch (ex: RuntimeException) {
+            // the device has none, or it's switched off or being updated right now
+            listener.onGone("Couldn't make a WebView: $ex")
         }
     }
 
@@ -163,9 +169,17 @@ private class WebViewScriptPage(private val app: Context) :
 
     /** What the page's script posts with; called on the WebView's own thread */
     private class Poster(private val listener: ScriptPageListener) {
+        /** Whether what the page says counts, or null while it hasn't said anything */
+        private val counts = AtomicReference<Boolean?>(null)
+
         /** Hands [text] to the connection */
         @JavascriptInterface
-        fun post(text: String) = listener.onPosted(text)
+        fun post(text: String) {
+            if (counts.compareAndSet(null, true) || counts.get() == true) listener.onPosted(text)
+        }
+
+        /** Whether the page hasn't said anything, and if so, has nothing count that still comes from it */
+        fun giveUp(): Boolean = counts.compareAndSet(null, false)
     }
 
     /**
@@ -280,7 +294,8 @@ private class WebViewScriptPage(private val app: Context) :
     }
 
     /** Keeps the page where it is, and the app alive when the system ends the WebView's process */
-    private inner class Client(private val listener: ScriptPageListener) : WebViewClient() {
+    private inner class Client(private val listener: ScriptPageListener, private val poster: Poster, private val orElse: (() -> Unit)?) :
+        WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
 
         // unhandled, it ends the app too
@@ -289,6 +304,10 @@ private class WebViewScriptPage(private val app: Context) :
             view.destroy()
             if (web === view) web = null
             endWindows()
+            if (orElse != null && poster.giveUp()) {
+                main.post(orElse)
+                return true
+            }
             listener.onGone(if (detail.didCrash()) "The WebView crashed" else "The system ended the WebView")
             return true
         }
