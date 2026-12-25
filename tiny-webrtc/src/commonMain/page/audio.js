@@ -88,7 +88,7 @@ function stopMicrophone() {
 function audioStats() {
   return Promise.all(Array.from(voices.keys(), (key) => {
     const it = voices.get(key);
-    return it.line.receiver.getStats().then((all) => {
+    return ask(it.line.receiver).then((all) => {
       let level = '';
       all.forEach((s) => {
         // Chrome 74 has the level with the track

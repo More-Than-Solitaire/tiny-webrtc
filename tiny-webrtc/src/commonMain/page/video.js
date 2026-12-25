@@ -18,7 +18,7 @@ setups.video = (line) => {
 function pictures(line, element) {
   const counted = element && element.webkitDecodedFrameCount;
   if (typeof counted === 'number') return Promise.resolve(counted);
-  return line.receiver.getStats().then((stats) => {
+  return ask(line.receiver).then((stats) => {
     let count = 0;
     stats.forEach((s) => { if (s.type === 'inbound-rtp') count += s.framesDecoded || 0; });
     return count;

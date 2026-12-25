@@ -34,6 +34,9 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **On iOS, one page plays at a time**, unless both set `navigator.audioSession.type` to `ambient` or `transient`: otherwise iOS pauses one. It matters
   to an app with two connections. The app's own audio session made no difference, and its own sound wasn't interrupted.
 - **On iOS, a page with the microphone open gives out the device's real address** in its candidates. Without it, that's hidden behind an mDNS name.
+- **A voice was silent for a minute once in iOS's simulator**, on a Mac so busy that WebKit's process for sound and pictures hung and was started again. It
+  couldn't be repeated: with that process ended, hanging, or lost twice in a row right before somebody joined, everybody arrived and played (9 tries).
+  The page doesn't call `play()` again by itself, as two connections could then keep taking the sound from each other on iOS.
 - **On iOS, the volume of the page's audio is the user's.** What a script sets is forgotten a moment later, except for `muted`. Playing through Web Audio
   has a volume, but should follow the silent switch, which has to be tried on an iPhone first.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
@@ -116,9 +119,9 @@ whether the wait helps.
 
 **Before Chrome 80, a channel with an agreed id can lose what was sent last**, without a word, if the line lets nothing through for 9 seconds or longer while
 it closes. After 10 seconds, the page takes it that the other side never opened the channel. Newer web views wait 25 seconds, with which messages arrived
-after 9 and 12 seconds in Chrome 69 and 74 too. But Chrome 69 seems to lock up more often if closing takes longer (see below): with all of 0.4.1's waits,
-7 of 12 full test runs on Android 9 failed or didn't end, with only this one 3 of 12, and with 0.4.0 2 of 18. An app that can't connect any more is the
-greater harm, so closing is as it was in 0.4.0 there.
+after 9 and 12 seconds in Chrome 69 and 74 too. But with all of 0.4.1's waits, 7 of 12 full test runs on Android 9 failed or didn't end, with only this
+one 3 of 12, and with 0.4.0 2 of 18. An app that can't connect any more is the greater harm, so closing is as it was in 0.4.0 there. The lock-up below
+may have been the reason, so now that the page avoids it, the longer wait could be tried again.
 
 **Closing can get stuck in Chrome 69 and 74** when packets get lost: no channel ever hears that it closed. All messages arrive, but the other side only
 notices after some 47 seconds, with the `failure` "The other side can't be reached". With 5 MB sent right before closing, that was 13 of 2,722 closings
@@ -130,8 +133,23 @@ message gets through every 8 seconds or so, for a minute or more, though the lin
 254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.
 
 **Chrome 69's WebRTC can lock up for good**, in Android 9's emulator: no connection of the app gets an offer or answer any more, until its last web view
-is gone and Android starts a new process for them. It was seen in 3 of 26 full test runs, once before there was any video. If only Android 9 fails in
-CI, with "no offer or answer within 62 seconds" or "Waited 1m for the offer" in many tests in a row, it's this.
+is gone and Android starts a new process for them. If only Android 9 fails in CI, with "no offer or answer within 62 seconds" or "Waited 1m for the offer"
+in many tests in a row, it's this. **One trigger is known: a connection that ends while its page asks for stats** (`getStats`). A plain web page does the same:
+
+| While a page asks for stats | Tries | |
+|---|---|---|
+| its web view is destroyed | 235 | locked up in 6 of 6 runs, within 38 seconds |
+| it closes its connection | 856 | in 3 of 6 runs, a page ran no script for a minute |
+| it closes its channels first, then the connection | 578 | nothing |
+| the other side closes channels or the connection | 1,880 | nothing |
+
+The page asked every 10 ms for each channel that arrived, until WebRTC had really opened it. Closing right after opening some channels locked it up 11
+times in 3,865 tries. Chrome 69 and 74 don't need the asking: without it, they lost none of 8,800 messages sent the moment a channel arrived, where Chrome
+124 lost 600 of 650. So the page doesn't ask there, and closes only once other questions, such as those of `stats()`, are answered, or after 400 ms: the app
+may destroy the page 500 ms after the last channel closed. That made it none in 9,365 tries. Chrome 74 and 124 didn't lock up in some 2,300 tries each.
+In 20 full test runs each, 0.5.0 locked up twice, both times in a test that closes with a lot sent or with many channels, and the change never. That's too
+few to say that there's no other trigger. Apart from that, one or two video tests failed in a run now and then, in 1 of 18 to 20 with each version: then
+a page or its pictures hang for a minute, and all goes on after that. Why isn't known.
 
 **iOS often doesn't say goodbye without a data channel.** The one packet that tells the other side that a connection was closed was never sent in the
 simulator in 20 of 68 closings, and with eight at once it didn't arrive in 244 of 286. The other side then notices after 16 seconds. It made no difference whether the page that
