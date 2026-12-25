@@ -39,4 +39,7 @@ class UpstreamMediaTest {
 
     @Test
     fun mediaJoinsWhileThisSideOffers() = inWebPage { upstream.mediaJoinsWhileThisSideOffers(it) }
+
+    @Test
+    fun closesWhileFramesCome() = inWebPage { upstream.closesWhileFramesCome(it) }
 }

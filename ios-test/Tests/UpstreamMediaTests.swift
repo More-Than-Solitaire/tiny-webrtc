@@ -29,4 +29,9 @@ final class UpstreamMediaWebRtcTests: XCTestCase {
     func testMediaJoinsWhileThisSideOffers() async throws {
         try await inWebPage { try await upstream.mediaJoinsWhileThisSideOffers(page: $0) }
     }
+
+    @MainActor
+    func testClosesWhileFramesCome() async throws {
+        try await inWebPage { try await upstream.closesWhileFramesCome(page: $0) }
+    }
 }

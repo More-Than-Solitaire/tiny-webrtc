@@ -157,6 +157,37 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
         }
     }
 
+    /**
+     * peer_connection_rtp_unittest.cc "CanClosePeerConnectionWithoutCrashing", WPT RTCPeerConnection-remote-track-mute.https.html "pc.close() on one side
+     * causes mute events on the other" and RTCPeerConnection-transceivers.https.html "Closing the PC stops the transceivers": either side closes, or
+     * both do, while everything flows both ways
+     */
+    @Throws(Exception::class)
+    suspend fun closesWhileFramesCome(page: WebPage) {
+        page.runSoon(MEDIA_PAGE)
+        for ((first, second) in listOf(true to false, false to true, true to true)) {
+            webRtc.connected(offeringConfig = both, answeringConfig = both) { offering, answering ->
+                coroutineScope {
+                    val sides = listOf(offering, answering)
+                    val all = sides.flatMap { sending(page, it) }
+                    sides.forEach { it.gets(both) }
+                    if (first) offering.close()
+                    if (second) answering.close()
+                    for (peer in sides) {
+                        within("the end", limit = 20.seconds) { peer.state.first { it == PeerConnectionState.CLOSED } }
+                        check(peer.failure == null) { "It failed: ${peer.failure}" }
+                        check(peer.remoteVideo.value == null && peer.remoteAudios.value.isEmpty()) {
+                            "There's still something to see or hear"
+                        }
+                    }
+                    // without an error, too
+                    within("the end of what's sent") { all.forEach { it.join() } }
+                    check(all.none { it.isCancelled }) { "Sending failed" }
+                }
+            }
+        }
+    }
+
     /** Has [peer] send a tone and [page]'s pictures until this ends, or as much of that as it's told */
     private suspend fun CoroutineScope.sending(
         page: WebPage,
