@@ -24,6 +24,9 @@ final class EncryptionWebRtcTests: XCTestCase {
     func testWithoutWaitingOnlyTheWebViewHelps() async throws { try await tests.withoutWaitingOnlyTheWebViewHelps(isStrict: false) }
 
     @MainActor
+    func testIsNotFooledByAnotherCodecsNumber() async throws { print(try await tests.isNotFooledByAnotherCodecsNumber()) }
+
+    @MainActor
     func testAServerHearsWhatIsNotEncrypted() async throws { try await tests.aServerHearsWhatIsNotEncrypted() }
 
     @MainActor

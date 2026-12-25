@@ -49,6 +49,11 @@ class EncryptionTest {
     fun withoutWaitingOnlyTheWebViewHelps() = encrypting { tests.withoutWaitingOnlyTheWebViewHelps(isStrict = true) }
 
     @Test
+    fun isNotFooledByAnotherCodecsNumber() = encrypting {
+        println("Encrypted with another codec's number: ${tests.isNotFooledByAnotherCodecsNumber()}")
+    }
+
+    @Test
     fun aServerHearsWhatIsNotEncrypted() = encrypting { tests.aServerHearsWhatIsNotEncrypted() }
 
     @Test

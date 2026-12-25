@@ -371,6 +371,49 @@ class EncryptionTests(webRtc: TinyWebRtc) {
     }
 
     /**
+     * A server that answers with the number of H.264 for VP8 gets no frame that isn't encrypted as VP8 has to be: in web views whose frames don't say their
+     * codec, the connection fails instead. Returns which it was, or that the web view has no H.264.
+     */
+    @Throws(Exception::class)
+    suspend fun isNotFooledByAnotherCodecsNumber(): String {
+        val server = ListeningServer(newPage())
+        val peer = library().connect(sending(EncryptionConfig(key)))
+        try {
+            val offer = within("the offer") { peer.createOffer() }
+            fun number(name: String) = Regex("a=rtpmap:(\\d+) $name/").find(offer)?.groupValues?.get(1)
+            val (vp8, h264) = number("VP8")!! to (number("H264") ?: return "no H.264")
+            val renamed = onlyWith(
+                "VP8",
+                offer,
+            )!!.replace(Regex("a=(rtpmap|rtcp-fb|fmtp):$vp8 "), "a=$1:$h264 ").replace(Regex("(m=video \\d+ \\S+) $vp8"), "$1 $h264")
+            val answer = server.answer(renamed)
+            check("a=rtpmap:$h264 VP8/" in answer) { "The server didn't take it: $answer" }
+            peer.acceptAnswer(answer)
+            within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+            val picture = server.picture(1)
+            coroutineScope {
+                val sending = launch { runCatching { peer.sendPictures { picture.also { delay(50.milliseconds) } } } }
+                within("pictures or the end") {
+                    while (peer.state.value == PeerConnectionState.OPEN &&
+                        server.hears(500.milliseconds).video < 5
+                    ) {
+                        delay(50.milliseconds)
+                    }
+                }
+                sending.cancel()
+            }
+            val heard = server.hears(500.milliseconds)
+            check(heard.plainEver == 0) { "It heard $heard" }
+            val failure = peer.failure?.message ?: return "encrypted"
+            check("can't be encrypted" in failure) { "It ended with $failure" }
+            return "failed"
+        } finally {
+            peer.close()
+            server.close()
+        }
+    }
+
+    /**
      * Two apps with this library understand each other with each codec of [names] that they do without encrypting. Returns those, as an emulator can offer one
      * that it can't show.
      */
