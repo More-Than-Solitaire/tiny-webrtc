@@ -2,15 +2,20 @@
 
 ## Unreleased
 
-The last two were found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md`
-lists them.
-
 - On iOS, a connection could stop without a word, still `OPEN`, if it was made while a window was in front that the app only had for a while, such as that
-  of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the window at the back now, and moves
+  of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the app's first window now, and moves
   to another if that one goes. If there's none, also when you connect before your app shows its first, it waits for one.
 - The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
   to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
   as before.
+
+## 0.6.2 (2026-12-25)
+
+**If your app uses the microphone or the camera, please update**, for the first of these. The last two were found with WebRTC's own tests of connections and
+data channels; `loopback/upstream/channels.md` lists all of those, and which ones this library runs.
+
+- **A microphone could be on though the app was told that it didn't start**: if the other side's offer ended the line for sound just as `startMicrophone` ran, that threw,
+  but the microphone went on recording, and the other side heard it in the next line. The same way, a camera stayed open, though it wasn't sent. Now both stop.
 - A connection or channel that the other side closed could end with the `failure` "The other side closed it before this side was ready", though it had
   been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
 - The same `failure` was missing when the other side sent something and closed the whole connection before this side was connected, though what it sent was

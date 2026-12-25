@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.6.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.6.2 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -24,7 +24,7 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.6.1")
+    implementation("org.morethansolitaire:tiny-webrtc:0.6.2")
 }
 ```
 
@@ -307,7 +307,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.6.1`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.6.2`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -532,7 +532,7 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 
 - **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
 - **On iOS**, the web view has to be in a window, or iOS pauses its script. tiny-webrtc puts it, one point in size, behind everything in your app's
-  window, the one at the back if there are several, so make connections while your app is on screen. It doesn't work in app extensions.
+  window, the first one if there are several, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and

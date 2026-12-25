@@ -197,6 +197,30 @@ test('the camera is sent from when the app starts it until it stops it', async (
   assert.equal(page.posts.length, before);
 });
 
+test('a camera that the web view refuses to send films no more, also if another was asked for meanwhile', async () => {
+  for (const isReplaced of [false, true]) {
+    const page = new Page();
+    page.js("var works = media.video.sender.replaceTrack, refuse; media.video.sender.replaceTrack = () => new Promise((_, no) => { refuse = no; })");
+    page.js('startCamera(1, {})');
+    await settle();
+    const track = page.asked.shift()();
+    await settle();
+    page.js('media.video.sender.replaceTrack = works');
+    if (isReplaced) page.js('startCamera(2, {})');
+    page.js("refuse('Its line ended')");
+    await settle();
+    assert.ok(track.stopped);
+    assert.ok(page.told.includes('rejected Its line ended 1'), page.told.join());
+    if (!isReplaced) {
+      assert.deepEqual([page.told.at(-2), page.js('sent.video')], ['camera OFF', null]);
+      continue;
+    }
+    const second = page.asked.shift()();
+    await settle();
+    assert.deepEqual([page.sent, second.stopped, page.told.slice(-2)], [second, false, ['camera ON', 'accepted 2']]);
+  }
+});
+
 test('another camera closes the one before first, as a phone may only open one', async () => {
   const { page, track } = await filming();
   page.js("startCamera(2, { facingMode: 'environment' })");
