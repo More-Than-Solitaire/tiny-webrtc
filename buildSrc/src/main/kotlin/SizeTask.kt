@@ -29,6 +29,10 @@ abstract class SizeTask : DefaultTask() {
     @get:InputDirectory
     abstract val everything: DirectoryProperty
 
+    /** The folder with the APK of the app that uses data channels through tiny-webrtc-compat */
+    @get:InputDirectory
+    abstract val compat: DirectoryProperty
+
     /** The folder with the APK of the app that also encrypts audio and video */
     @get:InputDirectory
     abstract val encrypted: DirectoryProperty
@@ -48,7 +52,7 @@ abstract class SizeTask : DefaultTask() {
     /** Measures, prints and compares */
     @TaskAction
     fun measure() {
-        val apps = mapOf("data" to apk(data), "everything" to apk(everything), "encrypted" to apk(encrypted))
+        val apps = mapOf("data" to apk(data), "everything" to apk(everything), "encrypted" to apk(encrypted), "compat" to apk(compat))
         val now = apps.mapValues { (_, app) -> (app.length() - apk(without).length()) / 1000.0 }
         val file = sizes.get().asFile
         if (update.get()) {
@@ -114,6 +118,11 @@ abstract class SizeTask : DefaultTask() {
         const val MARGIN_KB = 2.0
 
         /** What the apps use, by their names in [sizes] */
-        val USES = mapOf("data" to "data channels only", "everything" to "everything but encryption", "encrypted" to "encryption too")
+        val USES = mapOf(
+            "data" to "data channels only",
+            "everything" to "everything but encryption",
+            "encrypted" to "encryption too",
+            "compat" to "data channels only, through tiny-webrtc-compat",
+        )
     }
 }

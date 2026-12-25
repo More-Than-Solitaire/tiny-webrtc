@@ -1,0 +1,309 @@
+# What tiny-webrtc-compat doesn't have of api/google.txt and api/stream.txt, on purpose. `./gradlew :tiny-webrtc-compat:checkSignatures` in CI fails if this isn't so.
+# A class that's missing altogether stands for all that's in it.
+
+# For Google's own code, which has native parts to work with
+public abstract @interface org.webrtc.CalledByNative implements java.lang.annotation.Annotation
+public abstract @interface org.webrtc.CalledByNativeUnchecked implements java.lang.annotation.Annotation
+public abstract class org.webrtc.WrappedNativeVideoDecoder implements org.webrtc.VideoDecoder
+public abstract class org.webrtc.WrappedNativeVideoEncoder implements org.webrtc.VideoEncoder
+public abstract interface org.webrtc.Predicate<T>
+public abstract static interface org.webrtc.ThreadUtils$BlockingOperation
+public class org.webrtc.ApplicationContextProvider
+public class org.webrtc.ContextUtils
+public class org.webrtc.JniCommon
+public class org.webrtc.ThreadUtils
+public static class org.webrtc.ThreadUtils$ThreadChecker
+
+# About the native library: its log, its histograms, and how it follows Android's networks, which the web view does by itself
+public abstract @interface org.webrtc.NetworkPreference implements java.lang.annotation.Annotation
+public abstract interface org.webrtc.NetworkChangeDetector
+public abstract interface org.webrtc.NetworkChangeDetectorFactory
+public abstract static class org.webrtc.NetworkChangeDetector$Observer
+public abstract static interface org.webrtc.NetworkMonitor$NetworkObserver
+public class org.webrtc.CallSessionFileRotatingLogSink
+public class org.webrtc.Metrics
+public class org.webrtc.NetworkMonitor
+public class org.webrtc.NetworkMonitorAutoDetect extends android.content.BroadcastReceiver implements org.webrtc.NetworkChangeDetector
+public class org.webrtc.TimestampAligner
+public static class org.webrtc.Metrics$HistogramInfo
+public static class org.webrtc.NetworkChangeDetector$IPAddress
+public static class org.webrtc.NetworkChangeDetector$NetworkInformation
+public static final enum org.webrtc.NetworkChangeDetector$ConnectionType extends java.lang.Enum<org.webrtc.NetworkChangeDetector$ConnectionType>
+public static final enum org.webrtc.NetworkChangeDetector$NetworkSlice extends java.lang.Enum<org.webrtc.NetworkChangeDetector$NetworkSlice>
+
+# Audio and video, which aren't there yet
+public abstract @interface org.webrtc.Priority implements java.lang.annotation.Annotation
+public abstract @interface org.webrtc.VideoFrameBufferType implements java.lang.annotation.Annotation
+public abstract interface org.webrtc.AudioDecoderFactoryFactory
+public abstract interface org.webrtc.AudioEncoderFactoryFactory
+public abstract interface org.webrtc.CameraEnumerator
+public abstract interface org.webrtc.CameraVideoCapturer implements org.webrtc.VideoCapturer
+public abstract interface org.webrtc.CapturerObserver
+public abstract interface org.webrtc.EglBase
+public abstract interface org.webrtc.EglBase10 implements org.webrtc.EglBase
+public abstract interface org.webrtc.EglBase14 implements org.webrtc.EglBase
+public abstract interface org.webrtc.FrameDecryptor
+public abstract interface org.webrtc.FrameEncryptor
+public abstract interface org.webrtc.RefCounted
+public abstract interface org.webrtc.VideoCapturer
+public abstract interface org.webrtc.VideoDecoder
+public abstract interface org.webrtc.VideoDecoderFactory
+public abstract interface org.webrtc.VideoEncoder
+public abstract interface org.webrtc.VideoEncoderFactory
+public abstract interface org.webrtc.VideoProcessor implements org.webrtc.CapturerObserver
+public abstract interface org.webrtc.VideoSink
+public abstract interface org.webrtc.audio.AudioDeviceModule
+public abstract static interface org.webrtc.CameraVideoCapturer$CameraEventsHandler
+public abstract static interface org.webrtc.CameraVideoCapturer$CameraSwitchHandler
+public abstract static interface org.webrtc.CameraVideoCapturer$MediaRecorderHandler
+public abstract static interface org.webrtc.EglBase$Context
+public abstract static interface org.webrtc.EglBase$EglConnection implements org.webrtc.RefCounted
+public abstract static interface org.webrtc.EglBase10$Context implements org.webrtc.EglBase$Context
+public abstract static interface org.webrtc.EglBase10$EglConnection implements org.webrtc.EglBase$EglConnection
+public abstract static interface org.webrtc.EglBase14$Context implements org.webrtc.EglBase$Context
+public abstract static interface org.webrtc.EglBase14$EglConnection implements org.webrtc.EglBase$EglConnection
+public abstract static interface org.webrtc.EglRenderer$ErrorCallback
+public abstract static interface org.webrtc.EglRenderer$FrameListener
+public abstract static interface org.webrtc.EglRenderer$RenderListener
+public abstract static interface org.webrtc.EglThread$ReleaseMonitor
+public abstract static interface org.webrtc.EglThread$RenderUpdate
+public abstract static interface org.webrtc.RenderSynchronizer$Listener
+public abstract static interface org.webrtc.RendererCommon$GlDrawer
+public abstract static interface org.webrtc.RendererCommon$RendererEvents
+public abstract static interface org.webrtc.RtpReceiver$Observer
+public abstract static interface org.webrtc.SurfaceTextureHelper$FrameRefMonitor
+public abstract static interface org.webrtc.VideoDecoder$Callback
+public abstract static interface org.webrtc.VideoEncoder$Callback
+public abstract static interface org.webrtc.VideoEncoderFactory$VideoEncoderSelector
+public abstract static interface org.webrtc.VideoFrame$Buffer implements org.webrtc.RefCounted
+public abstract static interface org.webrtc.VideoFrame$I420Buffer implements org.webrtc.VideoFrame$Buffer
+public abstract static interface org.webrtc.VideoFrame$TextureBuffer implements org.webrtc.VideoFrame$Buffer
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioRecordErrorCallback
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStateCallback
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioTrackErrorCallback
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStateCallback
+public abstract static interface org.webrtc.audio.JavaAudioDeviceModule$SamplesReadyCallback
+public class org.webrtc.AudioSource extends org.webrtc.MediaSource
+public class org.webrtc.AudioTrack extends org.webrtc.MediaStreamTrack
+public class org.webrtc.BuiltinAudioDecoderFactoryFactory implements org.webrtc.AudioDecoderFactoryFactory
+public class org.webrtc.BuiltinAudioEncoderFactoryFactory implements org.webrtc.AudioEncoderFactoryFactory
+public class org.webrtc.Camera1Capturer extends org.webrtc.CameraCapturer
+public class org.webrtc.Camera1Enumerator implements org.webrtc.CameraEnumerator
+public class org.webrtc.Camera2Capturer extends org.webrtc.CameraCapturer
+public class org.webrtc.Camera2Enumerator implements org.webrtc.CameraEnumerator
+public class org.webrtc.CameraEnumerationAndroid
+public class org.webrtc.Dav1dDecoder extends org.webrtc.WrappedNativeVideoDecoder
+public class org.webrtc.DefaultVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+public class org.webrtc.DefaultVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public class org.webrtc.DtmfSender
+public class org.webrtc.EglRenderer implements org.webrtc.VideoSink
+public class org.webrtc.EglThread implements org.webrtc.RenderSynchronizer$Listener
+public class org.webrtc.EncodedImage implements org.webrtc.RefCounted
+public class org.webrtc.FileVideoCapturer implements org.webrtc.VideoCapturer
+public class org.webrtc.GlRectDrawer extends org.webrtc.GlGenericDrawer
+public class org.webrtc.GlShader
+public class org.webrtc.GlTextureFrameBuffer
+public class org.webrtc.GlUtil
+public class org.webrtc.HardwareVideoDecoderFactory extends org.webrtc.MediaCodecVideoDecoderFactory
+public class org.webrtc.HardwareVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public class org.webrtc.JavaI420Buffer implements org.webrtc.VideoFrame$I420Buffer
+public class org.webrtc.LibaomAv1Encoder extends org.webrtc.WrappedNativeVideoEncoder
+public class org.webrtc.LibvpxVp8Decoder extends org.webrtc.WrappedNativeVideoDecoder
+public class org.webrtc.LibvpxVp8Encoder extends org.webrtc.WrappedNativeVideoEncoder
+public class org.webrtc.LibvpxVp9Decoder extends org.webrtc.WrappedNativeVideoDecoder
+public class org.webrtc.LibvpxVp9Encoder extends org.webrtc.WrappedNativeVideoEncoder
+public class org.webrtc.MediaSource
+public boolean org.webrtc.MediaStream.addPreservedTrack(org.webrtc.VideoTrack)
+public boolean org.webrtc.MediaStream.addTrack(org.webrtc.AudioTrack)
+public boolean org.webrtc.MediaStream.addTrack(org.webrtc.VideoTrack)
+public boolean org.webrtc.MediaStream.removeTrack(org.webrtc.AudioTrack)
+public boolean org.webrtc.MediaStream.removeTrack(org.webrtc.VideoTrack)
+public final java.util.List<org.webrtc.AudioTrack> org.webrtc.MediaStream.audioTracks
+public final java.util.List<org.webrtc.VideoTrack> org.webrtc.MediaStream.preservedVideoTracks
+public final java.util.List<org.webrtc.VideoTrack> org.webrtc.MediaStream.videoTracks
+public java.lang.String org.webrtc.MediaStream.getId()
+public java.lang.String org.webrtc.MediaStream.toString()
+public org.webrtc.MediaStream(long)
+public void org.webrtc.MediaStream.dispose()
+public boolean org.webrtc.MediaStreamTrack.enabled()
+public boolean org.webrtc.MediaStreamTrack.setEnabled(boolean)
+public java.lang.String org.webrtc.MediaStreamTrack.id()
+public java.lang.String org.webrtc.MediaStreamTrack.kind()
+public org.webrtc.MediaStreamTrack$State org.webrtc.MediaStreamTrack.state()
+public org.webrtc.MediaStreamTrack(long)
+public static final java.lang.String org.webrtc.MediaStreamTrack.AUDIO_TRACK_KIND
+public static final java.lang.String org.webrtc.MediaStreamTrack.VIDEO_TRACK_KIND
+public void org.webrtc.MediaStreamTrack.dispose()
+public class org.webrtc.NV12Buffer implements org.webrtc.VideoFrame$Buffer
+public class org.webrtc.NV21Buffer implements org.webrtc.VideoFrame$Buffer
+public boolean org.webrtc.PeerConnection.removeTrack(org.webrtc.RtpSender)
+public java.util.List<org.webrtc.RtpReceiver> org.webrtc.PeerConnection.getReceivers()
+public java.util.List<org.webrtc.RtpSender> org.webrtc.PeerConnection.getSenders()
+public java.util.List<org.webrtc.RtpTransceiver> org.webrtc.PeerConnection.getTransceivers()
+public org.webrtc.RtpSender org.webrtc.PeerConnection.addTrack(org.webrtc.MediaStreamTrack)
+public org.webrtc.RtpSender org.webrtc.PeerConnection.addTrack(org.webrtc.MediaStreamTrack,java.util.List<java.lang.String>)
+public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack$MediaType)
+public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack$MediaType,org.webrtc.RtpTransceiver$RtpTransceiverInit)
+public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack)
+public org.webrtc.RtpTransceiver org.webrtc.PeerConnection.addTransceiver(org.webrtc.MediaStreamTrack,org.webrtc.RtpTransceiver$RtpTransceiverInit)
+public void org.webrtc.PeerConnection.getStats(org.webrtc.RtpReceiver,org.webrtc.RTCStatsCollectorCallback)
+public void org.webrtc.PeerConnection.getStats(org.webrtc.RtpSender,org.webrtc.RTCStatsCollectorCallback)
+public void org.webrtc.PeerConnection.setAudioPlayout(boolean)
+public void org.webrtc.PeerConnection.setAudioRecording(boolean)
+public org.webrtc.AudioSource org.webrtc.PeerConnectionFactory.createAudioSource(org.webrtc.MediaConstraints)
+public org.webrtc.AudioTrack org.webrtc.PeerConnectionFactory.createAudioTrack(java.lang.String,org.webrtc.AudioSource)
+public org.webrtc.MediaStream org.webrtc.PeerConnectionFactory.createLocalMediaStream(java.lang.String)
+public org.webrtc.RtpCapabilities org.webrtc.PeerConnectionFactory.getRtpReceiverCapabilities(org.webrtc.MediaStreamTrack$MediaType)
+public org.webrtc.RtpCapabilities org.webrtc.PeerConnectionFactory.getRtpSenderCapabilities(org.webrtc.MediaStreamTrack$MediaType)
+public org.webrtc.VideoSource org.webrtc.PeerConnectionFactory.createVideoSource(boolean)
+public org.webrtc.VideoSource org.webrtc.PeerConnectionFactory.createVideoSource(boolean,boolean)
+public org.webrtc.VideoTrack org.webrtc.PeerConnectionFactory.createVideoTrack(java.lang.String,org.webrtc.VideoSource)
+public class org.webrtc.PlatformSoftwareVideoDecoderFactory extends org.webrtc.MediaCodecVideoDecoderFactory
+public class org.webrtc.RendererCommon
+public class org.webrtc.RtcError
+public class org.webrtc.RtcException extends java.lang.RuntimeException
+public class org.webrtc.RtpCapabilities
+public class org.webrtc.RtpParameters
+public java.lang.String org.webrtc.RtpReceiver.id()
+public org.webrtc.MediaStreamTrack org.webrtc.RtpReceiver.track()
+public org.webrtc.RtpParameters org.webrtc.RtpReceiver.getParameters()
+public org.webrtc.RtpReceiver(long)
+public void org.webrtc.RtpReceiver.SetObserver(org.webrtc.RtpReceiver$Observer)
+public void org.webrtc.RtpReceiver.dispose()
+public void org.webrtc.RtpReceiver.setFrameDecryptor(org.webrtc.FrameDecryptor)
+public class org.webrtc.RtpSender
+protected org.webrtc.RtpTransceiver(long)
+public boolean org.webrtc.RtpTransceiver.isStopped()
+public boolean org.webrtc.RtpTransceiver.setDirection(org.webrtc.RtpTransceiver$RtpTransceiverDirection)
+public java.lang.String org.webrtc.RtpTransceiver.getMid()
+public org.webrtc.MediaStreamTrack$MediaType org.webrtc.RtpTransceiver.getMediaType()
+public org.webrtc.RtcError org.webrtc.RtpTransceiver.setCodecPreferences(java.util.List<org.webrtc.RtpCapabilities$CodecCapability>)
+public org.webrtc.RtpReceiver org.webrtc.RtpTransceiver.getReceiver()
+public org.webrtc.RtpSender org.webrtc.RtpTransceiver.getSender()
+public org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver.getCurrentDirection()
+public org.webrtc.RtpTransceiver$RtpTransceiverDirection org.webrtc.RtpTransceiver.getDirection()
+public void org.webrtc.RtpTransceiver.dispose()
+public void org.webrtc.RtpTransceiver.stop()
+public void org.webrtc.RtpTransceiver.stopInternal()
+public void org.webrtc.RtpTransceiver.stopStandard()
+public class org.webrtc.ScreenCapturerAndroid implements org.webrtc.VideoCapturer, org.webrtc.VideoSink
+public class org.webrtc.Size
+public class org.webrtc.SoftwareVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+public class org.webrtc.SoftwareVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public class org.webrtc.SurfaceEglRenderer extends org.webrtc.EglRenderer implements android.view.SurfaceHolder$Callback
+public class org.webrtc.SurfaceTextureHelper
+public class org.webrtc.SurfaceViewRenderer extends android.view.SurfaceView implements android.view.SurfaceHolder$Callback, org.webrtc.VideoSink, org.webrtc.RendererCommon$RendererEvents
+public class org.webrtc.TextureBufferImpl implements org.webrtc.VideoFrame$TextureBuffer
+public class org.webrtc.VideoCodecInfo
+public class org.webrtc.VideoDecoderFallback extends org.webrtc.WrappedNativeVideoDecoder
+public class org.webrtc.VideoEncoderFallback extends org.webrtc.WrappedNativeVideoEncoder
+public class org.webrtc.VideoFileRenderer implements org.webrtc.VideoSink
+public class org.webrtc.VideoFrame implements org.webrtc.RefCounted
+public class org.webrtc.VideoFrameDrawer
+public class org.webrtc.VideoSource extends org.webrtc.MediaSource
+public class org.webrtc.VideoTrack extends org.webrtc.MediaStreamTrack
+public class org.webrtc.YuvHelper
+public class org.webrtc.audio.JavaAudioDeviceModule implements org.webrtc.audio.AudioDeviceModule
+public final class org.webrtc.Environment implements java.lang.AutoCloseable
+public final class org.webrtc.RenderSynchronizer
+public final class org.webrtc.YuvConverter
+public final class org.webrtc.audio.WebRtcAudioUtils
+public final enum org.webrtc.VideoCodecStatus extends java.lang.Enum<org.webrtc.VideoCodecStatus>
+public static class org.webrtc.CameraEnumerationAndroid$CaptureFormat
+public static class org.webrtc.CameraEnumerationAndroid$CaptureFormat$FramerateRange
+public static class org.webrtc.CameraVideoCapturer$CameraStatistics
+public static class org.webrtc.EglBase$ConfigBuilder
+public static class org.webrtc.EncodedImage$Builder
+public static class org.webrtc.Environment$Builder
+public static class org.webrtc.GlUtil$GlOutOfMemoryException extends android.opengl.GLException
+public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioDecoderFactoryFactory(org.webrtc.AudioDecoderFactoryFactory)
+public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioDeviceModule(org.webrtc.audio.AudioDeviceModule)
+public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioEncoderFactoryFactory(org.webrtc.AudioEncoderFactoryFactory)
+public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setVideoDecoderFactory(org.webrtc.VideoDecoderFactory)
+public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setVideoEncoderFactory(org.webrtc.VideoEncoderFactory)
+public static class org.webrtc.RendererCommon$VideoLayoutMeasure
+public static class org.webrtc.RtpCapabilities$CodecCapability
+public static class org.webrtc.RtpCapabilities$HeaderExtensionCapability
+public static class org.webrtc.RtpParameters$Codec
+public static class org.webrtc.RtpParameters$Encoding
+public static class org.webrtc.RtpParameters$HeaderExtension
+public static class org.webrtc.RtpParameters$Rtcp
+public static class org.webrtc.VideoDecoder$DecodeInfo
+public static class org.webrtc.VideoDecoder$Settings
+public static class org.webrtc.VideoEncoder$BitrateAllocation
+public static class org.webrtc.VideoEncoder$Capabilities
+public static class org.webrtc.VideoEncoder$CodecSpecificInfo
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoAV1 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoH264 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoVP8 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+public static class org.webrtc.VideoEncoder$CodecSpecificInfoVP9 extends org.webrtc.VideoEncoder$CodecSpecificInfo
+public static class org.webrtc.VideoEncoder$EncodeInfo
+public static class org.webrtc.VideoEncoder$EncoderInfo
+public static class org.webrtc.VideoEncoder$RateControlParameters
+public static class org.webrtc.VideoEncoder$ResolutionBitrateLimits
+public static class org.webrtc.VideoEncoder$ScalingSettings
+public static class org.webrtc.VideoEncoder$Settings
+public static class org.webrtc.VideoProcessor$FrameAdaptationParameters
+public static class org.webrtc.VideoSource$AspectRatio
+public static class org.webrtc.audio.JavaAudioDeviceModule$AudioSamples
+public static class org.webrtc.audio.JavaAudioDeviceModule$Builder
+public static final class org.webrtc.RtpTransceiver$RtpTransceiverInit
+public static final enum org.webrtc.EncodedImage$FrameType extends java.lang.Enum<org.webrtc.EncodedImage$FrameType>
+public static final enum org.webrtc.MediaSource$State extends java.lang.Enum<org.webrtc.MediaSource$State>
+public static final enum org.webrtc.MediaStreamTrack$MediaType extends java.lang.Enum<org.webrtc.MediaStreamTrack$MediaType>
+public static final enum org.webrtc.MediaStreamTrack$State extends java.lang.Enum<org.webrtc.MediaStreamTrack$State>
+public static final enum org.webrtc.RendererCommon$ScalingType extends java.lang.Enum<org.webrtc.RendererCommon$ScalingType>
+public static final enum org.webrtc.RtpParameters$DegradationPreference extends java.lang.Enum<org.webrtc.RtpParameters$DegradationPreference>
+public static final enum org.webrtc.RtpTransceiver$RtpTransceiverDirection extends java.lang.Enum<org.webrtc.RtpTransceiver$RtpTransceiverDirection>
+public static final enum org.webrtc.VideoFrame$TextureBuffer$Type extends java.lang.Enum<org.webrtc.VideoFrame$TextureBuffer$Type>
+public static final enum org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode extends java.lang.Enum<org.webrtc.audio.JavaAudioDeviceModule$AudioRecordStartErrorCode>
+public static final enum org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode extends java.lang.Enum<org.webrtc.audio.JavaAudioDeviceModule$AudioTrackStartErrorCode>
+
+# Audio and video too, but only in Stream's version, or in Google's until some months ago
+public abstract interface org.webrtc.AudioTrackSink
+public abstract interface org.webrtc.audio.AudioRecordDataCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordSamplesReadyCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback
+public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$WebRtcAudioTrackErrorCallback
+public boolean org.webrtc.MediaStreamTrack.isDisposed()
+public class org.webrtc.DefaultBlacklistedVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+public class org.webrtc.SimulcastVideoEncoder extends org.webrtc.WrappedNativeVideoEncoder
+public class org.webrtc.SimulcastVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public class org.webrtc.WrappedVideoDecoderFactory implements org.webrtc.VideoDecoderFactory
+public class org.webrtc.audio.LegacyAudioDeviceModule implements org.webrtc.audio.AudioDeviceModule
+public class org.webrtc.voiceengine.WebRtcAudioEffects
+public class org.webrtc.voiceengine.WebRtcAudioManager
+public class org.webrtc.voiceengine.WebRtcAudioRecord
+public class org.webrtc.voiceengine.WebRtcAudioTrack
+public final class org.webrtc.DefaultAlignedVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public final class org.webrtc.SimulcastAlignedVideoEncoderFactory implements org.webrtc.VideoEncoderFactory
+public final class org.webrtc.voiceengine.WebRtcAudioUtils
+public final enum org.webrtc.ResolutionAdjustment extends java.lang.Enum<org.webrtc.ResolutionAdjustment>
+public static class org.webrtc.voiceengine.WebRtcAudioRecord$AudioSamples
+public static final enum org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode extends java.lang.Enum<org.webrtc.voiceengine.WebRtcAudioRecord$AudioRecordStartErrorCode>
+public static final enum org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode extends java.lang.Enum<org.webrtc.voiceengine.WebRtcAudioTrack$AudioTrackStartErrorCode>
+public void org.webrtc.RtpTransceiver.setCodecPreferences(java.util.List<org.webrtc.RtpCapabilities$CodecCapability>)
+
+# Only for PLAN_B, in Stream's version
+public boolean org.webrtc.PeerConnection.addStream(org.webrtc.MediaStream)
+public org.webrtc.RtpSender org.webrtc.PeerConnection.createSender(java.lang.String,java.lang.String)
+public void org.webrtc.PeerConnection.removeStream(org.webrtc.MediaStream)
+
+# Encryption of audio and video by the app, which only Stream's version has; it needs them first
+public abstract static interface org.webrtc.FrameCryptor$Observer
+public class org.webrtc.FrameCryptor
+public class org.webrtc.FrameCryptorFactory
+public class org.webrtc.FrameCryptorKeyProvider
+public final enum org.webrtc.FrameCryptorAlgorithm extends java.lang.Enum<org.webrtc.FrameCryptorAlgorithm>
+public static final enum org.webrtc.FrameCryptor$FrameCryptionState extends java.lang.Enum<org.webrtc.FrameCryptor$FrameCryptionState>
+
+# Native code of Stream's version that changes the sound
+public abstract interface org.webrtc.ManagedAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+public abstract static interface org.webrtc.ExternalAudioProcessingFactory$AudioProcessing
+public class org.webrtc.ExternalAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+public class org.webrtc.NativeExternalAudioProcessingFactory implements org.webrtc.AudioProcessingFactory
+
+# What Stream's own code uses
+public final class org.webrtc.WebRTCException extends java.lang.RuntimeException
+public final class org.webrtc.voiceengine.BuildInfo

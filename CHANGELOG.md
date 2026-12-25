@@ -5,6 +5,10 @@
 - **On Android 9 without updates of its web view** (Chrome 69), the whole app could end when Android ended the web view's process while a connection was
   there, as it may do when memory runs short. In tests, that happened in one of seven to ten cases. Now the connection closes with a `failure`, as it
   does elsewhere. All versions so far have this.
+- In web views from 2019, the first message of a channel could come before the channel was `OPEN`, so an app couldn't answer it at once.
+- New artifact `tiny-webrtc-compat`, for Android: the API of Google's WebRTC library (`org.webrtc`) on the system's web view, so that an app can swap the
+  dependency and keep its code. So far it has offers and answers, ICE, data channels and stats, and no audio or video; its
+  [README](tiny-webrtc-compat/README.md) says what's different. Nothing changes for apps that use `tiny-webrtc` alone.
 
 ## 0.7.0 (2026-12-25)
 

@@ -1,0 +1,146 @@
+package org.webrtc;
+
+import android.content.Context;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.morethansolitaire.tinywebrtc.PageSetup;
+import org.morethansolitaire.tinywebrtc.PeerPage;
+import org.morethansolitaire.tinywebrtc.ScriptPage;
+import org.morethansolitaire.tinywebrtc.ScriptPageListener;
+import org.morethansolitaire.tinywebrtc.WebViewScriptPageKt;
+
+/** The web page nobody sees that has the connections of a factory. Any thread may call it. */
+final class HiddenPage implements ScriptPageListener {
+  /** A connection in the page; called on the factory's thread */
+  interface Listener {
+    /** The page posted {@code value} of the kind {@code type}, about the channel, step or question {@code key}, or 0 if it's about none */
+    void onPosted(String type, int key, String value);
+
+    /** The page ended because of {@code reason}, and with it the connection; nothing comes from it any more */
+    void onGone(String reason);
+  }
+
+  /** What the page posts once it runs scripts */
+  private static final String READY = "ready";
+
+  /** The page's thread for the listeners */
+  private final WebRtcThread thread;
+
+  /** The page itself */
+  private final ScriptPage page;
+
+  /** The scripts that wait for the page to be there, or null once it is; guarded by this */
+  private List<String> waiting = new ArrayList<>();
+
+  /** The connections in the page, by their numbers; guarded by this */
+  private final Map<Integer, Listener> listeners = new TreeMap<>();
+
+  /** How many connections there were; guarded by this */
+  private int made;
+
+  /** Whether the page goes once its last connection does; guarded by this */
+  private boolean ending;
+
+  /** Why the page is gone, or null if it isn't; guarded by this */
+  private String gone;
+
+  /** Opens the page; {@code thread} is where the listeners are called */
+  HiddenPage(Context context, WebRtcThread thread) {
+    this.thread = thread;
+    page = WebViewScriptPageKt.newScriptPage(context);
+    page.load(html(), new PageSetup(false, false, false, false, false), this);
+  }
+
+  /** The page: it can load nothing, and the only scripts are this library's own */
+  private static String html() {
+    return "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">\n"
+        + "<script>\nconst bridge = " + PeerPage.BRIDGE_NAME + ";\n" + PageScripts.PAGE + "\nfunction make(number) {\n"
+        + org.morethansolitaire.tinywebrtc.PageScripts.CHANNELS + "\n" + PageScripts.CONNECTION + "\n}\nbridge.post('" + READY + "');\n</script>";
+  }
+
+  /** {@code text} as a part of a script that can't be anything but a text */
+  static String quote(String text) {
+    return PeerPage.INSTANCE.quote(text);
+  }
+
+  /** Whether the page is still there */
+  synchronized boolean isAlive() {
+    return gone == null;
+  }
+
+  /** Adds a connection, and returns the number the page knows it by, or 0 if the page is gone */
+  synchronized int add(Listener listener) {
+    if (gone != null) return 0;
+    int number = ++made;
+    listeners.put(number, listener);
+    return number;
+  }
+
+  /** Lets go of the connection {@code number}, which has ended in the page */
+  void remove(int number) {
+    run("forget(" + number + ")");
+    boolean last;
+    synchronized (this) {
+      listeners.remove(number);
+      last = ending && listeners.isEmpty();
+    }
+    if (last) end();
+  }
+
+  /** Runs {@code script} after those before it, once the page is there */
+  synchronized void run(String script) {
+    if (gone != null) return;
+    if (waiting != null) waiting.add(script); else page.run(script);
+  }
+
+  /** Ends the page and the thread once the last connection is gone */
+  void endAfterLast() {
+    boolean last;
+    synchronized (this) {
+      ending = true;
+      last = listeners.isEmpty();
+    }
+    if (last) end();
+  }
+
+  /** Ends the page and the thread */
+  private void end() {
+    page.close(0);
+    thread.end();
+  }
+
+  @Override
+  public void onPosted(String text) {
+    if (text.equals(READY)) {
+      synchronized (this) {
+        for (String script : waiting) page.run(script);
+        waiting = null;
+      }
+      return;
+    }
+    thread.post(() -> {
+      int line = text.indexOf('\n');
+      // the connection's number, what happened, and what it's about
+      String[] head = text.substring(0, line).split(" ");
+      Listener listener;
+      synchronized (this) {
+        listener = listeners.get(Integer.parseInt(head[0]));
+      }
+      if (listener != null) listener.onPosted(head[1], Integer.parseInt(head[2]), text.substring(line + 1));
+    });
+  }
+
+  @Override
+  public void onGone(String reason) {
+    thread.post(() -> {
+      List<Listener> all;
+      synchronized (this) {
+        gone = reason;
+        all = new ArrayList<>(listeners.values());
+      }
+      for (Listener it : all) it.onGone(reason);
+    });
+  }
+}
