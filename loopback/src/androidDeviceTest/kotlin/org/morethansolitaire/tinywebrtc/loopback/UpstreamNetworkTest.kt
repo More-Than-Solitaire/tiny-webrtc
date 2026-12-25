@@ -8,7 +8,11 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 /** [UpstreamNetworkTests] in the device's WebView */
 class UpstreamNetworkTest {
     /** The tests, with the library under test */
-    private val upstream = UpstreamNetworkTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), ::UdpNetwork)
+    private val upstream = UpstreamNetworkTests(
+        TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext),
+        safePacket = if (webViewVersion() < 80) 1_229 else 1_225,
+        ::UdpNetwork,
+    )
 
     @Test
     fun dataSentInAShortOutageArrives() = runBlocking { upstream.dataSentInAShortOutageArrives() }
@@ -32,7 +36,10 @@ class UpstreamNetworkTest {
     fun aLinkThatNeverComesUpFails() = runBlocking { upstream.aLinkThatNeverComesUpFails() }
 
     @Test
-    fun theOfferingSideCanBeTheClient() = runBlocking { upstream.theOfferingSideCanBeTheClient() }
+    fun theOfferingSideCanBeTheClient() {
+        assumeWebView(80, "refuses an offer that insists on a role")
+        runBlocking { upstream.theOfferingSideCanBeTheClient() }
+    }
 
     @Test
     fun aWrongFingerprintNeverConnects() = runBlocking { upstream.aWrongFingerprintNeverConnects() }

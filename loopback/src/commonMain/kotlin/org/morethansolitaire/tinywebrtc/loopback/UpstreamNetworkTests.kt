@@ -13,8 +13,11 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration.Companion.seconds
 
-/** [UpstreamTests] of networks that lose, delay or cut off packets, each made by [newNetwork]. Each throws if it fails. */
-class UpstreamNetworkTests(private val webRtc: TinyWebRtc, private val newNetwork: () -> Network) {
+/**
+ * [UpstreamTests] of networks that lose, delay or cut off packets, each made by [newNetwork]; the web view's WebRTC makes none that's larger than
+ * [safePacket] bytes. Each throws if it fails.
+ */
+class UpstreamNetworkTests(private val webRtc: TinyWebRtc, private val safePacket: Int = 1_225, private val newNetwork: () -> Network) {
     /** Runs [block] with a new network, and two sides that reach each other through it only and are connected if [connects] */
     private suspend fun through(
         prepare: (Line) -> Unit = {},
@@ -92,9 +95,9 @@ class UpstreamNetworkTests(private val webRtc: TinyWebRtc, private val newNetwor
         within("the last text of ${config.label}", 90.seconds) { incoming.takeWhile { (it as Message.Text).text != last }.toList() }
             .map { (it as Message.Text).text }
 
-    /** WebRTC EndToEndCallWithSctpDataChannelLowestSafeMtu: messages of any size get through a network whose packets have 1225 bytes at most */
+    /** WebRTC EndToEndCallWithSctpDataChannelLowestSafeMtu: messages of any size get through a network whose packets have 1225 bytes at most, or 1229 for web views from 2019 */
     @Throws(Exception::class)
-    suspend fun smallPacketsAreEnough() = through(prepare = { it.largestPacket = SAFE_PACKET }) { first, second, _ ->
+    suspend fun smallPacketsAreEnough() = through(prepare = { it.largestPacket = safePacket }) { first, second, _ ->
         for (size in (1..64 * 1_024 step 5_003) + (1_100..1_250)) {
             val text = "a".repeat(size)
             check(first.send(text) && second.send(text)) { "Not sent" }
@@ -238,9 +241,6 @@ class UpstreamNetworkTests(private val webRtc: TinyWebRtc, private val newNetwor
     }
 
     private companion object {
-        /** The most bytes of a packet WebRTC's own test found to be safe */
-        const val SAFE_PACKET = 1_225
-
         /** More channels than any web view has, which take 1,024 at most */
         const val TOO_MANY = 1_100
     }
