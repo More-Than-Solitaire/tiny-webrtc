@@ -315,14 +315,21 @@ function offerAgain(number) {
     }, (e) => { restart = restart || restarts; throw e; });
   });
 }
+// The other side's offers that didn't count, as this side made one too. It may answer that one with the same username fragment, so whether their
+// candidates are of use only shows then.
+let outdone = '';
 // Answers a new offer. When both sides made one, each has to know which counts without asking: that of the side that offered first.
 function answerAgain(number, sdp) {
   step(number, () => {
     const own = pc.signalingState === 'have-local-offer';
-    const refusal = stale(sdp) || (own && offering && 'This side made an offer too, and that one counts');
+    const refusal = stale(sdp);
     if (refusal) {
       forget(sdp, theirs);
       throw refusal;
+    }
+    if (own && offering) {
+      outdone += sdp + '\n';
+      throw 'This side made an offer too, and that one counts';
     }
     const before = theirs;
     return (own ? undo(sdp) : Promise.resolve()).then(() => {
@@ -386,12 +393,14 @@ function forget(sdp, kept) {
 }
 // goes on after the other side's description replaced [before]
 function taken(before) {
-  forget(before, theirs);
+  forget(before + '\n' + outdone, theirs);
+  outdone = '';
   remind($REMIND_S);
   settle();
 }
 // Takes back this side's offer, as the other side's [sdp] counts. That one is tried on another connection first: once this
-// side's is gone, there's no way back from a bad one.
+// side's is gone, there's no way back from a bad one. The other side's last description answers the offer just as well as a rollback would take it
+// back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.
 function undo(sdp) {
   const trial = new RTCPeerConnection();
   return trial.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
@@ -399,13 +408,9 @@ function undo(sdp) {
     asked = null;
     say('undone');
     current = [];
-    return pc.setLocalDescription({ type: 'rollback' });
-  }).catch((e) => {
-    if (asked) throw e;
-    // Web views from before 2020 can't take one back. The other side's last description answers it just as well, as nothing changes with it.
     const active = /^a=setup:active/m.test(agreedOn);
     const answer = theirs.replace(/^a=setup:actpass/gm, 'a=setup:' + (active ? 'passive' : 'active'));
-    return pc.setRemoteDescription({ type: 'answer', sdp: answer });
+    return pc.setRemoteDescription({ type: 'answer', sdp: answer }).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
   });
 }
 // asks the app for an offer if one is needed and can be made

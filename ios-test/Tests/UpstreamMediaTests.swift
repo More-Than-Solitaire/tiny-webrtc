@@ -19,4 +19,14 @@ final class UpstreamMediaWebRtcTests: XCTestCase {
     func testTheOnlyLineCanEnd() async throws {
         try await inWebPage { try await upstream.theOnlyLineCanEnd(page: $0) }
     }
+
+    @MainActor
+    func testMediaFlowsWhenBothOfferAtOnce() async throws {
+        try await inWebPage { try await upstream.mediaFlowsWhenBothOfferAtOnce(page: $0) }
+    }
+
+    @MainActor
+    func testMediaJoinsWhileThisSideOffers() async throws {
+        try await inWebPage { try await upstream.mediaJoinsWhileThisSideOffers(page: $0) }
+    }
 }

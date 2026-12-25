@@ -26,9 +26,9 @@ function description({ id = 'them', version = 2, restarts = 0, print = id, setup
     }), ''].join('\r\n');
 }
 
-/** What WebRTC does with offers and answers, all found at once; `rollsBack` is false in web views from before 2020 */
+/** What WebRTC does with offers and answers, all found at once. It takes none of its own offers back, as web views from before 2020 can't, and in
+ * Chrome 159 the other side's video stands still after that. */
 class Signaling {
-  static rollsBack = true;
   localDescription = null;
   remoteDescription = null;
   signalingState = 'stable';
@@ -36,6 +36,8 @@ class Signaling {
   iceConnectionState = 'new';
   version = 1;
   restarts = 0;
+  /** Whether it can take back an offer of this side, which there should be no need for */
+  takesBack = false;
   /** What there was before the offer under way */
   stable = {};
   lines = [];
@@ -75,7 +77,7 @@ class Signaling {
   set(side, { type, sdp }) {
     const offered = this.signalingState === `have-${side}-offer`;
     if (type === 'rollback') {
-      if (!offered || !Signaling.rollsBack) throw new Error('No rollback');
+      if (!offered || (side === 'local' && !this.takesBack)) throw new Error('No rollback');
       Object.assign(this, { signalingState: 'stable', localDescription: this.stable.local, remoteDescription: this.stable.remote });
     } else {
       if (!sdp.startsWith('v=0')) throw new Error('Not an SDP');
@@ -849,7 +851,25 @@ test('candidates of an offer that is refused are too, before and after it', asyn
   page.js("addCandidate(3, { candidate: 'current', usernameFragment: 'them0' })");
   await page.run(50);
   assert.deepEqual([...page.context.given], ['current']);
+  // the answer could still have them
+  assert.deepEqual(added(page), ['3\n']);
+  assert.equal(outcome(await step(page, 'accept', 4, description({ version: 4 }))), 'accepted');
+  await page.run(50);
+  assert.deepEqual([...page.context.given], ['current']);
   assert.deepEqual(added(page).map((it) => it.slice(0, 4)), ['1\nIt', '2\nIt', '3\n']);
+});
+
+test('candidates that overtake the answer count, though they belong to an offer that was refused', async () => {
+  const page = takeCandidates(await linked({ offers: true }));
+  await step(page, 'offerAgain', 2);
+  assert.match(outcome(await step(page, 'answerAgain', 3, description({ version: 3, restarts: 1 }))), /that one counts/);
+  // the other side answered its own offer with this side's last description, so that offer's fragment is the one it has now
+  page.js("addCandidate(1, { candidate: 'first', usernameFragment: 'them1' })");
+  await page.run(50);
+  assert.equal(outcome(await step(page, 'accept', 4, description({ version: 4, restarts: 1 }))), 'accepted');
+  await page.run(50);
+  assert.deepEqual([...page.context.given], ['first']);
+  assert.deepEqual(added(page), ['1\n']);
 });
 
 test('an offer goes out again as it is until it is answered, and the next is a new one', async () => {
@@ -921,35 +941,41 @@ test('an answer that keeps its candidates is not one to an offer for new ones', 
   assert.equal(outcome(await step(page, 'accept', 4, description({ version: 4, restarts: 1 }))), 'accepted');
 });
 
-for (const rollsBack of [true, false]) {
-  test(`when both sides offer, the one that offered first goes on, ${rollsBack ? 'and' : 'also when'} the other ${rollsBack ? 'takes its own back' : 'cannot take its own back'}`, async () => {
-    Signaling.rollsBack = rollsBack;
-    try {
-      const first = await linked({ offers: true });
-      const page = await linked({ offers: false });
-      await step(first, 'offerAgain', 2);
-      const answer = first.js('pc.localDescription.sdp');
-      assert.equal(outcome(await step(first, 'answerAgain', 3, description({ version: 3 }))), 'This side made an offer too, and that one counts');
-      assert.equal(first.js('pc.localDescription.sdp'), answer);
+test('when both sides offer, the one that offered first goes on, and the other takes its own back', async () => {
+  const first = await linked({ offers: true });
+  const page = await linked({ offers: false });
+  await step(first, 'offerAgain', 2);
+  const answer = first.js('pc.localDescription.sdp');
+  assert.equal(outcome(await step(first, 'answerAgain', 3, description({ version: 3 }))), 'This side made an offer too, and that one counts');
+  assert.equal(first.js('pc.localDescription.sdp'), answer);
 
-      page.js('restartIce()');
-      const own = await step(page, 'offerAgain', 1);
-      assert.equal(ufrag(sdpOf(own)), 'us1');
-      // a bad one leaves this side's as it was
-      assert.equal(outcome(await step(page, 'answerAgain', 2, 'bad')), 'Error: Not an SDP');
-      assert.equal(page.js('pc.signalingState'), 'have-local-offer');
-      const start = page.now;
-      assert.equal(outcome(await step(page, 'answerAgain', 3, description({ version: 3 }))), 'described');
-      assert.equal(page.posts.filter((it) => it.key === 1).at(-1).type, 'undone');
-      assert.equal(page.js('pc.signalingState'), 'stable');
-      // it still needs what its own was for
-      assert.deepEqual(asked(page, start), [0]);
-      assert.notEqual(ufrag(sdpOf(await step(page, 'offerAgain', 4))), ufrag(sdpOf(await step(page, 'answerAgain', 3))));
-    } finally {
-      Signaling.rollsBack = true;
-    }
-  });
-}
+  page.js('restartIce()');
+  const own = await step(page, 'offerAgain', 1);
+  assert.equal(ufrag(sdpOf(own)), 'us1');
+  // a bad one leaves this side's as it was
+  assert.equal(outcome(await step(page, 'answerAgain', 2, 'bad')), 'Error: Not an SDP');
+  assert.equal(page.js('pc.signalingState'), 'have-local-offer');
+  const start = page.now;
+  assert.equal(outcome(await step(page, 'answerAgain', 3, description({ version: 3 }))), 'described');
+  assert.equal(page.posts.filter((it) => it.key === 1).at(-1).type, 'undone');
+  assert.equal(page.js('pc.signalingState'), 'stable');
+  // it still needs what its own was for
+  assert.deepEqual(asked(page, start), [0]);
+  assert.notEqual(ufrag(sdpOf(await step(page, 'offerAgain', 4))), ufrag(sdpOf(await step(page, 'answerAgain', 3))));
+});
+
+test("an offer that the other side's last description can't answer is taken back, if the web view can", async () => {
+  for (const takesBack of [true, false]) {
+    const page = await linked({ offers: false });
+    await step(page, 'offerAgain', 1);
+    page.js(`pc.takesBack = ${takesBack}; pc.set = function (side, it) {
+      if (side === 'remote' && it.type === 'answer') throw new Error('No such lines');
+      return Object.getPrototypeOf(this).set.call(this, side, it);
+    }`);
+    assert.equal(outcome(await step(page, 'answerAgain', 2, description({ version: 3 }))), takesBack ? 'described' : 'Error: No such lines');
+    assert.equal(page.js('pc.signalingState'), takesBack ? 'stable' : 'have-local-offer');
+  }
+});
 
 test("the other side's ICE restart is as good as this side's", async () => {
   const page = await linked({ offers: false });

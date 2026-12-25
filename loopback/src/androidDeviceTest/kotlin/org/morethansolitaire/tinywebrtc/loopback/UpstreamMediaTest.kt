@@ -33,4 +33,10 @@ class UpstreamMediaTest {
         assumeWebView(80, "doesn't tell the other side which line its page stopped")
         inWebPage { upstream.theOnlyLineCanEnd(it) }
     }
+
+    @Test
+    fun mediaFlowsWhenBothOfferAtOnce() = inWebPage { upstream.mediaFlowsWhenBothOfferAtOnce(it) }
+
+    @Test
+    fun mediaJoinsWhileThisSideOffers() = inWebPage { upstream.mediaJoinsWhileThisSideOffers(it) }
 }

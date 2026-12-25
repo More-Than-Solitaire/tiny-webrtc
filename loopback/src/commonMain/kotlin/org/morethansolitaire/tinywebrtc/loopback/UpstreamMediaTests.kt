@@ -106,6 +106,57 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
         }
     }
 
+    /**
+     * Android PeerConnectionEndToEndTest "testRollback", peer_connection_integrationtest.cc "AudioKeepsFlowingAfterImplicitRollback" (disabled there):
+     * both sides offer at the same time while media flows both ways
+     */
+    @Throws(Exception::class)
+    suspend fun mediaFlowsWhenBothOfferAtOnce(page: WebPage) {
+        page.runSoon(MEDIA_PAGE)
+        webRtc.signaling(config = both) { offering, answering ->
+            val sides = listOf(offering.peer, answering.peer)
+            sides.forEach { sending(page, it) }
+            sides.forEach { it.gets(both) }
+            val tracks = sides.map { it.remoteVideos.value + it.remoteAudios.value }
+            repeat(3) {
+                val before = sides.map { it.stats().bytesReceived ?: 0 }
+                sides.forEach { it.restartIce() }
+                // both offers, and the one that has to be made again
+                delay(3.seconds)
+                sides.zip(before).forEach { (peer, bytes) ->
+                    check((peer.stats().bytesReceived ?: 0) > bytes) { "Nothing arrives any more" }
+                }
+            }
+            sides.forEach { it.gets(both) }
+            check(sides.map { it.remoteVideos.value + it.remoteAudios.value } == tracks) { "The tracks are new ones" }
+        }
+    }
+
+    /**
+     * WPT RTCPeerConnection-perfect-negotiation.https.html "Perfect negotiation glare", in which each side adds a line: the page adds audio and video while
+     * this side has made an offer to restart ICE, which the page never sees. The page's counts, and this side still gets its restart.
+     */
+    @Throws(Exception::class)
+    suspend fun mediaJoinsWhileThisSideOffers(page: WebPage) = listOf(false, true).forEach { trickle ->
+        calling(page, PeerConfig(audio = both.audio, video = both.video, trickle = trickle)) { call ->
+            val before = call.pageOffers()
+            call.opens()
+            call.peer.restartIce()
+            within("an offer nobody gets") { call.peer.createOffer() }
+            page.runSoon("want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+            call.pageOffers()
+            call.sends()
+            call.libraryGets(audio = true, video = true)
+            call.pageGets(audio = true, video = true)
+            call.echoes()
+            val after = call.libraryOffers(within("the offer again") { call.peer.offers.first() })
+            check(ufrag(after.first) != ufrag(before.second) && ufrag(after.second) != ufrag(before.first)) { "ICE didn't restart" }
+            call.libraryGets(audio = true, video = true)
+            call.pageGets(audio = true, video = true)
+            call.echoes()
+        }
+    }
+
     /** Has [peer] send a tone and [page]'s pictures until this ends, or as much of that as it's told */
     private suspend fun CoroutineScope.sending(
         page: WebPage,

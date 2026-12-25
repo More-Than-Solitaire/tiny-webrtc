@@ -118,9 +118,9 @@ internal suspend fun TinyWebRtc.signaling(
     trickle: Boolean = false,
     restartTimeout: Duration = Duration.ZERO,
     network: Network? = null,
+    config: PeerConfig = PeerConfig(trickle = trickle, restartTimeout = restartTimeout),
     block: suspend CoroutineScope.(offering: Side, answering: Side) -> Unit,
 ) {
-    val config = PeerConfig(trickle = trickle, restartTimeout = restartTimeout)
     val offering = Side(connect(config), trickle)
     val answering = Side(connect(config), trickle)
     if (network != null) use(network, offering, answering)
