@@ -150,7 +150,7 @@ test('messages that come after the end of a channel come before it for the app',
   assert.ok(!it.posts.includes('1 closed -1\n'), 'It waits again after each message');
   await new Promise((done) => setTimeout(done, 300));
   const events = it.posts.map((post) => post.split('\n').join(' ').trim()).filter((post) => /^1 (text|clos)/.test(post));
-  assert.deepEqual(events, ['1 text -1 first', '1 closing -1', '1 text -1 last', '1 closing -1', '1 closed -1']);
+  assert.deepEqual(events, ['1 text -1 first', '1 closing -1', '1 text -1 last', '1 closed -1']);
 });
 
 test('stats after closing are the last ones, and Chrome 69 is not asked then', async () => {

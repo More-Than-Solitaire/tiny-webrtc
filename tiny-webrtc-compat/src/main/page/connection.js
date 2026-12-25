@@ -52,22 +52,6 @@ function start(configuration, rollsBack) {
     // before the channel, whose observer may ask for it
     post('id', e.channel.id, arrived - 1);
     arrive(e.channel);
-    followToTheEnd(e.channel, arrived);
-  };
-}
-// Ends a channel that the other side closed only once its last messages are here. If that side is Google's library and closes right after sending, Chrome 124
-// tells of the end first, and of up to 7 messages after it. The app can't send meanwhile.
-function followToTheEnd(c, key) {
-  const end = c.onclose;
-  let count = 0;
-  c.addEventListener('message', () => { count++; });
-  c.onclosing = () => post('closing', '', key);
-  c.onclose = () => {
-    const it = channels.get(key), before = count;
-    // `settled` is there once it was open
-    if (!it || it.closing || !it.settled) return end();
-    post('closing', '', key);
-    later(300).then(() => (count === before ? end() : c.onclose()));
   };
 }
 // opens a channel of the app, not `open`, which would replace the browser's own
@@ -77,7 +61,6 @@ function openChannel(key, label, options) {
   // what the app is told first
   c.addEventListener('open', () => post('id', c.id, key));
   use(c, key);
-  followToTheEnd(c, key);
   // lowest() counts on these, though nothing here needs its answer
   if (options.negotiated) agreed.push(options.id);
 }
