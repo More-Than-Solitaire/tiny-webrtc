@@ -363,12 +363,19 @@ test('fails if the worker does not start, ends or can not go on sending', () => 
     page.run('connect({}); each("offering")');
     if (what !== "didn't start") page.hears('started');
     await breaks(page);
+    await soon();
     assert.match(page.posts.at(-1), new RegExp(`^failed Encrypting failed: .*${what}`));
   });
-  test('but not for a line that ended', async () => {
+  test('but not for a line that ended, also if the web view only says so at the end of the step', async () => {
     const page = new Page().offers();
-    page.pc.lines[0].stopped = true;
+    page.pc.lines[1].stopped = true;
+    page.hears('broken', '2', 'It ended');
+    page.context.line = page.pc.lines[0];
+    page.run('step(5, () => later(1).then(() => { line.stopped = true; }))');
     page.hears('broken', '1', 'It ended');
+    await soon();
+    page.timers.filter((it) => it.ms === 1).forEach((it) => it.block());
+    await soon();
     timeout(page);
     await later(1);
     assert.deepEqual(page.posts.filter((it) => it.startsWith('failed')), []);

@@ -47,8 +47,9 @@ function heard(what, name, detail) {
   } else if (what === 'decrypted') {
     const it = [].concat(tracks.audio || [], tracks.video || []).find((track) => track.line === guarded.get(name));
     if (it) post('decrypted', it.key + ' ' + detail);
-  // a line that can't go on sending, which nobody would see otherwise
-  } else if (what === 'failed' || !guarded.get(name).stopped) fail('Encrypting failed: ' + detail);
+  } else if (what === 'failed') fail('Encrypting failed: ' + detail);
+  // A line that can't go on sending, which nobody would see otherwise. One that just ended can say so before the web view does, during a step.
+  else steps.then(() => { if (!guarded.get(name).stopped && !ending) fail('Encrypting failed: ' + detail); });
 }
 // has everything that's sent and received in each line go through the worker, before any of it is
 function guardLines() {
