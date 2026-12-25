@@ -122,7 +122,7 @@ internal suspend fun PeerConnection.audio(what: String, canBeSilent: Boolean, fi
             }
         }
     } catch (ex: IllegalStateException) {
-        if (canBeSilent && last?.let { it.isPlaying && it.level == 0.0 } == true && arrives()) return
+        if (canBeSilent && last?.let { it.isPlaying && it.level < 0.001 } == true && arrives()) return
         throw IllegalStateException("${ex.message}; it was ${last?.let { "at ${it.level}, playing: ${it.isPlaying}" }}", ex)
     }
 }

@@ -17,7 +17,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
   add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`. `UpstreamChannelTests` has
   those of several channels, `UpstreamNegotiatedTests` those of channels with an agreed id, `UpstreamTrickleTests` those of ICE candidates,
-  `UpstreamStatsTests` those of stats and settings, and
+  `UpstreamStatsTests` those of stats and settings, `UpstreamMediaTests` those of audio and video, and
   `UpstreamRenegotiationTests` those of new offers and ICE restarts. For a test that loses the network, use `Network`, which every packet goes
   through. `TurnServer` is a small TURN server for the Android tests.
 - `ios-test/`: the app those tests run in on iOS.

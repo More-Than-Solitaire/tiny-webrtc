@@ -282,6 +282,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs] */
     private fun end(failure: PeerConnectionException?, lingerMs: Long = GOODBYE_MS) {
         if (end.getAndUpdate { it ?: End(failure, lingerMs) } != null) return
+        // so whoever is told that it's closed finds no track of it any more
+        media?.end()
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
         needed.close()
@@ -289,7 +291,6 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         // after the channels, so whoever is told by a step that fails sees them closed
         steps.value.values.forEach { it.fail(error) }
         arrived.close()
-        media?.end()
         trickled.close()
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
