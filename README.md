@@ -255,7 +255,8 @@ peer.remoteVideos.value.first().isDecrypted!!.collect { println(it) } // false: 
 ```
 
 It encrypts audio and video so that a server in between can't hear or see them. It doesn't hide who is in the call, when, for how long, or how much is
-sent, and the first bytes of most frames stay readable. A server can still leave out or repeat frames. Everyone with the key can decrypt all of it, and
+sent, and the first bytes of most frames stay readable. So does how loud a voice is, which WebRTC writes next to it 50 times a second, as servers use that to
+tell who's speaking. A server can still leave out or repeat frames. Everyone with the key can decrypt all of it, and
 could pass as someone else in the call. Messages in data channels aren't covered: a server they go through can read them, unless the app encrypts them
 itself. It's only as good as the way the app hands out its keys. The key has to be random, not a password someone made up, and has to change when
 somebody leaves. **Nobody independent has reviewed this**, which is why it takes an `@OptIn`.

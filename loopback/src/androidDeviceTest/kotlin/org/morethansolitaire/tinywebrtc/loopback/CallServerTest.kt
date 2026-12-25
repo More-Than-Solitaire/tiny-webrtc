@@ -150,7 +150,9 @@ class CallServerTest {
                     }
                     check(seen.getBoolean("videoIsEncrypted") && seen.getBoolean("audioIsEncrypted")) { "$seen" }
                     // it can't decrypt ben's
-                    check("me: " !in seen.getString("failures") && "nobody: " !in seen.getString("failures")) { "It couldn't decrypt all of this side: $seen" }
+                    check("me: " !in seen.getString("failures") && "nobody: " !in seen.getString("failures")) {
+                        "It couldn't decrypt all of this side: $seen"
+                    }
                     bridge.note("LiveKit's client has of this side: $seen")
 
                     // number 0, so 160 wide and a tenth as loud as it could be; ben's can't be decrypted

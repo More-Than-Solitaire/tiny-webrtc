@@ -4,8 +4,23 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, and whether the app's own sound fits its pictures if they come from Android | They work in the simulator, which has a made-up camera |
+| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, whether the app's own sound fits its pictures if they come from Android, and encrypting audio and video, which stays off on iOS until then | They work in the simulator, which has a made-up camera |
 | | **Several cameras at once** | No: see [below](#what-video-takes) |
+
+## What encrypting takes
+
+The library can encrypt audio and video from device to device, in `cryptor.js` and `encryption.js`. This was found out in December 2026, with the web views below.
+
+- **Two ways to get at the frames**: `RTCRtpScriptTransform` is the standard, and all that iOS has. Chrome 124 only has `createEncodedStreams`, Chrome 159 has both,
+  and Chrome 69 and 74 have neither. iOS needs a worker, which the page's rules allow with `worker-src blob:`.
+- **`RTCRtpScriptTransform` lets frames out as they are until it's set**, and again once it's taken away. Chrome sends and plays nothing then if the connection has
+  `encodedInsertableStreams: true` too, also in the newest one. iOS ignores that, so there the library's own guard is all there is.
+- **Dropping the first frames can stop a phone's video for good**: it sent 3 and no more, not even with another track. So a track waits for the first key.
+- **Chrome reads a number from a key frame of H.264 before it's decrypted**, and drops the frame if that's wrong. It can be past the bytes that stay readable, so
+  such a frame is encrypted again until it's right by chance, as LiveKit does it.
+- **WebRTC repeats the last frame** when it has nothing to send and tries what the network takes. The same encrypted frame comes several times then.
+- **The IV is random**, 12 bytes for each frame, which NIST SP 800-38D (8.3) allows for 2^32 frames with one key, on all devices together. LiveKit makes it from the
+  line's number, the time and a counter; as it's sent with the frame, both understand each other.
 
 ## What audio takes
 
