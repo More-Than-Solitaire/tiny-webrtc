@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-24)
+
+An app can send its own sound, so a shared Android screen can have its sound too. Like all audio and video, that **hasn't been tried on a real iPhone**,
+only in the simulator.
 
 Code that uses `AudioConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
 
