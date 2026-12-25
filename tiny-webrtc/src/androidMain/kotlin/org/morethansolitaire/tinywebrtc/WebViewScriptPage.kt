@@ -30,6 +30,9 @@ public fun TinyWebRtc(context: Context): TinyWebRtc {
     return PageWebRtc(app.packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) { WebViewScriptPage(app) }
 }
 
+/** A page of this library's for tiny-webrtc-compat, which has its own scripts; any [context] does, since only its application is kept */
+internal fun newScriptPage(context: Context): ScriptPage = WebViewScriptPage(context.applicationContext)
+
 /**
  * The pages from when they load until they end; only used on the main thread. Nothing else holds a WebView that's on no screen, so without this, a
  * connection that the app keeps no reference to would stop at some point, without a word.

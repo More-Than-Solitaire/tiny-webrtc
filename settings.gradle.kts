@@ -17,5 +17,6 @@ dependencyResolutionManagement {
 rootProject.name = "tiny-webrtc-root"
 include(":tiny-webrtc")
 include(":tiny-webrtc-compose")
+include(":tiny-webrtc-compat")
 include(":loopback")
 include(":size")

@@ -32,6 +32,8 @@ In a multiplatform project, add it to `commonMain` if you only build for Android
 dependency is kotlinx-coroutines. Android apps need Kotlin 2.2 or later, and iOS apps the Kotlin version it's built with
 ([gradle/libs.versions.toml](gradle/libs.versions.toml)) or later.
 
+**Coming from Google's library?** [tiny-webrtc-compat](tiny-webrtc-compat/README.md) has its API (`org.webrtc`) on Android, so far for data channels only.
+
 ## Use
 
 One side makes an offer, the other answers it, and your app carries the two texts between them however it likes: a server, a QR code, a
@@ -591,6 +593,8 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 - **On iOS**, the web view has to be in a window, or iOS pauses its script. tiny-webrtc puts it, one point in size, behind everything in your app's
   window, the first one if there are several, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
+- **Android's log** can have a line of a description that the web view can't parse, such as one with an ICE password. The web view's own process writes that,
+  so an app can't stop it. This library logs no description, password or message.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
   `incoming` doesn't end, though every message came. That was so in up to half of the tries, and nothing tells the page. Have that side say which message is the last, or

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - In web views from 2019, the first message of a channel could come before the channel was `OPEN`, so an app couldn't answer it at once.
+- New artifact `tiny-webrtc-compat`, for Android: the API of Google's WebRTC library (`org.webrtc`) on the system's web view, so that an app can swap the
+  dependency and keep its code. So far it has offers and answers, ICE, data channels and stats, and no audio or video; its
+  [README](tiny-webrtc-compat/README.md) says what's different. Nothing changes for apps that use `tiny-webrtc` alone.
 
 ## 0.7.0 (2026-12-25)
 

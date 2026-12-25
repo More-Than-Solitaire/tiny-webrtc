@@ -1,7 +1,10 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.MapProperty
+import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
@@ -16,6 +19,14 @@ abstract class PageScriptsTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val scripts: ConfigurableFileCollection
 
+    /** The package of the constants */
+    @get:Input
+    abstract val packageName: Property<String>
+
+    /** The Kotlin object whose constants each script uses, as `$NAME`, by the script's file name; one that isn't in it uses none */
+    @get:Input
+    abstract val owners: MapProperty<String, String>
+
     /** Where the Kotlin file goes */
     @get:OutputDirectory
     abstract val output: DirectoryProperty
@@ -25,35 +36,26 @@ abstract class PageScriptsTask : DefaultTask() {
     fun write() {
         val constants =
             scripts.asFileTree.files.sortedBy { it.name }.joinToString("\n") { file ->
-                val owner = checkNotNull(OWNERS[file.name]) { "PageScriptsTask doesn't know whose constants ${file.name} uses" }
+                val owner = owners.get()[file.name]
                 val script = file.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("//") }
                 script.forEach { line ->
                     // the first two would change what the script is in Kotlin, and the third would end up in every app
                     check(QUOTES !in line && !line.startsWith("|") && " // " !in line) { "Not possible in ${file.name}: $line" }
                 }
-                val text = script.joinToString("\n") { line -> CONSTANT.replace(line) { "\${$owner.${it.groupValues[1]}}" } }
+                val text = script.joinToString("\n") { line ->
+                    CONSTANT.replace(line) {
+                        "\${${owner ?: error("The build doesn't say whose constants ${file.name} uses")}.${it.groupValues[1]}}"
+                    }
+                }
                 "    /** `${file.name}` */\n    const val ${file.nameWithoutExtension.uppercase()} = $QUOTES$text$QUOTES\n"
             }
         output.file("PageScripts.kt").get().asFile.writeText(
-            "package org.morethansolitaire.tinywebrtc\n\n/** The page's scripts, from `src/commonMain/page` */\n" +
+            "package ${packageName.get()}\n\n/** The page's scripts */\n" +
                 "internal object PageScripts {\n$constants}\n",
         )
     }
 
     private companion object {
-        /** The Kotlin object whose constants each script uses, as `$NAME` */
-        val OWNERS = mapOf(
-            "channels.js" to "PeerPage",
-            "peer.js" to "PeerPage",
-            "media.js" to "PeerPage",
-            "audio.js" to "PeerPage",
-            "sound.js" to "PeerPage",
-            "cryptor.js" to "PeerPage",
-            "encryption.js" to "PeerPage",
-            "video.js" to "VideoScript",
-            "pictures.js" to "VideoScript",
-        )
-
         /** A Kotlin constant in a script */
         val CONSTANT = Regex("""\$([A-Z][A-Z_]*)""")
 
