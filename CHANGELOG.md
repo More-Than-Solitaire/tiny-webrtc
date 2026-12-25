@@ -2,17 +2,23 @@
 
 ## Unreleased
 
-An app can encrypt audio and video from device to device, so that a server in between can't hear or see them. **Nobody independent has reviewed it**, so it
-takes an `@OptIn(UnreviewedEncryption::class)`, and connections with it are refused on iOS until it was tried on a real iPhone.
+An app can encrypt the audio and video of a call from device to device, so that a server in between can't hear or see them. Everybody in the call has the same
+secret, and what can't be decrypted with it isn't played. It's LiveKit's format, so people with LiveKit's own client can be in the same call.
 
-Code that uses `PeerConfig` has to be compiled again, and what implements `PeerConnection` itself has to change.
+It's **off by default**, and **nobody independent of this project has reviewed it**, so an app that uses it says `@OptIn(UnreviewedEncryption::class)`. Connections
+with it are refused **on iOS**, until it was tried on a real iPhone, and in **web views before Chrome 109**: they close with a `failure`, and nothing is sent unencrypted.
 
-- `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` encrypts audio and video with a secret that everybody in the call has, in LiveKit's
-  format, and plays only what it can decrypt. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a call; `isDecrypted` of
-  `AudioTrack` and `VideoTrack` tells whether this side has the right one, and `keyIndex` which one that was. Data channels aren't covered. The README says what else isn't.
+- `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` switches it on. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a
+  call. `isDecrypted` of `AudioTrack` and `VideoTrack` tells whether this side has the right key, and `keyIndex` which one that was. Data channels aren't covered;
+  the README says what else isn't.
+- **For code that implements the interfaces itself**, such as a fake in tests: `PeerConnection` has two new functions without a default, `setEncryptionKey` and
+  `removeEncryptionKey`, which need the `@OptIn` too. One that doesn't encrypt can throw in both.
+- Code that makes a `PeerConfig` has to be compiled again, but not changed.
 
-It also has fixes. The last two were found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md`
-lists them.
+## 0.6.2 (2026-12-25)
+
+**If your app uses the microphone or the camera, please update**, for the first of these. The last two were found with WebRTC's own tests of connections and
+data channels; `loopback/upstream/channels.md` lists all of those, and which ones this library runs.
 
 - **A microphone could be on though the app was told that it didn't start**: if the other side's offer ended the line for sound just as `startMicrophone` ran, that threw,
   but the microphone went on recording, and the other side heard it in the next line. The same way, a camera stayed open, though it wasn't sent. Now both stop.
