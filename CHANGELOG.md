@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
+  to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
+  as before.
+
 ## 0.6.0 (2026-12-24)
 
 An app can send its own sound, so a shared Android screen can have its sound too. Like all audio and video, that **hasn't been tried on a real iPhone**,

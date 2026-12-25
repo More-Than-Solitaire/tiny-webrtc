@@ -669,8 +669,8 @@ test('a channel with an id that closes while the link is down waits for it, as i
 });
 
 /** A page that answered, with a channel of the other side that's open; `sctp` is the state of this side's SCTP, or null in an old web view */
-async function arrived(sctp) {
-  const page = new Page();
+async function arrived(sctp, options) {
+  const page = new Page(options);
   page.js(`answer({}, ${OFFER})`);
   await page.run(20);
   if (sctp) page.js(`pc.sctp = Object.assign(new EventTarget(), { state: '${sctp}' })`);
@@ -689,7 +689,7 @@ async function ending(page, rest = 0) {
 test('a channel that closes before this side is ready says that something may be lost', async () => {
   const { page, channel } = await arrived('connecting');
   channel.onclose();
-  assert.deepEqual(await ending(page), ['refused']);
+  assert.deepEqual(await ending(page, 300), ['refused']);
   assert.match(page.posts.find((it) => it.type === 'refused').value, /may be lost/);
 });
 
@@ -698,7 +698,7 @@ test('it says so too if this side only gets ready while the channel closes', asy
   channel.readyState = 'closing';
   connects();
   channel.onclose();
-  assert.deepEqual(await ending(page), ['refused']);
+  assert.deepEqual(await ending(page, 300), ['refused']);
 });
 
 for (const [what, sctp, happen] of [
@@ -715,6 +715,57 @@ for (const [what, sctp, happen] of [
     assert.deepEqual(await ending(it.page, 1_000), ['closed']);
   });
 }
+
+/** What the app is told of the first channel but for the opening, one after another */
+const course0 = (page) => page.posts.filter((it) => it.key === 0 && ['text', 'closing', 'closed', 'refused'].includes(it.type)).map((it) => `${it.type} ${it.value}`.trim());
+
+for (const chrome of [80, 124, 143, NaN]) {
+  test(`messages that come after the end of a channel still arrive, in Chrome ${chrome}`, async () => {
+    const { page, channel } = await arrived('connected', { chrome });
+    channel.onmessage({ data: 'in time' });
+    channel.readyState = 'closed';
+    channel.onclose();
+    assert.deepEqual(course0(page), ['text in time', 'closing']);
+    // each has the same time again
+    for (const data of ['late', 'later']) {
+      await page.run(290);
+      channel.onmessage({ data });
+    }
+    await page.run(290);
+    assert.deepEqual(course0(page), ['text in time', 'closing', 'text late', 'text later']);
+    await page.run(330);
+    assert.deepEqual(course0(page), ['text in time', 'closing', 'text late', 'text later', 'closed']);
+  });
+}
+
+test('a channel ends at once in Chrome 69 and 74, as before, and in those that hand over the messages first', async () => {
+  for (const chrome of [69, 74, 144, 159]) {
+    const { page, channel } = await arrived('connected', { chrome });
+    channel.onclose();
+    assert.deepEqual(course0(page), ['closed']);
+  }
+});
+
+test('a message that comes after the end tells that this side was ready', async () => {
+  const { page, channel } = await arrived('connecting');
+  channel.onclose();
+  // the app isn't told yet, as this may still be a failure
+  assert.deepEqual(course0(page), []);
+  channel.onmessage({ data: 'late' });
+  assert.deepEqual(await ending(page, 700), ['closed']);
+  assert.deepEqual(course0(page), ['text late', 'closed']);
+});
+
+test('closing the connection while the last messages may still come waits no longer than for them', async () => {
+  const { page, channel } = await arrived('connected');
+  channel.onclose();
+  await page.run(100);
+  page.js('shut()');
+  await page.run(150);
+  assert.ok(!page.posts.some((it) => it.type === 'shut'));
+  await page.run(100);
+  assert.deepEqual(page.posts.slice(-2).map((it) => it.type), ['closed', 'shut']);
+});
 
 test('nothing follows a message the app has no memory for but the failure', async () => {
   const page = await connected();

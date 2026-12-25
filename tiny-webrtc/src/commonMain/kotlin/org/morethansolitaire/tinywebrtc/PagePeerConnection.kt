@@ -136,11 +136,15 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "added" -> added(event.value)
 
-                    "failed" -> end(PeerConnectionException(event.value))
+                    "failed" -> fail(event.value)
 
                     "sending" -> keepSending()
 
-                    "shut" -> page.close(afterMs = 0)
+                    "shut" -> {
+                        // in case it never said that one of them was over
+                        channels.value.values.forEach { it.end(null) }
+                        page.close(afterMs = 0)
+                    }
 
                     "data" -> followsLink = config.channel == null || !event.value.toBoolean()
 
@@ -171,7 +175,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                 }
             }
 
-            override fun onGone(reason: String) = end(PeerConnectionException(reason))
+            override fun onGone(reason: String) = fail(reason)
         }
 
     /** Follows what happened in [channel] */
@@ -191,6 +195,12 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             "sent" -> {
                 keepSending()
                 event.value.toLongOrNull()?.let(channel::sent)
+            }
+
+            "closing" -> {
+                channel.closing()
+                // the page says `shut` once their last messages are here, which takes a little longer than a goodbye
+                if (!followsLink && channels.value.values.all { it.isClosing }) end(null, LINGER_MS, isComplete = false)
             }
 
             "closed" -> remove(event.channel, channel, failure = null)
@@ -239,10 +249,19 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** Ends [channel], which the page calls [key] and has no more, for [failure]; and the connection if it was the last, unless that [followsLink] */
     private fun remove(key: Int, channel: PageDataChannel, failure: PeerConnectionException?) {
         // the connection's state changes first, so whoever sees the last message sees it closed
-        if (!followsLink && channels.value.keys == setOf(key)) return end(failure)
+        val isLast = !followsLink && channels.value.keys == setOf(key)
+        if (isLast) end(failure)
         channel.end(failure)
+        if (isLast) return
         channels.update { it - key }
         open()
+    }
+
+    /** Ends the connection because of [reason], and each channel whose last messages may be lost by that */
+    private fun fail(reason: String) {
+        val failure = PeerConnectionException(reason)
+        end(failure)
+        channels.value.values.forEach { it.end(failure) }
     }
 
     /** Makes [state] open if [main] opened, or if it closed and another channel is open, unless it [followsLink] */
@@ -279,13 +298,16 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         }
     }
 
-    /** Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs] */
-    private fun end(failure: PeerConnectionException?, lingerMs: Long = GOODBYE_MS) {
+    /**
+     * Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs]. Unless it [isComplete],
+     * channels that the other side closed can get messages until the page says that they're over.
+     */
+    private fun end(failure: PeerConnectionException?, lingerMs: Long = GOODBYE_MS, isComplete: Boolean = true) {
         if (end.getAndUpdate { it ?: End(failure, lingerMs) } != null) return
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
         needed.close()
-        channels.value.values.forEach { it.end(failure) }
+        channels.value.values.forEach { if (isComplete || !it.isClosing) it.end(failure) }
         // after the channels, so whoever is told by a step that fails sees them closed
         steps.value.values.forEach { it.fail(error) }
         arrived.close()
