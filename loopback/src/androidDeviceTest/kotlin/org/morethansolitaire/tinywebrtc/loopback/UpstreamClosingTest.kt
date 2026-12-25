@@ -86,6 +86,8 @@ class UpstreamClosingTest {
         offering.acceptAnswer(answering.acceptOffer(offering.createOffer()))
         CoroutineScope(Dispatchers.Default).launch { answering.incoming.collect { answering.send("${(it as Message.Text).text} back") } }
         offering.opened()
+        // Chrome 74 may hand over the first message before it says that the channel is open, when this side can't answer yet
+        answering.opened()
     }
 
     /** A connection is held while it's open and no longer, whoever ends it: this side, the other side, or the system that ends the page */
