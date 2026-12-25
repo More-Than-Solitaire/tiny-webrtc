@@ -83,6 +83,9 @@ internal object PeerPage {
     /** How long what encrypts can take to say that a line's frames go through it, in ms, before the connection fails */
     const val WORKER_MS = 20000
 
+    /** How often what encrypts is asked for a sign of life, in ms; the connection fails after the third time without one */
+    const val PULSE_MS = 10000
+
     /** How long after the link went down the other side is asked, in s, in case the first one's offer can't get there */
     const val OTHER_ASKS_S = 6
 

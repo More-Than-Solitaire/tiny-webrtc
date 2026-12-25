@@ -529,6 +529,31 @@ test('tells which track can be decrypted, also when a line goes on with somebody
   assert.deepEqual(page.posts.filter((it) => it.startsWith('decrypted')), ['decrypted 7 true', 'decrypted 8 false']);
 });
 
+test('closes where the web view can not encrypt', () => {
+  const page = new Page({ has: { transform: false, streams: false } });
+  page.run('offer({}, "data", {}, "", []); shut()');
+  assert.equal(page.posts.at(-1), 'shut ');
+});
+
+test('fails if the worker is gone without a word, and not because the system held the page', async () => {
+  const page = new Page().offers();
+  const passes = async () => { page.timers.splice(0).filter((it) => it.ms === 10000).forEach((it) => it.block()); await soon(); };
+  const failed = () => page.posts.filter((it) => it.startsWith('failed'));
+  for (let i = 0; i < 5; i++) { await passes(); assert.equal(page.answers(), 1); }
+  // a page that slept finds its timer due before the answer that waits for it
+  await passes();
+  await passes();
+  assert.deepEqual(failed(), []);
+  assert.equal(page.answers(), 2);
+  for (let i = 0; i < 3; i++) await passes();
+  assert.match(failed()[0], /Encrypting failed: its worker doesn't answer/);
+  // and that's that
+  const count = page.timers.length;
+  await passes();
+  assert.equal(failed().length, 1);
+  assert.ok(page.timers.length <= count);
+});
+
 test('plays nothing of a line that does not go through the worker', () => {
   const page = new Page().offers();
   const line = page.pc.addTransceiver('audio');

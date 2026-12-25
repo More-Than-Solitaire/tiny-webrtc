@@ -30,6 +30,7 @@ extras.connecting.push((configuration) => {
   worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
   worker.onmessage = (e) => heard(e.data[0], e.data[1], e.data[2]);
   worker.onerror = () => heard('failed', '', 'its worker did');
+  watch();
 });
 extras.offering.push(guardLines);
 extras.answering.push(guardLines);
@@ -41,14 +42,27 @@ extras.answered.push(() => {
   });
   worker.postMessage(['codecs', all]);
 });
-extras.closing.push(() => worker.terminate());
+extras.closing.push(() => { if (worker) worker.terminate(); });
+// how often the worker was asked for a sign of life since it last said anything
+let unanswered = 0;
+// Fails once the worker is gone, which not every web view says. If the system held the page, its timer can be due before the answer that waits.
+function watch() {
+  later($PULSE_MS).then(() => {
+    if (ending) return;
+    if (unanswered === 2) return heard('failed', '', "its worker doesn't answer");
+    unanswered++;
+    worker.postMessage(['echo', '', 0]);
+    watch();
+  });
+}
 // hears the worker
 function heard(what, name, detail) {
+  unanswered = 0;
   if (what === 'running') worker.postMessage(['echo', name, 1]);
   else if (what === 'echo') {
     // The worker says that a line runs before Safari goes on with it. By the first answer after that, the page has told the worker to go on, and by
     // the second, the worker has.
-    if (detail > 0) worker.postMessage(['echo', name, detail - 1]); else confirmed.get(name)();
+    if (detail > 0) worker.postMessage(['echo', name, detail - 1]); else if (name) confirmed.get(name)();
   } else if (what === 'ready') {
     const all = kept;
     kept = null;
