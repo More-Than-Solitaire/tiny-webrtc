@@ -5,6 +5,9 @@
 The last two were found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md`
 lists them.
 
+- On iOS, a connection could stop without a word, still `OPEN`, if it was made while a window was in front that the app only had for a while, such as that
+  of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the window at the back now, and moves
+  to another if that one goes. If there's none, also when you connect before your app shows its first, it waits for one.
 - The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
   to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
   as before.

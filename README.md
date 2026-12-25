@@ -532,7 +532,7 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 
 - **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
 - **On iOS**, the web view has to be in a window, or iOS pauses its script. tiny-webrtc puts it, one point in size, behind everything in your app's
-  window, so make connections while your app is on screen. It doesn't work in app extensions.
+  window, the one at the back if there are several, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
