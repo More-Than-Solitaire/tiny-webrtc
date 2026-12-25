@@ -13,7 +13,9 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
 - `servers/`: what lets `CallServerTest` in `loopback/` use real call servers, Janus and LiveKit, next to an emulator. Chrome plays the others in the call.
-  Some have LiveKit's own client, whose folder is in `LIVEKIT_CLIENT`. `ci.yml` shows how to run it.
+  Some have LiveKit's own client, whose folder is in `LIVEKIT_CLIENT`.
+  `pages.mjs` there gives `OtherVersionTest` a side in today's Chrome on this computer, as all other tests have the same web view on both sides.
+  `ci.yml` shows how to run both.
 - `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come
   from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
   add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`. `UpstreamChannelTests` has
