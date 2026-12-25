@@ -8,7 +8,7 @@
   lost.
 - On iOS, a connection could stop without a word, still `OPEN`, if it was made while a window was in front that the app only had for a while, such as that
   of a video on the whole screen: the library's page was in it, and iOS suspends a page that's in no window. It's in the window at the back now, and moves
-  to another if that one goes.
+  to another if that one goes. If there's none, also when you connect before your app shows its first, it waits for one.
 
 ## 0.6.1 (2026-12-25)
 

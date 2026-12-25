@@ -3,10 +3,12 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
+import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowDidBecomeVisibleNotification
 import platform.UIKit.UIWindowScene
 import platform.UIKit.accessibilityElementsHidden
 import platform.WebKit.WKAudiovisualMediaTypeNone
@@ -28,6 +30,7 @@ import platform.WebKit.WKWindowFeatures
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSEC_PER_MSEC
 import platform.darwin.NSObject
+import platform.darwin.NSObjectProtocol
 import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
@@ -46,6 +49,9 @@ private class WKWebViewScriptPage :
 
     /** Follows [web], which only holds it weakly as its delegate; null before [load] and after [close]. Only used on the main queue. */
     private var delegate: Delegate? = null
+
+    /** What follows the windows that appear, while [web] is in none; null otherwise. Only used on the main queue. */
+    private var waiting: NSObjectProtocol? = null
 
     /** The pages this one opened, or will; only used on the main queue */
     private val windows = mutableListOf<VideoWindow>()
@@ -80,10 +86,22 @@ private class WKWebViewScriptPage :
         web.loadHTMLString(html, baseURL = setup.address?.let { NSURL(string = it) })
     }
 
-    /** Puts [web] behind everything in the app's window, unless it's in one or there's none, as iOS suspends the scripts of one that isn't */
+    /** Puts [web] behind everything in the app's window unless it's in one, once there is one: iOS suspends the scripts of a web view that isn't */
     private fun stayInWindow() {
         val web = web ?: return
         if (web.window == null) window()?.insertSubview(web, atIndex = 0)
+        if (web.window != null) return stopWaiting()
+        if (waiting != null) return
+        waiting =
+            NSNotificationCenter.defaultCenter.addObserverForName(UIWindowDidBecomeVisibleNotification, `object` = null, queue = null) {
+                onMain { stayInWindow() }
+            }
+    }
+
+    /** Doesn't follow the windows that appear any more */
+    private fun stopWaiting() {
+        waiting?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        waiting = null
     }
 
     /** The app's window, or null if it has none */
@@ -145,6 +163,7 @@ private class WKWebViewScriptPage :
         web?.navigationDelegate = null
         web?.UIDelegate = null
         web?.onLeft = null
+        stopWaiting()
         web?.removeFromSuperview()
         web = null
         delegate = null
