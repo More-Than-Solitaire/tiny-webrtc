@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Two fixes found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md` lists them.
+
+- An offer that WebRTC finds bad only once it uses it, such as one damaged on its way, had a connection refuse every later one too. Now the next good
+  one is answered. Candidates of an offer that was refused are refused as well, and don't wait forever.
+- On Android, a connection that the app keeps no reference to could stop without a word, though it was open. Now it goes on until it's closed. An app that
+  forgets to `close()` a connection keeps its web view with it.
+
 ## 0.6.1 (2026-12-25)
 
 Fixes found with WebRTC's own tests of audio and video.
