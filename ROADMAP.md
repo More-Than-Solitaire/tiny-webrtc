@@ -18,6 +18,10 @@ The library can encrypt audio and video from device to device, in `cryptor.js` a
   worker is busy, and for ever if it's gone. So no offer or answer goes out before the worker said that it runs each line and then answered twice. Chrome sends
   and plays nothing meanwhile if the connection has `encodedInsertableStreams: true` too, also in the newest one. iOS ignores that, so there the library's own guard is
   all there is.
+- **Left for iOS: an offer that doesn't start with a codec this can encrypt.** When iOS answers, `setCodecPreferences` limits what it says it takes, but it sends what
+  the offer has first: H.264 to a side whose answer had only VP8, in 15 of 15 tries in the simulator. If that's so for sound too, which wasn't tried, an offer that
+  starts with G.722 instead of Opus would end the call with a `failure`, and so would one that starts with AV1. Nothing would get out unencrypted. The offer's
+  codecs would have to be put in order before the web view gets it.
 - **Dropping the first frames can stop a phone's video for good**: it sent 3 and no more, not even with another track. So a track waits for the first key.
 - **Chrome reads a number from a key frame of H.264 before it's decrypted**, and drops the frame if that's wrong. It can be past the bytes that stay readable, so
   such a frame is encrypted again until it's right by chance, as LiveKit does it.
