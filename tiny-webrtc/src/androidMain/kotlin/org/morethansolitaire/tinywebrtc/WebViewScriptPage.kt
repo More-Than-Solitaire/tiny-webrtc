@@ -29,6 +29,9 @@ public fun TinyWebRtc(context: Context): TinyWebRtc {
     return PageWebRtc(app.packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) { WebViewScriptPage(app) }
 }
 
+/** A page of this library's for tiny-webrtc-compat, which has its own scripts; any [context] does, since only its application is kept */
+internal fun newScriptPage(context: Context): ScriptPage = WebViewScriptPage(context.applicationContext)
+
 /** A [ScriptPage] in a WebView that's on no screen. Everything happens on the main thread, which a WebView needs. */
 private class WebViewScriptPage(private val app: Context) :
     ScriptPage,

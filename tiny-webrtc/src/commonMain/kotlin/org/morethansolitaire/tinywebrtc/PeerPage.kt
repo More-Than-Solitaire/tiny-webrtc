@@ -284,7 +284,7 @@ internal object PeerPage {
     ).joinToString(prefix = "{ ", postfix = " }")
 
     /** [text] as a JavaScript string that can't end itself, its line or, with `<`, the page's script element */
-    private fun quote(text: String): String = buildString(text.length + 2) {
+    fun quote(text: String): String = buildString(text.length + 2) {
         append('"')
         for (char in text) {
             when {

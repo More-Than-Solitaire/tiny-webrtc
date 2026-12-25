@@ -27,6 +27,8 @@ android {
         create("data")
         // all it can do
         create("everything")
+        // data channels, with the API of Google's library
+        create("compat")
     }
     lint {
         // the library's own lint looks at what matters
@@ -39,6 +41,7 @@ dependencies {
     implementation(libs.coroutines.android)
     "dataImplementation"(project(":tiny-webrtc"))
     "everythingImplementation"(project(":tiny-webrtc"))
+    "compatImplementation"(project(":tiny-webrtc-compat"))
 }
 
 // writes today's sizes to sizes.properties
@@ -63,6 +66,7 @@ androidComponents {
                 "without" -> without = apk
                 "data" -> data = apk
                 "everything" -> everything = apk
+                "compat" -> compat = apk
             }
         }
     }

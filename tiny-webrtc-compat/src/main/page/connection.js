@@ -1,0 +1,152 @@
+// One connection of Google's API, after channels.js, which has its channels. The app says when to do what, as it does with Google's; here it's only
+// done, in order. [number] is what the app calls the connection.
+function tell(type, value, key) {
+  bridge.post(number + ' ' + type + ' ' + (key || 0) + '\n' + (value === undefined ? '' : value));
+}
+// so that channels.js calls the other side's channels -1, -2 and so on; the app calls its own 1, 2 and so on
+main = true;
+// what the app was told last of both descriptions and of the link
+const known = { local: '', remote: '', link: 'new' };
+// tells the app the descriptions that changed, with the candidates there are by now
+function describe() {
+  const say = (name, it) => {
+    // before there's one, Chrome 69 has an empty one
+    const text = it && it.type && it.sdp ? it.type + '\n' + it.sdp : '';
+    if (text === known[name]) return;
+    known[name] = text;
+    post(name, text);
+  };
+  say('local', pc.localDescription);
+  say('remote', pc.remoteDescription);
+}
+// follows the link, whose state Chrome 69 only has as that of ICE
+function follow() {
+  const state = linkState();
+  if (state !== known.link) post('connection', known.link = state);
+  // closing has to know about an outage
+  if (lost() && !resending) recover();
+}
+// whether an offer of the other side takes back this side's, as web views do from Chrome 80 on; Google's library only does if it's told to
+let yields = false;
+function start(configuration, rollsBack) {
+  yields = rollsBack;
+  // Web views from around 2019 lose messages with nothing in them. Chrome 100 is the oldest that's known not to.
+  if (chromium < 100) post('losesEmpty');
+  // Chrome 69 has the old kind of SDP otherwise; newer ones don't know this any more
+  configuration.sdpSemantics = 'unified-plan';
+  try { pc = new RTCPeerConnection(configuration); } catch (e) { return fail(e); }
+  pc.onsignalingstatechange = () => { describe(); post('signaling', pc.signalingState); };
+  pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));
+  onLink(follow);
+  pc.onicegatheringstatechange = () => { describe(); post('gathering', pc.iceGatheringState); };
+  pc.onicecandidate = (e) => {
+    const it = e.candidate;
+    // an empty one says that there are no more, which the gathering state does too
+    if (!it || !it.candidate) return;
+    describe();
+    post('candidate', [it.sdpMLineIndex, it.sdpMid, it.url || e.url || '', it.candidate].join('\n'));
+  };
+  pc.onicecandidateerror = (e) => post('unreachable', [e.address || '', e.port || 0, e.errorCode, e.url, e.errorText].join('\n'));
+  pc.onnegotiationneeded = () => post('needed');
+  pc.ondatachannel = (e) => {
+    // before the channel, whose observer may ask for it
+    post('id', e.channel.id, arrived - 1);
+    arrive(e.channel);
+    const key = arrived;
+    e.channel.onclosing = () => post('closing', '', key);
+  };
+}
+// opens a channel of the app, not `open`, which would replace the browser's own
+function openChannel(key, label, options) {
+  let c;
+  try { c = pc.createDataChannel(label, options); } catch (e) { return post('refused', e, key); }
+  // what the app is told first
+  c.addEventListener('open', () => post('id', c.id, key));
+  use(c, key);
+  c.onclosing = () => post('closing', '', key);
+  // lowest() counts on these, though nothing here needs its answer
+  if (options.negotiated) agreed.push(options.id);
+}
+// what the app wants done, one after another
+let steps = Promise.resolve();
+// Runs a step, which the app calls [id], and says how it went. The descriptions come first, as the app may ask for them right then.
+function step(id, run) {
+  steps = steps.then(run).then((it) => {
+    describe();
+    post('done', it && it.type ? it.type + '\n' + it.sdp : '', id);
+  }).catch((e) => {
+    describe();
+    post('undone', e, id);
+  });
+}
+// whether the next offer has to restart ICE, in web views from before Chrome 77, which can't be told
+let restarts = false;
+function restart() {
+  if (pc.restartIce) return pc.restartIce();
+  restarts = true;
+  if (pc.signalingState === 'stable') post('needed');
+}
+function offer(options) {
+  const again = restarts;
+  if (again) options.iceRestart = true;
+  restarts = false;
+  return pc.createOffer(options).catch((e) => { restarts = restarts || again; throw e; });
+}
+// answers, and turns down audio and video, which nothing here could play yet
+function answer() {
+  pc.getTransceivers().forEach((it) => { if (!it.stopped) it.direction = 'inactive'; });
+  return pc.createAnswer();
+}
+// sets this side's description, or the one WebRTC would make now if it's null, which web views only do themselves from Chrome 80 on
+function setLocal(it) {
+  if (it) return pc.setLocalDescription(it);
+  const answers = pc.signalingState === 'have-remote-offer' || pc.signalingState === 'have-local-pranswer';
+  return (answers ? answer() : offer({})).then((made) => pc.setLocalDescription(made));
+}
+function setRemote(it) {
+  if (!yields && it.type === 'offer' && pc.signalingState === 'have-local-offer') throw 'Failed to set remote offer sdp: Called in wrong state: have-local-offer';
+  const before = theirs;
+  // channels.js reads from it how much the other side takes, which it wants to know as soon as a channel opens
+  if (it.type !== 'rollback') theirs = it.sdp;
+  return pc.setRemoteDescription(it).then(() => {
+    // not every web view ends the channels that the other side turned down
+    if (it.type === 'answer' && hasData(pc.localDescription.sdp)) dropChannels();
+  }, (e) => { theirs = before; throw e; });
+}
+function addCandidate(it) {
+  if (!pc.remoteDescription || !pc.remoteDescription.sdp) throw 'There is no description of the other side yet';
+  // the mid decides where it belongs, but Chrome 74 goes by the index
+  const index = pc.remoteDescription.sdp.split(/^m=/m).slice(1).findIndex((part) => part.split(/\r?\n/).indexOf('a=mid:' + it.sdpMid) >= 0);
+  if (index >= 0) it.sdpMLineIndex = index;
+  // Chrome 74 refuses the news that there are no more, and no web view needs it
+  return pc.addIceCandidate(it).catch((e) => { if (it.candidate) throw e; });
+}
+// the last stats, as JSON, and what waits for newer ones
+let stats = '[]', asked = Promise.resolve();
+function look() {
+  const seen = (all) => {
+    const list = [];
+    all.forEach((it) => list.push(it));
+    stats = JSON.stringify(list);
+  };
+  asked = ask(pc).then(seen).catch(() => {});
+}
+// Posts the stats as the answer to [question]. Once the app closed the connection, that's how it was then.
+function tellStats(question) {
+  if (!ending && pc) look();
+  // running out of memory for this loses no message, so it goes past post
+  asked.then(() => tell('stats', stats, question));
+}
+function close() {
+  if (!pc) return post('shut');
+  // not in Chrome 69, where the connection mustn't end while it's asked (see `closes`)
+  if (!closes.locksUp) look();
+  shut();
+}
+// ends the connection though something may still wait to go out
+function cut() {
+  if (pc) pc.close();
+}
+const sendBytes = (key, base64, size) => send(key, decode(base64), size);
+const configure = (it) => pc.setConfiguration(it);
+return { start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, close, cut };

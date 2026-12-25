@@ -11,6 +11,9 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 - `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
+- `tiny-webrtc-compat/`: the API of Google's WebRTC library on this library's page, an artifact of its own for Android, in Java. `connection.js` is its script
+  for a connection, and runs `channels.js` too. It uses what's internal in `tiny-webrtc`, so both always have the same version. `checkSignatures` compares it
+  with Google's library, and its README has a table of what's changed in Google's tests; keep both up to date.
 - `servers/`: what lets `CallServerTest` in `loopback/` use real call servers, Janus and LiveKit, next to an emulator. Chrome plays the others in the call.
   `ci.yml` shows how to run it.
 - `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come
@@ -21,7 +24,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   `UpstreamRenegotiationTests` those of new offers and ICE restarts. For a test that loses the network, use `Network`, which every packet goes
   through. `TurnServer` is a small TURN server for the Android tests.
 - `ios-test/`: the app those tests run in on iOS.
-- `size/`: an app without the library, one that uses data channels only and one that uses everything, to measure what the library adds. Not
+- `size/`: an app without the library, one that uses data channels only, one that uses everything and one with `tiny-webrtc-compat`, to measure what the library adds. Not
   published. CI fails if that's 2 KB more than `sizes.properties` says, or if the one with data channels only has code for audio or video in it. If
   a change is worth its size, run `updateSize`, commit the file, and say in the pull request what it's for.
 
@@ -33,11 +36,13 @@ tests works on Windows, Linux and macOS.
 ```
 ./gradlew spotlessApply                          # format
 ./gradlew :tiny-webrtc:testAndroidHostTest       # tests that don't need a web view
-node --test tiny-webrtc/src/pageTest/*.test.mjs # tests of the page's script on a fake slow network
+node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/*.test.mjs # tests of the page's script on a fake slow network
 ./gradlew :loopback:connectedAndroidDeviceTest   # tests in the web view of a connected Android device
 ./gradlew :tiny-webrtc:compileKotlinIosArm64     # compile for iOS
 ./gradlew :tiny-webrtc:checkKotlinAbi            # fails if the public API changed; updateKotlinAbi accepts the change
 ./gradlew :tiny-webrtc:lint                      # Android lint
+./gradlew :tiny-webrtc-compat:checkSignatures     # fails if a class or method of Google's is missing without a reason
+./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest # Google's tests and others on a connected Android device
 ./gradlew :size:checkSize                        # fails if the library got larger; updateSize accepts it
 ```
 

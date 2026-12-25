@@ -32,6 +32,8 @@ In a multiplatform project, add it to `commonMain` if you only build for Android
 dependency is kotlinx-coroutines. Android apps need Kotlin 2.2 or later, and iOS apps the Kotlin version it's built with
 ([gradle/libs.versions.toml](gradle/libs.versions.toml)) or later.
 
+**Coming from Google's library?** [tiny-webrtc-compat](tiny-webrtc-compat/README.md) has its API (`org.webrtc`) on Android, so far for data channels only.
+
 ## Use
 
 One side makes an offer, the other answers it, and your app carries the two texts between them however it likes: a server, a QR code, a

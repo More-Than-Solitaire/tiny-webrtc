@@ -1,0 +1,329 @@
+/*
+ *  Copyright 2013 The WebRTC project authors. All Rights Reserved.
+ *
+ *  Use of this source code is governed by a BSD-style license
+ *  that can be found in the LICENSE file in the root of the source
+ *  tree. An additional intellectual property rights grant can be found
+ *  in the file PATENTS.  All contributing project authors may
+ *  be found in the AUTHORS file in the root of the source tree.
+ */
+
+package org.webrtc;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import androidx.annotation.Nullable;
+import java.util.List;
+
+/**
+ * Makes connections, which share one web page that nobody sees. The page opens with the first connection, and goes once the factory and all its
+ * connections are disposed.
+ */
+public class PeerConnectionFactory {
+  /** The value of a field trial that's on */
+  public static final String TRIAL_ENABLED = "Enabled";
+
+  /** The name of a field trial */
+  @Deprecated public static final String VIDEO_FRAME_EMIT_TRIAL = "VideoFrameEmit";
+
+  /** The app's own context, which lives as long as this class does, or null before {@link #initialize} */
+  @SuppressLint("StaticFieldLeak")
+  @Nullable
+  private static volatile Context context;
+
+  /** Calls the observers of this factory's connections */
+  private final WebRtcThread thread = new WebRtcThread();
+
+  /** The page of the connections, or null before the first; guarded by this */
+  @Nullable private HiddenPage page;
+
+  /** Whether {@link #dispose()} was called; guarded by this */
+  private boolean disposed;
+
+  /** What {@link PeerConnectionFactory#initialize} takes */
+  public static class InitializationOptions {
+    /** See {@link #builder} */
+    final Context applicationContext;
+
+    /** The options of {@code builder} */
+    private InitializationOptions(Builder builder) {
+      applicationContext = builder.applicationContext;
+    }
+
+    /** Options for the app with this {@code applicationContext}; any context of it does */
+    public static Builder builder(Context applicationContext) {
+      return new Builder(applicationContext);
+    }
+
+    /** Makes {@link InitializationOptions}. Everything but the context is about native code, which there isn't, and does nothing. */
+    public static class Builder {
+      /** See {@link InitializationOptions#builder} */
+      private final Context applicationContext;
+
+      /** See {@link InitializationOptions#builder} */
+      Builder(Context applicationContext) {
+        this.applicationContext = applicationContext;
+      }
+
+      /** Does nothing */
+      @Deprecated
+      public Builder setFieldTrials(String fieldTrials) {
+        ignoreTrials(fieldTrials);
+        return this;
+      }
+
+      /** Does nothing */
+      public Builder setEnableInternalTracer(boolean enableInternalTracer) {
+        return this;
+      }
+
+      /** Does nothing, as there's no native library to load */
+      public Builder setNativeLibraryLoader(NativeLibraryLoader nativeLibraryLoader) {
+        return this;
+      }
+
+      /** Does nothing, as there's no native library to load */
+      public Builder setNativeLibraryName(String nativeLibraryName) {
+        return this;
+      }
+
+      /** The options */
+      public PeerConnectionFactory.InitializationOptions createInitializationOptions() {
+        return new InitializationOptions(this);
+      }
+    }
+  }
+
+  /** What {@link Builder#setOptions} takes; none of it can be changed in a web view */
+  public static class Options {
+    /** Bits for {@link #networkIgnoreMask} */
+    public static final int ADAPTER_TYPE_UNKNOWN = 0;
+    /** See {@link #ADAPTER_TYPE_UNKNOWN} */
+    public static final int ADAPTER_TYPE_ETHERNET = 1 << 0;
+    /** See {@link #ADAPTER_TYPE_UNKNOWN} */
+    public static final int ADAPTER_TYPE_WIFI = 1 << 1;
+    /** See {@link #ADAPTER_TYPE_UNKNOWN} */
+    public static final int ADAPTER_TYPE_CELLULAR = 1 << 2;
+    /** See {@link #ADAPTER_TYPE_UNKNOWN} */
+    public static final int ADAPTER_TYPE_VPN = 1 << 3;
+    /** See {@link #ADAPTER_TYPE_UNKNOWN} */
+    public static final int ADAPTER_TYPE_LOOPBACK = 1 << 4;
+    /** See {@link #ADAPTER_TYPE_UNKNOWN} */
+    public static final int ADAPTER_TYPE_ANY = 1 << 5;
+
+    /** Does nothing: a web view uses the networks it wants to */
+    public int networkIgnoreMask;
+
+    /** Does nothing: a web view always encrypts */
+    public boolean disableEncryption;
+
+    /** Does nothing: a web view follows the network by itself */
+    public boolean disableNetworkMonitor;
+  }
+
+  /** Makes a {@link PeerConnectionFactory} */
+  public static class Builder {
+    /** The first thing that's native code, or null */
+    @Nullable private String nativePart;
+
+    /** See {@link PeerConnectionFactory#builder} */
+    private Builder() {}
+
+    /** Takes note that the app gave {@code part}, which can't be left out without a word, unless it's null */
+    private Builder refuse(String name, @Nullable Object part) {
+      if (part != null && nativePart == null) nativePart = name;
+      return this;
+    }
+
+    /** Does nothing; see {@link Options} */
+    public Builder setOptions(Options options) {
+      if (options != null && (options.networkIgnoreMask != 0 || options.disableNetworkMonitor)) {
+        Unavailable.ignore("PeerConnectionFactory.Options", "the web view uses the networks it wants to");
+      }
+      if (options != null && options.disableEncryption) Unavailable.ignore("Options.disableEncryption", "a web view always encrypts");
+      return this;
+    }
+
+    /** Does nothing */
+    public Builder setFieldTrials(String fieldTrials) {
+      ignoreTrials(fieldTrials);
+      return this;
+    }
+
+    /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} */
+    public Builder setAudioProcessingFactory(AudioProcessingFactory audioProcessingFactory) {
+      if (audioProcessingFactory == null) {
+        throw new NullPointerException("PeerConnectionFactory builder does not accept a null AudioProcessingFactory.");
+      }
+      return refuse("AudioProcessingFactory", audioProcessingFactory);
+    }
+
+    /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} unless it's null */
+    public Builder setFecControllerFactoryFactoryInterface(FecControllerFactoryFactoryInterface fecControllerFactoryFactory) {
+      return refuse("FecControllerFactoryFactoryInterface", fecControllerFactoryFactory);
+    }
+
+    /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} unless it's null */
+    public Builder setNetworkControllerFactoryFactory(NetworkControllerFactoryFactory networkControllerFactoryFactory) {
+      return refuse("NetworkControllerFactoryFactory", networkControllerFactoryFactory);
+    }
+
+    /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} unless it's null */
+    public Builder setNetworkStatePredictorFactoryFactory(NetworkStatePredictorFactoryFactory networkStatePredictorFactoryFactory) {
+      return refuse("NetworkStatePredictorFactoryFactory", networkStatePredictorFactoryFactory);
+    }
+
+    /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} unless it's null */
+    public Builder setNetEqFactoryFactory(NetEqFactoryFactory neteqFactoryFactory) {
+      return refuse("NetEqFactoryFactory", neteqFactoryFactory);
+    }
+
+    /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} unless it's null, or none itself */
+    public Builder setAudioFrameProcessor(AudioFrameProcessor audioFrameProcessor) {
+      boolean isNone = audioFrameProcessor == null || audioFrameProcessor.getNativeAudioFrameProcessor() == 0;
+      return refuse("AudioFrameProcessor", isNone ? null : audioFrameProcessor);
+    }
+
+    /** The factory; throws an {@link IllegalStateException} before {@link PeerConnectionFactory#initialize} */
+    public PeerConnectionFactory createPeerConnectionFactory() {
+      if (context == null) {
+        throw new IllegalStateException("PeerConnectionFactory.initialize was not called before creating a PeerConnectionFactory.");
+      }
+      if (nativePart != null) throw Unavailable.refuse(nativePart, "it's native code");
+      return new PeerConnectionFactory();
+    }
+  }
+
+  /** See {@link Builder#createPeerConnectionFactory} */
+  private PeerConnectionFactory() {}
+
+  /** A builder with nothing set */
+  public static Builder builder() {
+    return new Builder();
+  }
+
+  /** Has to be called once before a factory can be made */
+  public static void initialize(InitializationOptions options) {
+    context = options.applicationContext.getApplicationContext();
+  }
+
+  /** Logs that {@code trials} do nothing, if there are any */
+  private static void ignoreTrials(@Nullable String trials) {
+    if (trials != null && !trials.isEmpty()) Unavailable.ignore("Field trials", "a web view has its own");
+  }
+
+  /** Does nothing */
+  @Deprecated
+  public static void initializeFieldTrials(String fieldTrialsInitString) {
+    ignoreTrials(fieldTrialsInitString);
+  }
+
+  /** Does nothing */
+  public static void shutdownInternalTracer() {}
+
+  /** Does nothing, and returns false: a web view has no trace for apps */
+  public static boolean startInternalTracingCapture(String tracingFilename) {
+    Unavailable.ignore("startInternalTracingCapture", "there's no trace");
+    return false;
+  }
+
+  /** Does nothing */
+  public static void stopInternalTracingCapture() {}
+
+  /** A connection; see {@link #createPeerConnection(PeerConnection.RTCConfiguration, PeerConnection.Observer)}. The constraints do nothing. */
+  @Nullable
+  @Deprecated
+  public PeerConnection createPeerConnection(
+      PeerConnection.RTCConfiguration rtcConfig, MediaConstraints constraints, PeerConnection.Observer observer) {
+    if (constraints != null && !(constraints.mandatory.isEmpty() && constraints.optional.isEmpty())) {
+      Unavailable.ignore("MediaConstraints for a PeerConnection", "RTCConfiguration has what counts");
+    }
+    return createPeerConnection(rtcConfig, observer);
+  }
+
+  /** A connection; see {@link #createPeerConnection(PeerConnection.RTCConfiguration, PeerConnection.Observer)}. The constraints do nothing. */
+  @Nullable
+  @Deprecated
+  public PeerConnection createPeerConnection(
+      List<PeerConnection.IceServer> iceServers, MediaConstraints constraints, PeerConnection.Observer observer) {
+    return createPeerConnection(new PeerConnection.RTCConfiguration(iceServers), constraints, observer);
+  }
+
+  /** A connection with these ICE servers; see {@link #createPeerConnection(PeerConnection.RTCConfiguration, PeerConnection.Observer)} */
+  @Nullable
+  public PeerConnection createPeerConnection(List<PeerConnection.IceServer> iceServers, PeerConnection.Observer observer) {
+    return createPeerConnection(new PeerConnection.RTCConfiguration(iceServers), observer);
+  }
+
+  /**
+   * A connection, or null if WebRTC doesn't take {@code rtcConfig}.
+   *
+   * @throws UnsupportedOperationException if {@code rtcConfig} asks for something that isn't possible here and the app would rely on
+   */
+  @Nullable
+  public PeerConnection createPeerConnection(PeerConnection.RTCConfiguration rtcConfig, PeerConnection.Observer observer) {
+    String settings = ConnectionSettings.script(rtcConfig);
+    if (settings == null) return null;
+    synchronized (this) {
+      if (disposed) throw new IllegalStateException("PeerConnectionFactory has been disposed.");
+      PeerConnection it = null;
+      while (it == null) {
+        // the system can end a page at any time, for example to update the web view
+        if (page == null || !page.isAlive()) page = new HiddenPage(context, thread);
+        it = PeerConnection.create(page, thread, rtcConfig, settings, observer);
+      }
+      return it;
+    }
+  }
+
+  /** The same with {@code dependencies}, of which an {@link SSLCertificateVerifier} throws an {@link UnsupportedOperationException} */
+  @Nullable
+  public PeerConnection createPeerConnection(PeerConnection.RTCConfiguration rtcConfig, PeerConnectionDependencies dependencies) {
+    if (dependencies.getSSLCertificateVerifier() != null) {
+      throw Unavailable.refuse("SSLCertificateVerifier", "the web view checks the certificates of TURN servers by itself");
+    }
+    return createPeerConnection(rtcConfig, dependencies.getObserver());
+  }
+
+  /** Closes the file and returns false: a web view can't record this */
+  public boolean startAecDump(int file_descriptor, int filesize_limit_bytes) {
+    Unavailable.ignore("startAecDump", "there's no dump");
+    PeerConnection.closeFile(file_descriptor);
+    return false;
+  }
+
+  /** Does nothing */
+  public void stopAecDump() {}
+
+  /**
+   * Lets go of the page, once nothing of its connections waits to go out any more, for which it has some seconds. They have to be disposed first.
+   */
+  public void dispose() {
+    // whoever disposed something in a callback counts on it being done after this
+    thread.call(() -> {});
+    synchronized (this) {
+      if (disposed) return;
+      disposed = true;
+      if (page == null) thread.end(); else page.endAfterLast();
+    }
+  }
+
+  /** Throws an {@link UnsupportedOperationException} */
+  public long getNativePeerConnectionFactory() {
+    throw Unavailable.refuse("getNativePeerConnectionFactory", "there's no native code");
+  }
+
+  /** Throws an {@link UnsupportedOperationException} */
+  public long getNativeOwnedFactoryAndThreads() {
+    throw Unavailable.refuse("getNativeOwnedFactoryAndThreads", "there's no native code");
+  }
+
+  /** Does nothing, as only an object knows its thread */
+  @Deprecated
+  public static void printStackTraces() {}
+
+  /** Logs what the thread that calls the observers is doing; there's no native code to print */
+  public void printInternalStackTraces(boolean printNativeStackTraces) {
+    thread.log();
+  }
+}

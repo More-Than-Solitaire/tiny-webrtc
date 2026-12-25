@@ -5,6 +5,9 @@
 - The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
   to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
   as before.
+- New artifact `tiny-webrtc-compat`, for Android: the API of Google's WebRTC library (`org.webrtc`) on the system's web view, so that an app can swap the
+  dependency and keep its code. So far it has offers and answers, ICE, data channels and stats, and no audio or video; its
+  [README](tiny-webrtc-compat/README.md) says what's different. Nothing changes for apps that use `tiny-webrtc` alone.
 
 ## 0.6.0 (2026-12-24)
 

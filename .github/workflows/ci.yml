@@ -28,8 +28,9 @@ jobs:
       - run: >-
           ./gradlew spotlessCheck :tiny-webrtc:lint :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest
           :tiny-webrtc:publishToMavenLocal :tiny-webrtc-compose:lint :tiny-webrtc-compose:checkKotlinAbi
-          :tiny-webrtc-compose:publishToMavenLocal :size:checkSize --continue --console=plain
-      - run: node --test tiny-webrtc/src/pageTest/*.test.mjs
+          :tiny-webrtc-compose:publishToMavenLocal :tiny-webrtc-compat:lint :tiny-webrtc-compat:checkSignatures
+          :tiny-webrtc-compat:publishToMavenLocal :size:checkSize --continue --console=plain
+      - run: node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/*.test.mjs
         if: ${{ !cancelled() }}
 
   android:
@@ -69,6 +70,44 @@ jobs:
           path: |
             loopback/build/reports
             loopback/build/outputs/connected_android_test_additional_output
+
+  compat:
+    name: tiny-webrtc-compat, Android ${{ matrix.api-level }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # see android
+        api-level: [28, 29, 35]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # before the emulator starts, so they don't compete for the runner
+      - run: ./gradlew :tiny-webrtc-compat:assembleDebugAndroidTest --console=plain
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: compat-${{ matrix.api-level }}-reports
+          path: |
+            tiny-webrtc-compat/build/reports
+            tiny-webrtc-compat/build/outputs/androidTest-results
 
   servers:
     name: Real call servers
