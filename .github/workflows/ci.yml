@@ -66,7 +66,9 @@ jobs:
         if: failure()
         with:
           name: android-${{ matrix.api-level }}-reports
-          path: loopback/build/reports
+          path: |
+            loopback/build/reports
+            loopback/build/outputs/connected_android_test_additional_output
 
   servers:
     name: Real call servers
