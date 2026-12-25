@@ -189,15 +189,15 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getVolume ()D
 	public abstract fun openChannel (Lorg/morethansolitaire/tinywebrtc/ChannelConfig;)Lorg/morethansolitaire/tinywebrtc/DataChannel;
-	public abstract fun removeEncryptionKey (I)V
+	public abstract fun removeEncryptionKey (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun restartIce ()V
 	public abstract fun send (Ljava/lang/String;)Z
 	public abstract fun send ([B)Z
 	public abstract fun sendPictures (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun sendSound (ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun sendSound$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public abstract fun setEncryptionKey (Lorg/morethansolitaire/tinywebrtc/EncryptionKey;Z)V
-	public static synthetic fun setEncryptionKey$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZILjava/lang/Object;)V
+	public abstract fun setEncryptionKey (Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun setEncryptionKey$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun setVolume (D)V
 	public abstract fun startCamera (Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun startCamera$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -210,7 +210,7 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 
 public final class org/morethansolitaire/tinywebrtc/PeerConnection$DefaultImpls {
 	public static synthetic fun sendSound$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static synthetic fun setEncryptionKey$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZILjava/lang/Object;)V
+	public static synthetic fun setEncryptionKey$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun startCamera$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun startMicrophone$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }

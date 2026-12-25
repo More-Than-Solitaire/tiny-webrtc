@@ -2,8 +2,8 @@
 // number of the key. It runs in a worker of its own (encryption.js), so it uses nothing of the other scripts, and tells the page with [report].
 function cryptor(report) {
   // the keys by their numbers, as the key itself and what its secret is known by here; how many frames each secret encrypted, also one that comes
-  // back; which key is in use, or -1 for none; and the codecs by their numbers in the SDP
-  const keys = [], counts = {}, states = {}, codecs = {}, salt = crypto.getRandomValues(new Uint8Array(16));
+  // back; which key is in use, or -1 for none; the codecs by their numbers in the SDP; and what each line does with its frame now
+  const keys = [], counts = {}, states = {}, codecs = {}, doing = {}, salt = crypto.getRandomValues(new Uint8Array(16));
   let current = -1;
   const join = (parts) => {
     const all = new Uint8Array(parts.reduce((sum, it) => sum + it.length, 0));
@@ -115,9 +115,12 @@ function cryptor(report) {
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: rest.slice(end, end + 12), additionalData: head }, key.itself, rest.slice(0, end))
       .then((body) => join([head, new Uint8Array(body)]), () => null);
   };
+  // once the frames that are being encrypted or decrypted now are done
+  const settled = () => Promise.all(Object.keys(doing).map((it) => doing[it].catch(() => {})));
   return {
-    // makes the key [index] from [secret], and forgets the one before it, and that text
-    key: (index, secret, isUsed) => {
+    // Makes the key [index] from [secret], and forgets the one before it, and that text. As the step [number], it's done once nothing goes on with
+    // another key any more.
+    key: (number, index, secret, isUsed) => {
       const salted = join([salt, secret]);
       return Promise.all([crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveKey']), crypto.subtle.digest('SHA-256', salted)])
         .then(([it, digest]) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 }, it,
@@ -127,12 +130,15 @@ function cryptor(report) {
           salted.fill(0);
           keys[index] = it;
           counts[it.id] = counts[it.id] || 0;
-          if (!isUsed) return;
-          current = index;
-          report('ready');
-        });
+          if (isUsed) current = index;
+          return settled();
+        }).then(() => report('ready', number, isUsed));
     },
-    remove: (index) => { delete keys[index]; },
+    // forgets the key [index] as the step [number]
+    remove: (number, index) => {
+      delete keys[index];
+      return settled().then(() => report('ready', number, false));
+    },
     // Takes note of the numbers of codecs, as pairs. One that ever had two names has none any more: a server could have a frame taken for one of
     // another codec that way, which leaves other bytes readable.
     codecs: (all) => all.forEach(([number, name]) => { codecs[number] = [undefined, name.toLowerCase()].indexOf(codecs[number]) < 0 ? '' : name.toLowerCase(); }),
@@ -152,21 +158,18 @@ function cryptor(report) {
       streams.readable.pipeThrough(new TransformStream({
         transform: (frame, to) => {
           if (frame.data.byteLength === 0) return to.enqueue(frame);
-          if (encrypts) {
-            return encrypt(frame).then((data) => {
-              if (!data) return;
-              frame.data = data.buffer;
-              to.enqueue(frame);
+          const pass = (data) => {
+            if (!data) return;
+            frame.data = data.buffer;
+            to.enqueue(frame);
+          };
+          doing[both] = encrypts ? encrypt(frame).then(pass)
+            // whatever it is, those after it mustn't suffer
+            : Promise.resolve().then(() => decrypt(frame)).catch(() => null).then((data) => {
+              pass(data);
+              tell(!!data);
             });
-          }
-          // whatever it is, those after it mustn't suffer
-          return Promise.resolve().then(() => decrypt(frame)).catch(() => null).then((data) => {
-            if (data) {
-              frame.data = data.buffer;
-              to.enqueue(frame);
-            }
-            tell(!!data);
-          });
+          return doing[both];
         },
       })).pipeTo(streams.writable).catch((e) => { if (encrypts) report('broken', name, String(e)); else tell(false); });
       report('running', both);

@@ -82,7 +82,7 @@ class EncryptionTest {
     @Test
     fun givesThePageTheKeyOnceItRuns() = runTest {
         encrypting()
-        assertEquals("setKey(0, '${Base64.encode(secret.encodeToByteArray())}', true)", page.scripts.first())
+        assertEquals("setKey(0, 0, '${Base64.encode(secret.encodeToByteArray())}', true)", page.scripts.first())
         // the web view may quote or keep the page itself
         assertHidden(page.html)
     }
@@ -96,7 +96,7 @@ class EncryptionTest {
         offering(peer)
         page.posts("described")
         val zeros = Base64.encode(ByteArray(16))
-        assertEquals(listOf("setKey(0, '$zeros', true)", "setKey(1, '$zeros', true)", "removeKey(0)"), page.scripts)
+        assertEquals(listOf("setKey(0, 0, '$zeros', true)", "setKey(0, 1, '$zeros', true)", "removeKey(0, 0)"), page.scripts)
     }
 
     @Test
@@ -146,6 +146,9 @@ class EncryptionTest {
         EncryptionKey(ByteArray(16), index = 15)
     }
 
+    /** Has the page do the step under way, which is this [number] */
+    private fun does(number: Int) = page.listener!!.onPosted("accepted $number\n")
+
     @Test
     fun neverTakesAwayTheKeyInUse() = runTest {
         val peer = encrypting()
@@ -153,12 +156,37 @@ class EncryptionTest {
         assertFailsWith<IllegalStateException> { peer.removeEncryptionKey(0) }
         assertFailsWith<IllegalStateException> { peer.setEncryptionKey(EncryptionKey(ByteArray(16), index = 0), isUsed = false) }
         assertEquals(scripts, page.scripts.size)
-        peer.setEncryptionKey(EncryptionKey(ByteArray(16), index = 1), isUsed = false)
-        assertFailsWith<IllegalStateException> { peer.removeEncryptionKey(0) }
-        peer.setEncryptionKey(EncryptionKey(ByteArray(16), index = 1))
-        peer.removeEncryptionKey(0)
-        assertEquals("removeKey(0)", page.scripts.last())
+        val changes =
+            backgroundScope.async(start = CoroutineStart.UNDISPATCHED) {
+                peer.setEncryptionKey(EncryptionKey(ByteArray(16), index = 1), isUsed = false)
+                assertFailsWith<IllegalStateException> { peer.removeEncryptionKey(0) }
+                peer.setEncryptionKey(EncryptionKey(ByteArray(16), index = 1))
+                peer.removeEncryptionKey(0)
+            }
+        (1..3).forEach {
+            does(it)
+            runCurrent()
+        }
+        changes.await()
+        assertEquals("removeKey(3, 0)", page.scripts.last())
         assertFailsWith<IllegalStateException> { peer.removeEncryptionKey(1) }
+    }
+
+    @Test
+    fun aKeyIsChangedOnceThePageSaysSo() = runTest {
+        val peer = encrypting()
+        val change = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching { peer.setEncryptionKey(EncryptionKey(ByteArray(16), index = 1)) }
+        }
+        runCurrent()
+        assertFalse(change.isCompleted)
+        does(1)
+        assertTrue(change.await().isSuccess)
+        // it may never happen
+        val removal = backgroundScope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { peer.removeEncryptionKey(0) } }
+        page.posts("failed", "Encrypting failed: its worker did")
+        assertEquals("Encrypting failed: its worker did", removal.await().exceptionOrNull()?.message)
+        assertFailsWith<PeerConnectionException> { peer.setEncryptionKey(EncryptionKey(ByteArray(16), index = 2)) }
     }
 
     @Test

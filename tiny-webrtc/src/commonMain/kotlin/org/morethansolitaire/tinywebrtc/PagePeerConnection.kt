@@ -187,7 +187,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     init {
         config.encryption?.let {
             // not in the page's own text, which the web view may quote or keep
-            it.key?.let { key -> run(PeerPage.key(key, isUsed = true)) }
+            it.key?.let { key -> run(PeerPage.key(0, key, isUsed = true)) }
             if (cannotEncrypt != null) end(PeerConnectionException(cannotEncrypt))
         }
     }
@@ -530,17 +530,30 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         }
 
     @UnreviewedEncryption
-    override fun setEncryptionKey(key: EncryptionKey, isUsed: Boolean) {
+    override suspend fun setEncryptionKey(key: EncryptionKey, isUsed: Boolean) {
         checkEncrypts()
         if (isUsed) usedKey = key.index else checkUnused(key.index)
-        run(PeerPage.key(key, isUsed))
+        change { PeerPage.key(it, key, isUsed) }
     }
 
     @UnreviewedEncryption
-    override fun removeEncryptionKey(index: Int) {
+    override suspend fun removeEncryptionKey(index: Int) {
         checkEncrypts()
         checkUnused(index)
-        run(PeerPage.removeKey(index))
+        change { PeerPage.removeKey(it, index) }
+    }
+
+    /** Has the page change a key with the [script] for a step, and returns once it did; before there's an offer or answer, at once, as nothing is sent yet */
+    private suspend fun change(script: (Int) -> String) {
+        if (waiting.value != null) {
+            end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
+            // not a step, as the first one is the first offer or answer
+            return run(script(0))
+        }
+        during { number, step ->
+            run(script(number))
+            step.described.await()
+        }
     }
 
     /** Throws an [IllegalStateException] if this connection doesn't encrypt */

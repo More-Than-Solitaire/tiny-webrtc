@@ -198,11 +198,12 @@ internal object PeerPage {
     /** The script that ends a [series] of sound, unless other sound is sent by now */
     fun stopSound(series: Int): String = "stopSound($series)"
 
-    /** The script that gives the page [key], and has it encrypt with it if it [isUsed] */
-    fun key(key: EncryptionKey, isUsed: Boolean): String = "setKey(${key.index}, '${Base64.encode(key.secret)}', $isUsed)"
+    /** The script that gives the page [key] as step [number], or 0 for none, and has it encrypt with it if it [isUsed]; it posts `accepted` once that's so */
+    fun key(number: Int, key: EncryptionKey, isUsed: Boolean): String =
+        "setKey($number, ${key.index}, '${Base64.encode(key.secret)}', $isUsed)"
 
-    /** The script that has the page forget the key [index] */
-    fun removeKey(index: Int): String = "removeKey($index)"
+    /** The script that has the page forget the key [index] as step [number], which posts `accepted` */
+    fun removeKey(number: Int, index: Int): String = "removeKey($number, $index)"
 
     /** The script that says whether the system gives the page silence instead of the microphone */
     fun silence(isSilenced: Boolean): String = "silence($isSilenced)"

@@ -64,9 +64,13 @@ function heard(what, name, detail) {
     // the second, the worker has.
     if (detail > 0) worker.postMessage(['echo', name, detail - 1]); else if (name) confirmed.get(name)();
   } else if (what === 'ready') {
-    const all = kept;
-    kept = null;
-    if (all) all.forEach((track, sender) => sender.replaceTrack(track).catch(() => {}));
+    if (detail && kept) {
+      const all = kept;
+      kept = null;
+      all.forEach((track, sender) => sender.replaceTrack(track).catch(() => {}));
+    }
+    // the connection's first key is no step
+    if (name) post('accepted', '', name);
   // about a track, and the app knows whether it still has that one
   } else if (what === 'decrypted') post('decrypted', name + ' ' + detail);
   else if (what === 'failed') fail('Encrypting failed: ' + detail);
@@ -116,11 +120,12 @@ Object.keys(players).forEach((kind) => {
     start(it, isReused);
   };
 });
-// Makes [secret], in base64, the key [index], in place of the one before it, and encrypts with it from then on if [isUsed]. Nothing of it stays here.
-function setKey(index, secret, isUsed) {
+// Makes [secret], in base64, the key [index], in place of the one before it, and encrypts with it if [isUsed]. As the step [number], or 0 for none,
+// it's done once that's so. Nothing of it stays here.
+function setKey(number, index, secret, isUsed) {
   const bytes = decode(secret);
-  worker.postMessage(['key', index, bytes, isUsed], [bytes.buffer]);
+  worker.postMessage(['key', number, index, bytes, isUsed], [bytes.buffer]);
 }
-function removeKey(index) {
-  worker.postMessage(['remove', index]);
+function removeKey(number, index) {
+  worker.postMessage(['remove', number, index]);
 }

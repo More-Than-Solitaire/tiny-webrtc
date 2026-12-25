@@ -40,12 +40,15 @@ class Cryptor {
   /** The IV of each frame it encrypted */
   ivs = [];
   lines = new Map();
+  /** What encrypting waits for, if anything, and what's called once it does */
+  hold = null;
+  begun = () => {};
 
   constructor({ most } = {}) {
     let code = script('cryptor', 'PeerPage');
     if (most) code = code.replace('> 268435456', `> ${most}`);
     const subtle = { importKey: crypto.subtle.importKey.bind(crypto.subtle), deriveKey: crypto.subtle.deriveKey.bind(crypto.subtle), digest: crypto.subtle.digest.bind(crypto.subtle), decrypt: crypto.subtle.decrypt.bind(crypto.subtle),
-      encrypt: (how, ...rest) => { this.ivs.push(hex(how.iv)); return crypto.subtle.encrypt(how, ...rest); } };
+      encrypt: async (how, ...rest) => { this.ivs.push(hex(how.iv)); this.begun(); await this.hold; return crypto.subtle.encrypt(how, ...rest); } };
     const context = { crypto: { subtle, getRandomValues: crypto.getRandomValues.bind(crypto) }, TransformStream, TextEncoder, Uint8Array };
     this.it = vm.runInNewContext(`${code}; cryptor`, context)((...all) => this.reports.push(all));
   }
@@ -53,7 +56,7 @@ class Cryptor {
   /** The cryptor with [secret] as the key [index] in use */
   static async with(secret = SECRET, index = 3, options) {
     const it = new Cryptor(options);
-    await it.it.key(index, secret.slice(), true);
+    await it.it.key(1, index, secret.slice(), true);
     return it;
   }
 
@@ -70,10 +73,13 @@ class Cryptor {
     // an empty one always comes through, so what was before it is done by then
     const mark = { data: new ArrayBuffer(0), getMetadata: () => ({}) };
     line.in.enqueue(mark);
-    for (let i = 0; i < 20_000 && !line.out.some((o) => o.length === 0) && !this.reports.some(([what]) => what === 'broken'); i++) await soon();
+    for (const end = Date.now() + 2000; Date.now() < end && !line.out.some((o) => o.length === 0) && !this.reports.some(([what]) => what === 'broken');) await soon();
     const [got] = line.out.splice(0).filter((o) => o.length > 0);
     return got ?? null;
   }
+
+  /** Has encrypting wait for `hold`; the promise is done once a frame does */
+  encryptsSlowly(hold) { this.hold = hold; return new Promise((done) => { this.begun = done; }); }
 
   encrypt(it) { return this.through('sends', true, it); }
 
@@ -125,7 +131,7 @@ test('never uses an IV twice, and tells it with the frame', async () => {
 test('sends nothing more with a key that encrypted as much as it safely can, and goes on with another', async () => {
   const it = await Cryptor.with(SECRET, 3, { most: 5 });
   for (let i = 0; i < 4; i++) assert.ok(await it.encrypt(frame('opus', undefined, random(20))));
-  await it.it.key(4, random(16), true);
+  await it.it.key(1, 4, random(16), true);
   for (let i = 0; i < 5; i++) assert.ok(await it.encrypt(frame('opus', undefined, random(20))));
   assert.equal(await it.encrypt(frame('opus', undefined, random(20))), null);
   assert.match(it.reports.at(-1).join(' '), /^broken sends .*as many frames as it safely can/);
@@ -135,13 +141,13 @@ test('sends nothing more with a key that encrypted as much as it safely can, and
 test('goes on counting for the same secret, whatever index it has, and starts anew for another', async () => {
   const it = await Cryptor.with(SECRET, 3, { most: 5 }), send = () => it.encrypt(frame('opus', undefined, random(20)));
   for (let i = 0; i < 2; i++) assert.ok(await send());
-  await it.it.key(3, SECRET.slice(), true);
+  await it.it.key(1, 3, SECRET.slice(), true);
   for (let i = 0; i < 2; i++) assert.ok(await send());
   // another one meanwhile, which has a count of its own
-  await it.it.key(3, random(16), true);
+  await it.it.key(1, 3, random(16), true);
   for (let i = 0; i < 5; i++) assert.ok(await send());
-  it.it.remove(3);
-  await it.it.key(9, SECRET.slice(), true);
+  it.it.remove(1, 3);
+  await it.it.key(1, 9, SECRET.slice(), true);
   assert.ok(await send());
   assert.equal(await send(), null);
   assert.match(it.reports.at(-1).join(' '), /^broken .*safely can/);
@@ -233,11 +239,11 @@ test('sends nothing without a key', async () => {
   const it = new Cryptor(), plain = random(50);
   for (const [codec, type] of [['opus'], ['vp8', 'key'], ['vp9', 'delta']]) assert.equal(await it.encrypt(frame(codec, type, plain)), null);
   // one that only decrypts doesn't change that
-  await it.it.key(2, SECRET.slice(), false);
+  await it.it.key(1, 2, SECRET.slice(), false);
   assert.equal(await it.encrypt(frame('opus', undefined, plain)), null);
-  await it.it.key(2, SECRET.slice(), true);
+  await it.it.key(1, 2, SECRET.slice(), true);
   assert.ok(await it.encrypt(frame('opus', undefined, plain)));
-  it.it.remove(2);
+  it.it.remove(1, 2);
   assert.equal(await it.encrypt(frame('opus', undefined, plain)), null);
 });
 
@@ -314,22 +320,39 @@ test('has the other side use no sound but Opus and RED either', () => {
   assert.deepEqual(page.context.taken.map((it) => it.mimeType), ['audio/opus', 'audio/red']);
 });
 
+test('has a new key once nothing goes on with the old one', async () => {
+  const it = await Cryptor.with(SECRET, 3), order = [];
+  // a frame that takes its time is under way when the key changes
+  let go;
+  const slow = it.encryptsSlowly(new Promise((done) => { go = done; }));
+  const sent = it.encrypt(frame('opus', undefined, random(20))).then((data) => { order.push('sent with ' + data.at(-1)); });
+  await slow;
+  const changed = it.it.key(1, 4, random(16), true).then(() => { order.push('changed'); });
+  await later(100);
+  assert.deepEqual(order, []);
+  go();
+  await Promise.all([sent, changed]);
+  assert.deepEqual(it.reports.at(-1), ['ready', 1, true]);
+  assert.equal(order.indexOf('changed') >= 0 && it.lines.get('sends').out.length === 0, true);
+  assert.equal((await it.encrypt(frame('opus', undefined, random(20)))).at(-1), 4);
+});
+
 test('forgets a key that is replaced or removed, and the secret of each', async () => {
   const it = await Cryptor.with(), plain = random(50), old = await it.encrypt(frame('opus', undefined, plain));
   assert.equal(hex(await it.decrypt(frame('opus', undefined, old))), hex(plain));
   const secret = random(32);
   // one that isn't used yet only decrypts
-  await it.it.key(5, secret, false);
+  await it.it.key(1, 5, secret, false);
   assert.equal(hex(secret), '00'.repeat(32));
   assert.equal((await it.encrypt(frame('opus', undefined, plain))).at(-1), 3);
-  await it.it.key(3, random(32), true);
+  await it.it.key(1, 3, random(32), true);
   assert.equal(await it.decrypt(frame('opus', undefined, old)), null);
   const theirs = await Cryptor.with(random(16), 5);
-  await it.it.key(5, SECRET.slice(), false);
+  await it.it.key(1, 5, SECRET.slice(), false);
   const fifth = await (await Cryptor.with(SECRET, 5)).encrypt(frame('opus', undefined, plain));
   assert.equal(await it.decrypt(frame('opus', undefined, await theirs.encrypt(frame('opus', undefined, plain)))), null);
   assert.equal(hex(await it.decrypt(frame('opus', undefined, fifth))), hex(plain));
-  it.it.remove(5);
+  it.it.remove(1, 5);
   assert.equal(await it.decrypt(frame('opus', undefined, fifth)), null);
 });
 
@@ -440,7 +463,7 @@ test('makes no offer or answer before the worker takes every line, which it only
       assert.equal(page.answers(), 1);
       // Safari has only told the worker to go on by now
       assert.equal(await isReady(), false);
-      page.hears('ready');
+      page.hears('ready', 0, true);
       if (last.endsWith('sends')) assert.equal(await tries(), false);
       assert.equal(page.answers(), 1);
       assert.equal(await isReady(), true);
@@ -451,7 +474,7 @@ test('makes no offer or answer before the worker takes every line, which it only
 
 test('sends no track in a line that does not go through the worker', async () => {
   const page = new Page().offers();
-  page.hears('ready');
+  page.hears('ready', 0, true);
   const line = page.pc.addTransceiver('video'), track = { kind: 'video' };
   await assert.rejects(line.sender.replaceTrack(track), /wouldn't be encrypted/);
   assert.equal(line.sender.track, null);
@@ -469,12 +492,12 @@ test('keeps tracks until there is a key, and only the last of each line', async 
   await audio.replaceTrack(voice);
   await audio.replaceTrack(null);
   assert.deepEqual([audio.track, video.track], [null, null]);
-  page.hears('ready');
+  page.hears('ready', 0, true);
   assert.deepEqual([audio.track, video.track], [null, second]);
   await audio.replaceTrack(voice);
   assert.equal(audio.track, voice);
   // the next key changes nothing
-  page.hears('ready');
+  page.hears('ready', 0, true);
   assert.deepEqual([audio.track, video.track], [voice, second]);
 });
 
@@ -583,12 +606,20 @@ test('plays nothing of a line that does not go through the worker', () => {
 
 test('hands keys on to the worker and keeps nothing of them', () => {
   const page = new Page().offers();
-  page.run(`setKey(2, '${btoa('0123456789abcdef')}', true); removeKey(1)`);
+  page.run(`setKey(4, 2, '${btoa('0123456789abcdef')}', true); removeKey(5, 1)`);
   const [key, removed] = page.told.slice(-2);
-  assert.deepEqual([key[0], key[1], Buffer.from(key[2]).toString(), key[3]], ['key', 2, '0123456789abcdef', true]);
-  assert.deepEqual([...removed], ['remove', 1]);
+  assert.deepEqual([key[0], key[1], key[2], Buffer.from(key[3]).toString(), key[4]], ['key', 4, 2, '0123456789abcdef', true]);
+  assert.deepEqual([...removed], ['remove', 5, 1]);
   // moved, not copied
-  assert.equal(page.moved[0], key[2].buffer);
+  assert.equal(page.moved[0], key[3].buffer);
+  // the first key is no step, and one that isn't used doesn't let tracks go
+  page.pc.lines[0].sender.replaceTrack('track');
+  page.hears('ready', 0, false);
+  page.hears('ready', 5, false);
+  assert.equal(page.pc.lines[0].sender.track, null);
+  page.hears('ready', 4, true);
+  assert.equal(page.pc.lines[0].sender.track, 'track');
+  assert.deepEqual(page.posts.filter((it) => it.startsWith('accepted')), ['accepted ', 'accepted ']);
   page.run('each("closing")');
   assert.ok(page.workers[0].isOver);
 });
@@ -604,10 +635,10 @@ test('has a worker whose code runs by itself', async () => {
   const page = new Page().offers(), posted = [];
   const worker = { crypto, TransformStream, TextEncoder, Uint8Array, postMessage: (it) => posted.push(it) };
   vm.runInNewContext(page.workers[0].code, worker);
-  worker.onmessage({ data: ['key', 0, SECRET.slice(), true] });
+  worker.onmessage({ data: ['key', 1, 0, SECRET.slice(), true] });
   worker.onmessage({ data: ['nonsense'] });
   worker.onmessage({ data: ['echo', '1 sends', 1] });
-  worker.onmessage({ data: ['key', 1, SECRET.slice(), true] });
+  worker.onmessage({ data: ['key', 1, 1, SECRET.slice(), true] });
   for (let i = 0; i < 200 && posted.length < 4; i++) await later(5);
   // a step that fails doesn't hold up those after it
   assert.deepEqual(posted.map(([what]) => what), ['ready', 'failed', 'echo', 'ready']);
