@@ -67,10 +67,9 @@ function heard(what, name, detail) {
     const all = kept;
     kept = null;
     if (all) all.forEach((track, sender) => sender.replaceTrack(track).catch(() => {}));
-  } else if (what === 'decrypted') {
-    const it = [].concat(tracks.audio || [], tracks.video || []).find((track) => track.line === guarded.get(name));
-    if (it) post('decrypted', it.key + ' ' + detail);
-  } else if (what === 'failed') fail('Encrypting failed: ' + detail);
+  // about a track, and the app knows whether it still has that one
+  } else if (what === 'decrypted') post('decrypted', name + ' ' + detail);
+  else if (what === 'failed') fail('Encrypting failed: ' + detail);
   // A line that can't go on sending, which nobody would see otherwise. One that just ended can say so before the web view does, during a step.
   else steps.then(() => { if (!guarded.get(name).stopped && !ending) fail('Encrypting failed: ' + detail); });
 }
@@ -112,8 +111,8 @@ Object.keys(players).forEach((kind) => {
   const start = players[kind].start;
   players[kind].start = (it, isReused) => {
     if (!isGuarded(it.line.receiver)) return fail("What the other side sends wouldn't be decrypted");
-    // the line can have had somebody else's track before
-    worker.postMessage(['forget', nameOf(it.line)]);
+    // the line can have had somebody else's track before, of which there may still be news
+    worker.postMessage(['follow', nameOf(it.line), it.key]);
     start(it, isReused);
   };
 });

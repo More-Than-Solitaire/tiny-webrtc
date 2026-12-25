@@ -171,6 +171,7 @@ test('keeps the settings of a key frame of H.264 readable, which Chrome looks at
 
 test('passes on nothing that is not encrypted, or with a key it does not have', async () => {
   const it = await Cryptor.with(), other = await Cryptor.with(random(16)), later = await Cryptor.with(SECRET, 4);
+  it.it.follow('reads', 5);
   const plain = random(60);
   for (const [codec, type] of [['opus'], ['vp8', 'key'], ['vp8', 'delta'], ['vp9', 'key']]) {
     assert.equal(await it.decrypt(frame(codec, type, plain)), null);
@@ -178,7 +179,7 @@ test('passes on nothing that is not encrypted, or with a key it does not have', 
     // LiveKit's native library takes a frame that ends like this for one of its server, and plays it as it is
     assert.equal(await it.decrypt(frame(codec, type, new Uint8Array([...plain, ...Buffer.from('LK-ROCKS')]))), null);
   }
-  assert.deepEqual(it.reports.filter(([what]) => what === 'decrypted'), [['decrypted', 'reads', false]]);
+  assert.deepEqual(it.reports.filter(([what]) => what === 'decrypted'), [['decrypted', 5, false]]);
 });
 
 test('goes on after anything the other side can send', async () => {
@@ -517,16 +518,33 @@ test('fails if the worker does not start, ends or can not go on sending', () => 
   });
 });
 
-test('tells which track can be decrypted, also when a line goes on with somebody else', () => {
+test('says of each track by itself whether it can be decrypted, also when a line goes on with somebody else', async () => {
   // nothing is to be shown here
   const page = new Page({ change: (code, name) => (name === 'video' ? `${code}\nplayers.video.start = () => {};` : code) }).offers();
-  page.run('tracks.video = [{ key: 7, line: pc.getTransceivers()[1], stream: "anna" }]; players.video.start(tracks.video[0])');
-  assert.deepEqual([...page.told.at(-1)], ['forget', '2']);
-  page.hears('decrypted', '2', true);
-  page.hears('decrypted', '1', true);
-  page.run('tracks.video = [{ key: 8, line: pc.getTransceivers()[1], stream: "ben" }]');
-  page.hears('decrypted', '2', false);
-  assert.deepEqual(page.posts.filter((it) => it.startsWith('decrypted')), ['decrypted 7 true', 'decrypted 8 false']);
+  const it = await Cryptor.with(), plain = random(40), good = await it.encrypt(frame('vp8', 'delta', plain));
+  const told = () => page.posts.filter((text) => text.startsWith('decrypted'));
+  // what the page tells the worker, and what that says, which gets there later
+  const follow = () => { const [what, ...all] = page.told.at(-1); it.it[what](...all); };
+  const arrives = () => it.reports.splice(0).forEach((report) => page.hears(...report));
+  it.lines.clear();
+  const reads = (data) => it.through('2', false, frame('vp8', 'delta', data));
+  // from before the page knows of anybody
+  assert.ok(await reads(good));
+  arrives();
+  page.run('players.video.start({ key: 7, line: pc.getTransceivers()[1], stream: "anna" }, false)');
+  follow();
+  assert.ok(await reads(good));
+  arrives();
+  assert.deepEqual(told(), ['decrypted 7 true']);
+  // anna's last ones are still on their way when ben takes over, who has another key
+  assert.equal(await reads(plain), null);
+  assert.ok(await reads(good));
+  page.run('players.video.start({ key: 8, line: pc.getTransceivers()[1], stream: "ben" }, true)');
+  follow();
+  arrives();
+  assert.equal(await reads(plain), null);
+  arrives();
+  assert.deepEqual(told(), ['decrypted 7 true', 'decrypted 7 false', 'decrypted 7 true', 'decrypted 8 false']);
 });
 
 test('closes where the web view can not encrypt', () => {

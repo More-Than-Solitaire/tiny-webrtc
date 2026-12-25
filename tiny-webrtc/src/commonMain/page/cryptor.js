@@ -136,17 +136,18 @@ function cryptor(report) {
     // Takes note of the numbers of codecs, as pairs. One that ever had two names has none any more: a server could have a frame taken for one of
     // another codec that way, which leaves other bytes readable.
     codecs: (all) => all.forEach(([number, name]) => { codecs[number] = [undefined, name.toLowerCase()].indexOf(codecs[number]) < 0 ? '' : name.toLowerCase(); }),
-    // tells anew whether the frames of [name] can be decrypted
-    forget: (name) => { delete states[name]; },
+    // from now on, tells of the line [name] whether its frames can be decrypted as something about [track], who has it now
+    follow: (name, track) => { states[name] = { track: track }; },
     // answers the page, once all before it is done
     echo: (name, left) => report('echo', name, left),
     // Has the frames of a line go through, those it sends if [encrypts], and passes on nothing else. An empty one has nothing to hide. The page
     // knows this as [both], the line and which way.
     run: (name, encrypts, both, streams) => {
       const tell = (isDone) => {
-        if (states[name] === isDone) return;
-        states[name] = isDone;
-        report('decrypted', name, isDone);
+        const it = states[name];
+        if (!it || it.isDone === isDone) return;
+        it.isDone = isDone;
+        report('decrypted', it.track, isDone);
       };
       streams.readable.pipeThrough(new TransformStream({
         transform: (frame, to) => {
