@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import org.junit.rules.ExternalResource
+import java.io.File
 
 /** The screens of a test, which close after it, and what's to be seen on them; it takes Android 8 to see that */
 class Screens : ExternalResource() {
@@ -43,8 +44,30 @@ class Screens : ExternalResource() {
 
     /** Leaves the app, as the home button does */
     fun leave() {
-        val output = instrumentation.uiAutomation.executeShellCommand("input keyevent HOME")
-        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        shell("input keyevent HOME")
+    }
+
+    /** What [command] prints in the device's shell */
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
+            it.readBytes().decodeToString()
+        }
+
+    /**
+     * Does [block], and if that fails, says which window had the focus, as another app's dialog can cover a test's screen, and keeps a picture of the screen
+     * with the reports. Only for emulators, whose screen is nobody's.
+     */
+    suspend fun <T> tellingWhatCovers(name: String, block: suspend () -> T): T = try {
+        block()
+    } catch (ex: Exception) {
+        val focus = shell("dumpsys window").lines().filter { "mCurrentFocus" in it }.joinToString { it.trim() }
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { folder ->
+            val file = File(folder, "$name.png")
+            instrumentation.uiAutomation.takeScreenshot()?.let { screen ->
+                file.outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        throw IllegalStateException("${ex.message}; on the screen: $focus", ex)
     }
 
     /** Comes back to [screen], as a tap on the app's icon does */

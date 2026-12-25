@@ -125,8 +125,7 @@ function offer(configuration, label, options, line, others) {
     connect(configuration);
     agree(others);
     if (named) use(pc.createDataChannel(label, options), $MAIN);
-    each('offering');
-    pc.createOffer().then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
+    Promise.all(each('offering')).then(() => pc.createOffer()).then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
   } catch (e) { fail(e); }
 }
 function answer(configuration, sdp, all) {
@@ -147,15 +146,18 @@ function answer(configuration, sdp, all) {
 // Gives the connection [to] the other side's description. Web views before Chrome 71 refuse it for a line that today's all have, and need no other
 // for it.
 function take(to, type, sdp) {
-  return to.setRemoteDescription({ type: type, sdp: chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp });
+  const text = chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp;
+  return to.setRemoteDescription({ type: type, sdp: to === pc ? prepare(text) : text });
 }
+// what a script for media makes of the other side's description for the web view, while [theirs] stays as it is; and a second look at an [offer] that the
+// connection [trial] took, which refuses it with what it throws
+let prepare = (sdp) => sdp, judge = () => null;
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
   // web views from before 2018 have neither
   const lines = pc.getTransceivers ? pc.getTransceivers() : [];
   lines.forEach((line) => { if (!line.stopped) line.direction = 'inactive'; });
-  each('answering', lines);
-  return pc.createAnswer();
+  return Promise.all(each('answering', lines)).then(() => pc.createAnswer());
 }
 // what's after the first offer and answer, one step after another
 let steps = Promise.resolve();
@@ -254,6 +256,8 @@ function accept(number, sdp) {
     });
   });
 }
+// whether the side of an SDP starts the encryption, 'active', or the other one does, 'passive'; undefined if it leaves that open
+const role = (sdp) => (/^a=setup:(active|passive)/m.exec(sdp.split(/^(?=m=)/m).filter((it) => !/^m=\S+ 0 /.test(it)).join('')) || [])[1];
 // Why [sdp] can't follow the other side's last description, or undefined if WebRTC may take it. WebRTC would take both, and lose the
 // connection.
 function stale(sdp) {
@@ -264,6 +268,10 @@ function stale(sdp) {
   // some don't count their versions, so only one that went down says something
   const then = origin(theirs), now = origin(sdp);
   if (now[0] === then[0] && Number(now[1]) < Number(then[1])) return 'It was made before the last one';
+  // WebRTC only finds out halfway, and trying it on another connection doesn't show it
+  const own = role(pc && pc.localDescription ? pc.localDescription.sdp : '') || role(agreedOn);
+  const agreed = role(theirs) || (own && (own === 'active' ? 'passive' : 'active'));
+  if (agreed && (role(sdp) || agreed) !== agreed) return 'It changes which side starts the encryption';
   return extras.checking.map((it) => it(sdp)).find((it) => it);
 }
 // refuses the candidates of the other side's description [sdp], unless they belong to [kept] too
@@ -297,13 +305,14 @@ let trial = null;
 function attempt(sdp) {
   const offer = sdp.replace(/^a=setup:(active|passive)/gm, 'a=setup:actpass');
   const end = () => { trial.close(); trial = null; };
+  const examine = () => take(trial, 'offer', offer).then(() => judge(trial, offer));
   const afresh = () => {
     // no reason to refuse a description that may be good
     try { trial = new RTCPeerConnection({ sdpSemantics: 'unified-plan' }); } catch (e) { return Promise.resolve(); }
-    return take(trial, 'offer', offer).catch((e) => { end(); throw e; });
+    return examine().catch((e) => { end(); throw e; });
   };
   // one that took others may refuse what doesn't go on from them
-  return trial ? take(trial, 'offer', offer).catch(() => { end(); return afresh(); }) : afresh();
+  return trial ? examine().catch(() => { end(); return afresh(); }) : afresh();
 }
 // Takes back this side's offer, as the other side's counts. The other side's last description answers the offer just as well as a rollback would take it
 // back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.

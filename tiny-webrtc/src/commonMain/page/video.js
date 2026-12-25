@@ -7,11 +7,13 @@ players.video = {
 };
 extras.answered.push(checkCamera);
 extras.closing.push(stopCamera);
+// the codecs neither side gets to use
+let without = /h265/i;
 // Leaves out H.265, for both sides. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a whole
 // picture, without which the others can't be shown. Web views from before 2020 can't leave out a codec, and don't have this one.
 setups.video = (line) => {
   const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
-  if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => !/h265/i.test(codec.mimeType)));
+  if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => !without.test(codec.mimeType)));
 };
 // How many pictures of the other side there were in a line, whose video is in [element], or null before it has one. Chrome's elements count them, which costs nothing,
 // while the stats of nine videos keep an old device busy. Those of Chrome 74 have the same number twice.

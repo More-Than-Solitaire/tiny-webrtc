@@ -43,6 +43,8 @@ class Signaling {
   takesBack = false;
   /** What there was before the offer under way */
   stable = {};
+  /** Whether this side starts the encryption, 'active', or the other one, 'passive', once that's agreed on; it stays that way */
+  role = null;
   /** Why it refuses every description from now on, or null: WebRTC does once one turned out bad after it began to use it */
   broken = null;
   lines = [];
@@ -68,7 +70,7 @@ class Signaling {
 
   async createAnswer() {
     const restarts = this.restarts + (this.stable.remote && ufrag(this.stable.remote.sdp) !== ufrag(this.remoteDescription.sdp) ? 1 : 0);
-    return { type: 'answer', sdp: description({ id: 'us', version: ++this.version, restarts, setup: 'active' }) };
+    return { type: 'answer', sdp: description({ id: 'us', version: ++this.version, restarts, setup: this.role ?? 'active' }) };
   }
 
   async setLocalDescription(it) { this.set('local', it); }
@@ -93,6 +95,8 @@ class Signaling {
       const another = type === 'offer' && side === 'remote' && offered;
       if (!another && this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
       if (type === 'answer' && side === 'remote') fits(this.localDescription.sdp, sdp);
+      const [, says] = /^a=setup:(active|passive)/m.exec(sdp) ?? [];
+      if (type === 'answer' && says) this.role ??= side === 'local' ? says : { active: 'passive', passive: 'active' }[says];
       if (type === 'offer' && !another) this.stable = { local: this.localDescription, remote: this.remoteDescription };
       this[`${side}Description`] = { type, sdp };
       this.signalingState = type === 'offer' ? `have-${side}-offer` : 'stable';
@@ -693,8 +697,8 @@ test('a channel with an id that closes while the link is down waits for it, as i
 });
 
 /** A page that answered, with a channel of the other side that's open; `sctp` is the state of this side's SCTP, or null in an old web view */
-async function arrived(sctp) {
-  const page = new Page();
+async function arrived(sctp, options) {
+  const page = new Page(options);
   page.js(`answer({}, ${OFFER})`);
   await page.run(20);
   if (sctp) page.js(`pc.sctp = Object.assign(new EventTarget(), { state: '${sctp}' })`);
@@ -713,7 +717,7 @@ async function ending(page, rest = 0) {
 test('a channel that closes before this side is ready says that something may be lost', async () => {
   const { page, channel } = await arrived('connecting');
   channel.onclose();
-  assert.deepEqual(await ending(page), ['refused']);
+  assert.deepEqual(await ending(page, 300), ['refused']);
   assert.match(page.posts.find((it) => it.type === 'refused').value, /may be lost/);
 });
 
@@ -725,7 +729,7 @@ for (const says of [true, false]) {
     if (says) connects(); else page.js("pc.sctp.state = 'connected'");
     await page.run(1_000);
     channel.onclose();
-    assert.deepEqual(await ending(page), ['refused']);
+    assert.deepEqual(await ending(page, 300), ['refused']);
   });
 }
 
@@ -736,7 +740,7 @@ for (const says of [true, false]) {
     if (says) page.js("pc.sctp.dispatchEvent(new Event('statechange'))");
     await page.run(1_000);
     channel.onclose();
-    assert.deepEqual(await ending(page), ['refused']);
+    assert.deepEqual(await ending(page, 300), ['refused']);
   });
 }
 
@@ -756,6 +760,57 @@ for (const [what, sctp, happen] of [
     assert.deepEqual(await ending(it.page, 1_000), ['closed']);
   });
 }
+
+/** What the app is told of the first channel but for the opening, one after another */
+const course0 = (page) => page.posts.filter((it) => it.key === 0 && ['text', 'closing', 'closed', 'refused'].includes(it.type)).map((it) => `${it.type} ${it.value}`.trim());
+
+for (const chrome of [80, 124, 143, NaN]) {
+  test(`messages that come after the end of a channel still arrive, in Chrome ${chrome}`, async () => {
+    const { page, channel } = await arrived('connected', { chrome });
+    channel.onmessage({ data: 'in time' });
+    channel.readyState = 'closed';
+    channel.onclose();
+    assert.deepEqual(course0(page), ['text in time', 'closing']);
+    // each has the same time again
+    for (const data of ['late', 'later']) {
+      await page.run(290);
+      channel.onmessage({ data });
+    }
+    await page.run(290);
+    assert.deepEqual(course0(page), ['text in time', 'closing', 'text late', 'text later']);
+    await page.run(330);
+    assert.deepEqual(course0(page), ['text in time', 'closing', 'text late', 'text later', 'closed']);
+  });
+}
+
+test('a channel ends at once in Chrome 69 and 74, as before, and in those that hand over the messages first', async () => {
+  for (const chrome of [69, 74, 144, 159]) {
+    const { page, channel } = await arrived('connected', { chrome });
+    channel.onclose();
+    assert.deepEqual(course0(page), ['closed']);
+  }
+});
+
+test('a message that comes after the end tells that this side was ready', async () => {
+  const { page, channel } = await arrived('connecting');
+  channel.onclose();
+  // the app isn't told yet, as this may still be a failure
+  assert.deepEqual(course0(page), []);
+  channel.onmessage({ data: 'late' });
+  assert.deepEqual(await ending(page, 700), ['closed']);
+  assert.deepEqual(course0(page), ['text late', 'closed']);
+});
+
+test('closing the connection while the last messages may still come waits no longer than for them', async () => {
+  const { page, channel } = await arrived('connected');
+  channel.onclose();
+  await page.run(100);
+  page.js('shut()');
+  await page.run(150);
+  assert.ok(!page.posts.some((it) => it.type === 'shut'));
+  await page.run(100);
+  assert.deepEqual(page.posts.slice(-2).map((it) => it.type), ['closed', 'shut']);
+});
 
 test('nothing follows a message the app has no memory for but the failure', async () => {
   const page = await connected();
@@ -1018,6 +1073,28 @@ test('an answer that WebRTC finds bad halfway leaves the offer as it was, and th
     await page.run(50);
     assert.deepEqual([...page.context.given], ['good']);
     assert.deepEqual(added(page), ['1\nIt belongs to an earlier description, or to one that was refused', '2\n']);
+  }
+});
+
+test('a later description that changes who starts the encryption is refused before WebRTC sees it, and the next good one is taken', async () => {
+  const wrong = 'It changes which side starts the encryption';
+  for (const offers of [true, false]) {
+    // the other side answered that it starts, or left it to this side, which does
+    const page = await linked({ offers });
+    const [its, other] = offers ? ['active', 'passive'] : ['passive', 'active'];
+    page.js('var gotten = 0, set = RTCPeerConnection.prototype.set; RTCPeerConnection.prototype.set = function (...all) { gotten++; return set.apply(this, all); }');
+    assert.equal(outcome(await step(page, 'answerAgain', 2, description({ version: 3, setup: other }))), wrong);
+    assert.equal(page.context.gotten, 0);
+    assert.equal(outcome(await step(page, 'answerAgain', 3, description({ version: 4, setup: its }))), 'described');
+    await step(page, 'offerAgain', 4);
+    assert.equal(outcome(await step(page, 'accept', 5, description({ version: 5, setup: other }))), wrong);
+    assert.equal(outcome(await step(page, 'accept', 6, description({ version: 6, setup: its }))), 'accepted');
+    // most leave it open in an offer, and a line that ended says nothing
+    assert.equal(outcome(await step(page, 'answerAgain', 7, description({ version: 7 }))), 'described');
+    await step(page, 'offerAgain', 8);
+    assert.equal(outcome(await step(page, 'accept', 9, description({ version: 8, setup: other }))), wrong);
+    const ended = description({ version: 9 }).replace('a=setup:actpass', '') + `m=audio 0 X 0\r\na=mid:9\r\na=setup:${other}\r\n`;
+    assert.equal(outcome(await step(page, 'accept', 10, ended)), 'accepted');
   }
 });
 
@@ -2013,9 +2090,11 @@ test('stats that fail are answered too', async () => {
   assert.deepEqual(page.posts.at(-1), { type: 'stats', key: 7, value: '' });
 });
 
-test("no function of the page takes the name of one of the browser's that it uses", () => {
-  const all = ['channels', 'peer', 'audio', 'video'].flatMap(names);
+test("no function of the page takes the name of another, or of one of the browser's that it uses", () => {
+  const all = ['channels', 'peer', 'media', 'audio', 'sound', 'video', 'pictures', 'cryptor', 'encryption'].flatMap(names);
   assert.ok(all.length > 80);
+  // two of the same would keep the page from starting
+  assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
   assert.deepEqual(all.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
 });
 

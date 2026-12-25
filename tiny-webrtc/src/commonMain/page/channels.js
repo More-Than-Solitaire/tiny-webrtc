@@ -38,7 +38,7 @@ function report(it) {
   post('sent', Math.max(0, it.taken - waiting), it.key);
 }
 function use(c, key) {
-  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null };
+  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null, heard: 0 };
   it.gone = new Promise((done) => {
     it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
   });
@@ -66,13 +66,22 @@ function use(c, key) {
   c.onclose = () => {
     if (it.closing) return later(300).then(it.end);
     // without SCTP, one of the sides takes no channels, and nothing was sent; but it also ends that way for a channel that was open
-    const sctp = pc.sctp;
-    if (!it.ready && sctp && (sctp.state !== 'closed' || it.settled) && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
-    it.end();
+    const sctp = pc.sctp, inUse = sctp && (sctp.state !== 'closed' || it.settled);
+    const end = () => {
+      if (!it.ready && inUse && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
+      it.end();
+    };
+    // nothing came in one that never opened
+    if (!closes.late || !it.settled) return end();
+    // The app can't send any more, but may still get messages. Without `ready`, there may be a failure to tell first.
+    if (it.ready) post('closing', '', key);
+    const listen = (heard) => later(closes.late).then(() => (it.heard === heard ? end() : listen(it.heard)));
+    listen(it.heard);
   };
   c.onbufferedamountlow = () => report(it);
   c.onmessage = (e) => {
     it.ready = true;
+    it.heard++;
     if (typeof e.data === 'string') return post('text', e.data, key);
     let text;
     try { text = encode(e.data); } catch (error) { return overflow(); }
@@ -142,10 +151,11 @@ function release() {
   all.forEach((make) => make());
 }
 // What the script for media (media.js) and those after it do besides: before the connection is made, with its configuration; before the first
-// offer; with the other side's next description, which one that returns a reason refuses; before an answer, with all the lines for media;
+// offer, which waits for a promise; with the other side's next description, which one that returns a reason refuses; before an answer, with all
+// the lines for media, which waits too;
 // once an answer is in place, or was refused after all; when the connection closes; and for the stats, a promise of lines for the app
 const extras = { connecting: [], offering: [], checking: [], answering: [], answered: [], refused: [], closing: [], stats: [] };
-const each = (when, what) => extras[when].forEach((it) => it(what));
+const each = (when, what) => extras[when].map((it) => it(what));
 // The state of the link. Web views from before 2019, such as Chrome 69, only tell that of ICE, which has other names for two of them.
 function linkState() {
   return pc.connectionState || { checking: 'connecting', completed: 'connected' }[pc.iceConnectionState] || pc.iceConnectionState;
@@ -234,9 +244,11 @@ function traffic() {
 // `giveUp` is how long the other side has to close a channel whose id was agreed on, in s, and `tells` whether it hears that something may be lost.
 // Chrome 69 and 74 have an older SCTP that sends it all. Before Chrome 80 all of it is as it was in 0.4.0, though what's sent last in a channel with an
 // id can get lost: with longer waits, Chrome 69 locked up more often, before the page stopped asking for stats then (see ROADMAP.md).
+// `late` is for how long nothing may come in a channel that the other side closed until it's over, in ms, or 0 to end it at once. If that side closes right
+// after sending, Chrome 115 to 143 can tell of the end first and hand over the last messages after it, up to 17 ms later when it was measured. 144 doesn't.
 // `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, no other of the app may work any more after that.
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
-const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, locksUp: true } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, locksUp: false };
+const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, late: 0, locksUp: true } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, late: chromium >= 144 ? 0 : 300, locksUp: false };
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
 // what other channels send, and says false then.
 const again = (then, now) => !now.media && now.handed === then.handed && now.sent - then.sent > 1000 + now.received - then.received;

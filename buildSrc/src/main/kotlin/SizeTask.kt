@@ -12,8 +12,8 @@ import java.util.Properties
 import java.util.zip.ZipFile
 
 /**
- * Prints what the library adds to a release app that uses data channels only, and to one that uses everything. Fails if that's more than
- * [sizes] says, or if the first has the scripts for audio or video in it.
+ * Prints what the library adds to a release app that uses data channels only, to one that uses everything but encryption, and to one that uses that too. Fails if
+ * that's more than [sizes] says, or if one has scripts in it that it can't use.
  */
 @UntrackedTask(because = "the sizes should be printed each time")
 abstract class SizeTask : DefaultTask() {
@@ -28,6 +28,10 @@ abstract class SizeTask : DefaultTask() {
     /** The folder with the APK of the app that uses everything */
     @get:InputDirectory
     abstract val everything: DirectoryProperty
+
+    /** The folder with the APK of the app that also encrypts audio and video */
+    @get:InputDirectory
+    abstract val encrypted: DirectoryProperty
 
     /** The folder with the page's scripts */
     @get:InputDirectory
@@ -44,7 +48,7 @@ abstract class SizeTask : DefaultTask() {
     /** Measures, prints and compares */
     @TaskAction
     fun measure() {
-        val apps = mapOf("data" to apk(data), "everything" to apk(everything))
+        val apps = mapOf("data" to apk(data), "everything" to apk(everything), "encrypted" to apk(encrypted))
         val now = apps.mapValues { (_, app) -> (app.length() - apk(without).length()) / 1000.0 }
         val file = sizes.get().asFile
         if (update.get()) {
@@ -70,11 +74,20 @@ abstract class SizeTask : DefaultTask() {
             problems +=
                 "An app that uses data channels only has code for audio or video in it: ${inData.joinToString()}"
         }
-        // if these weren't found, the check above would never find anything either
-        val missing = (functions("channels.js") + functions("peer.js") + media).filterNot(code(apps.getValue("everything"))::contains)
+        val encryption = listOf("cryptor.js", "encryption.js").flatMap(::functions)
+        val inEverything = encryption.filter { it in code(apps.getValue("everything")) || it in code(apps.getValue("data")) }
+        if (inEverything.isNotEmpty()) {
+            problems += "An app that doesn't encrypt has code for that in it: ${inEverything.joinToString()}"
+        }
+        // if these weren't found, the checks above would never find anything either
+        val missing = (
+            functions(
+                "channels.js",
+            ) + functions("peer.js") + media + encryption
+            ).filterNot(code(apps.getValue("encrypted"))::contains)
         if (missing.isNotEmpty()) {
             problems +=
-                "An app that uses everything doesn't have these of the page's functions: ${missing.joinToString()}"
+                "An app that encrypts doesn't have these of the page's functions: ${missing.joinToString()}"
         }
         check(problems.isEmpty()) { problems.joinToString("\n") }
     }
@@ -101,6 +114,6 @@ abstract class SizeTask : DefaultTask() {
         const val MARGIN_KB = 2.0
 
         /** What the apps use, by their names in [sizes] */
-        val USES = mapOf("data" to "data channels only", "everything" to "everything")
+        val USES = mapOf("data" to "data channels only", "everything" to "everything but encryption", "encrypted" to "encryption too")
     }
 }

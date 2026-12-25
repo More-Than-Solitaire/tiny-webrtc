@@ -527,6 +527,76 @@ class PagePeerConnectionTest {
         assertTrue(page.closed.isEmpty())
     }
 
+    /** The texts in [channel] until it ends */
+    private suspend fun textsOf(channel: DataChannel): List<String> = channel.incoming.toList().map { assertIs<Message.Text>(it).text }
+
+    @Test
+    fun messagesThatComeAfterTheEndArrive() = runTest {
+        offered()
+        page.posts("text", "in time")
+        page.posts("closing")
+        // the app hears of it as early as ever
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        assertEquals(PeerConnectionState.CLOSED, peer.channel.state.value)
+        assertFalse(peer.send("too late"))
+        // for everything else, it's as closed as ever
+        assertUnknown(peer.stats())
+        assertEquals(PeerConnectionState.CLOSED, peer.openChannel(ChannelConfig(label = "new")).state.value)
+        assertTrue("shut()" in page.scripts)
+        page.posts("text", "late")
+        page.posts("closed")
+        page.posts("shut")
+        assertEquals(listOf("in time", "late"), textsOf(peer.channel))
+        assertNull(peer.failure)
+        assertEquals(listOf(30_000L, 0L), page.closed)
+    }
+
+    @Test
+    fun whoeverWaitsForTheLastMessagesIsToldIfThePageGoes() = runTest {
+        offered()
+        page.posts("closing")
+        page.posts("text", "late")
+        page.listener!!.onGone("The WebView crashed")
+        assertEquals(listOf("late"), textsOf(peer.channel))
+        assertEquals("The WebView crashed", peer.channel.failure?.message)
+    }
+
+    @Test
+    fun closingEndsTheWaitForTheLastMessages() = runTest {
+        offered()
+        page.posts("closing")
+        peer.close()
+        page.posts("shut")
+        assertEquals(emptyList(), textsOf(peer.channel))
+    }
+
+    @Test
+    fun theLastMessagesOfEachChannelArrive() = runTest {
+        offered()
+        val other = peer.openChannel(ChannelConfig(label = "other"))
+        page.posts("open", "1000", channel = 1)
+        page.posts("closing")
+        assertEquals(PeerConnectionState.CLOSED, peer.channel.state.value)
+        assertEquals(PeerConnectionState.OPEN, peer.state.value)
+        assertTrue(other.send("still open"))
+        page.posts("closing", channel = 1)
+        assertEquals(PeerConnectionState.CLOSED, peer.state.value)
+        page.posts("closed")
+        page.posts("text", "late", channel = 1)
+        page.posts("closed", channel = 1)
+        assertEquals(listOf("late"), textsOf(other))
+    }
+
+    @Test
+    fun aChannelThatOpensAfterTheLastOneClosedEndsToo() = runTest {
+        offered()
+        page.posts("closing")
+        page.arrives(-1, label = "late")
+        page.posts("open", "1000", channel = -1)
+        page.posts("closed")
+        assertEquals(emptyList(), peer.incomingChannels.toList())
+    }
+
     @Test
     fun theOtherSidesChannelsWaitWithTheirMessages() = runTest {
         offered()

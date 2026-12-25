@@ -23,8 +23,9 @@ import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.seconds
 
-/** [PeerConnection] with the WebRTC of [page], which is never shown */
-internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig) : PeerConnection {
+/** [PeerConnection] with the WebRTC of [page], which is never shown. If [cannotEncrypt] says why it can't encrypt, one that has to fails with that. */
+internal class PagePeerConnection(private val page: ScriptPage, private val config: PeerConfig, cannotEncrypt: String? = null) :
+    PeerConnection {
     /** Backs [state] */
     private val _state = MutableStateFlow(PeerConnectionState.CONNECTING)
     override val state: StateFlow<PeerConnectionState> = _state.asStateFlow()
@@ -104,13 +105,22 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private val asked = MutableStateFlow(mapOf<Int, CompletableDeferred<ConnectionStats>>())
 
     /** The audio and video of both sides, or null for a connection with neither, so that R8 leaves out the code for them where all are */
-    private val media = if (config.audio == null && config.video == null) null else PageMedia(page) { end.value != null }
+    private val media = if (config.audio == null &&
+        config.video == null
+    ) {
+        null
+    } else {
+        PageMedia(page, config.encryption != null) { end.value != null }
+    }
     override val remoteVideo: StateFlow<VideoTrack?> get() = media?.remoteVideo ?: MutableStateFlow(null)
     override val remoteVideos: StateFlow<List<VideoTrack>> get() = media?.remoteVideos ?: MutableStateFlow(emptyList())
     override val remoteAudios: StateFlow<List<AudioTrack>> get() = media?.remoteAudios ?: MutableStateFlow(emptyList())
     override val localVideo: StateFlow<VideoTrack?> get() = media?.localVideo ?: MutableStateFlow(null)
     override val camera: StateFlow<CameraState> get() = media?.camera ?: MutableStateFlow(CameraState.OFF)
     override val microphone: StateFlow<MicrophoneState> get() = media?.microphone ?: MutableStateFlow(MicrophoneState.OFF)
+
+    /** The index of the key this side encrypts with, or null if there's none yet */
+    @Volatile private var usedKey = config.encryption?.key?.index
 
     /** Follows the page */
     private val listener =
@@ -136,11 +146,15 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "added" -> added(event.value)
 
-                    "failed" -> end(PeerConnectionException(event.value))
+                    "failed" -> fail(event.value)
 
                     "sending" -> keepSending()
 
-                    "shut" -> page.close(afterMs = 0)
+                    "shut" -> {
+                        // in case it never said that one of them was over
+                        channels.value.values.forEach { it.end(null) }
+                        page.close(afterMs = 0)
+                    }
 
                     "data" -> followsLink = config.channel == null || !event.value.toBoolean()
 
@@ -164,15 +178,23 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels(), media))
 
-                    "tracks", "video", "camera", "microphone" -> media?.onPosted(event)
+                    "tracks", "video", "camera", "microphone", "decrypted" -> media?.onPosted(event)
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
                 }
             }
 
-            override fun onGone(reason: String) = end(PeerConnectionException(reason))
+            override fun onGone(reason: String) = fail(reason)
         }
+
+    init {
+        config.encryption?.let {
+            // not in the page's own text, which the web view may quote or keep
+            it.key?.let { key -> run(PeerPage.key(0, key, isUsed = true)) }
+            if (cannotEncrypt != null) end(PeerConnectionException(cannotEncrypt))
+        }
+    }
 
     /** Follows what happened in [channel] */
     private fun onChannel(channel: PageDataChannel, event: PeerPage.Event) {
@@ -191,6 +213,12 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             "sent" -> {
                 keepSending()
                 event.value.toLongOrNull()?.let(channel::sent)
+            }
+
+            "closing" -> {
+                channel.closing()
+                // the page says `shut` once their last messages are here, which takes a little longer than a goodbye
+                if (!followsLink && channels.value.values.all { it.isClosing }) end(null, LINGER_MS, isComplete = false)
             }
 
             "closed" -> remove(event.channel, channel, failure = null)
@@ -239,10 +267,19 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     /** Ends [channel], which the page calls [key] and has no more, for [failure]; and the connection if it was the last, unless that [followsLink] */
     private fun remove(key: Int, channel: PageDataChannel, failure: PeerConnectionException?) {
         // the connection's state changes first, so whoever sees the last message sees it closed
-        if (!followsLink && channels.value.keys == setOf(key)) return end(failure)
+        val isLast = !followsLink && channels.value.keys == setOf(key)
+        if (isLast) end(failure)
         channel.end(failure)
+        if (isLast) return
         channels.update { it - key }
         open()
+    }
+
+    /** Ends the connection because of [reason], and each channel whose last messages may be lost by that */
+    private fun fail(reason: String) {
+        val failure = PeerConnectionException(reason)
+        end(failure)
+        channels.value.values.forEach { it.end(failure) }
     }
 
     /** Makes [state] open if [main] opened, or if it closed and another channel is open, unless it [followsLink] */
@@ -279,15 +316,18 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         }
     }
 
-    /** Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs] */
-    private fun end(failure: PeerConnectionException?, lingerMs: Long = GOODBYE_MS) {
+    /**
+     * Ends the connection for [failure], or because either side closed it if null, and frees the page within [lingerMs]. Unless it [isComplete],
+     * channels that the other side closed can get messages until the page says that they're over.
+     */
+    private fun end(failure: PeerConnectionException?, lingerMs: Long = GOODBYE_MS, isComplete: Boolean = true) {
         if (end.getAndUpdate { it ?: End(failure, lingerMs) } != null) return
         // so whoever is told that it's closed finds no track of it any more
         media?.end()
         _state.value = PeerConnectionState.CLOSED
         val error = failure ?: PeerConnectionException("The connection was closed")
         needed.close()
-        channels.value.values.forEach { it.end(failure) }
+        channels.value.values.forEach { if (isComplete || !it.isClosing) it.end(failure) }
         // after the channels, so whoever is told by a step that fails sees them closed
         steps.value.values.forEach { it.fail(error) }
         arrived.close()
@@ -389,6 +429,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         microphone = config.audio?.microphone == true,
         camera = config.video?.camera == true,
         opens = config.video != null,
+        encrypts = config.encryption != null,
     )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */
@@ -509,6 +550,40 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
             // without audio, the page has nothing to set it for
             if (config.audio != null) run(PeerPage.volume(value))
         }
+
+    @UnreviewedEncryption
+    override suspend fun setEncryptionKey(key: EncryptionKey, isUsed: Boolean) {
+        checkEncrypts()
+        if (isUsed) usedKey = key.index else checkUnused(key.index)
+        change { PeerPage.key(it, key, isUsed) }
+    }
+
+    @UnreviewedEncryption
+    override suspend fun removeEncryptionKey(index: Int) {
+        checkEncrypts()
+        checkUnused(index)
+        change { PeerPage.removeKey(it, index) }
+    }
+
+    /** Has the page change a key with the [script] for a step, and returns once it did; before there's an offer or answer, at once, as nothing is sent yet */
+    private suspend fun change(script: (Int) -> String) {
+        if (waiting.value != null) {
+            end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
+            // not a step, as the first one is the first offer or answer
+            return run(script(0))
+        }
+        during { number, step ->
+            run(script(number))
+            step.described.await()
+        }
+    }
+
+    /** Throws an [IllegalStateException] if this connection doesn't encrypt */
+    private fun checkEncrypts() = check(config.encryption != null) { "Keys need PeerConfig(encryption = EncryptionConfig())" }
+
+    /** Throws an [IllegalStateException] if this side encrypts with the key [index], as it couldn't go on sending without it */
+    private fun checkUnused(index: Int) =
+        check(index != usedKey) { "This side encrypts with the key $index; have it use another one first" }
 
     override suspend fun startCamera(config: CameraConfig) {
         check(this.config.video?.camera == true) { "The camera needs PeerConfig(video = VideoConfig(camera = true))" }
