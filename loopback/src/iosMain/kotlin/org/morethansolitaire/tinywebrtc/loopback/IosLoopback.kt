@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConfig
@@ -13,8 +14,10 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
+import platform.UIKit.UIApplication
 import platform.UIKit.UIView
 import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowScene
 import platform.WebKit.WKWebView
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -41,6 +44,15 @@ fun iosRenegotiationTests(): RenegotiationTests = RenegotiationTests(TinyWebRtc(
 /** [UpstreamRenegotiationTests] in iOS's web view, for Swift */
 fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenegotiationTests(TinyWebRtc(), ::PosixNetwork)
 
+/** [UpstreamNetworkTests] in iOS's web view, for Swift */
+fun iosUpstreamNetworkTests(): UpstreamNetworkTests = UpstreamNetworkTests(TinyWebRtc(), newNetwork = ::PosixNetwork)
+
+/** [UpstreamSignalingTests] in iOS's web view, for Swift */
+fun iosUpstreamSignalingTests(): UpstreamSignalingTests = UpstreamSignalingTests(TinyWebRtc())
+
+/** [UpstreamClosingTests] in iOS's web view, for Swift */
+fun iosUpstreamClosingTests(): UpstreamClosingTests = UpstreamClosingTests(TinyWebRtc())
+
 /** [ReceiveAudioTests] in iOS's web view, for Swift */
 fun iosReceiveAudioTests(): ReceiveAudioTests = ReceiveAudioTests(TinyWebRtc())
 
@@ -59,8 +71,11 @@ fun iosNoChannelTests(): NoChannelTests = NoChannelTests(TinyWebRtc(), ::PosixNe
 /** [SendPicturesTests] with the library under test */
 fun iosSendPicturesTests(): SendPicturesTests = SendPicturesTests(TinyWebRtc())
 
+/** [UpstreamMediaTests] with the library under test */
+fun iosUpstreamMediaTests(): UpstreamMediaTests = UpstreamMediaTests(TinyWebRtc(), leavesQuietly = true)
+
 /** [SendSoundTests] with the library under test */
-fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc())
+fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc(), ::soundOfPages)
 
 /** [GroupTests] with the library under test */
 fun iosGroupTests(): GroupTests = GroupTests(TinyWebRtc())
@@ -89,6 +104,36 @@ fun iosWebPage(web: WKWebView): WebPage = object : WebPage {
         }
     }
 }
+
+/**
+ * What the sound of each page on screen does, also of those of connections that are closing: iOS lets only one of them play at a time. A page that plays
+ * doesn't stop what another one gets through Web Audio, though.
+ */
+private suspend fun soundOfPages(): String = withContext(Dispatchers.Main) {
+    val windows = UIApplication.sharedApplication.connectedScenes.filterIsInstance<UIWindowScene>().flatMap {
+        it.windows.filterIsInstance<UIWindow>()
+    }
+    windows.flatMap { it.subviews.filterIsInstance<WKWebView>() }.map { web ->
+        // one that hangs doesn't say
+        withTimeoutOrNull(3.seconds) { runCatching { iosWebPage(web).run(SOUND) }.getOrElse { it.message } } ?: "hangs"
+    }.joinToString("; ", prefix = "The pages: ")
+}
+
+/** Says what a page's sound does, be it a test's or a connection's, and leaves out what it doesn't have */
+private const val SOUND =
+    """
+    (() => {
+      var all = {
+        context: () => context.state,
+        listens: () => !muted.paused,
+        sends: () => player && player.state,
+        voices: () => Array.from(voices.values()).map((it) => (it.audio.paused ? 'paused' : 'playing')).join(' '),
+        link: () => pc.connectionState,
+        closing: () => ending,
+      };
+      return Object.keys(all).map((name) => { try { return name + ' ' + all[name](); } catch (e) { return ''; } }).filter((it) => it).join(', ');
+    })()
+    """
 
 /** [NegotiatedTests] in iOS's web view, for Swift */
 fun iosNegotiatedTests(): NegotiatedTests = NegotiatedTests(TinyWebRtc())
@@ -132,3 +177,10 @@ class BrowserPeer {
     /** Closes the connection */
     fun close() = peer.close()
 }
+
+/** [EncryptionTests] with the library under test, which doesn't let apps encrypt on iOS yet */
+fun iosEncryptionTests(): EncryptionTests = EncryptionTests(TinyWebRtc())
+
+/** Checks that apps get told that */
+@Throws(Exception::class)
+suspend fun iosRefusesToEncrypt() = iosEncryptionTests().isRefused(TinyWebRtc())

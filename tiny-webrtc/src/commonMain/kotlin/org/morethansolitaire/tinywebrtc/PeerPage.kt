@@ -53,6 +53,9 @@ internal object PeerPage {
      */
     const val SETTLES_MS = 1500
 
+    /** How often the page looks whether this side is connected too, in ms, while a channel is open and it isn't yet */
+    const val LOOKS_MS = 100
+
     /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back; old web views wait up to 60 s before they send something again */
     const val GIVE_UP_LATE_S = 70
 
@@ -71,6 +74,21 @@ internal object PeerPage {
     /** How many WebRTC gives audio by itself, in kbit/s, of which 30 or so are used */
     const val VOICE_KBITS = 32
 
+    /**
+     * How many frames a connection encrypts with one key. NIST SP 800-38D allows 2^32 for all that have the key together, as with more, two could get the
+     * same random IV, which would give both away; this leaves room for 16 people who send to a server, and is 38 days of sound and pictures.
+     */
+    const val MOST_FRAMES = 268435456
+
+    /** The most bytes an encoded picture can have to be encrypted or decrypted, which is far more than any real one */
+    const val LARGEST_FRAME = 8000000
+
+    /** How long what encrypts can take to say that a line's frames go through it, in ms, before the connection fails */
+    const val WORKER_MS = 20000
+
+    /** How often what encrypts is asked for a sign of life, in ms; the connection fails after the third time without one */
+    const val PULSE_MS = 10000
+
     /** How long after the link went down the other side is asked, in s, in case the first one's offer can't get there */
     const val OTHER_ASKS_S = 6
 
@@ -87,7 +105,9 @@ internal object PeerPage {
     fun html(config: PeerConfig, start: String): String = "<!doctype html>\n" +
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'" +
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
-        (if (config.video?.pictures == true) "; img-src data:" else "") + "\">\n" +
+        (if (config.video?.pictures == true) "; img-src data:" else "") +
+        // what encrypts, which is part of the script too
+        (if (config.encryption == null) "" else "; worker-src blob:") + "\">\n" +
         "<script>\n" +
         PageScripts.CHANNELS + "\n" +
         PageScripts.PEER + "\n" +
@@ -96,6 +116,7 @@ internal object PeerPage {
         (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
         (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
         (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
+        (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
         start + "\n</script>"
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
@@ -179,6 +200,13 @@ internal object PeerPage {
 
     /** The script that ends a [series] of sound, unless other sound is sent by now */
     fun stopSound(series: Int): String = "stopSound($series)"
+
+    /** The script that gives the page [key] as step [number], or 0 for none, and has it encrypt with it if it [isUsed]; it posts `accepted` once that's so */
+    fun key(number: Int, key: EncryptionKey, isUsed: Boolean): String =
+        "setKey($number, ${key.index}, '${Base64.encode(key.secret)}', $isUsed)"
+
+    /** The script that has the page forget the key [index] as step [number], which posts `accepted` */
+    fun removeKey(number: Int, index: Int): String = "removeKey($number, $index)"
 
     /** The script that says whether the system gives the page silence instead of the microphone */
     fun silence(isSilenced: Boolean): String = "silence($isSilenced)"

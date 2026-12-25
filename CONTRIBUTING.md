@@ -8,23 +8,27 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 
 - `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`), its channels (`PageDataChannel`) and what runs its script (`PeerPage`); `androidMain` and
   `iosMain` only show how to run a page nobody sees (`ScriptPage`).
-- `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
+- `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `encryption.js` is in those that encrypt, and has
+  `cryptor.js` run in a worker. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
 - `tiny-webrtc-compat/`: the API of Google's WebRTC library on this library's page, an artifact of its own for Android, in Java. `connection.js` is its script
   for a connection, and runs `channels.js` too. It uses what's internal in `tiny-webrtc`, so both always have the same version. `checkSignatures` compares it
   with Google's library, and its README has a table of what's changed in Google's tests; keep both up to date.
 - `servers/`: what lets `CallServerTest` in `loopback/` use real call servers, Janus and LiveKit, next to an emulator. Chrome plays the others in the call.
-  `ci.yml` shows how to run it.
+  Some have LiveKit's own client, whose folder is in `LIVEKIT_CLIENT`.
+  `pages.mjs` there gives `OtherVersionTest` a side in today's Chrome on this computer, as all other tests have the same web view on both sides.
+  `ci.yml` shows how to run both.
 - `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come
   from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
   add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`. `UpstreamChannelTests` has
   those of several channels, `UpstreamNegotiatedTests` those of channels with an agreed id, `UpstreamTrickleTests` those of ICE candidates,
-  `UpstreamStatsTests` those of stats and settings, and
+  `UpstreamStatsTests` those of stats and settings, `UpstreamMediaTests` those of audio and video, all of which are listed in
+  `loopback/upstream/media.md`, and
   `UpstreamRenegotiationTests` those of new offers and ICE restarts. For a test that loses the network, use `Network`, which every packet goes
   through. `TurnServer` is a small TURN server for the Android tests.
 - `ios-test/`: the app those tests run in on iOS.
-- `size/`: an app without the library, one that uses data channels only, one that uses everything and one with `tiny-webrtc-compat`, to measure what the library adds. Not
+- `size/`: an app without the library, one that uses data channels only, one that uses everything but encryption, one that encrypts too and one with `tiny-webrtc-compat`, to measure what the library adds. Not
   published. CI fails if that's 2 KB more than `sizes.properties` says, or if the one with data channels only has code for audio or video in it. If
   a change is worth its size, run `updateSize`, commit the file, and say in the pull request what it's for.
 

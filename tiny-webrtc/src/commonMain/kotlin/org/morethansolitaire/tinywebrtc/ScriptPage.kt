@@ -19,9 +19,11 @@ internal class PageSetup(
     val camera: Boolean = false,
     /** Whether it can open other pages, which show videos */
     val opens: Boolean = false,
+    /** Whether it encrypts, which web views only let a page with an address do */
+    val encrypts: Boolean = false,
 ) {
     /** The page's address, or null for none */
-    val address: String? get() = if (microphone || camera) ADDRESS else null
+    val address: String? get() = if (microphone || camera || encrypts) ADDRESS else null
 
     companion object {
         /** An address nobody can own, as names in `.invalid` never lead anywhere */

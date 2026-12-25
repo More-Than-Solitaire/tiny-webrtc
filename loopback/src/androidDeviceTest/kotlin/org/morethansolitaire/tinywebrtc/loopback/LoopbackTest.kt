@@ -19,6 +19,9 @@ class LoopbackTest {
     fun carriesMessages() = runBlocking { Loopback(webRtc).carriesMessages() }
 
     @Test
+    fun answersTheFirstMessage() = runBlocking { Loopback(webRtc).answersTheFirstMessage() }
+
+    @Test
     fun carriesEmptyMessages() {
         assumeTrue("The WebView is ${webViewVersion()}", webViewVersion() >= 100)
         runBlocking { Loopback(webRtc).carriesEmptyMessages() }

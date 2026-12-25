@@ -3,10 +3,12 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
+import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowDidBecomeVisibleNotification
 import platform.UIKit.UIWindowScene
 import platform.UIKit.accessibilityElementsHidden
 import platform.WebKit.WKAudiovisualMediaTypeNone
@@ -28,13 +30,18 @@ import platform.WebKit.WKWindowFeatures
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSEC_PER_MSEC
 import platform.darwin.NSObject
+import platform.darwin.NSObjectProtocol
 import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_time
 
 /** WebRTC with iOS's WKWebView */
-public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true) { WKWebViewScriptPage() }
+public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true, CANNOT_ENCRYPT) { WKWebViewScriptPage() }
+
+/** Why connections don't encrypt audio and video on iOS, or null once they may */
+private val CANNOT_ENCRYPT: String? =
+    "Encrypting audio and video hasn't been tried on a real iPhone, so tiny-webrtc doesn't do it on iOS yet"
 
 /** A [ScriptPage] in a web view nobody sees. Everything happens on the main queue, which a web view needs and which keeps calls in order. */
 @OptIn(ExperimentalForeignApi::class)
@@ -42,10 +49,13 @@ private class WKWebViewScriptPage :
     ScriptPage,
     VideoWindow.Opener {
     /** The web view while there's one; only used on the main queue */
-    private var web: WKWebView? = null
+    private var web: HiddenWebView? = null
 
     /** Follows [web], which only holds it weakly as its delegate; null before [load] and after [close]. Only used on the main queue. */
     private var delegate: Delegate? = null
+
+    /** What follows the windows that appear, while [web] is in none; null otherwise. Only used on the main queue. */
+    private var waiting: NSObjectProtocol? = null
 
     /** The pages this one opened, or will; only used on the main queue */
     private val windows = mutableListOf<VideoWindow>()
@@ -68,24 +78,43 @@ private class WKWebViewScriptPage :
             configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
             configuration.allowsInlineMediaPlayback = true
         }
-        val web = WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration)
+        val web = HiddenWebView(configuration)
         web.navigationDelegate = delegate
         web.UIDelegate = delegate
         web.userInteractionEnabled = false
         web.accessibilityElementsHidden = true
-        // iOS suspends the scripts of a web view that's in no window, so it goes behind everything
-        window()?.insertSubview(web, atIndex = 0)
         this.delegate = delegate
         this.web = web
+        web.onLeft = { onMain { stayInWindow() } }
+        stayInWindow()
         web.loadHTMLString(html, baseURL = setup.address?.let { NSURL(string = it) })
     }
 
-    /** The window on screen, or null if the app has none */
+    /** Puts [web] behind everything in the app's window unless it's in one, once there is one: iOS suspends the scripts of a web view that isn't */
+    private fun stayInWindow() {
+        val web = web ?: return
+        if (web.window == null) window()?.insertSubview(web, atIndex = 0)
+        if (web.window != null) return stopWaiting()
+        if (waiting != null) return
+        waiting =
+            NSNotificationCenter.defaultCenter.addObserverForName(UIWindowDidBecomeVisibleNotification, `object` = null, queue = null) {
+                onMain { stayInWindow() }
+            }
+    }
+
+    /** Doesn't follow the windows that appear any more */
+    private fun stopWaiting() {
+        waiting?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
+        waiting = null
+    }
+
+    /** The app's window, or null if it has none */
     private fun window(): UIWindow? {
         val scenes = UIApplication.sharedApplication.connectedScenes.filterIsInstance<UIWindowScene>()
         val scene = scenes.firstOrNull { it.activationState == UISceneActivationStateForegroundActive } ?: scenes.firstOrNull()
         val windows = scene?.windows.orEmpty().filterIsInstance<UIWindow>()
-        return windows.firstOrNull { it.isKeyWindow() } ?: windows.firstOrNull()
+        // The first one the app made. The key window may only be there for a while, such as that of a video on the whole screen, and takes the page with it.
+        return windows.firstOrNull { !it.hidden } ?: windows.firstOrNull()
     }
 
     // The App Store would ask every app for a reason to use the camera if this looked for the user's consent. The page is told of that anyway.
@@ -137,6 +166,8 @@ private class WKWebViewScriptPage :
         web?.configuration?.userContentController?.removeAllScriptMessageHandlers()
         web?.navigationDelegate = null
         web?.UIDelegate = null
+        web?.onLeft = null
+        stopWaiting()
         web?.removeFromSuperview()
         web = null
         delegate = null
@@ -148,6 +179,18 @@ private class WKWebViewScriptPage :
 
     /** Runs [block] on the main queue */
     private fun onMain(block: () -> Unit) = dispatch_async(dispatch_get_main_queue(), block)
+
+    /** A web view with this [configuration] and one point in size, which says when it's in no window any more */
+    private class HiddenWebView(configuration: WKWebViewConfiguration) :
+        WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration) {
+        /** Called when the window it was in is gone, or it was taken out; null for nothing. It has to be null in the end, or this is never freed. */
+        var onLeft: (() -> Unit)? = null
+
+        override fun didMoveToWindow() {
+            super.didMoveToWindow()
+            if (window == null) onLeft?.invoke()
+        }
+    }
 
     /**
      * Hands what the page posts to [listener], keeps it where it is, gives those it opens a web view with [open], and calls [onEnded] when
