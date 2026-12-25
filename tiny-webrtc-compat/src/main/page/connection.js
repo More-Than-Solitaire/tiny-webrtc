@@ -119,6 +119,9 @@ function setLocal(it) {
 }
 function setRemote(it) {
   if (!yields && it.type === 'offer' && pc.signalingState === 'have-local-offer') throw 'Failed to set remote offer sdp: Called in wrong state: have-local-offer';
+  // Chrome 69 refuses every description with this line, which Google's library and today's web views have in all their offers. It's about audio and video,
+  // and a side that doesn't know it needn't answer it.
+  if (chromium < 71) it.sdp = it.sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '');
   const before = theirs;
   // channels.js reads from it how much the other side takes, which it wants to know as soon as a channel opens
   if (it.type !== 'rollback') theirs = it.sdp;

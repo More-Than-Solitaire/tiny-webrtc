@@ -123,6 +123,15 @@ test('an answer without channels ends those that were offered', async () => {
   assert.ok(it.posts.includes('1 closed 3\n'), it.posts.join());
 });
 
+test('Chrome 69 does not get the line it refuses', async () => {
+  const offer = sdp('them').replace('m=application', 'a=extmap-allow-mixed\r\nm=application');
+  for (const [chrome, wanted] of [[69, sdp('them')], [74, offer]]) {
+    const it = page({ chrome });
+    await it.steps(`setRemote(${description('offer', offer)})`);
+    assert.equal(it.pc.remoteDescription.sdp, wanted);
+  }
+});
+
 test('messages that come after the end of a channel come before it for the app', async () => {
   const it = page();
   const listeners = [];
