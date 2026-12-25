@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-25)
 
 An app can encrypt audio and video from device to device, so that a server in between can't hear or see them. **Nobody independent has reviewed it**, so it
 takes an `@OptIn(UnreviewedEncryption::class)`, and connections with it are refused on iOS until it was tried on a real iPhone.
