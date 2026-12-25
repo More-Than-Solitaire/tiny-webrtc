@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.IceCandidate
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
@@ -308,6 +309,42 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
             check(states.all { it == wanted }) { "They went through $states" }
             check(offering.failure == null && answering.failure == null) { "Closing is not a failure" }
             coroutineContext[kotlinx.coroutines.Job]!!.children.forEach { it.cancel() }
+        }
+    }
+
+    /** WPT RTCPeerConnection-description-candidate-replaced.https.html and -candidate-in-sdp.https.html: after an ICE restart, offers have new candidates only */
+    @Throws(Exception::class)
+    suspend fun anOfferHasOnlyNewCandidates() {
+        val offers = mutableListOf<String>()
+        connected(offered = { it.also { offers += it } }) { offering, answering ->
+            repeat(2) {
+                offering.restartIce()
+                offers += offering.createOffer()
+                offering.acceptAnswer(answering.acceptOffer(offers.last()))
+                answering.checkConnected(offering)
+            }
+        }
+        val names = offers.map { offer -> offer.lines().first { it.startsWith("a=ice-ufrag:") }.substringAfter(':') }
+        check(names.toSet().size == 3) { "The names are $names" }
+        val candidates = offers.map { offer -> offer.lines().filter { it.startsWith("a=candidate:") } }
+        check(candidates.all { it.isNotEmpty() }) { "An offer has no candidates" }
+        // each says whose it is, in the web views that write that
+        for ((number, own) in candidates.withIndex()) {
+            for (candidate in own) {
+                val name = Regex(" ufrag (\\S+)").find(candidate)?.groupValues?.get(1) ?: continue
+                check(name == names[number]) { "Offer $number has $candidate, and its name is ${names[number]}" }
+            }
+        }
+    }
+
+    /** WebRTC CreateDataChannelInvalidatesStatsCache: a channel is in the stats once it's open, with nothing sent */
+    @Throws(Exception::class)
+    suspend fun aNewChannelIsInTheStats() = connected { offering, _ ->
+        repeat(5) { round ->
+            offering.stats()
+            val channel = offering.openChannel(ChannelConfig(label = "$round")).opened()
+            // a web view's stats can be 50 ms old
+            within("the stats of channel $round", 5.seconds) { while (channel !in offering.stats().channels) delay(10.milliseconds) }
         }
     }
 

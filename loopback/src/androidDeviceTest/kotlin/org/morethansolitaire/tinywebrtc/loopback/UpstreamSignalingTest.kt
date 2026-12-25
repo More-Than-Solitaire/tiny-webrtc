@@ -64,4 +64,10 @@ class UpstreamSignalingTest {
 
     @Test
     fun offersCanMeetAnyTime() = runBlocking { upstream.offersCanMeetAnyTime() }
+
+    @Test
+    fun anOfferHasOnlyNewCandidates() = runBlocking { upstream.anOfferHasOnlyNewCandidates() }
+
+    @Test
+    fun aNewChannelIsInTheStats() = runBlocking { upstream.aNewChannelIsInTheStats() }
 }

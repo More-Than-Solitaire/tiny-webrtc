@@ -184,7 +184,7 @@ class UpstreamClosingTests(private val webRtc: TinyWebRtc) {
 
     /**
      * WebRTC TeardownInOnIceCandidate, TeardownInOnIceConnectionChangeDuringConnectivity, ReentrantTeardownInOnConnectionChangeDuringClose,
-     * TeardownInOnDataChannel and TeardownInOnRenegotiationNeededDuringRestartIce, and Android's testDisposeInObserverCallback and
+     * TeardownInOnDataChannel, and TeardownInOnRenegotiationNeededDuringRestartIce, and Android's testDisposeInObserverCallback and
      * testDisposeDataChannelWithObserverInCallback: closing from inside whatever an app collects
      */
     @Throws(Exception::class)
@@ -197,9 +197,12 @@ class UpstreamClosingTests(private val webRtc: TinyWebRtc) {
         }) { peer, close ->
             peer.incomingChannels.collect { close() }
         }
-        closesInside("bufferedAmount", { _, answering -> repeat(5) { answering.send("x".repeat(50_000)) } }) { peer, close ->
-            peer.bufferedAmount.collect { if (it > 0) close() }
+        // it can be back at 0 before anybody looks, so it sends until somebody did
+        val sending: suspend (PeerConnection, PeerConnection) -> Unit = { _, answering ->
+            while (answering.send("x".repeat(60_000))) delay(1.milliseconds)
         }
+        closesInside("bufferedAmount", sending) { peer, close -> peer.bufferedAmount.collect { if (it > 0) close() } }
+        closesInside("candidates") { peer, close -> peer.candidates.collect { close() } }
         closesInside("offers", { _, answering -> answering.restartIce() }) { peer, close -> peer.offers.collect { close() } }
     }
 
@@ -242,9 +245,9 @@ class UpstreamClosingTests(private val webRtc: TinyWebRtc) {
     suspend fun bufferedAmountCountsBytes() = webRtc.connected { offering, answering ->
         check(offering.bufferedAmount.value == 0L && answering.bufferedAmount.value == 0L) { "It doesn't start at 0" }
         // more than WebRTC sends on at once, so that something has to wait
-        val messages = listOf(Message.Text("ä€😀".repeat(20_000)) to 180_000L, Message.Binary(ByteArray(150_000)) to 150_000L)
+        val messages = listOf(Message.Text("ä€😀".repeat(7_000)) to 63_000L, Message.Binary(ByteArray(60_000)) to 60_000L)
         var sent = 0L
-        repeat(10) {
+        repeat(30) {
             for ((message, size) in messages) {
                 val before = offering.bufferedAmount.value
                 check(if (message is Message.Text) offering.send(message.text) else offering.send((message as Message.Binary).bytes)) {
