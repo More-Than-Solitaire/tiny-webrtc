@@ -9,10 +9,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.AudioConfig
+import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PageWebRtc
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.ScriptPage
@@ -132,6 +134,37 @@ class OtherVersionTest {
         }
     }
 
+    /**
+     * What a page sends right before it closes its channel arrives, all of it. This library waits a little before it closes, and others don't: then some web
+     * views, such as Chrome 124, say that it closed a few ms before they hand over the last messages.
+     */
+    @Test
+    fun getsWhatComesWithTheClose() = runBlocking {
+        val lost = mutableListOf<String>()
+        inComputerPage { page ->
+            page.run(CLOSING_PAGE)
+            repeat(30) { round ->
+                val peer = here.connect()
+                try {
+                    page.run("answer(${inPage(within("the offer") { peer.createOffer() })}); ''")
+                    peer.acceptAnswer(page.next("sdp"))
+                    val got = mutableListOf<Message>()
+                    val isOver = withTimeoutOrNull(15.seconds) { peer.incoming.collect { got += it } } != null
+                    if (!isOver || got.size != BLOCKS + 1) {
+                        val there = page.run(
+                            "[pc.connectionState, pc.sctp && pc.sctp.state, theirs && theirs.readyState, theirs && theirs.bufferedAmount, sent].join(' ')",
+                        )
+                        lost +=
+                            "round $round: ${got.size} of ${BLOCKS + 1}, ${if (isOver) "closed" else "still ${peer.state.value}"}, ${peer.failure?.message}, there: $there"
+                    }
+                } finally {
+                    peer.close()
+                }
+            }
+        }
+        check(lost.isEmpty()) { "${lost.size} of 30 rounds lost something: $lost" }
+    }
+
     /** A picture of this size, as an app would send it */
     private fun picture(width: Int, height: Int): ByteArray = ByteArrayOutputStream().also {
         Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
@@ -140,6 +173,31 @@ class OtherVersionTest {
     }.toByteArray()
 
     private companion object {
+        /** How many messages the page sends before its last one */
+        const val BLOCKS = 50
+
+        /** A page that answers an offer, and once its channel is open sends some and closes it at once */
+        val CLOSING_PAGE =
+            """
+            var pc, theirs, sent = 0, sdp = '', errors = [];
+            function answer(offer) {
+              if (pc) pc.close();
+              sdp = '';
+              theirs = null;
+              sent = 0;
+              const it = pc = new RTCPeerConnection();
+              it.ondatachannel = (e) => {
+                const c = theirs = e.channel;
+                const send = () => { for (let i = 0; i < $BLOCKS; i++) c.send(new ArrayBuffer(16000)); c.send('the end'); sent = ${BLOCKS + 1}; c.close(); };
+                if (c.readyState === 'open') send(); else c.onopen = send;
+              };
+              const ready = () => { if (it.iceGatheringState === 'complete') sdp = it.localDescription.sdp; };
+              it.onicegatheringstatechange = ready;
+              it.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => it.createAnswer()).then((own) => it.setLocalDescription(own)).then(ready).catch((e) => errors.push(String(e)));
+            }
+            ''
+            """.trimIndent()
+
         /** How many samples of sound there are in a second */
         const val SAMPLE_RATE = 48_000
 
