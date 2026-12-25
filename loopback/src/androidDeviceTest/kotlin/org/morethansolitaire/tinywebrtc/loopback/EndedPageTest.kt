@@ -131,7 +131,9 @@ class EndedPageTest {
             offering.close()
             check(within("the offer to end", 10.seconds) { offer.await() }.isFailure) { "There's an offer" }
             check(offering.failure == null) { "It failed: ${offering.failure}" }
-            untilGone(pages[0])
+            // it would have loaded by then
+            delay(2.seconds)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { check(webOf(pages[0]) == null) { "It loaded again" } }
         }
     }
 }
