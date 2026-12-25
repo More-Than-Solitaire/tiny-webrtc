@@ -20,7 +20,8 @@ if (players.audio) setups.audio = (line) => {
 extras.connecting.push((configuration) => {
   // Where the web view knows this, it sends and plays nothing of a line that isn't guarded. Safari doesn't, and has nothing like it.
   configuration.encodedInsertableStreams = true;
-  if (!window.isSecureContext || !window.crypto || !crypto.subtle || !(window.RTCRtpScriptTransform || (window.RTCRtpSender && RTCRtpSender.prototype.createEncodedStreams))) {
+  // Chrome 91 takes frames to a worker too, but loses those that come back, without a word. 109 is the first one that was tried and doesn't.
+  if (!window.isSecureContext || !window.crypto || !crypto.subtle || !(window.RTCRtpScriptTransform || (chromium >= 109 && RTCRtpSender.prototype.createEncodedStreams))) {
     throw new Error("This web view can't encrypt audio and video");
   }
   // one step after another, as a key takes a while to make

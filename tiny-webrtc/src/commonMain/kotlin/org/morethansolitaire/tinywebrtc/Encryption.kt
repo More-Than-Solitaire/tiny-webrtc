@@ -8,7 +8,7 @@ public annotation class UnreviewedEncryption
 
 /**
  * Has a [PeerConnection] encrypt the audio and video it sends, so that a server in between can't hear or see them, and play only
- * what it can decrypt, which doesn't say who sent it: a server can still repeat frames, or pass one person's off as another's. It has LiveKit's format, and everybody in the call needs the same keys. Old web views, such as Chrome 74, can't do it, and nor can iOS yet:
+ * what it can decrypt, which doesn't say who sent it: a server can still repeat frames, or pass one person's off as another's. It has LiveKit's format, and everybody in the call needs the same keys. Web views before Chrome 109 can't do it, and nor can iOS yet:
  * there the connection closes with a [PeerConnection.failure]. Data channels aren't covered.
  */
 public class EncryptionConfig

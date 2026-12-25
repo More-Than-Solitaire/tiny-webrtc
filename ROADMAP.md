@@ -11,8 +11,8 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 The library can encrypt audio and video from device to device, in `cryptor.js` and `encryption.js`. This was found out in December 2026, with the web views below.
 
-- **Two ways to get at the frames**: `RTCRtpScriptTransform` is the standard, and all that iOS has. Chrome 124 only has `createEncodedStreams`, Chrome 159 has both,
-  and Chrome 69 and 74 have neither. iOS needs a worker, which the page's rules allow with `worker-src blob:`.
+- **Two ways to get at the frames**: `RTCRtpScriptTransform` is the standard, and all that iOS has. Chrome 109 to 124 only have `createEncodedStreams`, Chrome 159 has both,
+  and Chrome 69 and 74 have neither. Chrome 91 has it too, but loses the frames that come back from a worker, without a word, so older ones than 109 are refused. iOS needs a worker, which the page's rules allow with `worker-src blob:`.
 - **`RTCRtpScriptTransform` lets frames out as they are for a while after it's set**, and again once it's taken away. In WebKit, setting it only starts a chain: the
   worker makes the transformer, the page hears of that and tells the worker to start, and only then do frames go through. That's normally milliseconds, longer if the
   worker is busy, and for ever if it's gone. So no offer or answer goes out before the worker said that it runs each line and then answered twice. Chrome sends

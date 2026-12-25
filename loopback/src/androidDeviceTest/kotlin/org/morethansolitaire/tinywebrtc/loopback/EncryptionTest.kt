@@ -79,7 +79,7 @@ class EncryptionTest {
     }
 
     private companion object {
-        /** The first Chrome whose frames a page can get at without a flag */
-        const val FIRST = 86
+        /** The first Chrome the library encrypts in */
+        const val FIRST = 109
     }
 }

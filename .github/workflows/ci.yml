@@ -41,6 +41,10 @@ jobs:
       matrix:
         # an emulator's web view is as old as its Android, unlike a phone's, so these are web views from 2018, 2019 and 2024
         api-level: [28, 29, 35]
+        include:
+          # Chrome 109, the oldest that can encrypt, and one whose frames don't say their codec
+          - api-level: 33
+            tests: -Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.EncryptionTest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -61,7 +65,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: adb shell dumpsys package com.google.android.webview | grep -m1 versionName; ./gradlew :loopback:connectedAndroidDeviceTest --console=plain
+          script: adb shell dumpsys package com.google.android.webview | grep -m1 versionName; ./gradlew :loopback:connectedAndroidDeviceTest --console=plain ${{ matrix.tests }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

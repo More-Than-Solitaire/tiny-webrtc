@@ -389,7 +389,7 @@ class Page {
         createDataChannel() { return {}; }
       },
       MediaStream: class {}, Audio: class { play() { return Promise.resolve(); } pause() {} }, document: { addEventListener() {}, createElement: () => ({ play: () => Promise.resolve() }) }, addEventListener() {},
-      navigator: { userAgent: 'Chrome/159.0' }, atob, btoa, Uint8Array,
+      navigator: { userAgent: `Chrome/${has.chrome || 159}.0` }, atob, btoa, Uint8Array,
     };
     if (has.transform !== false) context.RTCRtpScriptTransform = class { constructor(worker, options) { this.options = options; page.runs.push(options[2]); } };
     context.window = context;
@@ -502,7 +502,7 @@ test('keeps tracks until there is a key, and only the last of each line', async 
 });
 
 test('fails in a web view that can not encrypt, before there is an offer', () => {
-  for (const has of [{ transform: false, streams: false }, { address: false }, { subtle: false }, { worker: false }]) {
+  for (const has of [{ transform: false, streams: false }, { transform: false, chrome: 108 }, { address: false }, { subtle: false }, { worker: false }]) {
     const page = new Page({ has });
     page.run('offer({}, "data", {}, "", [])');
     assert.match(page.posts.at(-1), has.worker === false ? /^failed .*No workers/ : /^failed .*can't encrypt audio and video/);

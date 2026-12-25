@@ -273,7 +273,7 @@ What it doesn't do:
 How it works:
 
 - **Nothing goes out or is played as it is**, whatever goes wrong: without a key nothing is sent, and if the encryption fails, the connection closes with a
-  `failure`, half a minute later if the web view lost what encrypts without a word. In web views that can't encrypt, such as Chrome 74, `createOffer()` throws.
+  `failure`, half a minute later if the web view lost what encrypts without a word. In web views that can't encrypt, which are those before Chrome 109, `createOffer()` throws.
 - **Not on iOS yet**: connections with an `EncryptionConfig` close with a `failure` there, until it was tried on a real iPhone.
 - **To change the key during a call**, give everyone the next one with `peer.setEncryptionKey(EncryptionKey(next, index = 1), isUsed = false)`, which only
   decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. Each returns once it's true: when
