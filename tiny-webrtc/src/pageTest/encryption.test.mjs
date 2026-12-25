@@ -261,6 +261,25 @@ test('leaves nothing of H.264 readable but what comes before a picture', async (
   }
 });
 
+test('is not kept busy by a frame that is made for that, and refuses one that is too large', async () => {
+  const it = await Cryptor.with();
+  const spiteful = new Uint8Array(4_000_000).map((_, i) => (i % 3 === 2 ? 3 : 0));
+  spiteful.set([0, 0, 0, 1, 0x65, 0x88]);
+  spiteful.set([12, 3], spiteful.length - 2);
+  const time = async (data, codec) => { const from = performance.now(); assert.equal(await it.decrypt(frame(codec, 'key', data)), null); return performance.now() - from; };
+  const usual = new Uint8Array(4_000_000).map((_, i) => i * 7 | 1);
+  usual.set([0, 0, 0, 1, 0x65, 0x88]);
+  usual.set([12, 3], usual.length - 2);
+  const least = async (data) => Math.min(...[await time(data, 'h264'), await time(data, 'h264'), await time(data, 'h264')]);
+  const [took, normal] = [await least(spiteful), await least(usual)];
+  // it was some 20 times as long with a piece for each
+  assert.ok(took < 6 * normal + 10, `${took} ms, and ${normal} for a usual one`);
+  assert.ok(await time(new Uint8Array(30_000_000), 'h264') < 30);
+  // which this side doesn't send either
+  assert.equal(await it.encrypt(frame('vp8', 'key', new Uint8Array(9_000_000))), null);
+  assert.match(it.reports.at(-1).join(' '), /^broken .*too large/);
+});
+
 test('forgets a key that is replaced or removed, and the secret of each', async () => {
   const it = await Cryptor.with(), plain = random(50), old = await it.encrypt(frame('opus', undefined, plain));
   assert.equal(hex(await it.decrypt(frame('opus', undefined, old))), hex(plain));

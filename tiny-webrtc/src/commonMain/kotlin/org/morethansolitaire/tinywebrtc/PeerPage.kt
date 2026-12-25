@@ -77,6 +77,9 @@ internal object PeerPage {
      */
     const val MOST_FRAMES = 268435456
 
+    /** The most bytes an encoded picture can have to be encrypted or decrypted, which is far more than any real one */
+    const val LARGEST_FRAME = 8000000
+
     /** How long what encrypts can take to say that a line's frames go through it, in ms, before the connection fails */
     const val WORKER_MS = 20000
 

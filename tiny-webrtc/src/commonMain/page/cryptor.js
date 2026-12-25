@@ -44,17 +44,20 @@ function cryptor(report) {
   };
   // H.264 has a 3 after two zeros if the next byte is 3 at most, so that nothing looks like a new unit; puts them in, or takes them out
   const escape = (data, takesOut) => {
-    const parts = [];
-    let zeros = 0, from = 0;
+    // one can come after every second byte
+    const out = new Uint8Array(takesOut ? data.length : data.length + (data.length >> 1) + 1);
+    let zeros = 0, at = 0;
     for (let i = 0; i < data.length; i++) {
       const it = data[i];
       if (zeros >= 2 && (takesOut ? it === 3 : it <= 3)) {
-        parts.push(data.subarray(from, i), takesOut ? [] : [3]);
-        from = takesOut ? i + 1 : i;
-        zeros = takesOut || it ? 0 : 1;
-      } else zeros = it ? 0 : zeros + 1;
+        zeros = 0;
+        if (takesOut) continue;
+        out[at++] = 3;
+      }
+      out[at++] = it;
+      zeros = it ? 0 : zeros + 1;
     }
-    return join(parts.concat([data.subarray(from)]));
+    return out.slice(0, at);
   };
   // Which settings the first part of a key frame of H.264 is for, from the bytes of it, or -1 for another frame. It's the third of the numbers it
   // starts with, each of which has as many zeros before it as it has bits after its first one.
@@ -82,6 +85,7 @@ function cryptor(report) {
   const encrypt = (frame) => {
     const data = new Uint8Array(frame.data), codec = codecOf(frame), length = clear(frame, data, codec), index = current, key = keys[index];
     if (!key) return Promise.resolve(null);
+    if (data.length > $LARGEST_FRAME) return Promise.reject(new Error('A frame is too large'));
     if (length < 0) return Promise.reject(new Error('The codec ' + codec + " can't be encrypted"));
     const isH264 = codec === 'h264' && 'type' in frame;
     const head = isH264 ? spell(data.subarray(0, length)) : data.slice(0, length), wanted = isH264 ? settings(data.subarray(length - 2)) : -1;
@@ -100,6 +104,7 @@ function cryptor(report) {
   };
   // the decrypted frame, or null if it isn't one this side has the key for; the other side can send anything
   const decrypt = (frame) => {
+    if (frame.data.byteLength > $LARGEST_FRAME) return Promise.resolve(null);
     const data = new Uint8Array(frame.data), codec = codecOf(frame), length = clear(frame, data, codec);
     if (length < 0) return Promise.resolve(null);
     const head = data.slice(0, length), rest = codec === 'h264' && 'type' in frame ? escape(data.subarray(length), true) : data.slice(length);
