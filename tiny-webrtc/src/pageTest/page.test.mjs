@@ -1,4 +1,4 @@
-// Tests of the page's script (page/peer.js) for what a real web view does too rarely or too fast to test: a slow network under an old web
+// Tests of the page's script (page/channels.js and page/peer.js) for what a real web view does too rarely or too fast to test: a slow network under an old web
 // view, packets that overtake each other, and an app without memory. The connection and the clock are fake. Run with
 // `node --test tiny-webrtc/src/pageTest/page.test.mjs`.
 import assert from 'node:assert/strict';
@@ -6,8 +6,11 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { names, script } from './script.mjs';
 
-/** The page's script, as it ships, with that for audio */
-const SCRIPT = ['peer', 'media', 'audio'].map((it) => script(it, 'PeerPage')).join('\n');
+/** The page's script, as it ships, for an app that uses data channels only */
+const DATA = ['channels', 'peer'].map((it) => script(it, 'PeerPage')).join('\n');
+
+/** The same with that for audio */
+const SCRIPT = [DATA, ...['media', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
 
 /** The same for a page that can also send the app's own sound */
 const WITH_SOUND = SCRIPT + '\n' + script('sound', 'PeerPage');
@@ -1358,7 +1361,7 @@ test('a web view that knows no lines still answers', async () => {
 });
 
 test('old web views are asked for lines only if there is media', async () => {
-  for (const [code, semantics] of [[script('peer', 'PeerPage'), undefined], [SCRIPT, 'unified-plan']]) {
+  for (const [code, semantics] of [[DATA, undefined], [SCRIPT, 'unified-plan']]) {
     const page = new Page({ code });
     page.js("var made = { iceServers: [] }; offer(made, 'main', {})");
     assert.equal(page.js('made.sdpSemantics'), semantics);
@@ -1760,7 +1763,7 @@ test('stats that fail are answered too', async () => {
 });
 
 test("no function of the page takes the name of one of the browser's that it uses", () => {
-  const all = ['peer', 'audio', 'video'].flatMap(names);
+  const all = ['channels', 'peer', 'audio', 'video'].flatMap(names);
   assert.ok(all.length > 80);
   assert.deepEqual(all.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
 });
@@ -1769,7 +1772,6 @@ test("no function of the page takes the name of one of the browser's that it use
 const course = (page) => page.posts.filter((it) => ['data', 'link', 'closed', 'refused', 'described', 'accepted', 'failed'].includes(it.type))
   .map((it) => `${it.type} ${it.key} ${it.value}`.trim());
 const NONE = 'One of the sides takes no data channels';
-
 test('an offer without a line for channels, or with one that is off, is told before anything else, and no channel waits', async () => {
   for (const [data, takes] of [[null, false], [0, false], [9, true], ['0 X webrtc-datachannel\r\na=bundle-only\r\na=x', true]]) {
     const page = new Page();
@@ -1815,10 +1817,9 @@ test('an answer that turns channels down is told before they close, and ends tho
 
 test('a first description with nothing for this side ends the connection, and says why', async () => {
   const none = 'The other side takes no data channels';
-  const data = script('peer', 'PeerPage');
   for (const [code, wants, media, reason] of [
     // an app with channels only has nothing of audio, though a link would come up
-    [data, null, ['audio'], none], [data, null, [], none],
+    [DATA, null, ['audio'], none], [DATA, null, [], none],
     [SCRIPT, { audio: SENDS }, ['audio off'], none + ', audio or video'],
     // somebody may start to send later
     [SCRIPT, { audio: SENDS }, ['audio inactive'], null],
@@ -1839,7 +1840,7 @@ test('a first description with nothing for this side ends the connection, and sa
     }
   }
   // text that isn't a description leaves the offer as it is
-  const page = await offering({ code: data });
+  const page = await offering({ code: DATA });
   page.js("accept(1, 'No SDP')");
   await page.run(20);
   assert.ok(page.types(1).includes('rejected') && !page.types(0).includes('failed'));
@@ -1870,7 +1871,7 @@ test('the other side closing is told without a channel too, but not when this si
 });
 
 test('a page without the scripts for audio and video connects, tells its stats and closes', async () => {
-  const page = new Page({ code: script('peer', 'PeerPage') });
+  const page = new Page({ code: DATA });
   page.js("offer({}, 'main', {})");
   await page.run(20);
   page.js(`accept(1, ${JSON.stringify(description())})`);
