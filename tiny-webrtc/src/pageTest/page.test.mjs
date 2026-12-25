@@ -43,6 +43,8 @@ class Signaling {
   takesBack = false;
   /** What there was before the offer under way */
   stable = {};
+  /** Why it refuses every description from now on, or null: WebRTC does once one turned out bad after it began to use it */
+  broken = null;
   lines = [];
 
   getTransceivers() { return this.lines; }
@@ -72,6 +74,8 @@ class Signaling {
   async setLocalDescription(it) { this.set('local', it); }
 
   async setRemoteDescription(it) {
+    if (/^a=ice-ufrag:.*!/m.test(it.sdp)) this.broken = 'Invalid ICE parameters';
+    if (this.broken) throw new Error(this.broken);
     this.set('remote', it);
     for (const text of it.sdp?.split(/^m=(?=audio|video)/m).slice(1 + this.lines.length) ?? []) {
       this.addTransceiver(/^\w+/.exec(text)[0], { direction: 'recvonly' }, /^a=mid:(.*)$/m.exec(text)[1].trim());
@@ -85,9 +89,11 @@ class Signaling {
       Object.assign(this, { signalingState: 'stable', localDescription: this.stable.local, remoteDescription: this.stable.remote });
     } else {
       if (!sdp.startsWith('v=0')) throw new Error('Not an SDP');
-      if (this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
+      // the other side's next offer may take the place of one that has no answer yet
+      const another = type === 'offer' && side === 'remote' && offered;
+      if (!another && this.signalingState !== (type === 'offer' ? 'stable' : `have-${side === 'local' ? 'remote' : 'local'}-offer`)) throw new Error('Wrong state');
       if (type === 'answer' && side === 'remote') fits(this.localDescription.sdp, sdp);
-      if (type === 'offer') this.stable = { local: this.localDescription, remote: this.remoteDescription };
+      if (type === 'offer' && !another) this.stable = { local: this.localDescription, remote: this.remoteDescription };
       this[`${side}Description`] = { type, sdp };
       this.signalingState = type === 'offer' ? `have-${side}-offer` : 'stable';
     }
@@ -115,6 +121,9 @@ class Page {
   /** When it said that something still goes out, in ms, which gives a closing page another 30 s */
   signs = [];
   memory = true;
+  /** How many connections it made, and how many it can: some 500 in Chrome, those of other pages of the app and closed ones that aren't freed yet included */
+  made = 0;
+  most = 500;
   now = 0;
   timers = [];
   /** What `getStats` counts */
@@ -152,6 +161,7 @@ class Page {
       setTimeout: (block, ms) => page.timers.push({ at: page.now + ms * late, block }),
       RTCPeerConnection: class extends Signaling {
         constructor() {
+          if (++page.made > page.most) throw new Error('Cannot create so many PeerConnections');
           super();
           if (page.onlyIce) delete this.connectionState;
         }
@@ -1024,6 +1034,60 @@ test('an answer that keeps its candidates is not one to an offer for new ones', 
   assert.equal(outcome(await step(page, 'accept', 4, description({ version: 4, restarts: 1 }))), 'accepted');
 });
 
+test('an offer that WebRTC finds bad halfway leaves the connection as it was, and the next good one is answered', async () => {
+  const bad = (options) => description(options).replace(/^(a=ice-ufrag:.*?)(\r?)$/m, '$1!$2');
+  for (const own of [false, true]) {
+    const page = takeCandidates(await linked({ offers: false }));
+    if (own) await step(page, 'offerAgain', 1);
+    const before = page.js('[pc.signalingState, theirs, restart].join()');
+    page.js("addCandidate(1, { candidate: 'early', usernameFragment: 'them1!' })");
+    assert.equal(outcome(await step(page, 'answerAgain', 2, bad({ version: 3, restarts: 1 }))), 'Error: Invalid ICE parameters');
+    assert.equal(page.js('[pc.signalingState, theirs, restart].join()'), before);
+    // while this side's own offer waits, its answer could still have them
+    const refused = '1\nIt belongs to an earlier description, or to one that was refused';
+    assert.deepEqual(added(page), own ? [] : [refused]);
+    assert.equal(outcome(await step(page, 'answerAgain', 3, description({ version: 4, restarts: 1 }))), 'described');
+    page.js("addCandidate(2, { candidate: 'good', usernameFragment: 'them1' })");
+    await page.run(50);
+    assert.deepEqual([...page.context.given], ['good']);
+    assert.deepEqual(added(page), [refused, '2\n']);
+  }
+});
+
+test('an answer that WebRTC finds bad halfway leaves the offer as it was, and the next good one is taken', async () => {
+  const bad = (options) => description(options).replace(/^(a=ice-ufrag:.*?)(\r?)$/m, '$1!$2');
+  for (const first of [true, false]) {
+    const page = takeCandidates(first ? await offering() : await linked({ offers: true }));
+    page.js('restartIce()');
+    if (!first) await step(page, 'offerAgain', 1);
+    const before = page.js('[pc.signalingState, theirs, JSON.stringify(asked)].join()');
+    page.js("addCandidate(1, { candidate: 'early', usernameFragment: 'them1!' })");
+    assert.equal(outcome(await step(page, 'accept', 2, bad({ version: 3, restarts: 1, setup: 'active' }))), 'Error: Invalid ICE parameters');
+    assert.equal(page.js('[pc.signalingState, theirs, JSON.stringify(asked)].join()'), before);
+    assert.equal(outcome(await step(page, 'accept', 3, description({ version: 3, restarts: 1, setup: 'active' }))), 'accepted');
+    page.js("addCandidate(2, { candidate: 'good', usernameFragment: 'them1' })");
+    await page.run(50);
+    assert.deepEqual([...page.context.given], ['good']);
+    assert.deepEqual(added(page), ['1\nIt belongs to an earlier description, or to one that was refused', '2\n']);
+  }
+});
+
+test('a page makes few connections, however often there is a new offer, and needs none for a good one', async () => {
+  const page = await linked({ offers: true });
+  for (let i = 0; i < 300; i++) {
+    await step(page, 'offerAgain', 3 * i + 2);
+    assert.equal(outcome(await step(page, 'accept', 3 * i + 3, description({ version: 2 * i + 3, setup: 'active' }))), 'accepted');
+    assert.equal(outcome(await step(page, 'answerAgain', 3 * i + 4, description({ version: 2 * i + 4 }))), 'described');
+  }
+  assert.equal(page.made, 2);
+  // a bad one takes the place of that for trying, and so does what comes after it
+  page.most = page.made + 1;
+  const bad = description({ version: 700, restarts: 1 }).replace(/^(a=ice-ufrag:.*?)(\r?)$/m, '$1!$2');
+  assert.equal(outcome(await step(page, 'answerAgain', 1_000, bad)), 'Error: Invalid ICE parameters');
+  assert.equal(outcome(await step(page, 'answerAgain', 1_001, description({ version: 701 }))), 'described');
+  assert.equal(page.made, page.most + 1);
+});
+
 test('when both sides offer, the one that offered first goes on, and the other takes its own back', async () => {
   const first = await linked({ offers: true });
   const page = await linked({ offers: false });
@@ -1059,8 +1123,8 @@ test("a line that web views before Chrome 71 can't read is left out for them, wh
     assert.equal(outcome(await step(page, 'answerAgain', 2, newer({ version: 3 }))), 'described');
     await step(page, 'offerAgain', 3);
     assert.equal(outcome(await step(page, 'accept', 4, newer({ version: 4 }))), 'accepted');
-    // the first, the one that's tried and used at the same moment as this side's, whose answer is in between, and an answer
-    assert.deepEqual([...page.context.gotten].map((it) => it.split(' ')[0]), ['offer', 'offer', 'answer', 'offer', 'answer']);
+    // the first, the one that's tried and used at the same moment as this side's, whose answer is in between, and an answer, which is tried as an offer
+    assert.deepEqual([...page.context.gotten].map((it) => it.split(' ')[0]), ['offer', 'offer', 'answer', 'offer', 'offer', 'answer']);
     for (const it of page.context.gotten) assert.equal(!it.includes('a=extmap-allow-mixed'), isLeftOut, `Chrome ${chrome}: ${it}`);
   }
 });

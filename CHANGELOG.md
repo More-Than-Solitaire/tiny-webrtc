@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+The last two were found with WebRTC's own tests of connections and data channels, which this library now passes too; `loopback/upstream/channels.md`
+lists them.
+
 - The last messages of a channel could be lost if the other side didn't use this library and closed the channel right after sending them. Web views up
   to Chrome 143 can hand those over after they say that the channel closed. There, `incoming` now ends 0.3 s after the last message; `state` changes as early
   as before.
@@ -9,6 +12,10 @@
   been open for long and nothing was lost. Some web views never say that this side is connected too, so the library now looks itself.
 - The same `failure` was missing when the other side sent something and closed the whole connection before this side was connected, though what it sent was
   lost.
+- An offer or answer that WebRTC finds bad only once it uses it, such as one damaged on its way, had a connection refuse every later one too. Now the
+  next good one is taken. Candidates of an offer that was refused are refused as well, and don't wait forever.
+- On Android, a connection that the app keeps no reference to could stop without a word, though it was open. Now it goes on until it's closed. An app that
+  forgets to `close()` a connection keeps its web view with it.
 
 ## 0.6.1 (2026-12-25)
 
