@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -7,6 +8,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.AudioConfig
+import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.EncryptionConfig
 import org.morethansolitaire.tinywebrtc.EncryptionKey
 import org.morethansolitaire.tinywebrtc.PageSetup
@@ -22,6 +24,7 @@ import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -40,16 +43,45 @@ class EncryptionTests(webRtc: TinyWebRtc) {
     /** The key after that */
     private val nextKey get() = EncryptionKey(ListeningServer.NEXT_SECRET.encodeToByteArray(), index = 1)
 
+    /** The page of the last connection, and what waits for what [decoded] asked it */
+    private var last: Pair<ScriptPage, CompletableDeferred<String>>? = null
+
     /** The library, also where it doesn't let apps encrypt yet, with what [change] makes of its page */
     private fun library(change: (String) -> String = { it }) = PageWebRtc(isSupported = true) {
         val page = newPage()
+        val looked = CompletableDeferred<String>()
+        last = page to looked
         object : ScriptPage by page {
-            override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = page.load(change(html), setup, listener)
+            override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = page.load(
+                change(html),
+                setup,
+                object : ScriptPageListener by listener {
+                    override fun onPosted(text: String) {
+                        if (text.startsWith("looked")) looked.complete(text.substringAfter('\n')) else listener.onPosted(text)
+                    }
+                },
+            )
         }
     }
 
+    /** How many pictures the last connection decoded so far, and how much sound, which is 0 for silence; it can only be asked once */
+    private suspend fun decoded(): List<Double> {
+        val (page, looked) = last!!
+        page.run(
+            """
+            pc.getStats().then((all) => {
+              let pictures = 0, sound = 0;
+              all.forEach((it) => { if (it.type === 'inbound-rtp') { pictures += it.framesDecoded || 0; sound += it.totalAudioEnergy || 0; } });
+              post('looked', pictures + ' ' + sound);
+            })
+            """.trimIndent(),
+        )
+        return within("what was decoded") { looked.await() }.split(' ').map { it.toDouble() }
+    }
+
     /** A connection's settings that send the app's own sound and pictures */
-    private fun sending(encryption: EncryptionConfig?) = PeerConfig(
+    private fun sending(encryption: EncryptionConfig?, channel: ChannelConfig? = ChannelConfig()) = PeerConfig(
+        channel = channel,
         audio = AudioConfig(sound = true, maxIncoming = 4),
         video = VideoConfig(pictures = true, maxIncoming = 4),
         encryption = encryption,
@@ -104,6 +136,83 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         // another series in the same line
         talking(peer, server) { server.hearsOnlyEncrypted("starting again") }
         check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    }
+
+    /**
+     * Has the library's lines and what sends and receives in them move in every way they can, once [server] made the first offer: the line ends that the
+     * others share their way with, others take the place of all, and both sides make an offer at once. [meanwhile] runs after each, with what it was.
+     */
+    private suspend fun moveLines(peer: PeerConnection, server: ListeningServer, meanwhile: suspend (String) -> Unit) {
+        meanwhile("the start")
+        server.accept(within("the answer") { peer.acceptOffer(server.offerWithoutTheFirstLine()) })
+        meanwhile("the end of the shared line")
+        // this side's offer doesn't count, as the server made the first one
+        within("the offer that doesn't count") { peer.createOffer() }
+        server.accept(within("the answer") { peer.acceptOffer(server.offerOtherLines()) })
+        meanwhile("two offers at once")
+        val offer = within("the offer") { peer.createOffer() }
+        peer.acceptAnswer(server.answerAgain(offer))
+        meanwhile("this side's offer")
+        check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    }
+
+    /** Runs [block] with a connection without a channel, which a server made the first offer for that [sends] this */
+    private suspend fun offered(sends: String = "encrypted", block: suspend CoroutineScope.(PeerConnection, ListeningServer) -> Unit) {
+        val server = ListeningServer(newPage())
+        val peer = library().connect(sending(EncryptionConfig(key), channel = null))
+        try {
+            server.sends(sends)
+            server.accept(within("the answer") { peer.acceptOffer(server.offer()) })
+            within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
+            coroutineScope { block(peer, server) }
+        } finally {
+            peer.close()
+            server.close()
+        }
+    }
+
+    /** Nothing goes out that isn't encrypted once lines moved, not even in between, and what's encrypted goes on */
+    @Throws(Exception::class)
+    suspend fun sendsNothingPlainWhileLinesMove() = offered { peer, server ->
+        moveLines(peer, server) { what ->
+            talking(peer, server) { server.hearsOnlyEncrypted(what) }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It closed after $what: ${peer.failure}" }
+        }
+    }
+
+    /** The same with sound and pictures that go on all the while */
+    @Throws(Exception::class)
+    suspend fun sendsNothingPlainWhileLinesMoveUnderIt() = offered { peer, server ->
+        // a series ends with its line, and the next one starts at once
+        val sending =
+            launch {
+                while (true) {
+                    try {
+                        talking(peer, server) { delay(1.days) }
+                    } catch (_: PeerConnectionException) {
+                        delay(20.milliseconds)
+                    }
+                }
+            }
+        moveLines(peer, server) { server.hearsOnlyEncrypted(it) }
+        sending.cancel()
+    }
+
+    /** Not one plain frame is decoded in lines that are new or another's, though the server sends them from before the library knows the line */
+    @Throws(Exception::class)
+    suspend fun decodesNothingPlainWhileLinesMove() = offered(sends = "plain") { peer, server ->
+        moveLines(peer, server) { what ->
+            delay(2.seconds)
+            val states = peer.remoteAudios.value.map { it.isDecrypted!!.value } to peer.remoteVideos.value.map { it.isDecrypted!!.value }
+            check(states == listOf(false) to listOf(false)) { "Its tracks are $states after $what" }
+        }
+        val (pictures, sound) = decoded()
+        check(pictures == 0.0 && sound < 0.000001) { "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}" }
+        // and nothing is broken for good
+        server.sends("encrypted")
+        within("the pictures", limit = 40.seconds) { peer.remoteVideo.filterNotNull().first().size.first { it != null } }
+        within("the sound", limit = 40.seconds) { while ((peer.stats().audio?.level ?: 0.0) < 0.03) delay(200.milliseconds) }
     }
 
     /** The server would notice if anything weren't encrypted, as with a connection that doesn't encrypt */

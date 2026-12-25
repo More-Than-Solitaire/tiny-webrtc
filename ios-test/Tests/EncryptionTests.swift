@@ -9,6 +9,15 @@ final class EncryptionWebRtcTests: XCTestCase {
     func testSendsNothingThatIsNotEncrypted() async throws { try await tests.sendsNothingThatIsNotEncrypted() }
 
     @MainActor
+    func testSendsNothingPlainWhileLinesMove() async throws { try await tests.sendsNothingPlainWhileLinesMove() }
+
+    @MainActor
+    func testSendsNothingPlainWhileLinesMoveUnderIt() async throws { try await tests.sendsNothingPlainWhileLinesMoveUnderIt() }
+
+    @MainActor
+    func testDecodesNothingPlainWhileLinesMove() async throws { try await tests.decodesNothingPlainWhileLinesMove() }
+
+    @MainActor
     func testAServerHearsWhatIsNotEncrypted() async throws { try await tests.aServerHearsWhatIsNotEncrypted() }
 
     @MainActor

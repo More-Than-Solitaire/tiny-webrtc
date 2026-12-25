@@ -23,8 +23,10 @@ internal class Heard(
     val video: Int,
     /** Of either, which weren't, so that any server could play them */
     val plain: Int,
+    /** The same since the start, also from between the times it was asked */
+    val plainEver: Int,
 ) {
-    override fun toString(): String = "$audio of sound, $video of pictures, $plain not encrypted"
+    override fun toString(): String = "$audio of sound, $video of pictures, $plain not encrypted, and $plainEver since the start"
 }
 
 /**
@@ -85,11 +87,20 @@ internal class ListeningServer(private val page: ScriptPage) {
      */
     suspend fun answer(offer: String): String = ask("take(${inPage(onlyWith("VP8", offer) ?: offer)})")
 
-    /** Takes the library's answer to [offer] */
+    /** A first offer with a line for sound and one for pictures, in which the server sends; the sound's is the one they share their way with */
+    suspend fun offer(): String = ask("offerLines(['audio', 'video'])")
+
+    /** The answer to another offer of the library */
+    suspend fun answerAgain(offer: String): String = ask("answerAgain(${inPage(offer)})")
+
+    /** Takes the library's answer to its offer */
     suspend fun accept(answer: String) = ask("pc.setRemoteDescription({ type: 'answer', sdp: ${inPage(answer)} })")
 
     /** A new offer that turns off the lines there were, and has others take their place */
     suspend fun offerOtherLines(): String = ask("offerOtherLines()")
+
+    /** A new offer that ends the line all others share their way with, and has another one for sound instead */
+    suspend fun offerWithoutTheFirstLine(): String = ask("offerWithoutTheFirstLine()")
 
     /** Has it send [what]: `encrypted`, `plain`, `foreign`, which is with a key nobody has, `broken`, which is anything at all, or `nothing` */
     suspend fun sends(what: String) = ask("spy.postMessage({ sends: '$what' })")
@@ -98,15 +109,15 @@ internal class ListeningServer(private val page: ScriptPage) {
     suspend fun hears(time: Duration): Heard {
         ask("count()")
         delay(time)
-        val (audio, video, plain) = ask("count()").split(' ').map { it.toInt() }
-        return Heard(audio, video, plain)
+        val (audio, video, plain, plainEver) = ask("count()").split(' ').map { it.toInt() }
+        return Heard(audio, video, plain, plainEver)
     }
 
     /** Waits until something it can decrypt arrived of [kinds], and fails if anything arrives that isn't encrypted */
     suspend fun hearsOnlyEncrypted(what: String, audio: Boolean = true, video: Boolean = true) = within(what, limit = 40.seconds) {
         while (true) {
             val heard = hears(1.seconds)
-            check(heard.plain == 0) { "It heard $heard during $what" }
+            check(heard.plainEver == 0) { "It heard $heard during $what" }
             if ((heard.audio > 5 || !audio) && (heard.video > 5 || !video)) break
             delay(50.milliseconds)
         }
@@ -131,7 +142,7 @@ internal class ListeningServer(private val page: ScriptPage) {
         /** What it does with frames, in a worker as iOS has no other way */
         private val TAP =
             """
-            const keys = [], heard = { audio: 0, video: 0, plain: 0 }, spoken = { audio: 0, video: 0 };
+            const keys = [], heard = { audio: 0, video: 0, plain: 0, plainEver: 0 }, spoken = { audio: 0, video: 0 };
             let sends = 'encrypted';
             const make = async (text) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 },
               await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']);
@@ -143,7 +154,7 @@ internal class ListeningServer(private val page: ScriptPage) {
               try {
                 await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.slice(-14, -2), additionalData: data.slice(0, start) }, key, data.slice(start, -14));
                 heard['type' in frame ? 'video' : 'audio']++;
-              } catch (e) { heard.plain++; }
+              } catch (e) { heard.plain++; heard.plainEver++; }
             }
             async function speak(frame, to) {
               spoken['type' in frame ? 'video' : 'audio']++;
@@ -172,7 +183,7 @@ internal class ListeningServer(private val page: ScriptPage) {
               if (e.data.sends) sends = e.data.sends;
               if (e.data.readable) run(e.data);
               if (e.data.asks) postMessage('sent ' + spoken.audio + ' frames of sound and ' + spoken.video + ' of pictures');
-              if (e.data.counts) { postMessage([heard.audio, heard.video, heard.plain].join(' ')); heard.audio = heard.video = heard.plain = 0; }
+              if (e.data.counts) { postMessage([heard.audio, heard.video, heard.plain, heard.plainEver].join(' ')); heard.audio = heard.video = heard.plain = 0; }
             };
             """.trimIndent()
 
@@ -227,9 +238,21 @@ internal class ListeningServer(private val page: ScriptPage) {
               await pc.setLocalDescription(await pc.createAnswer());
               return described();
             }
+            async function answerAgain(sdp) {
+              await pc.setRemoteDescription({ type: 'offer', sdp });
+              await pc.setLocalDescription(await pc.createAnswer());
+              return described();
+            }
             async function offerOtherLines() {
-              for (const line of pc.getTransceivers()) { line.direction = 'inactive'; }
-              for (const kind of ['audio', 'video']) { const line = pc.addTransceiver(kind); prefer(line); await send(line); }
+              for (const line of pc.getTransceivers()) { if (!line.stopped) line.direction = 'inactive'; }
+              return offerLines(['audio', 'video']);
+            }
+            async function offerWithoutTheFirstLine() {
+              pc.getTransceivers()[0].stop();
+              return offerLines(['audio']);
+            }
+            async function offerLines(kinds) {
+              for (const kind of kinds) { const line = pc.addTransceiver(kind); prefer(line); await send(line); }
               await pc.setLocalDescription(await pc.createOffer());
               return described();
             }

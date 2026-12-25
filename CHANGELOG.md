@@ -11,6 +11,17 @@ Code that uses `PeerConfig` has to be compiled again, and what implements `PeerC
   format, and plays only what it can decrypt. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a call, and `isDecrypted` of
   `AudioTrack` and `VideoTrack` tells whether this side has the right one. Data channels aren't covered. The README says what else isn't.
 
+It also has fixes found with WebRTC's own tests of audio and video.
+
+- A connection stopped without a word, still `OPEN`, when the other side ended the first of its lines in a new offer, as `transceiver.stop()` in a browser
+  can do, and this side answered without `trickle`. One that needs no channel (`PeerConfig.channel = null`) closed instead.
+- When both sides made an offer at the same moment, such as for an ICE restart, the other side's video stood still from then on in today's Chrome.
+  In web views from before 2020, a candidate that got there before the answer was lost.
+- A device whose web view is older than Chrome 71, such as Android 9 without updates, couldn't answer an offer of a browser of today.
+- `remoteVideo`, `remoteVideos` and `remoteAudios` are empty by the time `state` is `CLOSED`, not a moment later.
+- In web views from 2019 and before, `startMicrophone`, `startCamera`, `sendSound` and `sendPictures` waited, or sent for nothing, if the other side had
+  ended the line. Now they throw.
+
 ## 0.6.0 (2026-12-24)
 
 An app can send its own sound, so a shared Android screen can have its sound too. Like all audio and video, that **hasn't been tried on a real iPhone**,

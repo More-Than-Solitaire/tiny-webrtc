@@ -34,6 +34,15 @@ class EncryptionTest {
     fun sendsNothingThatIsNotEncrypted() = encrypting { tests.sendsNothingThatIsNotEncrypted() }
 
     @Test
+    fun sendsNothingPlainWhileLinesMove() = encrypting { tests.sendsNothingPlainWhileLinesMove() }
+
+    @Test
+    fun sendsNothingPlainWhileLinesMoveUnderIt() = encrypting { tests.sendsNothingPlainWhileLinesMoveUnderIt() }
+
+    @Test
+    fun decodesNothingPlainWhileLinesMove() = encrypting { tests.decodesNothingPlainWhileLinesMove() }
+
+    @Test
     fun aServerHearsWhatIsNotEncrypted() = encrypting { tests.aServerHearsWhatIsNotEncrypted() }
 
     @Test
