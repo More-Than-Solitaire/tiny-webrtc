@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+An app can encrypt the audio and video of a call from device to device, so that a server in between can't hear or see them. Everybody in the call has the same
+secret, and what can't be decrypted with it isn't played. It's LiveKit's format, so people with LiveKit's own client can be in the same call.
+
+It's **off by default**, and **nobody independent of this project has reviewed it**, so an app that uses it says `@OptIn(UnreviewedEncryption::class)`. Connections
+with it are refused **on iOS**, until it was tried on a real iPhone, and in **web views before Chrome 109**: they close with a `failure`, and nothing is sent unencrypted.
+
+- `PeerConfig(encryption = EncryptionConfig(EncryptionKey(secret)))` switches it on. `PeerConnection.setEncryptionKey` and `removeEncryptionKey` change keys during a
+  call. `isDecrypted` of `AudioTrack` and `VideoTrack` tells whether this side has the right key, and `keyIndex` which one that was. Data channels aren't covered;
+  the README says what else isn't.
+- **For code that implements the interfaces itself**, such as a fake in tests: `PeerConnection` has two new functions without a default, `setEncryptionKey` and
+  `removeEncryptionKey`, which need the `@OptIn` too. One that doesn't encrypt can throw in both.
+- Code that makes a `PeerConfig` has to be compiled again, but not changed.
+
 ## 0.6.2 (2026-12-25)
 
 **If your app uses the microphone or the camera, please update**, for the first of these. The last two were found with WebRTC's own tests of connections and

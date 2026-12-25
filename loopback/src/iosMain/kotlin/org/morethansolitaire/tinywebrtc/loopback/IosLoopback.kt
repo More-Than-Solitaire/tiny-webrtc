@@ -177,3 +177,10 @@ class BrowserPeer {
     /** Closes the connection */
     fun close() = peer.close()
 }
+
+/** [EncryptionTests] with the library under test, which doesn't let apps encrypt on iOS yet */
+fun iosEncryptionTests(): EncryptionTests = EncryptionTests(TinyWebRtc())
+
+/** Checks that apps get told that */
+@Throws(Exception::class)
+suspend fun iosRefusesToEncrypt() = iosEncryptionTests().isRefused(TinyWebRtc())

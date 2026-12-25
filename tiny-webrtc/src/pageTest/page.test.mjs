@@ -2013,9 +2013,11 @@ test('stats that fail are answered too', async () => {
   assert.deepEqual(page.posts.at(-1), { type: 'stats', key: 7, value: '' });
 });
 
-test("no function of the page takes the name of one of the browser's that it uses", () => {
-  const all = ['channels', 'peer', 'audio', 'video'].flatMap(names);
+test("no function of the page takes the name of another, or of one of the browser's that it uses", () => {
+  const all = ['channels', 'peer', 'media', 'audio', 'sound', 'video', 'pictures', 'cryptor', 'encryption'].flatMap(names);
   assert.ok(all.length > 80);
+  // two of the same would keep the page from starting
+  assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
   assert.deepEqual(all.filter((name) => ['open', 'close', 'stop', 'focus', 'print', 'fetch', 'atob', 'btoa'].includes(name)), []);
 });
 

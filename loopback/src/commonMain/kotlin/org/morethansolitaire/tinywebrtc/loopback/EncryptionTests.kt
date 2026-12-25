@@ -1,0 +1,639 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.AudioConfig
+import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.EncryptionConfig
+import org.morethansolitaire.tinywebrtc.EncryptionKey
+import org.morethansolitaire.tinywebrtc.PageSetup
+import org.morethansolitaire.tinywebrtc.PageWebRtc
+import org.morethansolitaire.tinywebrtc.PeerConfig
+import org.morethansolitaire.tinywebrtc.PeerConnection
+import org.morethansolitaire.tinywebrtc.PeerConnectionException
+import org.morethansolitaire.tinywebrtc.PeerConnectionState
+import org.morethansolitaire.tinywebrtc.ScriptPage
+import org.morethansolitaire.tinywebrtc.ScriptPageListener
+import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
+import org.morethansolitaire.tinywebrtc.VideoConfig
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Checks that nothing goes out that isn't encrypted, and that nothing is played that wasn't, with the web view of [webRtc] and a [ListeningServer]. Only
+ * made-up sound and pictures are sent.
+ */
+@OptIn(UnreviewedEncryption::class)
+class EncryptionTests(webRtc: TinyWebRtc) {
+    /** Makes the web view's pages */
+    private val newPage = (webRtc as PageWebRtc).newPage
+
+    /** The first key of everybody */
+    private val key get() = EncryptionKey(ListeningServer.SECRET.encodeToByteArray())
+
+    /** The key after that */
+    private val nextKey get() = EncryptionKey(ListeningServer.NEXT_SECRET.encodeToByteArray(), index = 1)
+
+    /** The page of the last connection, and what waits for what [decoded] asked it */
+    private var last: Pair<ScriptPage, CompletableDeferred<String>>? = null
+
+    /** The library, also where it doesn't let apps encrypt yet, with what [change] makes of its page */
+    private fun library(change: (String) -> String = { it }) = PageWebRtc(isSupported = true) {
+        val page = newPage()
+        val looked = CompletableDeferred<String>()
+        last = page to looked
+        object : ScriptPage by page {
+            override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = page.load(
+                change(html),
+                setup,
+                object : ScriptPageListener by listener {
+                    override fun onPosted(text: String) {
+                        if (text.startsWith("looked")) looked.complete(text.substringAfter('\n')) else listener.onPosted(text)
+                    }
+                },
+            )
+        }
+    }
+
+    /** How many pictures the last connection decoded so far, and how much sound, which is 0 for silence; it can only be asked once */
+    private suspend fun decoded(): List<Double> {
+        val (page, looked) = last!!
+        page.run(
+            """
+            pc.getStats().then((all) => {
+              let pictures = 0, sound = 0;
+              all.forEach((it) => { if (it.type === 'inbound-rtp') { pictures += it.framesDecoded || 0; sound += it.totalAudioEnergy || 0; } });
+              post('looked', pictures + ' ' + sound);
+            })
+            """.trimIndent(),
+        )
+        return within("what was decoded") { looked.await() }.split(' ').map { it.toDouble() }
+    }
+
+    /** A connection's settings that send the app's own sound and pictures */
+    private fun sending(encryption: EncryptionConfig?, channel: ChannelConfig? = ChannelConfig()) = PeerConfig(
+        channel = channel,
+        audio = AudioConfig(sound = true, maxIncoming = 4),
+        video = VideoConfig(pictures = true, maxIncoming = 4),
+        encryption = encryption,
+    )
+
+    /** Runs [block] with a connection to a server */
+    private suspend fun connected(
+        encryption: EncryptionConfig? = EncryptionConfig(key),
+        library: TinyWebRtc = library(),
+        block: suspend CoroutineScope.(PeerConnection, ListeningServer) -> Unit,
+    ) {
+        val server = ListeningServer(newPage())
+        val peer = library.connect(sending(encryption))
+        try {
+            peer.acceptAnswer(server.answer(within("the offer") { peer.createOffer() }))
+            within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
+            coroutineScope { block(peer, server) }
+        } finally {
+            peer.close()
+            server.close()
+        }
+    }
+
+    /** Runs [block] while [peer] sends a tone and pictures */
+    private suspend fun CoroutineScope.talking(peer: PeerConnection, server: ListeningServer, block: suspend () -> Unit) {
+        val pictures = List(4) { server.picture(it) }
+        val samples = ShortArray(4_800) { (sin(2 * PI * 440 * it / 48_000) * 9_830).toInt().toShort() }
+        var number = 0
+        val jobs =
+            listOf(
+                launch {
+                    peer.sendPictures { pictures[number++ % 4].also { delay(50.milliseconds) } }
+                },
+                launch { peer.sendSound { samples } },
+            )
+        block()
+        jobs.forEach { it.cancel() }
+    }
+
+    /** Only encrypted sound and pictures go out: from the first one on, with another key, and in lines that take the place of others */
+    @Throws(Exception::class)
+    suspend fun sendsNothingThatIsNotEncrypted() = connected { peer, server ->
+        talking(peer, server) {
+            server.hearsOnlyEncrypted("the start")
+            peer.setEncryptionKey(nextKey)
+            peer.removeEncryptionKey(0)
+            server.hearsOnlyEncrypted("the next key")
+            server.accept(within("the answer") { peer.acceptOffer(server.offerOtherLines()) })
+            server.hearsOnlyEncrypted("other lines")
+        }
+        // another series in the same line
+        talking(peer, server) { server.hearsOnlyEncrypted("starting again") }
+        check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    }
+
+    /**
+     * Has the library's lines and what sends and receives in them move in every way they can, once [server] made the first offer: the line ends that the
+     * others share their way with, others take the place of all, and both sides make an offer at once. [meanwhile] runs after each, with what it was.
+     */
+    private suspend fun moveLines(peer: PeerConnection, server: ListeningServer, meanwhile: suspend (String) -> Unit) {
+        meanwhile("the start")
+        server.accept(within("the answer") { peer.acceptOffer(server.offerInPlaceOf("audio")) })
+        meanwhile("the end of the shared line")
+        // this side's offer doesn't count, as the server made the first one
+        within("the offer that doesn't count") { peer.createOffer() }
+        server.accept(within("the answer") { peer.acceptOffer(server.offerOtherLines()) })
+        meanwhile("two offers at once")
+        val offer = within("the offer") { peer.createOffer() }
+        peer.acceptAnswer(server.answerAgain(offer))
+        meanwhile("this side's offer")
+        check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    }
+
+    /** Runs [block] with a connection without a channel, which a server made the first offer for that [sends] this */
+    private suspend fun offered(
+        sends: String = "encrypted",
+        library: TinyWebRtc = library(),
+        block: suspend CoroutineScope.(PeerConnection, ListeningServer) -> Unit,
+    ) {
+        val server = ListeningServer(newPage())
+        val peer = library.connect(sending(EncryptionConfig(key), channel = null))
+        try {
+            server.sends(sends)
+            server.accept(within("the answer") { peer.acceptOffer(server.offer()) })
+            within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
+            coroutineScope { block(peer, server) }
+        } finally {
+            peer.close()
+            server.close()
+        }
+    }
+
+    /** Nothing goes out that isn't encrypted once lines moved, not even in between, and what's encrypted goes on */
+    @Throws(Exception::class)
+    suspend fun sendsNothingPlainWhileLinesMove() = offered { peer, server ->
+        moveLines(peer, server) { what ->
+            talking(peer, server) { server.hearsOnlyEncrypted(what) }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It closed after $what: ${peer.failure}" }
+        }
+    }
+
+    /** The same with sound and pictures that go on all the while */
+    @Throws(Exception::class)
+    suspend fun sendsNothingPlainWhileLinesMoveUnderIt() = offered { peer, server ->
+        // a series ends with its line, and the next one starts at once
+        val sending =
+            launch {
+                while (true) {
+                    try {
+                        talking(peer, server) { delay(1.days) }
+                    } catch (_: PeerConnectionException) {
+                        delay(20.milliseconds)
+                    }
+                }
+            }
+        moveLines(peer, server) { server.hearsOnlyEncrypted(it) }
+        sending.cancel()
+    }
+
+    /** This page with each of the [changes] made, which have to be possible */
+    private fun String.changed(vararg changes: Pair<String, String>) = changes.fold(this) { page, (from, to) ->
+        check(from in page) { "There's no $from in the page" }
+        page.replace(from, to)
+    }
+
+    /** What keeps the library's worker from its work for most of the time */
+    private val busy =
+        "'onmessage = (e) =>" to "'setInterval(() => { const end = Date.now() + 300; while (Date.now() < end); }, 350); onmessage = (e) =>"
+
+    /** Has the server end the line that's sent in, and offer another, again and again with this [library]; returns what it heard all the while */
+    private suspend fun hearsOfNewLines(library: TinyWebRtc): Heard {
+        lateinit var heard: Heard
+        offered(library = library) { peer, server ->
+            val sending =
+                launch {
+                    while (true) {
+                        try {
+                            talking(peer, server) { delay(1.days) }
+                        } catch (_: PeerConnectionException) {
+                            delay(5.milliseconds)
+                        }
+                    }
+                }
+            // until it sends
+            within("the first frames") { while (server.hears(500.milliseconds).run { audio + video + plain } == 0) delay(50.milliseconds) }
+            repeat(10) { round ->
+                server.accept(within("the answer") { peer.acceptOffer(server.offerInPlaceOf(if (round % 2 == 0) "video" else "audio")) })
+                delay(400.milliseconds)
+            }
+            heard = server.hears(4.seconds)
+            check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+            sending.cancel()
+        }
+        return heard
+    }
+
+    /** No plain frame gets out of lines that come while the worker is too busy to take them at once, and they're used in the end */
+    @Throws(Exception::class)
+    suspend fun sendsNothingPlainWhileTheWorkerIsBusy() {
+        val heard = hearsOfNewLines(library { it.changed(busy) })
+        check(heard.plainEver == 0 && heard.audio > 0 && heard.video > 0) { "It heard $heard" }
+    }
+
+    /**
+     * If the library didn't wait for the worker, plain frames would get out while it's busy, unless the web view [has a rule for that itself][isStrict];
+     * without this, the test above could pass for another reason
+     */
+    @Throws(Exception::class)
+    suspend fun withoutWaitingOnlyTheWebViewHelps(isStrict: Boolean) {
+        val heard =
+            hearsOfNewLines(
+                library {
+                    it.changed(
+                        busy,
+                        "Promise.all(each('answering', lines)).then(() => pc.createAnswer())" to
+                            "(each('answering', lines), pc.createAnswer())",
+                        "sure.has(end) && " to "",
+                    )
+                },
+            )
+        check((heard.plainEver == 0) == isStrict) { "It heard $heard" }
+    }
+
+    /** Not one plain frame is decoded in lines that are new or another's, though the server sends them from before the library knows the line */
+    @Throws(Exception::class)
+    suspend fun decodesNothingPlainWhileLinesMove() = offered(sends = "plain") { peer, server ->
+        moveLines(peer, server) { what ->
+            delay(2.seconds)
+            val states = peer.remoteAudios.value.map { it.isDecrypted!!.value } to peer.remoteVideos.value.map { it.isDecrypted!!.value }
+            check(states == listOf(false) to listOf(false)) { "Its tracks are $states after $what" }
+        }
+        val (pictures, sound) = decoded()
+        check(pictures == 0.0 && sound < 0.000001) { "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}" }
+        // and nothing is broken for good
+        server.sends("encrypted")
+        within("the pictures", limit = 40.seconds) { peer.remoteVideo.filterNotNull().first().size.first { it != null } }
+        within("the sound", limit = 40.seconds) { while ((peer.stats().audio?.level ?: 0.0) < 0.03) delay(200.milliseconds) }
+    }
+
+    /**
+     * Sound and pictures from other sources than the server's [offer or answer][isOffered] names are treated like those it does: plain ones aren't decoded, and
+     * encrypted ones are played. It can also name them only in a second offer, for lines that were [silent][isSilentFirst] in the first.
+     */
+    @Throws(Exception::class)
+    suspend fun decodesNothingPlainFromSourcesNobodyNamed(isOffered: Boolean, isSilentFirst: Boolean) {
+        val server = ListeningServer(newPage())
+        val peer = library().connect(sending(EncryptionConfig(key), channel = null))
+        try {
+            server.sends("plain")
+            if (isSilentFirst) {
+                server.accept(within("the answer") { peer.acceptOffer(server.offerSilence()) })
+                within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+                server.accept(within("the answer") { peer.acceptOffer(withOtherSources(server.offerSound())) })
+            } else if (isOffered) {
+                server.accept(within("the answer") { peer.acceptOffer(withOtherSources(server.offer())) })
+            } else {
+                peer.acceptAnswer(withOtherSources(server.answer(within("the offer") { peer.createOffer() })))
+            }
+            within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
+            delay(4.seconds)
+            val (pictures, sound) = decoded()
+            check(pictures == 0.0 && sound < 0.000001) {
+                "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}"
+            }
+            server.sends("encrypted")
+            within("the sound to be decrypted", limit = 40.seconds) {
+                peer.remoteAudios.first { it.isNotEmpty() }.first().isDecrypted!!.first { it }
+            }
+            within("the pictures to be decrypted", limit = 40.seconds) {
+                peer.remoteVideo.filterNotNull().first().isDecrypted!!.first { it }
+            }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+        } finally {
+            peer.close()
+            server.close()
+        }
+    }
+
+    /**
+     * A plain tone from another source isn't heard beside what's encrypted in the same line, of which the app is told that it's decrypted. If the library didn't
+     * have every source go through the worker, it would be.
+     */
+    @Throws(Exception::class)
+    suspend fun playsNothingPlainBesideWhatIsEncrypted() {
+        val careless =
+            library {
+                it.changed(
+                    "return isKnown ? part : part.replace(" to "return true ? part : part.replace(",
+                    "if (bad) throw new Error(" to "if (false) throw new Error(",
+                )
+            }
+        for ((library, isHeard) in listOf(library() to false, careless to true)) {
+            val server = ListeningServer(newPage())
+            val peer = library.connect(PeerConfig(channel = null, audio = AudioConfig(maxIncoming = 4), encryption = EncryptionConfig(key)))
+            try {
+                val offer = server.offerSilenceAndATone().split("\r\nm=")
+                val (first, second) = listOf(1, 2).map { Regex("a=mid:(\\S+)").find(offer[it])!!.groupValues[1] }
+                // The library isn't told of the second line, and the first one's packets have no mid, by which they could be told apart
+                val session = offer[0].replace(Regex("(a=group:BUNDLE.*) $second\\b"), "$1")
+                val seen = Regex("a=extmap:\\d+ urn:ietf:params:rtp-hdrext:sdes:mid\r\n").replace("$session\r\nm=${offer[1]}\r\n", "")
+                val answer = within("the answer") { peer.acceptOffer(seen) }.trimEnd().split("\r\nm=")
+                check(answer.size == 2) { "It answers ${answer.size - 1} lines" }
+                val both = listOf(
+                    answer[0].replace(Regex("a=group:BUNDLE.*"), "a=group:BUNDLE $first $second"),
+                    answer[1],
+                    answer[1].replace("a=mid:$first", "a=mid:$second"),
+                )
+                server.accept(both.joinToString("\r\nm=") + "\r\n")
+                val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
+                within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
+                delay(3.seconds)
+                val (_, sound) = decoded()
+                check((sound > 0.001) == isHeard) {
+                    "It played $sound of sound, which should be ${if (isHeard) "the tone" else "nothing"}; the server: ${server.state()}"
+                }
+            } finally {
+                peer.close()
+                server.close()
+            }
+        }
+    }
+
+    /**
+     * An offer with a line that WebRTC takes for another than its text seems to say is refused, also if only WebRTC's own text shows it, and the connection goes on
+     * as before, with the next good offer too
+     */
+    @Throws(Exception::class)
+    suspend fun refusesLinesThatSeemToBeOthers() {
+        val trusting =
+            library { it.changed("return 'It has odd line breaks'" to "0", "return 'One of its lines has several names'" to "0") }
+        for (library in listOf(library(), trusting)) {
+            offered(library = library) { peer, server ->
+                val tracks = peer.remoteAudios.value + peer.remoteVideos.value
+                server.offerInAddition("audio")
+                val own = Regex("a=mid:(\\S+)\r\n")
+                // the mid of the first line, which goes through the worker already
+                val tricks: List<(String) -> String> =
+                    listOf(
+                        { "a=mid:0\r\n$it" },
+                        { "${it}a=x-foo:\rm=audio\ra=mid:0\r\n" },
+                        { "${it}a=x-foo:\u2028m=audio\u2028a=mid:0\r\n" },
+                    )
+                for (trick in tricks) {
+                    val parts = withOtherSources(server.offerAgain()).split("\r\nm=")
+                    val last = own.replace(parts.last()) { trick(it.value) }
+                    val refusal = runCatching {
+                        within("the refusal") { peer.acceptOffer((parts.dropLast(1) + last).joinToString("\r\nm=")) }
+                    }.exceptionOrNull()
+                    check(refusal is PeerConnectionException) { "It ended with $refusal" }
+                    println("Refused: ${refusal.message}")
+                    check(peer.state.value == PeerConnectionState.OPEN && peer.remoteAudios.value + peer.remoteVideos.value == tracks) {
+                        "It's not as before: ${peer.failure}"
+                    }
+                    talking(peer, server) { server.hearsOnlyEncrypted("after a refused offer") }
+                }
+                server.accept(within("the answer") { peer.acceptOffer(server.offerAgain()) })
+                check(peer.remoteAudios.value.size == 2) { "It has ${peer.remoteAudios.value.size} voices" }
+                within("both voices") { peer.remoteAudios.value.forEach { voice -> voice.isDecrypted!!.first { it } } }
+                // The server ends the last line, though it still names its sources, and starts another one
+                val next = server.offerInAddition("audio").split("\r\nm=")
+                val ended = own.find(next[3] + "\r\n")!!.groupValues[1]
+                val session = next[0].replace(Regex("(a=group:BUNDLE.*) $ended\\b"), "$1")
+                check("a=ssrc" in next[3]) { "The line that ends names no sources" }
+                val offer = listOf(session, next[1], next[2], next[3].replace(Regex("^audio \\d+"), "audio 0"), next[4])
+                server.accept(within("the answer to a line that ended") { peer.acceptOffer(offer.joinToString("\r\nm=")) })
+                check(peer.remoteAudios.value.size == 2) { "It has ${peer.remoteAudios.value.size} voices after one ended" }
+                within("the new voice") { peer.remoteAudios.value.forEach { voice -> voice.isDecrypted!!.first { it } } }
+            }
+        }
+    }
+
+    /** [sdp] with other numbers for the sources of its sound and pictures than their packets have */
+    private fun withOtherSources(sdp: String): String {
+        val number = Regex("(?<=a=ssrc:)\\d+")
+        check(number.containsMatchIn(sdp)) { "It names no sources" }
+        return number.findAll(sdp).map { it.value }.distinct().toList().foldIndexed(sdp) { i, changed, source ->
+            changed.replace(Regex("(a=ssrc(-group:\\w+[ \\d]*)?[: ])$source\\b")) { it.groupValues[1] + (1_000 + i) }
+        }
+    }
+
+    /** The server would notice if anything weren't encrypted, as with a connection that doesn't encrypt */
+    @Throws(Exception::class)
+    suspend fun aServerHearsWhatIsNotEncrypted() = connected(encryption = null) { peer, server ->
+        talking(peer, server) {
+            within("plain frames") {
+                while (true) {
+                    val heard = server.hears(1.seconds)
+                    check(heard.audio + heard.video == 0) { "It heard $heard" }
+                    if (heard.plain > 20) break
+                }
+            }
+        }
+    }
+
+    /**
+     * Without what has the page's lines go through the worker, nothing goes out where the web view [has a rule for that itself][isStrict], and it all
+     * does elsewhere, which the server hears
+     */
+    @Throws(Exception::class)
+    suspend fun withoutTheGuardOnlyTheWebViewHelps(isStrict: Boolean) {
+        val unguarded =
+            arrayOf(
+                "guard(line.sender, name, true)" to "(taking.set(line.sender, null), sure.add(line.sender))",
+                "!!end.transform)" to "true)",
+            )
+        // without that rule too, or this could pass because nothing is sent for another reason
+        val withoutRule = unguarded + ("configuration.encodedInsertableStreams = true;" to "")
+        for ((changes, isHeard) in if (isStrict) listOf(unguarded to false, withoutRule to true) else listOf(unguarded to true)) {
+            try {
+                connected(library = library { it.changed(*changes) }) { peer, server ->
+                    talking(peer, server) {
+                        delay(3.seconds)
+                        val heard = server.hears(3.seconds)
+                        check(heard.audio + heard.video == 0 && (heard.plain > 0) == isHeard) {
+                            "It heard $heard, which should be ${if (isHeard) "all" else "nothing"}"
+                        }
+                    }
+                }
+            } catch (ex: PeerConnectionException) {
+                // Web views without the standard's way, such as Chrome 109, don't let a page get at the frames without that rule
+                if (changes !== withoutRule || "not requested at PC initialization" !in ex.message.orEmpty()) throw ex
+                println("The web view insists on its rule")
+            }
+        }
+    }
+
+    /** Sends nothing at all before there's a key, and everything once there is one */
+    @Throws(Exception::class)
+    suspend fun waitsForTheKey() = connected(EncryptionConfig()) { peer, server ->
+        talking(peer, server) {
+            val before = server.hears(4.seconds)
+            check(before.audio + before.video + before.plain == 0) { "It heard $before" }
+            // one that's only for decrypting changes nothing
+            peer.setEncryptionKey(nextKey, isUsed = false)
+            val still = server.hears(2.seconds)
+            check(still.audio + still.video + still.plain == 0) { "It heard $still" }
+            peer.setEncryptionKey(key)
+            server.hearsOnlyEncrypted("the first key")
+        }
+    }
+
+    /** Plays what's encrypted, and nothing else: not what isn't, not with another key, not any bytes at all; and goes on after each */
+    @Throws(Exception::class)
+    suspend fun playsOnlyWhatIsEncrypted() = connected { peer, server ->
+        val video = within("the video") { peer.remoteVideo.filterNotNull().first() }
+        val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
+        val states = listOf(audio.isDecrypted!!, video.isDecrypted!!)
+        suspend fun plays(what: String) {
+            try {
+                within("the sound to be decrypted $what", limit = 40.seconds) { states[0].first { it } }
+                within("the pictures to be decrypted $what", limit = 40.seconds) { states[1].first { it } }
+                within("the pictures $what", limit = 40.seconds) { video.size.first { it != null } }
+                within("the sound $what", limit = 40.seconds) { while ((peer.stats().audio?.level ?: 0.0) < 0.03) delay(200.milliseconds) }
+            } catch (ex: IllegalStateException) {
+                val has = "sound ${states[0].value} ${peer.stats().audio?.level}, pictures ${states[1].value} ${video.size.value}"
+                throw IllegalStateException("${ex.message}; this side has $has, and the server: ${server.state()}", ex)
+            }
+        }
+        plays("at first")
+        for (what in listOf("plain", "foreign", "broken")) {
+            server.sends(what)
+            within("$what frames to be refused", limit = 20.seconds) { states.forEach { state -> state.first { !it } } }
+            // what's there already can still be played for a moment, and pictures count as gone after 3 seconds
+            within("nothing to be played of $what frames", limit = 20.seconds) {
+                while (video.size.value != null || (peer.stats().audio?.level ?: 0.0) > 0.001) delay(200.milliseconds)
+            }
+            repeat(10) {
+                delay(200.milliseconds)
+                val level = peer.stats().audio?.level ?: 0.0
+                check(
+                    video.size.value == null && level < 0.001 && states.none {
+                        it.value
+                    },
+                ) { "It plays $what frames: ${video.size.value}, $level" }
+            }
+            server.sends("encrypted")
+            plays("after $what frames")
+        }
+        check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    }
+
+    /**
+     * A server that answers with the number of H.264 for VP8 gets no frame that isn't encrypted as VP8 has to be: in web views whose frames don't say their
+     * codec, the connection fails instead. Returns which it was, or that the web view has no H.264.
+     */
+    @Throws(Exception::class)
+    suspend fun isNotFooledByAnotherCodecsNumber(): String {
+        val server = ListeningServer(newPage())
+        val peer = library().connect(sending(EncryptionConfig(key)))
+        try {
+            val offer = within("the offer") { peer.createOffer() }
+            fun number(name: String) = Regex("a=rtpmap:(\\d+) $name/").find(offer)?.groupValues?.get(1)
+            val (vp8, h264) = number("VP8")!! to (number("H264") ?: return "no H.264")
+            val renamed = onlyWith(
+                "VP8",
+                offer,
+            )!!.replace(Regex("a=(rtpmap|rtcp-fb|fmtp):$vp8 "), "a=$1:$h264 ").replace(Regex("(m=video \\d+ \\S+) $vp8"), "$1 $h264")
+            val answer = server.answer(renamed)
+            check("a=rtpmap:$h264 VP8/" in answer) { "The server didn't take it: $answer" }
+            peer.acceptAnswer(answer)
+            within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
+            val picture = server.picture(1)
+            coroutineScope {
+                val sending = launch { runCatching { peer.sendPictures { picture.also { delay(50.milliseconds) } } } }
+                within("pictures or the end") {
+                    while (peer.state.value == PeerConnectionState.OPEN &&
+                        server.hears(500.milliseconds).video < 5
+                    ) {
+                        delay(50.milliseconds)
+                    }
+                }
+                sending.cancel()
+            }
+            val heard = server.hears(500.milliseconds)
+            check(heard.plainEver == 0) { "It heard $heard" }
+            val failure = peer.failure?.message ?: return "encrypted"
+            check("can't be encrypted" in failure) { "It ended with $failure" }
+            return "failed"
+        } finally {
+            peer.close()
+            server.close()
+        }
+    }
+
+    /**
+     * Two apps with this library understand each other with each codec of [names] that they do without encrypting. Returns those, as an emulator can offer one
+     * that it can't show.
+     */
+    @Throws(Exception::class)
+    suspend fun understandsItselfWithEveryCodec(names: List<String>): List<String> {
+        val server = ListeningServer(newPage())
+        val picture = server.picture(1).also { server.close() }
+        return names.filter { name ->
+            // In iOS's simulator, the encoder for H.264 made no picture at all in 1 of 12 tries without encrypting, and then never does
+            val works = (1..TRIES).any { runCatching { shows(name, picture, encryption = null) }.getOrDefault(false) }
+            var failure: Throwable? = null
+            val isEncrypted =
+                works &&
+                    (1..TRIES).any {
+                        runCatching { shows(name, picture, EncryptionConfig(key)) }.onFailure { failure = it }.getOrDefault(false)
+                    }
+            check(works == isEncrypted) { "$name only works if it doesn't encrypt: $failure" }
+            works
+        }
+    }
+
+    /** Has one app send a [picture] to another with the codec [name], and fails unless it's shown; returns false if they don't have that codec */
+    private suspend fun shows(name: String, picture: ByteArray, encryption: EncryptionConfig?): Boolean {
+        val offering = library().connect(sending(encryption))
+        val answering = library().connect(sending(encryption))
+        try {
+            val offer = within("the offer") { offering.createOffer() }
+            check(encryption == null || "AV1/" !in offer) { "It offers a codec that can't be encrypted" }
+            offering.acceptAnswer(onlyWith(name, within("the answer") { answering.acceptOffer(offer) }) ?: return false)
+            coroutineScope {
+                val sending = launch { offering.sendPictures { picture.also { delay(50.milliseconds) } } }
+                val video = within("the video") { answering.remoteVideo.filterNotNull().first() }
+                if (encryption != null) within("$name to be decrypted", limit = 30.seconds) { video.isDecrypted!!.first { it } }
+                within("pictures of $name", limit = 30.seconds) { video.size.first { it != null } }
+                sending.cancel()
+            }
+            return true
+        } finally {
+            offering.close()
+            answering.close()
+        }
+    }
+
+    /** In a web view that can't encrypt, there's no offer, and the connection says why */
+    @Throws(Exception::class)
+    suspend fun failsWhereTheWebViewCannotEncrypt() {
+        val peer = library().connect(sending(EncryptionConfig(key)))
+        val failure = runCatching { within("the failure") { peer.createOffer() } }.exceptionOrNull()
+        check(failure is PeerConnectionException && "can't encrypt" in failure.message.orEmpty()) { "It ended with $failure" }
+        check(peer.state.value == PeerConnectionState.CLOSED && "can't encrypt" in peer.failure?.message.orEmpty()) {
+            "It's ${peer.state.value}"
+        }
+    }
+
+    /** iOS's library refuses to encrypt until it was tried on a real iPhone, and [webRtc] is what apps get there */
+    @Throws(Exception::class)
+    suspend fun isRefused(webRtc: TinyWebRtc) {
+        val peer = webRtc.connect(sending(EncryptionConfig(key)))
+        val failure = runCatching { peer.createOffer() }.exceptionOrNull()
+        check(failure is PeerConnectionException && "real iPhone" in failure.message.orEmpty()) { "It ended with $failure" }
+    }
+
+    private companion object {
+        /** How often a codec gets a chance to work */
+        const val TRIES = 3
+    }
+}
