@@ -87,5 +87,6 @@ createServer((socket) => {
   });
   socket.on('close', () => { last.then(() => page?.close()).catch(() => {}); });
   socket.on('error', () => {});
-}).listen(PORT, '0.0.0.0', () => console.log(`Waiting for tests at ${PORT}`));
+// for this computer only, which an emulator calls 10.0.2.2: whoever gets here can have this Chrome run any script
+}).listen(PORT, '127.0.0.1', () => console.log(`Waiting for tests at ${PORT}`));
 process.on('unhandledRejection', (e) => console.log('LOST', e?.stack ?? e));

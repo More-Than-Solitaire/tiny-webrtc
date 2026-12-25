@@ -103,7 +103,7 @@ jobs:
       - name: Start the servers
         run: |
           janus > janus.log 2>&1 &
-          ./livekit-server --dev --bind 0.0.0.0 > livekit.log 2>&1 &
+          ./livekit-server --dev --bind 127.0.0.1 > livekit.log 2>&1 &
           node servers/bridge.mjs > bridge.log 2>&1 &
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
