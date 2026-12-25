@@ -42,7 +42,7 @@ private class WKWebViewScriptPage :
     ScriptPage,
     VideoWindow.Opener {
     /** The web view while there's one; only used on the main queue */
-    private var web: WKWebView? = null
+    private var web: HiddenWebView? = null
 
     /** Follows [web], which only holds it weakly as its delegate; null before [load] and after [close]. Only used on the main queue. */
     private var delegate: Delegate? = null
@@ -68,24 +68,31 @@ private class WKWebViewScriptPage :
             configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
             configuration.allowsInlineMediaPlayback = true
         }
-        val web = WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration)
+        val web = HiddenWebView(configuration)
         web.navigationDelegate = delegate
         web.UIDelegate = delegate
         web.userInteractionEnabled = false
         web.accessibilityElementsHidden = true
-        // iOS suspends the scripts of a web view that's in no window, so it goes behind everything
-        window()?.insertSubview(web, atIndex = 0)
         this.delegate = delegate
         this.web = web
+        web.onLeft = { onMain { stayInWindow() } }
+        stayInWindow()
         web.loadHTMLString(html, baseURL = setup.address?.let { NSURL(string = it) })
     }
 
-    /** The window on screen, or null if the app has none */
+    /** Puts [web] behind everything in the app's window, unless it's in one or there's none, as iOS suspends the scripts of one that isn't */
+    private fun stayInWindow() {
+        val web = web ?: return
+        if (web.window == null) window()?.insertSubview(web, atIndex = 0)
+    }
+
+    /** The app's window, or null if it has none */
     private fun window(): UIWindow? {
         val scenes = UIApplication.sharedApplication.connectedScenes.filterIsInstance<UIWindowScene>()
         val scene = scenes.firstOrNull { it.activationState == UISceneActivationStateForegroundActive } ?: scenes.firstOrNull()
         val windows = scene?.windows.orEmpty().filterIsInstance<UIWindow>()
-        return windows.firstOrNull { it.isKeyWindow() } ?: windows.firstOrNull()
+        // The one at the back. The key window may only be there for a while, such as that of a video on the whole screen, and takes the page with it.
+        return windows.firstOrNull { !it.hidden } ?: windows.firstOrNull()
     }
 
     // The App Store would ask every app for a reason to use the camera if this looked for the user's consent. The page is told of that anyway.
@@ -137,6 +144,7 @@ private class WKWebViewScriptPage :
         web?.configuration?.userContentController?.removeAllScriptMessageHandlers()
         web?.navigationDelegate = null
         web?.UIDelegate = null
+        web?.onLeft = null
         web?.removeFromSuperview()
         web = null
         delegate = null
@@ -148,6 +156,18 @@ private class WKWebViewScriptPage :
 
     /** Runs [block] on the main queue */
     private fun onMain(block: () -> Unit) = dispatch_async(dispatch_get_main_queue(), block)
+
+    /** A web view with this [configuration] and one point in size, which says when it's in no window any more */
+    private class HiddenWebView(configuration: WKWebViewConfiguration) :
+        WKWebView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0), configuration = configuration) {
+        /** Called when the window it was in is gone, or it was taken out; null for nothing. It has to be null in the end, or this is never freed. */
+        var onLeft: (() -> Unit)? = null
+
+        override fun didMoveToWindow() {
+            super.didMoveToWindow()
+            if (window == null) onLeft?.invoke()
+        }
+    }
 
     /**
      * Hands what the page posts to [listener], keeps it where it is, gives those it opens a web view with [open], and calls [onEnded] when

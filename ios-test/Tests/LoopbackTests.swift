@@ -8,7 +8,7 @@ final class LoopbackTests: XCTestCase {
     private let loopback = IosLoopbackKt.iosLoopback()
 
     /// Answers an offer, and answers each message with it in capitals
-    private static let page = """
+    static let page = """
         const pc = new RTCPeerConnection();
         window.pc = pc;
         pc.ondatachannel = (e) => {
