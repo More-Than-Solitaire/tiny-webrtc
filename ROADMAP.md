@@ -31,7 +31,8 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **On iOS, a page can send the microphone and play the other side at once.** In the background, iOS ended the microphone's track within seconds in one
   run, even with the `audio` background mode, and left it `live` in two others. Then it has to be opened again.
 - **On iOS, one page plays at a time**, unless both set `navigator.audioSession.type` to `ambient` or `transient`: otherwise iOS pauses one. It matters
-  to an app with two connections. The app's own audio session made no difference, and its own sound wasn't interrupted.
+  to an app with two connections: the one that played first is silent from then on, not only for a moment. With `ambient`, both played. The app's own
+  audio session made no difference, and its own sound wasn't interrupted.
 - **On iOS, a page with the microphone open gives out the device's real address** in its candidates. Without it, that's hidden behind an mDNS name.
 - **A voice was silent for a minute once in iOS's simulator**, on a Mac so busy that WebKit's process for sound and pictures hung and was started again. It
   couldn't be repeated: with that process ended, hanging, or lost twice in a row right before somebody joined, everybody arrived and played (9 tries).
@@ -107,6 +108,14 @@ iOS **only in the simulator** (iOS 26.2).
   the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only
   Chrome has that. With `contentHint` set to `detail`, WebRTC keeps the size, at the same rate; without it, a phone sent 1080 by 2400 as 720 by 1600. iOS
   doesn't follow that, but `degradationPreference`.
+- **After a rollback, the other side's video stands still** in Chrome 159 for as long as the connection lasts, though pictures arrive and are decoded: in
+  all of 30 connections that sent video both ways, and in none that sent it one way. Chrome 156 on a desktop does it too, and 69, 74, 124 and iOS don't.
+  So when both sides offer at once, the page answers its own offer with the other side's last description instead.
+- **Sometimes H.264 makes no picture at all in the iOS simulator**, and then never does: in 3 of 60 connections of a plain page, and in 1 of 35 of this
+  library that could use nothing else. It was in none of 35 that could choose, for which iOS lists H.264 first, in none of 20 with VP8, and in none of 95
+  with H.264 on an Android phone. The pictures get as far as the encoder. Waiting and another source didn't help, nor did `sendPictures` once more, so
+  the other side sees nothing for as long as the connection lasts. Another offer helped in 2 of 3, and turning the line off and on in new offers in the
+  third. Whether a real iPhone does it isn't known.
 - **H.265 on iOS never worked.** With two videos in the simulator, the web view sometimes changed one from H.264 to H.265, in 3 of 25 tries. That
   encoder never made a key frame, however often the other side asked, so the video never showed, and restarting it didn't help. The library leaves
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.
@@ -162,7 +171,8 @@ a page or its pictures hang for a minute, and all goes on after that. Why isn't 
 
 **iOS often doesn't say goodbye without a data channel.** The one packet that tells the other side that a connection was closed was never sent in the
 simulator in 20 of 68 closings, and with eight at once it didn't arrive in 244 of 286. The other side then notices after 16 seconds. It made no difference whether the page that
-closed stayed for a while. Chrome 124 sent it 767 of 767 times. With a data channel, the page closes that first, which always arrives.
+closed stayed for a while. Chrome 124 sent it 767 of 767 times. With a data channel, the page closes that first, which always arrives,
+unless one of its lines had ended before: then nothing came in 2 of 6 closings.
 
 Calls that go on in the background need more than this library on both: a foreground service on Android, and on iOS the `audio` background mode; neither
 has been tried.
