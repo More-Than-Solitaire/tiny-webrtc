@@ -210,10 +210,13 @@ class EncryptionTest {
         // one that's gone by now
         page.posts("decrypted", "9 1")
         assertEquals(listOf(false, true, true), listOf(anna.isDecrypted, ben.isDecrypted, video.isDecrypted).map { it!!.value })
-        assertEquals(listOf(null, 4, 15), listOf(anna.keyIndex, ben.keyIndex, video.keyIndex))
+        assertEquals(listOf(null, 4, 15), listOf(anna, ben).map { it.keyIndex!!.value } + video.keyIndex!!.value)
         page.posts("decrypted", "3 ")
         assertEquals(false, video.isDecrypted!!.value)
-        assertEquals(15, video.keyIndex)
+        assertEquals(15, video.keyIndex!!.value)
+        // another key while it can be decrypted all the time
+        page.posts("decrypted", "2 5")
+        assertEquals(true to 5, ben.isDecrypted!!.value to ben.keyIndex!!.value)
     }
 
     @Test
@@ -221,7 +224,7 @@ class EncryptionTest {
         val peer = PagePeerConnection(page, PeerConfig(audio = AudioConfig()))
         offering(peer)
         page.posts("tracks", "audio\n1\n0\nanna")
-        assertNull(peer.remoteAudios.value.single().isDecrypted)
+        assertNull(peer.remoteAudios.value.single().isDecrypted ?: peer.remoteAudios.value.single().keyIndex)
     }
 
     @Test

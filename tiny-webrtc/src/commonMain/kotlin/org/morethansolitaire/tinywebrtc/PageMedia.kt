@@ -24,22 +24,21 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     val microphone = MutableStateFlow(MicrophoneState.OFF)
 
     /** Tells a track which key it can be decrypted with, from the [value] of a `decrypted` event: its number, and the key's index or nothing */
-    @OptIn(UnreviewedEncryption::class)
     private fun decrypted(value: String) {
         val (name, key) = value.split(' ')
         val index = key.toIntOrNull()
-        remoteAudios.value.find { it.name == name }?.let {
-            it.keyIndex = index ?: it.keyIndex
-            it.decrypted?.value = index != null
-        }
-        remoteVideos.value.find { it.name == name }?.let {
-            it.keyIndex = index ?: it.keyIndex
-            it.decrypted?.value = index != null
-        }
+        val audio = remoteAudios.value.find { it.name == name }
+        val video = remoteVideos.value.find { it.name == name }
+        // first, so that whoever hears that it can be decrypted finds the key
+        if (index != null) (audio?.usedKey ?: video?.usedKey)?.value = index
+        (audio?.decrypted ?: video?.decrypted)?.value = index != null
     }
 
     /** What a new track says about being decrypted, or null if nothing is encrypted */
     private fun undecrypted(): MutableStateFlow<Boolean>? = if (encrypts) MutableStateFlow(false) else null
+
+    /** What a new track says about its key, or null if nothing is encrypted */
+    private fun noKey(): MutableStateFlow<Int?>? = if (encrypts) MutableStateFlow(null) else null
 
     /** Follows the page, which posted [event] */
     fun onPosted(event: PeerPage.Event) {
@@ -80,14 +79,14 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
             remoteAudios.value =
                 starts.map { i ->
                     before.find { it.name == parts[i] }
-                        ?: AudioTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted())
+                        ?: AudioTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted(), noKey())
                 }
         } else {
             val before = remoteVideos.value
             video(
                 starts.map { i ->
                     before.find { it.name == parts[i] }
-                        ?: VideoTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted())
+                        ?: VideoTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted(), noKey())
                 },
             )
         }

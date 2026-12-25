@@ -3,7 +3,6 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.concurrent.Volatile
 
 /** A moving picture of a [PeerConnection], for a `VideoView`; several can show it at once, and it goes on if none does */
 public class VideoTrack internal constructor(
@@ -17,18 +16,19 @@ public class VideoTrack internal constructor(
     public val streamId: String? = null,
     /** Backs [isDecrypted] */
     internal val decrypted: MutableStateFlow<Boolean>? = null,
+    /** Backs [keyIndex] */
+    internal val usedKey: MutableStateFlow<Int?>? = null,
 ) {
     /** Whether this side can decrypt it, which starts with false, or null if the connection doesn't [encrypt][PeerConfig.encryption]; what it can't decrypt isn't shown */
     @UnreviewedEncryption
     public val isDecrypted: StateFlow<Boolean>? = decrypted?.asStateFlow()
 
     /**
-     * The [index][EncryptionKey.index] of the key it was last decrypted with, or null if it never was. If everybody has a key of their own, this tells whose it
-     * was, which [streamId] and [mid] don't: those come from the server.
+     * The [index][EncryptionKey.index] of the key it was last decrypted with, which starts with null, or null if the connection doesn't [encrypt][PeerConfig.encryption].
+     * If everybody has a secret of their own, this tells whose it was, which [streamId] and [mid] don't: those come from the server.
      */
     @UnreviewedEncryption
-    @Volatile public var keyIndex: Int? = null
-        internal set
+    public val keyIndex: StateFlow<Int?>? = usedKey?.asStateFlow()
 
     /** Backs [size] */
     private val _size = MutableStateFlow<VideoSize?>(null)

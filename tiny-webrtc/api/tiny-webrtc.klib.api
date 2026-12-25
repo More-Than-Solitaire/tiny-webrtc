@@ -211,13 +211,13 @@ final class org.morethansolitaire.tinywebrtc/AudioStats { // org.morethansolitai
 final class org.morethansolitaire.tinywebrtc/AudioTrack { // org.morethansolitaire.tinywebrtc/AudioTrack|null[0]
     final val isDecrypted // org.morethansolitaire.tinywebrtc/AudioTrack.isDecrypted|{}isDecrypted[0]
         final fun <get-isDecrypted>(): kotlinx.coroutines.flow/StateFlow<kotlin/Boolean>? // org.morethansolitaire.tinywebrtc/AudioTrack.isDecrypted.<get-isDecrypted>|<get-isDecrypted>(){}[0]
+    final val keyIndex // org.morethansolitaire.tinywebrtc/AudioTrack.keyIndex|{}keyIndex[0]
+        final fun <get-keyIndex>(): kotlinx.coroutines.flow/StateFlow<kotlin/Int?>? // org.morethansolitaire.tinywebrtc/AudioTrack.keyIndex.<get-keyIndex>|<get-keyIndex>(){}[0]
     final val mid // org.morethansolitaire.tinywebrtc/AudioTrack.mid|{}mid[0]
         final fun <get-mid>(): kotlin/String // org.morethansolitaire.tinywebrtc/AudioTrack.mid.<get-mid>|<get-mid>(){}[0]
     final val streamId // org.morethansolitaire.tinywebrtc/AudioTrack.streamId|{}streamId[0]
         final fun <get-streamId>(): kotlin/String? // org.morethansolitaire.tinywebrtc/AudioTrack.streamId.<get-streamId>|<get-streamId>(){}[0]
 
-    final var keyIndex // org.morethansolitaire.tinywebrtc/AudioTrack.keyIndex|{}keyIndex[0]
-        final fun <get-keyIndex>(): kotlin/Int? // org.morethansolitaire.tinywebrtc/AudioTrack.keyIndex.<get-keyIndex>|<get-keyIndex>(){}[0]
     final var volume // org.morethansolitaire.tinywebrtc/AudioTrack.volume|{}volume[0]
         final fun <get-volume>(): kotlin/Double // org.morethansolitaire.tinywebrtc/AudioTrack.volume.<get-volume>|<get-volume>(){}[0]
         final fun <set-volume>(kotlin/Double) // org.morethansolitaire.tinywebrtc/AudioTrack.volume.<set-volume>|<set-volume>(kotlin.Double){}[0]
@@ -374,15 +374,14 @@ final class org.morethansolitaire.tinywebrtc/VideoSize { // org.morethansolitair
 final class org.morethansolitaire.tinywebrtc/VideoTrack { // org.morethansolitaire.tinywebrtc/VideoTrack|null[0]
     final val isDecrypted // org.morethansolitaire.tinywebrtc/VideoTrack.isDecrypted|{}isDecrypted[0]
         final fun <get-isDecrypted>(): kotlinx.coroutines.flow/StateFlow<kotlin/Boolean>? // org.morethansolitaire.tinywebrtc/VideoTrack.isDecrypted.<get-isDecrypted>|<get-isDecrypted>(){}[0]
+    final val keyIndex // org.morethansolitaire.tinywebrtc/VideoTrack.keyIndex|{}keyIndex[0]
+        final fun <get-keyIndex>(): kotlinx.coroutines.flow/StateFlow<kotlin/Int?>? // org.morethansolitaire.tinywebrtc/VideoTrack.keyIndex.<get-keyIndex>|<get-keyIndex>(){}[0]
     final val mid // org.morethansolitaire.tinywebrtc/VideoTrack.mid|{}mid[0]
         final fun <get-mid>(): kotlin/String // org.morethansolitaire.tinywebrtc/VideoTrack.mid.<get-mid>|<get-mid>(){}[0]
     final val size // org.morethansolitaire.tinywebrtc/VideoTrack.size|{}size[0]
         final fun <get-size>(): kotlinx.coroutines.flow/StateFlow<org.morethansolitaire.tinywebrtc/VideoSize?> // org.morethansolitaire.tinywebrtc/VideoTrack.size.<get-size>|<get-size>(){}[0]
     final val streamId // org.morethansolitaire.tinywebrtc/VideoTrack.streamId|{}streamId[0]
         final fun <get-streamId>(): kotlin/String? // org.morethansolitaire.tinywebrtc/VideoTrack.streamId.<get-streamId>|<get-streamId>(){}[0]
-
-    final var keyIndex // org.morethansolitaire.tinywebrtc/VideoTrack.keyIndex|{}keyIndex[0]
-        final fun <get-keyIndex>(): kotlin/Int? // org.morethansolitaire.tinywebrtc/VideoTrack.keyIndex.<get-keyIndex>|<get-keyIndex>(){}[0]
 }
 
 final class org.morethansolitaire.tinywebrtc/VideoView : platform.UIKit/UIView { // org.morethansolitaire.tinywebrtc/VideoView|null[0]

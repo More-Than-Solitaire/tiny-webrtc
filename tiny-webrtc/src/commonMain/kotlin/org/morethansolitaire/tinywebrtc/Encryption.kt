@@ -28,7 +28,10 @@ public class EncryptionKey
 @UnreviewedEncryption
 constructor(
     secret: ByteArray,
-    /** Its number, from 0 to 15, by which the other side finds it: while keys change, or if everyone sends with a key of their own */
+    /**
+     * Its number, from 0 to 15, by which the other side finds it: while keys change, or if everyone sends with a key of their own. Each needs its own secret, as
+     * a server can change the number of a frame, which goes unnoticed if both have the same.
+     */
     public val index: Int = 0,
 ) {
     /** At least 16 bytes, which have to be random; a copy, so that the app can overwrite its own */
