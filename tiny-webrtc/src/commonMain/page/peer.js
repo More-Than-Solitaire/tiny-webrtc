@@ -265,7 +265,7 @@ function taken(before) {
   settle();
 }
 // The other side's description [sdp] as an answer to this side's offer [own]. If it was an offer, it may send what this side doesn't take, or take
-// what this one doesn't send, and WebRTC refuses such an answer.
+// what this one doesn't send, and web views from after Chrome 124 refuse such an answer.
 function asAnswer(sdp, own) {
   const sends = (it) => !/^a=(recvonly|inactive)/m.test(it), takes = (it) => !/^a=(sendonly|inactive)/m.test(it);
   const mine = own.split(/^m=/m), setup = /^a=setup:active/m.test(agreedOn) ? 'passive' : 'active';
