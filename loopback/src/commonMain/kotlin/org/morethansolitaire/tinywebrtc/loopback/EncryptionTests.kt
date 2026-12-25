@@ -360,14 +360,20 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         // without that rule too, or this could pass because nothing is sent for another reason
         val withoutRule = unguarded + ("configuration.encodedInsertableStreams = true;" to "")
         for ((changes, isHeard) in if (isStrict) listOf(unguarded to false, withoutRule to true) else listOf(unguarded to true)) {
-            connected(library = library { it.changed(*changes) }) { peer, server ->
-                talking(peer, server) {
-                    delay(3.seconds)
-                    val heard = server.hears(3.seconds)
-                    check(heard.audio + heard.video == 0 && (heard.plain > 0) == isHeard) {
-                        "It heard $heard, which should be ${if (isHeard) "all" else "nothing"}"
+            try {
+                connected(library = library { it.changed(*changes) }) { peer, server ->
+                    talking(peer, server) {
+                        delay(3.seconds)
+                        val heard = server.hears(3.seconds)
+                        check(heard.audio + heard.video == 0 && (heard.plain > 0) == isHeard) {
+                            "It heard $heard, which should be ${if (isHeard) "all" else "nothing"}"
+                        }
                     }
                 }
+            } catch (ex: PeerConnectionException) {
+                // Web views without the standard's way, such as Chrome 109, don't let a page get at the frames without that rule
+                if (changes !== withoutRule || "not requested at PC initialization" !in ex.message.orEmpty()) throw ex
+                println("The web view insists on its rule")
             }
         }
     }
