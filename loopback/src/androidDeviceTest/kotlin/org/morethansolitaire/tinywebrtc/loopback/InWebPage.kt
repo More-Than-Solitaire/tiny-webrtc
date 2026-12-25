@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
 import org.json.JSONTokener
 import org.junit.Assume.assumeTrue
+import org.morethansolitaire.tinywebrtc.destroyAfterItsProcess
 
 /** Runs [block] with an empty page in a WebView, which can make sound without a tap */
 @SuppressLint("SetJavaScriptEnabled")
@@ -52,14 +53,15 @@ internal fun inWebPage(block: suspend (WebPage) -> Unit) {
     // the process that the last test left empty can end when this page already uses it
     if (runBlocking { runCatching { page.run("1") } }.isFailure) {
         instrumentation.runOnMainSync {
-            web.destroy()
+            // at once, Chrome 69 may take the app down
+            web.destroyAfterItsProcess()
             make()
         }
     }
     try {
         runBlocking { block(page) }
     } finally {
-        instrumentation.runOnMainSync { web.destroy() }
+        instrumentation.runOnMainSync { if (gone.isCompleted) web.destroyAfterItsProcess() else web.destroy() }
     }
 }
 

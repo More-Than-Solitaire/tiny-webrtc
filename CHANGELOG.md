@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **On Android 9 without updates of its web view** (Chrome 69), the whole app could end when Android ended the web view's process while a connection was
+  there, as it may do when memory runs short. In tests, that happened in one of seven to ten cases. Now the connection closes with a `failure`, as it
+  does elsewhere. All versions so far have this.
+
 ## 0.7.0 (2026-12-25)
 
 An app can encrypt the audio and video of a call from device to device, so that a server in between can't hear or see them. Everybody in the call has the same
