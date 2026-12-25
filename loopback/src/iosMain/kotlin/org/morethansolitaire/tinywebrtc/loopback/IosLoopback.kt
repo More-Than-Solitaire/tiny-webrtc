@@ -60,7 +60,7 @@ fun iosNoChannelTests(): NoChannelTests = NoChannelTests(TinyWebRtc(), ::PosixNe
 fun iosSendPicturesTests(): SendPicturesTests = SendPicturesTests(TinyWebRtc())
 
 /** [UpstreamMediaTests] with the library under test */
-fun iosUpstreamMediaTests(): UpstreamMediaTests = UpstreamMediaTests(TinyWebRtc())
+fun iosUpstreamMediaTests(): UpstreamMediaTests = UpstreamMediaTests(TinyWebRtc(), leavesQuietly = true)
 
 /** [SendSoundTests] with the library under test */
 fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc())

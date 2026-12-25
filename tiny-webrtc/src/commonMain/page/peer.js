@@ -138,11 +138,16 @@ function answer(configuration, sdp, all) {
     agree(all);
     post('data', hasData(sdp));
     dropChannels();
-    pc.setRemoteDescription({ type: 'offer', sdp: sdp }).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
+    take(pc, 'offer', sdp).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       each('answered');
       made($MAIN);
     }).catch(fail);
   } catch (e) { fail(e); }
+}
+// Gives the connection [to] the other side's description. Web views before Chrome 71 refuse it for a line that today's all have, and need no other
+// for it.
+function take(to, type, sdp) {
+  return to.setRemoteDescription({ type: type, sdp: chromium < 71 ? sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '') : sdp });
 }
 // answers the other side's offer, and turns down the media in it that this side doesn't want, which would arrive for nothing
 function createAnswer() {
@@ -195,7 +200,7 @@ function answerAgain(number, sdp) {
     const before = theirs;
     return (own ? undo(sdp) : Promise.resolve()).then(() => {
       theirs = sdp;
-      return pc.setRemoteDescription({ type: 'offer', sdp: sdp });
+      return take(pc, 'offer', sdp);
     }).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       // new candidates are what this side wanted too
       if (ufrags(sdp)[0] !== ufrags(before)[0]) restart = false;
@@ -222,7 +227,7 @@ function accept(number, sdp) {
     theirs = sdp;
     // before the web view closes the channels for it, which mustn't end the connection
     if (!before) post('data', hasData(sdp));
-    return pc.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
+    return take(pc, 'answer', sdp).then(() => {
       asked = null;
       if (!before) {
         // the answer was taken, so there won't be a better one
@@ -259,19 +264,28 @@ function taken(before) {
   remind($REMIND_S);
   settle();
 }
+// The other side's description [sdp] as an answer to this side's offer [own]. If it was an offer, it may send what this side doesn't take, or take
+// what this one doesn't send, and web views from after Chrome 124 refuse such an answer.
+function asAnswer(sdp, own) {
+  const sends = (it) => !/^a=(recvonly|inactive)/m.test(it), takes = (it) => !/^a=(sendonly|inactive)/m.test(it);
+  const mine = own.split(/^m=/m), setup = /^a=setup:active/m.test(agreedOn) ? 'passive' : 'active';
+  return sdp.replace(/^a=setup:actpass/gm, 'a=setup:' + setup).split(/^m=/m).map((line, i) => {
+    if (i === 0 || isData(line)) return line;
+    const out = sends(line) && takes(mine[i]), back = takes(line) && sends(mine[i]);
+    return line.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/m, '') + 'a=' + (out && back ? 'sendrecv' : out ? 'sendonly' : back ? 'recvonly' : 'inactive') + '\r\n';
+  }).join('m=');
+}
 // Takes back this side's offer, as the other side's [sdp] counts. That one is tried on another connection first: once this
 // side's is gone, there's no way back from a bad one. The other side's last description answers the offer just as well as a rollback would take it
 // back, as nothing changes with it. Web views from before 2020 have none, and in Chrome 159 the other side's video stands still after one.
 function undo(sdp) {
   const trial = new RTCPeerConnection();
-  return trial.setRemoteDescription({ type: 'offer', sdp: sdp }).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
+  return take(trial, 'offer', sdp).then(() => trial.close(), (e) => { trial.close(); throw e; }).then(() => {
     if (asked.restarts) restart = true;
     asked = null;
     say('undone');
     current = [];
-    const active = /^a=setup:active/m.test(agreedOn);
-    const answer = theirs.replace(/^a=setup:actpass/gm, 'a=setup:' + (active ? 'passive' : 'active'));
-    return pc.setRemoteDescription({ type: 'answer', sdp: answer }).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
+    return take(pc, 'answer', asAnswer(theirs, pc.localDescription.sdp)).catch((e) => pc.setLocalDescription({ type: 'rollback' }).catch(() => { throw e; }));
   });
 }
 // asks the app for an offer if one is needed and can be made

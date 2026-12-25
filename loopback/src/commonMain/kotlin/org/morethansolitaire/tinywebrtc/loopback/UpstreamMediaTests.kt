@@ -24,17 +24,20 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
- * [UpstreamTests] of audio and video: WebRTC's pc/ and Android tests at a99b1de360ea, and WPT's webrtc/ at 970f4ae8f727. `loopback/upstream/media.md`
- * has every case there, and what became of it. Each throws if it fails.
+ * [UpstreamTests] of audio and video: WebRTC's pc/ and Android tests at a99b1de360ea, and WPT's webrtc/ at 970f4ae8f727. Each throws if it
+ * fails.
  *
  * The other side is a web page, or a second connection of this library. What they send is made up: a tone and pictures, of which the page's are of
  * another size each time, so that what arrives is new. Neither plays anything the tests make, but for the page's quiet tone, which this library
  * plays. One that [isOld], from 2019 or before, can be silent though audio arrives, and looks for new candidates for each new line, for
- * which its link can be gone for a moment.
+ * which its link can be gone for a moment. One whose page [leavesQuietly], as on iOS, doesn't always tell that it closed once a line has ended.
  */
-class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Boolean = false) {
+class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Boolean = false, private val leavesQuietly: Boolean = false) {
     /** Sends and receives everything there is */
     private val both = PeerConfig(audio = AudioConfig(sound = true), video = VideoConfig(pictures = true))
+
+    /** The same but for sound of its own: iOS lets only one of an app's connections play sound at a time, so there the other side has nothing to play */
+    private val silent = PeerConfig(audio = AudioConfig(), video = both.video)
 
     /** Receives eight of each */
     private val eight = PeerConfig(audio = AudioConfig(maxIncoming = 8), video = VideoConfig(maxIncoming = 8))
@@ -80,7 +83,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
             if (hasChannel) call.echoes()
             // which only the way the others got since can tell without a channel
             page.runSoon("pc.close(); ''")
-            call.ends()
+            call.ends(canBeLate = leavesQuietly)
         }
     }
 
@@ -133,10 +136,12 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     @Throws(Exception::class)
     suspend fun mediaFlowsWhenBothOfferAtOnce(page: WebPage) {
         page.runSoon(MEDIA_PAGE)
-        webRtc.signaling(config = both) { offering, answering ->
+        webRtc.signaling(config = both, answeringConfig = silent) { offering, answering ->
             val sides = listOf(offering.peer, answering.peer)
-            sides.forEach { sending(page, it) }
-            sides.forEach { it.gets(both) }
+            sending(page, offering.peer)
+            sending(page, answering.peer, audio = false)
+            offering.peer.gets(silent)
+            answering.peer.gets(both)
             val tracks = sides.map { it.remoteVideos.value + it.remoteAudios.value }
             repeat(3) {
                 val before = sides.map { it.stats().bytesReceived ?: 0 }
@@ -147,7 +152,8 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
                     check((peer.stats().bytesReceived ?: 0) > bytes) { "Nothing arrives any more" }
                 }
             }
-            sides.forEach { it.gets(both) }
+            offering.peer.gets(silent)
+            answering.peer.gets(both)
             check(sides.map { it.remoteVideos.value + it.remoteAudios.value } == tracks) { "The tracks are new ones" }
         }
     }
@@ -186,11 +192,12 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     suspend fun closesWhileFramesCome(page: WebPage) {
         page.runSoon(MEDIA_PAGE)
         for ((first, second) in listOf(true to false, false to true, true to true)) {
-            webRtc.connected(offeringConfig = both, answeringConfig = both) { offering, answering ->
+            webRtc.connected(offeringConfig = both, answeringConfig = silent) { offering, answering ->
                 coroutineScope {
                     val sides = listOf(offering, answering)
-                    val all = sides.flatMap { sending(page, it) }
-                    sides.forEach { it.gets(both) }
+                    val all = sending(page, offering) + sending(page, answering, audio = false)
+                    offering.gets(silent)
+                    answering.gets(both)
                     if (first) offering.close()
                     if (second) answering.close()
                     for (peer in sides) {
@@ -294,10 +301,10 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
             check(state == PeerConnectionState.OPEN) { "It's $state: ${peer.failure}" }
         }
 
-        /** Returns once the connection has closed without a failure */
-        suspend fun ends() {
-            within("the end", limit = 10.seconds) { peer.state.first { it == PeerConnectionState.CLOSED } }
-            check(peer.failure == null) { "It failed: ${peer.failure}" }
+        /** Returns once the connection has closed, without a failure unless it [canBeLate], as when the other side is gone without a word */
+        suspend fun ends(canBeLate: Boolean = false) {
+            within("the end", limit = if (canBeLate) 40.seconds else 10.seconds) { peer.state.first { it == PeerConnectionState.CLOSED } }
+            check(peer.failure == null || canBeLate) { "It failed: ${peer.failure}" }
         }
 
         /** Has [peer] send a tone and pictures from now on, or as much of that as it's told */
