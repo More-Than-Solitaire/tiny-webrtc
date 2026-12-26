@@ -139,6 +139,14 @@ iOS **only in the simulator** (iOS 26.2).
   the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only
   Chrome has that. With `contentHint` set to `detail`, WebRTC keeps the size, at the same rate; without it, a phone sent 1080 by 2400 as 720 by 1600. iOS
   doesn't follow that, but `degradationPreference`.
+- **If WebKit's process for graphics hangs while a connection starts on iOS, its video never works**, and nothing says so: WebKit ends that process after
+  a few seconds and starts another, but the page's WebRTC stays without pictures. With the process stopped on purpose in the simulator, that was so in
+  15 of 16 connections of a plain page, with H.264 and VP8 alike, and in 10 of 12 of this library, where `sendPictures` went on taking pictures without
+  an error. Nothing helped within the page: another track, new offers, VP8, or even another connection. A page that's opened later works, so an app
+  that sees nothing arrive can connect anew. By itself it came up once, in CI, on a very busy Mac. Whether an iPhone ever does it isn't known.
+- **While that process hangs, a canvas exports nothing**, just `data:,`, mostly for 1 to 5 seconds. An empty picture is refused with "Loading error.",
+  which is what failed a test in CI whose page draws its own. Pictures that aren't empty are never refused for it: none of 26,450 was in a plain page,
+  nor any of 4,479 that this library was given, with that process hanging or a busy processor either.
 - **After a rollback, the other side's video stands still** in Chrome 159 for as long as the connection lasts, though pictures arrive and are decoded: in
   all of 30 connections that sent video both ways, and in none that sent it one way. Chrome 156 on a desktop does it too, and 69, 74, 124 and iOS don't.
   So when both sides offer at once, the page answers its own offer with the other side's last description instead.
@@ -165,6 +173,26 @@ seconds is too short for the web view to tell**, and 10 of 272 closings then sti
 that would make every closing some 18 seconds late. Chrome 69 and 74 have an older SCTP, which lost nothing, not after an outage either (108 tries), so
 the page doesn't wait there. It does on iOS, whose web view doesn't say which WebRTC it has. Whether it loses anything there hasn't been measured, nor
 whether the wait helps.
+
+**Chrome 146 and later can't close a channel towards an older WebRTC if a packet gets lost**, in a plain web page either. If the last messages are still on
+their way, the other side answers the question to reset the channel with "in progress", and has to be asked again. Until Chrome 145, WebRTC asked again under a
+new number. Since 146, it asks under the same one, as the standard wants it, and WebRTC before Chrome 144 answers that from memory: "in progress", twice a second, for good.
+Neither side ever hears that the channel closed, though every message arrives. Seen in the packets, with a web view of Chrome 159 and Google's library 1.3.10. The other way
+round it works. So the page waits for the 3 seconds there too, which it didn't from Chrome 125 on, as nothing is lost any more by closing early.
+
+Chrome 159 closing a channel, with the packets of the last messages lost for 0.3 to 3 seconds, or a single message on a line that loses each tenth packet:
+
+| Never heard by the other side | End lost, by 143 | One message, by 143 | Either, by 159 |
+|---|---|---|---|
+| Plain page, once `bufferedAmount` is 0 | 66 of 80 | 9 of 80 | 0 of 160 |
+| This library until 0.9.0, after 0.25 s of silence | 87 of 100 | 12 of 100 | 0 of 200 |
+| After 1.25 s | 48 of 100 | 0 of 100 | 0 of 200 |
+| After 2.25 s | 21 of 100 | 0 of 100 | 0 of 200 |
+| After 3.25 s, as it is now | 0 of 300 | 0 of 300 | 0 of 600 |
+
+By 124 and 131, it was none of 1,200 with it either, also after 5 and 8 seconds. Between two phones with a current web view, the wait isn't needed, but a page
+can't tell what the other side has. Nor can one that listens do anything if a plain page closes too early.
+Reported as https://issues.webrtc.org/issues/600653062.
 
 **Before Chrome 80, a channel with an agreed id can lose what was sent last**, without a word, if the line lets nothing through for 9 seconds or longer while
 it closes. After 10 seconds, the page takes it that the other side never opened the channel. Newer web views wait 25 seconds, with which messages arrived

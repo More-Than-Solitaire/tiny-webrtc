@@ -249,7 +249,8 @@ function traffic() {
 // How channels close, by the web view, whose Chrome has this version, or NaN in WebKit.
 // `lull` is for how many quarters of a second nothing may go out until there's nothing left. WebRTC throws away what a channel that closes hasn't
 // sent yet. Before Chrome 125, and in WebKit for all this page knows, that's up to 2 MB that aren't in the buffered amount. They can wait for a
-// lost packet, which WebRTC only sends again every 3 s if it keeps getting lost.
+// lost packet, which WebRTC only sends again every 3 s if it keeps getting lost. From Chrome 146 on, a channel that closes while one is still lost never
+// closes if the other side has a WebRTC from before Chrome 144: it repeats its question under the same number, and that side its first answer (see ROADMAP.md).
 // `giveUp` is how long the other side has to close a channel whose id was agreed on, in s, and `tells` whether it hears that something may be lost.
 // Chrome 69 and 74 have an older SCTP that sends it all. Before Chrome 80 all of it is as it was in 0.4.0, though what's sent last in a channel with an
 // id can get lost: with longer waits, Chrome 69 locked up more often, before the page stopped asking for stats then (see ROADMAP.md).
@@ -257,7 +258,7 @@ function traffic() {
 // after sending, Chrome 115 to 143 can tell of the end first and hand over the last messages after it, up to 17 ms later when it was measured. 144 doesn't.
 // `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, no other of the app may work any more after that.
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
-const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, late: 0, locksUp: true } : { lull: chromium >= 125 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, late: chromium >= 144 ? 0 : 300, locksUp: false };
+const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, late: 0, locksUp: true } : { lull: chromium >= 125 && chromium < 146 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, late: chromium >= 144 ? 0 : 300, locksUp: false };
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
 // what other channels send, and says false then.
 const again = (then, now) => !now.media && now.handed === then.handed && now.sent - then.sent > 1000 + now.received - then.received;

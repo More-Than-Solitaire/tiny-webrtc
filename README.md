@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.9.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.10.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -24,7 +24,7 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.9.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.10.0")
 }
 ```
 
@@ -82,7 +82,7 @@ peer.close()
   `bufferedAmount.first { it < 500_000 }` returns at once while that's so, so call `yield()` in such a loop too, or nothing else gets the thread.
 - `close()` lets what you sent go out first, so you can send a last message and close at once. **Right after connecting, wait for an answer before
   you close** if a message matters: WebRTC can lose it if a packet of the connection's start got lost. The other side then has a `failure`.
-  On iOS, and on Android with Chrome 80 to 124, the other side hears that you closed 3 seconds after the last message is out, and up to a
+  On iOS and Android, except with Chrome 125 to 145, the other side hears that you closed 3 seconds after the last message is out, and up to a
   minute later than that if the link was just down.
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
@@ -366,7 +366,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.9.0`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.10.0`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -601,7 +601,7 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
   `incoming` doesn't end, though every message came. That was so in up to half of the tries, and nothing tells the page. Have that side say which message is the last, or
   close once your app has answered it: in Chrome 124, that was heard in all of 2,701 tries. A second after its `bufferedAmount` is 0 isn't quite enough, as 1 of
-  907 wasn't. This library waits by itself when your app closes a channel, and there it was 1 of 792.
+  907 wasn't. This library waits by itself when your app closes a channel. It happens if a packet gets lost and that side has Chrome 146 or later, whose WebRTC doesn't get along with older ones there ([reported](https://issues.webrtc.org/issues/600653062)).
 - **A web page that makes the offer**, and sends and closes the moment its channel opens, often loses that message: Chrome 159 receives it but doesn't
   hand it over, in some 6 of 10 tries ([reported](https://issues.chromium.org/issues/600429838)). Have the page wait for an answer before it closes, or for a second. This library waits by itself.
 - **Web views from 2018** never say so if the other side isn't the one that its offer or answer was for: the connection stays `CONNECTING`, so set

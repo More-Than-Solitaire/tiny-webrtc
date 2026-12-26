@@ -15,6 +15,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -128,6 +129,19 @@ internal suspend fun WebPage.getsAll(count: Int) {
     val after = got()
     check(after == count || after > before) { "Only $after of $count messages came, and no more in 20 seconds" }
     println("The web view's WebRTC stalled: $before of $count messages after a minute, and $after 20 seconds later")
+}
+
+/**
+ * The picture that [draw] has a page draw, which gives it in base64. While WebKit's process for graphics hangs, as on a busy Mac, a canvas gives an
+ * empty one, mostly for some seconds, so it's drawn again until there's one. If that takes too long, this says so, and not the library, which would refuse it.
+ */
+internal suspend fun drawnPicture(draw: suspend () -> String): ByteArray = within("a picture to send") {
+    var picture = draw()
+    while (picture.isEmpty()) {
+        delay(100.milliseconds)
+        picture = draw()
+    }
+    Base64.decode(picture)
 }
 
 /** What [block] returns, or an error that says [what] didn't come; generous, for a slow emulator */

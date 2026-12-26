@@ -99,7 +99,8 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
                 ByteArray(0),
                 good.copyOf(100),
                 script.encodeToByteArray(),
-                page.picture(5000, 4000, 0, "jpeg"),
+                // not even waited for, as a web view may not have a canvas this large
+                Base64.decode(page.runSoon("drawn(5000, 4000, 0, 'jpeg')")),
             )
         for (bytes in bad) {
             // as the first one, and after others
@@ -211,7 +212,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
 
     /** A picture this large of the [type] jpeg or png, whose corners are [VideoPage.CORNERS] moved on by [turn] */
     private suspend fun WebPage.picture(width: Int, height: Int, turn: Int, type: String): ByteArray =
-        Base64.decode(runSoon("drawn($width, $height, $turn, '$type')"))
+        drawnPicture { runSoon("drawn($width, $height, $turn, '$type')") }
 
     /** What the page shows: the size, and the colors of the corners */
     private suspend fun WebPage.seen(): String = runSoon("seen()")

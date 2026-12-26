@@ -17,7 +17,7 @@ const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
 const isStopped = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 function addLine(key, t, stream, ids) {
-  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false };
+  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false, dtmf: null };
   // gives the sender the microphone's track, or what it has without one
   it.give = (live) => {
     const track = live || (it.track ? it.silent = it.silent || placeholder(kindOf(t)) : null);
@@ -339,6 +339,8 @@ function preferCodecs(key, wants) {
 function sendTones(key, tones, duration, gap) {
   const it = senderLine(key), dtmf = it && it.t.sender.dtmf;
   if (!dtmf || !dtmf.canInsertDTMF) return;
+  // Chrome 69 throws away the object with its listener in the middle of the tones if nobody holds it, and the app would never hear that they're over
+  it.dtmf = dtmf;
   dtmf.ontonechange = () => post('tones', dtmf.toneBuffer, it.key);
   dtmf.insertDTMF(tones, duration, gap);
 }

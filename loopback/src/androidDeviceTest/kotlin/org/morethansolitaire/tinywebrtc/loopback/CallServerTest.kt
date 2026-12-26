@@ -308,6 +308,7 @@ class CallServerTest {
 
     /** Gives the app the microphone and the camera, which are made up in an emulator */
     private fun allowDevices() {
+        assumeEmulator()
         listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).forEach {
             instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, it)
         }
