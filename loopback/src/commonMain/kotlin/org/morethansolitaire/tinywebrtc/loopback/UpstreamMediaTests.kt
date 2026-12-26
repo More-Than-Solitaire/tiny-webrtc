@@ -16,7 +16,6 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoSize
-import kotlin.io.encoding.Base64
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
@@ -479,7 +478,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
         webRtc.connected(offeringConfig = both, answeringConfig = both) { offering, answering ->
             coroutineScope {
                 val sizes = listOf(VideoSize(1280, 720), VideoSize(720, 1280), VideoSize(640, 480), VideoSize(480, 640))
-                val pictures = sizes.map { Base64.decode(page.runSoon("drawn(${it.width}, ${it.height}, 0)")) }
+                val pictures = sizes.map { drawnPicture { page.runSoon("drawn(${it.width}, ${it.height}, 0)") } }
                 var now = 0
                 val sending = launch { offering.sendPictures { pictures[now].also { delay(50.milliseconds) } } }
                 val track = checkNotNull(answering.remoteVideo.value)
@@ -594,7 +593,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     ): List<Job> {
         // 1% of full volume, as another connection plays it
         val block = ShortArray(4_800) { (sin(2 * PI * 1000 * it / 48_000) * 328).toInt().toShort() }
-        val pictures = if (video) List(2) { Base64.decode(page.runSoon("drawn($width, $height, $it)")) } else emptyList()
+        val pictures = if (video) List(2) { drawnPicture { page.runSoon("drawn($width, $height, $it)") } } else emptyList()
         var number = 0
         return listOfNotNull(
             if (audio) launch { peer.sendSound { block } } else null,

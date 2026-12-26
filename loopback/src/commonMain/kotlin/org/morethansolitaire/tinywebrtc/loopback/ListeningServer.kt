@@ -10,7 +10,6 @@ import org.morethansolitaire.tinywebrtc.PageSetup
 import org.morethansolitaire.tinywebrtc.PeerPage
 import org.morethansolitaire.tinywebrtc.ScriptPage
 import org.morethansolitaire.tinywebrtc.ScriptPageListener
-import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -142,7 +141,7 @@ internal class ListeningServer(private val page: ScriptPage) {
     suspend fun state(): String = ask("state()")
 
     /** A JPEG of one color, which [turn] says, as an app would send it */
-    suspend fun picture(turn: Int): ByteArray = Base64.decode(ask("picture($turn)"))
+    suspend fun picture(turn: Int): ByteArray = drawnPicture { ask("picture($turn)") }
 
     /** Ends it */
     fun close() = page.close(0)
