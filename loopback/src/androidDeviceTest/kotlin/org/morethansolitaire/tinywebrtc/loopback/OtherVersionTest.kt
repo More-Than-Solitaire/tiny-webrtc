@@ -142,16 +142,19 @@ class OtherVersionTest {
     @Test
     fun getsWhatComesWithTheClose() = runBlocking {
         // without what the library does about it, one round in four lost something in Chrome 124
-        val rounds = closedByThePage(times = 15, afterMs = 0)
+        val rounds = closedByThePage(times = 15, answers = false)
         check(rounds.none { it.isLost }) { "${rounds.count { it.isLost }} of 15 rounds lost something: ${rounds.filter { it.isLost }}" }
         if (webViewVersion() >= 144) check(rounds.all { it.isOver }) { "${rounds.count { !it.isOver }} of 15 never closed" }
         println("The channel never closed in ${rounds.count { !it.isOver }} of 15 rounds")
     }
 
-    /** A page that waits a second after everything is out closes its channel for this side too, in every web view, as the README says */
+    /**
+     * A page that closes its channel once this side has answered closes it for this side too, in every web view, as the README says. A second after everything is
+     * out isn't always enough: in Chrome 124, 1 of 907 never closed.
+     */
     @Test
-    fun hearsOfACloseThatWaits() = runBlocking {
-        val rounds = closedByThePage(times = 4, afterMs = 1_000)
+    fun hearsOfACloseAfterItsAnswer() = runBlocking {
+        val rounds = closedByThePage(times = 8, answers = true)
         check(rounds.none { it.isLost } && rounds.all { it.isOver }) { "Not all is well: $rounds" }
     }
 
@@ -163,17 +166,17 @@ class OtherVersionTest {
         override fun toString() = "$got of ${BLOCKS + 1}, ${if (isOver) "closed" else "open"}, there $there"
     }
 
-    /** Has a page send a lot and close its channel [afterMs] after all of it is out, [times] times, each on a connection of its own */
-    private suspend fun closedByThePage(times: Int, afterMs: Int): List<Round> = inComputerPage { page ->
+    /** Has a page send a lot and close its channel at once, or if this side [answers] once that's there; [times] times, each on a connection of its own */
+    private suspend fun closedByThePage(times: Int, answers: Boolean): List<Round> = inComputerPage { page ->
         page.run(CLOSING_PAGE)
         List(times) {
             val peer = here.connect()
             try {
-                page.run("answer(${inPage(within("the offer") { peer.createOffer() })}, $afterMs); ''")
+                page.run("answer(${inPage(within("the offer") { peer.createOffer() })}, $answers); ''")
                 peer.acceptAnswer(page.next("sdp"))
                 val got = MutableStateFlow(0)
                 coroutineScope {
-                    val collecting = launch { peer.incoming.collect { got.value++ } }
+                    val collecting = launch { peer.incoming.collect { if (++got.value == BLOCKS + 1 && answers) peer.send("got it") } }
                     withTimeoutOrNull(15.seconds) { while (got.value < BLOCKS + 1 && collecting.isActive) delay(20.milliseconds) }
                     // it says so soon or never
                     val isOver = withTimeoutOrNull(3.seconds) { collecting.join() } != null
@@ -197,11 +200,11 @@ class OtherVersionTest {
         /** How many messages the page sends before its last one */
         const val BLOCKS = 50
 
-        /** A page that answers an offer, and once its channel is open sends some and closes it, at once or a while after they're out */
+        /** A page that answers an offer, and once its channel is open sends some and closes it, at once or, if it waits, when an answer comes */
         val CLOSING_PAGE =
             """
             var pc, theirs, sent = 0, sdp = '', errors = [];
-            function answer(offer, wait) {
+            function answer(offer, waits, tries = 3) {
               if (pc) pc.close();
               sdp = '';
               theirs = null;
@@ -209,13 +212,15 @@ class OtherVersionTest {
               const it = pc = new RTCPeerConnection();
               it.ondatachannel = (e) => {
                 const c = theirs = e.channel;
-                const end = () => { if (!wait) c.close(); else if (c.bufferedAmount > 0) setTimeout(end, 20); else setTimeout(() => c.close(), wait); };
-                const send = () => { for (let i = 0; i < $BLOCKS; i++) c.send(new ArrayBuffer(16000)); c.send('the end'); sent = ${BLOCKS + 1}; end(); };
+                if (waits) c.onmessage = () => c.close();
+                const send = () => { for (let i = 0; i < $BLOCKS; i++) c.send(new ArrayBuffer(16000)); c.send('the end'); sent = ${BLOCKS + 1}; if (!waits) c.close(); };
                 if (c.readyState === 'open') send(); else c.onopen = send;
               };
               const ready = () => { if (it.iceGatheringState === 'complete') sdp = it.localDescription.sdp; };
               it.onicegatheringstatechange = ready;
-              it.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => it.createAnswer()).then((own) => it.setLocalDescription(own)).then(ready).catch((e) => errors.push(String(e)));
+              it.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => it.createAnswer()).then((own) => it.setLocalDescription(own)).then(ready)
+                // Chrome 159 refuses its own answer once in some thousand times ("Fingerprint provided but no identity available"); another connection does it
+                .catch((e) => { if (tries > 1) answer(offer, waits, tries - 1); else errors.push(String(e)); });
             }
             ''
             """.trimIndent()
