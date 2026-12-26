@@ -5,6 +5,8 @@
 - **Choose codecs**: `VideoConfig(codecs = listOf(VideoCodec.VP9, VideoCodec.VP8))` and the same for `AudioConfig`, the best first. It's a preference and doesn't rule any out.
   `ConnectionStats.videoCodec` and `audioCodec` say what's really sent, and `TinyWebRtc.mediaSupport()` what the device's web view has. If no picture comes out of the device's encoder
   for one, which some never say, the connection goes on with the next.
+- **Send one video in several sizes** (simulcast), for call servers that hand each person the one that fits: `VideoConfig(layers = listOf(VideoLayer("f"), VideoLayer("h", scaleDownBy = 2.0)))`.
+  It takes a web view with Chrome 109 or later; older ones send the first only. It can't be combined with encryption yet.
 - **Limit the bits** that this side's audio and video take, from the start with `maxBitrate`, and at any time with `PeerConnection.limitVideo` and `limitAudio`.
 - **Send dial tones** (DTMF), with `AudioConfig(tones = true)` and `PeerConnection.sendTones("1,4321#")`. They can't be encrypted, so they aren't there with encryption.
 - **Give a connection other STUN and TURN servers**, such as with a new password: `PeerConnection.setIceServers`. They count from the next ICE restart on.

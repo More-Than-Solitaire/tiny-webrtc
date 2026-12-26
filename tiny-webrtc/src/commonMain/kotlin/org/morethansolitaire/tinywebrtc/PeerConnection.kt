@@ -307,7 +307,7 @@ public interface PeerConnection {
     public fun stopMicrophone()
 
     /**
-     * Has this side send its video with at most [maxBitrate] bits a second from now on, or as many as there's room for if it's null; the other side needn't do
+     * Has this side send its video, with all [layers][VideoConfig.layers] together, with at most [maxBitrate] bits a second from now on, or as many as there's room for if it's null; the other side needn't do
      * anything. Returns once it counts, or at once before the first offer or answer. WebRTC gets down to it within some 2 seconds, and takes longer to go up again.
      * @throws PeerConnectionException if the web view refuses it, after which the limit is as before, or if the connection closes first
      * @throws IllegalArgumentException if it's under 10,000

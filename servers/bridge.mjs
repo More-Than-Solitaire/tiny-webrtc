@@ -31,6 +31,7 @@ createServer((socket) => {
     joinEncrypting: async ({ name, number, secret, codec }) => { clients[name] = await server.joinEncrypting(name, number, { secret, codec }); },
     sees: ({ name, who }) => clients[name].sees(who),
     echo: async ({ sdp }) => ({ sdp: await server.echo(sdp) }),
+    size: ({ name, number }) => (name ? listener.size(name, number) : server.size(number)),
   };
   let last = Promise.resolve();
   socket.on('data', (data) => {

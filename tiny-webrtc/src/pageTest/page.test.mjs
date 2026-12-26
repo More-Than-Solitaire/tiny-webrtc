@@ -2551,11 +2551,14 @@ test('stats say what this side sends with', async () => {
 test('a page tells which codecs the web view has, also if it does not know the question', () => {
   const page = new Page({ code: DATA + '\n' + script('support', 'PeerPage') });
   page.js('tellSupport()');
-  assert.equal(page.posts.at(-1).value, '\n\n');
+  assert.equal(page.posts.at(-1).value, '\n\n\ntrue');
   page.context.RTCRtpSender = { getCapabilities: (kind) => ({ codecs: [{ mimeType: kind === 'video' ? 'video/VP8' : 'audio/opus' }] }) };
   page.context.RTCRtpReceiver = { getCapabilities: () => ({ codecs: [{ mimeType: 'video/VP8' }, { mimeType: 'video/AV1' }] }) };
   page.js('tellSupport()');
-  assert.deepEqual(page.posts.at(-1), { type: 'support', key: 0, value: 'VP8\nVP8 AV1\nOPUS' });
+  assert.deepEqual(page.posts.at(-1), { type: 'support', key: 0, value: 'VP8\nVP8 AV1\nOPUS\ntrue' });
+  const old = new Page({ code: DATA + '\n' + script('support', 'PeerPage'), chrome: 108 });
+  old.js('tellSupport()');
+  assert.ok(old.posts.at(-1).value.endsWith('\nfalse'));
 });
 
 /** A page that can send dial tones, connected with a side that takes them, or not if `takes` says so; `chrome` sends them as WebRTC does. `heard` has what the other side got, and when */
@@ -2696,4 +2699,66 @@ test('other servers replace the ones before, and what else the connection was ma
     { iceServers: [2], iceTransportPolicy: 'relay', sdpSemantics: 'unified-plan' }, { iceServers: [4], iceTransportPolicy: 'relay', sdpSemantics: 'unified-plan' },
   ]));
   assert.deepEqual([1, 2, 3].map((it) => page.types(it).join()), ['accepted', 'rejected', 'accepted']);
+});
+
+/** A page that sends its video in three sizes, with what else it `wants` of it */
+function sized(more = {}, options = {}) {
+  const page = new Page({ code: SCRIPT + '\n' + script('layers', 'PeerPage'), ...options });
+  const layers = [{ rid: 'f', scale: 1, limit: 1_500_000 }, { rid: 'h', scale: 2 }, { rid: 'q', scale: 4, limit: 100_000 }];
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS, layers, ...more } })}; players.video = { start() {}, end() {} }`);
+  return page;
+}
+
+test('a video is offered in the sizes the app wants, or in one by a web view that is too old, which the log says', async () => {
+  const offered = [];
+  for (const options of [{}, { chrome: 108 }]) {
+    const page = sized({}, options);
+    page.js("const add = RTCPeerConnection.prototype.addTransceiver; RTCPeerConnection.prototype.addTransceiver = function (kind, init) { this.init = init; return add.call(this, kind, init); }; offer({}, 'main', {})");
+    await page.run(20);
+    offered.push([JSON.parse(page.js('JSON.stringify(pc.init)')), page.posts.filter((it) => it.type === 'warn').map((it) => it.value.split('\n')[0])]);
+  }
+  assert.deepEqual(offered, [
+    [{ direction: 'sendrecv', sendEncodings: [
+      { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: 1_500_000 }, { rid: 'h', scaleResolutionDownBy: 2 }, { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: 100_000 },
+    ] }, []],
+    [{ direction: 'sendrecv' }, ['layers']],
+  ]);
+});
+
+test('a limit is for all sizes together, and leaves out the large ones first', () => {
+  const page = sized();
+  const shaped = (encodings, most) => {
+    page.js(`all = ${JSON.stringify(encodings)}; shape(all, ${most})`);
+    return JSON.parse(page.js('JSON.stringify(all)')).map((it) => `${it.rid ?? '-'} ${it.active ? it.maxBitrate ?? 'free' : 'off'}${it.scaleResolutionDownBy ? ' /' + it.scaleResolutionDownBy : ''}`).join(', ');
+  };
+  page.js('let all');
+  const three = ['f', 'h', 'q'].map((rid) => ({ rid, active: true, maxBitrate: 5 }));
+  assert.equal(shaped(three, undefined), 'f 1500000, h free /2, q 100000 /4');
+  assert.equal(shaped(three, 3_000_000), 'f 1500000, h 625000 /2, q 100000 /4');
+  assert.equal(shaped(three, 1_000_000), 'f 275000, h 625000 /2, q 100000 /4');
+  assert.equal(shaped(three, 400_000), 'f off, h 300000 /2, q 100000 /4');
+  assert.equal(shaped(three, 110_000), 'f off, h off /2, q 100000 /4');
+  assert.equal(shaped(three, 10_000), 'f off, h off /2, q 10000 /4');
+  // those of a server's offer in another order, with one that the app doesn't have
+  assert.equal(shaped([{ rid: 'q' }, { rid: 'x' }, { rid: 'f' }], undefined), 'q 100000 /4, x off, f 1500000');
+  // the other side takes only one, whose size may have been changed before
+  assert.equal(shaped([{ active: true }], undefined), '- 1500000');
+  assert.equal(shaped([{ active: true, scaleResolutionDownBy: 4 }], 200_000), '- 200000 /1');
+  assert.equal(shaped([], undefined), '');
+  assert.ok(!page.posts.some((it) => it.type === 'warn'));
+  assert.equal(shaped([{ rid: '1' }, { rid: '2' }], undefined), '1 1500000, 2 off');
+  assert.equal(page.posts.at(-1).value.split('\n')[0], 'names');
+});
+
+test('the sizes count again after each answer, also without a limit', async () => {
+  const page = sized();
+  page.js("offer({}, 'main', {})");
+  await page.run(20);
+  page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+  await page.run(20);
+  // the other side took one
+  assert.equal(page.js('media.video.sender.rate'), 1_500_000);
+  page.js("limit(2, 'video', 200000)");
+  await page.run(20);
+  assert.deepEqual([page.js('media.video.sender.rate'), page.types(2)], [200_000, ['accepted']]);
 });

@@ -33,11 +33,14 @@ function prefer(line, kind, fits) {
   const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities(kind);
   if (all && line.setCodecPreferences) line.setCodecPreferences(inFavor(kind, all.codecs.filter((codec) => fits(codec.mimeType))));
 }
+// what a line of each kind is made with besides, as a function, if anything; and what changes all of a video's encodings, if it's sent in several sizes
+const starts = {};
+let shape = null;
 // adds a line for each kind that's wanted, always in this order, after the one of the channels
 function addMedia() {
   ['audio', 'video'].forEach((kind) => {
     if (!wants[kind]) return;
-    media[kind] = pc.addTransceiver(kind, { direction: wants[kind].sends ? 'sendrecv' : 'recvonly' });
+    media[kind] = pc.addTransceiver(kind, Object.assign({ direction: wants[kind].sends ? 'sendrecv' : 'recvonly' }, starts[kind] && starts[kind]()));
     incoming[kind] = [media[kind]];
     if (setups[kind]) setups[kind](media[kind]);
   });
@@ -142,13 +145,14 @@ function keepLimit(kind) {
   if (!line || line.stopped) return Promise.resolve();
   return tune(line.sender, (all) => {
     // web views before Chrome 110 have none until there's an answer, after which this is done again
-    (all.encodings || []).forEach((it) => { if (most) it.maxBitrate = most; else delete it.maxBitrate; });
+    if (shape && kind === 'video') shape(all.encodings || [], wanted);
+    else (all.encodings || []).forEach((it) => { if (most) it.maxBitrate = most; else delete it.maxBitrate; });
   }, 3);
 }
 // has all lines keep to the limits there are, as another line may have taken the place of one
 function keepLimits() {
   Object.keys(wants).forEach((kind) => {
-    if (wants[kind].limit) keepLimit(kind).catch((e) => post('warn', 'limit\nThe limit for ' + kind + ' does not count: ' + e));
+    if (wants[kind].limit || (shape && kind === 'video')) keepLimit(kind).catch((e) => post('warn', 'limit\nThe limit for ' + kind + ' does not count: ' + e));
   });
 }
 // lets [kind] have at most [most] bits a second from now on, or as many as there's room for if it's null, as the step [number], or 0 for none

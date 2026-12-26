@@ -28,6 +28,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
 import org.morethansolitaire.tinywebrtc.VideoConfig
+import org.morethansolitaire.tinywebrtc.VideoLayer
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
@@ -92,6 +93,64 @@ class CallServerTest {
         } finally {
             peer.close()
         }
+    }
+
+    /** Janus gets the video in three sizes, and sends back the one it's asked for */
+    @Test
+    fun sendsSeveralSizesToJanus() = onServer("janus") { bridge ->
+        val peer = webRtc.connect(PeerConfig(video = VideoConfig(pictures = true, layers = LAYERS)))
+        try {
+            peer.acceptAnswer(bridge.ask("echo", "sdp" to peer.createOffer()).getString("sdp"))
+            within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+            coroutineScope {
+                val sending = launch { peer.sendPictures(::busyPicture) }
+                hasEverySize({ peer.remoteVideo.value?.size?.value?.width }) { bridge.ask("size", "number" to it) }
+                sending.cancel()
+            }
+        } finally {
+            peer.close()
+        }
+    }
+
+    /** The same with LiveKit, which hands each size on to those who ask for it */
+    @Test
+    fun sendsSeveralSizesToLiveKit() = onServer("livekit") { bridge ->
+        val sender = webRtc.connect(PeerConfig(video = VideoConfig(pictures = true, layers = LAYERS)))
+        val listener = webRtc.connect(PeerConfig(audio = AudioConfig(maxIncoming = 8), video = VideoConfig(maxIncoming = 8)))
+        try {
+            listening(bridge, listener) {
+                bridge.own = sender
+                sender.acceptAnswer(bridge.ask("publish", "name" to "me", "sdp" to sender.createOffer()).getString("sdp"))
+                coroutineScope {
+                    val sending = launch { sender.sendPictures(::busyPicture) }
+                    within("its own video") { listener.remoteVideo.first { it != null } }
+                    hasEverySize({ listener.remoteVideo.value?.size?.value?.width }) { bridge.ask("size", "name" to "me", "number" to it) }
+                    sending.cancel()
+                }
+            }
+        } finally {
+            sender.close()
+        }
+    }
+
+    /** Fails unless [width] gets to be that of each of [LAYERS] once the server was [asked][ask] for it, by its number from the smallest on */
+    private suspend fun hasEverySize(width: () -> Int?, ask: suspend (Int) -> Unit) {
+        for (number in listOf(2, 0, 1, 2)) {
+            ask(number)
+            val wanted = 960 / LAYERS[2 - number].scaleDownBy.toInt()
+            try {
+                // the largest only comes once WebRTC has found out that there's room for it
+                within("a width of $wanted", limit = 45.seconds) { while (width() != wanted) delay(200.milliseconds) }
+            } catch (ex: IllegalStateException) {
+                throw IllegalStateException("${ex.message}; it's ${width()}", ex)
+            }
+        }
+    }
+
+    /** A picture of 960 by 540, a tenth of a second after the last one */
+    private suspend fun busyPicture(): ByteArray {
+        delay(100.milliseconds)
+        return BUSY[(System.nanoTime() / 100_000_000 % BUSY.size).toInt()]
     }
 
     @Test
@@ -423,5 +482,24 @@ class CallServerTest {
     private companion object {
         /** The people, whose place in here makes the width of their pictures and the loudness of their voices */
         val NAMES = listOf("anna", "ben", "cleo", "dora", "emil")
+
+        /** The sizes of a video, with the names that LiveKit has for them */
+        val LAYERS = listOf(
+            VideoLayer("f", maxBitrate = 900_000),
+            VideoLayer("h", scaleDownBy = 2.0, maxBitrate = 300_000),
+            VideoLayer("q", scaleDownBy = 4.0, maxBitrate = 100_000),
+        )
+
+        /** Pictures of 960 by 540 to send in turn, no two alike */
+        val BUSY = List(4) { number ->
+            val picture = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+            for (y in 0 until 540 step 20) {
+                for (x in 0 until 960 step 20) {
+                    val color = Color.rgb((x / 4 + number * 60) % 256, (y / 2 + number * 30) % 256, (x + y) / 6 % 256)
+                    picture.setPixels(IntArray(400) { color }, 0, 20, x, y, 20, 20)
+                }
+            }
+            ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        }
     }
 }
