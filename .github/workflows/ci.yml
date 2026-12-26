@@ -1,116 +1,27 @@
 name: CI
-
 on:
-  pull_request:
   push:
-    branches: [main]
-  workflow_dispatch:
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+    branches: ['scratch/**']
 permissions:
   contents: read
-
 jobs:
-  check:
-    name: format, lint, API and unit tests
+  loop:
+    name: ${{ matrix.variant }} ${{ matrix.api }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: >-
-          ./gradlew spotlessCheck :tiny-webrtc:lint :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest
-          :tiny-webrtc:publishToMavenLocal :tiny-webrtc-compose:lint :tiny-webrtc-compose:checkKotlinAbi
-          :tiny-webrtc-compose:publishToMavenLocal :tiny-webrtc-compat:lint :tiny-webrtc-compat:checkSignatures
-          :tiny-webrtc-compat:publishToMavenLocal :size:checkSize --continue --console=plain
-      # as an app gets it, with R8 and the Android Gradle plugin's own Kotlin; and beside a newer tiny-webrtc, which has to be a clear error
-      - run: |
-          ./gradlew -p published assembleRelease --console=plain
-          if ./gradlew -p published assembleRelease -Pbeside=99.0 --console=plain > beside.txt 2>&1; then echo "::error::It took another version"; exit 1; fi
-          grep -m1 "Cannot find a version of 'org.morethansolitaire:tiny-webrtc' that satisfies" beside.txt
-      - run: node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/*.test.mjs
-        if: ${{ !cancelled() }}
-
-  android:
-    name: Android ${{ matrix.api-level }}
-    runs-on: ubuntu-latest
-    # Android 9 takes 24 to 26 on most runners, and longer on slow ones
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        # an emulator's web view is as old as its Android, unlike a phone's, so these are web views from 2018, 2019 and 2024
-        api-level: [28, 29, 35]
-        include:
-          # Chrome 109, the oldest that can encrypt, and one whose frames don't say their codec
-          - api-level: 33
-            tests: -Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.EncryptionTest
+        variant: [two, next]
+        api: [28, 29, 30, 31, 33, 35]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      # before the emulator starts, so they don't compete for the runner
-      - run: ./gradlew :loopback:assembleAndroidDeviceTest --console=plain
-      - name: Let the emulator use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      # for OtherVersionTest, which connects these web views with today's Chrome
-      - if: matrix.api-level != 33
-        run: node servers/pages.mjs > pages.log 2>&1 &
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: ${{ matrix.api-level }}
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          # what went wrong in the app or in Android itself, as a report only says that something crashed
-          script: |
-            adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
-            adb shell dumpsys package com.google.android.webview | grep -m1 versionName
-            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level != 33 }} ${{ matrix.tests }}
-      - name: Say how many tests ran, and which ones were skipped
-        if: always()
-        run: python3 .github/tests.py loopback/build/outputs/androidTest-results
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: android-${{ matrix.api-level }}-reports
-          path: |
-            errors.log
-            pages.log
-            loopback/build/reports
-            loopback/build/outputs/connected_android_test_additional_output
-
-  compat:
-    name: tiny-webrtc-compat, Android ${{ matrix.api-level }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # see android
-        api-level: [28, 29, 35]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      # before the emulator starts, so they don't compete for the runner
-      - run: ./gradlew :tiny-webrtc-compat:assembleDebugAndroidTest --console=plain
+      - run: python3 trial/prepare.py ${{ matrix.variant }}
+      - run: ./gradlew :loopback:assembleAndroidDeviceTest --console=plain -q
       - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -118,156 +29,14 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: ${{ matrix.api-level }}
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           disable-animations: true
-          # both cameras, which make up a picture; the others are what the action has by itself
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
-          script: |
-            adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
-            ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain
+          script: sh trial/loop.sh ${{ matrix.variant }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: always()
         with:
-          name: compat-${{ matrix.api-level }}-reports
-          path: |
-            errors.log
-            tiny-webrtc-compat/build/reports
-            tiny-webrtc-compat/build/outputs/androidTest-results
-
-  compare:
-    name: Beside Google's library, Android ${{ matrix.api-level }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # see android
-        api-level: [28, 29, 35]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      # before the emulator starts, so they don't compete for the runner
-      - run: ./gradlew :compare:assembleGoogleDebug :compare:assembleCompatDebugAndroidTest :compare:assembleGoogleDebugAndroidTest --console=plain
-      - name: Let the emulator use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: ${{ matrix.api-level }}
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          # Google's tests on its own library, and then that library, in an app of its own, connected to tiny-webrtc-compat
-          script: |
-            ./gradlew :compare:connectedGoogleDebugAndroidTest --console=plain
-            ./gradlew :compare:installGoogleDebug --console=plain
-            ./gradlew :compare:connectedCompatDebugAndroidTest --console=plain
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: compare-${{ matrix.api-level }}-reports
-          path: |
-            compare/build/reports
-            compare/build/outputs/androidTest-results
-
-  servers:
-    name: Real call servers
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Get Janus, from Ubuntu
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends janus=1.1.2-1build5 > /dev/null
-          sudo systemctl stop janus
-      - name: Get LiveKit, from its release
-        run: |
-          curl -sSLfo livekit.tar.gz https://github.com/livekit/livekit/releases/download/v1.14.1/livekit_1.14.1_linux_amd64.tar.gz
-          echo "29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54  livekit.tar.gz" | sha256sum --check
-          tar -xzf livekit.tar.gz livekit-server
-      - name: Get LiveKit's own client, from npm
-        run: |
-          curl -sSLfo client.tgz https://registry.npmjs.org/livekit-client/-/livekit-client-2.26.3.tgz
-          [ "$(openssl dgst -sha512 -binary client.tgz | base64 -w0)" = "KCSbg8+TLPjTMmGRs2orkpnqigpRheJO6l/gBmhjYDfUj6owe2uRi8T9eRUdKpen4uQ5u/Qb+9sZ8ckEvtJ39g==" ]
-          mkdir client && tar -xzf client.tgz -C client --strip-components=1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: ./gradlew :loopback:assembleAndroidDeviceTest --console=plain
-      - name: Let the emulator use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Start the servers
-        run: |
-          janus > janus.log 2>&1 &
-          ./livekit-server --dev --bind 127.0.0.1 > livekit.log 2>&1 &
-          LIVEKIT_CLIENT=client node servers/bridge.mjs > bridge.log 2>&1 &
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          # an emulator's camera and microphone are made up
-          script: |
-            adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
-            sh servers/await-network.sh
-            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain '-Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.CallServerTest' '-Pandroid.testInstrumentationRunnerArguments.callServers=true'
-      - if: always()
-        run: grep NOTE bridge.log
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: servers-reports
-          path: |
-            *.log
-            loopback/build/reports
-
-  ios:
-    name: iOS
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # setup-java would download Java for a Mac, and can't when Adoptium's server is down
-      - name: Use the Mac's own Java 21
-        run: |
-          [ -x "$JAVA_HOME_21_arm64/bin/java" ] || { echo "::error::This image has no Java 21 any more (JAVA_HOME_21_arm64). Use actions/setup-java again."; exit 1; }
-          echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: >-
-          ./gradlew :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:compileKotlinIosArm64
-          :loopback:linkDebugFrameworkIosSimulatorArm64 --console=plain
-      - run: brew install xcodegen
-      - name: Test in the simulator's web view
-        working-directory: ios-test
-        run: |
-          xcodegen generate
-          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS-")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
-          OPTIONS=(-project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -derivedDataPath build)
-          xcodebuild build-for-testing "${OPTIONS[@]}"
-          # nobody can answer when iOS asks for the microphone or the camera
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID"
-          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
-          xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcodebuild test-without-building "${OPTIONS[@]}" -resultBundlePath result.xcresult
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: ios-result
-          path: ios-test/result.xcresult
+          name: out-${{ matrix.variant }}-${{ matrix.api }}
+          path: out
