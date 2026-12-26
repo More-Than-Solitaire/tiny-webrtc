@@ -201,15 +201,13 @@ public class PeerConnectionFactory {
 
     /** Takes those of Google's library, which stand for the web view's own; one of the app's throws, as the app would go on as if its codec were used */
     public Builder setVideoEncoderFactory(VideoEncoderFactory videoEncoderFactory) {
-      boolean isKnown = videoEncoderFactory instanceof DefaultVideoEncoderFactory || videoEncoderFactory instanceof SoftwareVideoEncoderFactory
-          || videoEncoderFactory instanceof HardwareVideoEncoderFactory;
+      boolean isKnown = videoEncoderFactory == null || WebCodecs.isKnown(videoEncoderFactory);
       return refuse("VideoEncoderFactory of the app's own", isKnown ? null : videoEncoderFactory, "the web view encodes by itself");
     }
 
     /** The same for decoders */
     public Builder setVideoDecoderFactory(VideoDecoderFactory videoDecoderFactory) {
-      boolean isKnown = videoDecoderFactory instanceof DefaultVideoDecoderFactory || videoDecoderFactory instanceof SoftwareVideoDecoderFactory
-          || videoDecoderFactory instanceof MediaCodecVideoDecoderFactory;
+      boolean isKnown = videoDecoderFactory == null || WebCodecs.isKnown(videoDecoderFactory);
       return refuse("VideoDecoderFactory of the app's own", isKnown ? null : videoDecoderFactory, "the web view decodes by itself");
     }
 
@@ -345,6 +343,8 @@ public class PeerConnectionFactory {
 
   /** The page, which opens if there's none; also without a connection, as an app can show its camera before it calls anybody */
   synchronized HiddenPage page() {
+    // nobody would end it
+    checkDisposed();
     // the system can end a page at any time, for example to update the web view
     if (page == null || !page.isAlive()) {
       page = new HiddenPage(context, thread, sound, pictures);

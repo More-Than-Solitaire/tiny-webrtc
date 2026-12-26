@@ -31,7 +31,7 @@ function endVideo(it) {
   it.users.forEach((give) => give(null));
   if (it.live) it.live.stop();
   it.live = null;
-  setFeed('0/' + it.number, null);
+  dropFeed('0/' + it.number);
 }
 // Opens the camera for a source. What's told of it has the number that the app gave this [start], as the app may have gone on by then. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
 function startCamera(number, wants) {

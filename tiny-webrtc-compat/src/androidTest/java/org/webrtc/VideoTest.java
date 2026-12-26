@@ -570,6 +570,27 @@ public class VideoTest {
     assertThrows(UnsupportedOperationException.class, () -> renderer.setSecure(true));
   }
 
+  /** Apps give things up in any order; none of that may throw, hang or open a page that nobody ends */
+  @Test
+  public void whatIsLeftCanBeGivenUpAfterTheFactory() throws Exception {
+    VideoSink counter = frame -> {};
+    track.addSink(counter);
+    SurfaceViewRenderer renderer = renderer(new Told(), 0, 150, 110);
+    track.addSink(renderer);
+    start();
+    factory.dispose();
+    assertThrows(IllegalStateException.class, () -> factory.page());
+    track.setEnabled(false);
+    track.removeSink(counter);
+    track.removeSink(renderer);
+    track.dispose();
+    capturer.stopCapture();
+    source.dispose();
+    DEVICE.runOnMainSync(renderer::release);
+    // for the end of the test
+    factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+  }
+
   /** Frames of the app's own, filters and codecs would be lost without a word */
   @Test
   public void whatHasPixelsThrows() {
@@ -591,5 +612,8 @@ public class VideoTest {
       @Override public VideoEncoder createEncoder(VideoCodecInfo info) { return null; }
       @Override public VideoCodecInfo[] getSupportedCodecs() { return new VideoCodecInfo[0]; }
     }).createPeerConnectionFactory());
+    // one that has Google's as its base
+    assertThrows(UnsupportedOperationException.class,
+        () -> PeerConnectionFactory.builder().setVideoDecoderFactory(new DefaultVideoDecoderFactory(null) {}).createPeerConnectionFactory());
   }
 }

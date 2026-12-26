@@ -106,7 +106,7 @@ final class TrackState {
   }
 
   /** Has {@code sink} show it if it's a renderer, and hear of each frame otherwise */
-  void addSink(VideoSink sink) {
+  synchronized void addSink(VideoSink sink) {
     if (sink instanceof SurfaceViewRenderer) {
       SurfaceViewRenderer renderer = (SurfaceViewRenderer) sink;
       renderer.show(this, page(), true);
@@ -119,13 +119,16 @@ final class TrackState {
   }
 
   /** Has {@code sink} hear and show nothing more */
-  void removeSink(VideoSink sink) {
+  synchronized void removeSink(VideoSink sink) {
     if (sink instanceof SurfaceViewRenderer) {
       renderers.remove(sink);
       ((SurfaceViewRenderer) sink).leave(this);
       return;
     }
-    if (sinks.remove(sink) && sinks.isEmpty()) pictures.stopCounting(this, page());
+    if (!sinks.remove(sink) || !sinks.isEmpty()) return;
+    // only where it is, as this mustn't open a page
+    if (home != null) pictures.stopCounting(this, home);
+    for (HiddenPage it : pages) pictures.stopCounting(this, it);
   }
 
   /** There were {@code count} more frames of this size; on the factory's thread */
