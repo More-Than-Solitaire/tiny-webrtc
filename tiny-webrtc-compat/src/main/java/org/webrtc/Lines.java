@@ -386,6 +386,8 @@ final class Lines {
       to = new Line(this, actual, from.theirs.kind, UUID.randomUUID().toString(), from.direction);
       all.add(to);
     }
+    // it has none, but if it ever had, that one would be sent for good
+    if (to.sender != null && to.sender.track != null) to.sender.track.letGo();
     to.sender = from.sender;
     to.sender.line = to;
     to.direction = direction(true, receives(to.direction));

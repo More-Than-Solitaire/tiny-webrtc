@@ -1,7 +1,10 @@
 package org.webrtc;
 
+import androidx.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -42,7 +45,7 @@ final class Pictures {
   /** How many sources the app made */
   private final AtomicInteger made = new AtomicInteger();
 
-  /** The app's sources, by the numbers that pages know them by */
+  /** The sources whose cameras are on or close just now, by the numbers that pages know them by. Others aren't in here, as whoever hears of a camera is often a whole screen. */
   private final Map<Integer, Source> sources = new ConcurrentHashMap<>();
 
   /** The tracks that have sinks which hear of frames, by the names that pages know them by */
@@ -72,19 +75,76 @@ final class Pictures {
     /** See {@link #hint}; guarded by this */
     private boolean isScreen;
 
-    /** Hears of the camera, or null before one was on; the last capturer that opened one */
-    private volatile CameraListener listener;
+    /** The tracks of it that the app still has; guarded by itself, and never with another lock in it */
+    private final Set<TrackState> tracks = Collections.newSetFromMap(new WeakHashMap<>());
 
-    /** The number of the last start, which the page says with whatever it tells of it */
-    private volatile int start;
+    /** How often it was started, which is the number of the last start; guarded by this */
+    private int start;
 
-    /** The page of the last start; null before */
-    private volatile HiddenPage at;
+    /** The last start, and those before it whose cameras close just now, by their numbers; guarded by this */
+    private final Map<Integer, Start> starts = new HashMap<>();
+
+    /** Whether the app gave it up; guarded by this */
+    private boolean isDropped;
+
+    /** One start of the camera */
+    private final class Start {
+      /** Hears of it */
+      final CameraListener listener;
+
+      /** The page that the camera is in */
+      final HiddenPage page;
+
+      /** Whether the app closed it, so that the listener has to hear when that's done; guarded by the {@link Source} */
+      boolean isStopping;
+
+      /** One in {@code page}, which {@code listener} hears of */
+      Start(CameraListener listener, HiddenPage page) {
+        this.listener = listener;
+        this.page = page;
+      }
+    }
+
+    /** Has {@code track} be one of it, until {@link #remove} */
+    void add(TrackState track) {
+      synchronized (tracks) {
+        tracks.add(track);
+      }
+    }
+
+    /** {@code track} is over */
+    void remove(TrackState track) {
+      synchronized (tracks) {
+        tracks.remove(track);
+      }
+    }
+
+    /** The start {@code number}, or null if there's another one since or it's over */
+    @Nullable
+    private synchronized Start get(int number) {
+      return starts.get(number);
+    }
+
+    /** Lets go of the start {@code number} and whoever hears of it, unless {@code onlyIfNotStopping} and the page still has to say that it's closed; returns whether it was stopping */
+    private synchronized boolean end(int number, boolean onlyIfNotStopping) {
+      Start it = starts.get(number);
+      if (it == null || (it.isStopping && onlyIfNotStopping)) return false;
+      starts.remove(number);
+      if (starts.isEmpty()) sources.remove(this.number);
+      return it.isStopping;
+    }
+
+    /** The app gave it up; the pages let go of it once its camera is off and its tracks are over */
+    synchronized void drop() {
+      isDropped = true;
+      run("dropSource(" + number + ")");
+    }
 
     /** Has {@code page} know it, before anything about it */
     synchronized void in(HiddenPage page) {
       if (!known.add(page)) return;
       page.run("newSource(" + number + "); limitSource(" + number + ", " + limits + "); hintSource(" + number + ", " + isScreen + ")");
+      if (isDropped) page.run("dropSource(" + number + ")");
     }
 
     /** Runs {@code script} in all pages that know it */
@@ -108,11 +168,20 @@ final class Pictures {
     int start(String id, boolean isFront, int width, int height, int frameRate, CameraListener listener) {
       // before the lock, as that takes the factory's
       HiddenPage page = page();
+      List<TrackState> all;
+      synchronized (tracks) {
+        all = new ArrayList<>(tracks);
+      }
+      // if this is a new page, as the one before is gone, the app's preview is there again with the camera
+      for (TrackState it : all) it.tell(page);
       synchronized (this) {
         in(page);
-        this.listener = listener;
-        at = page;
-        page.run("startCamera(" + number + ", { start: " + ++start + ", id: " + HiddenPage.quote(id) + ", facing: '" + (isFront ? "user" : "environment") + "', width: " + width
+        Start before = starts.get(start);
+        // it's the same camera for the app, or one in a page that's gone
+        if (before != null && !before.isStopping) starts.remove(start);
+        starts.put(++start, new Start(listener, page));
+        sources.put(number, this);
+        page.run("startCamera(" + number + ", { start: " + start + ", id: " + HiddenPage.quote(id) + ", facing: '" + (isFront ? "user" : "environment") + "', width: " + width
             + ", height: " + height + ", frameRate: " + frameRate + " })");
         return start;
       }
@@ -120,15 +189,16 @@ final class Pictures {
 
     /** Closes the camera, which the listener hears of once it's done */
     synchronized void stop() {
-      run("stopCamera(" + number + ")");
+      Start it = starts.get(start);
+      if (it == null) return;
+      it.isStopping = true;
+      it.page.run("stopCamera(" + number + ", " + start + ")");
     }
   }
 
   /** A source without a camera */
   Source source() {
-    Source it = new Source();
-    sources.put(it.number, it);
-    return it;
+    return new Source();
   }
 
   /** Has the page tell {@code track} of its frames */
@@ -161,35 +231,37 @@ final class Pictures {
       SurfaceViewRenderer.shown(key, Integer.parseInt(it[0]), Integer.parseInt(it[1]));
       return;
     }
-    Source source = sources.get(key);
-    CameraListener listener = source == null ? null : source.listener;
     if (type.equals("limitRefused")) {
       Logging.w(TAG, "The camera's pictures weren't limited: " + value);
       return;
     }
-    if (listener == null) return;
-    if (type.equals("cameraClosed")) {
-      listener.onClosed();
-      return;
-    }
     String[] it = value.split(" ", 2);
-    int start = Integer.parseInt(it[0]);
+    int number = Integer.parseInt(it[0]);
+    Source source = sources.get(key);
+    Source.Start start = source == null ? null : source.get(number);
+    if (start == null) return;
     switch (type) {
       case "cameraOpen":
-        listener.onOpen(start);
+        start.listener.onOpen(number);
         break;
       case "cameraFrames":
-        listener.onFrames(start);
+        start.listener.onFrames(number);
         break;
       case "cameraRefused": {
         String why = from.refusesCamera();
         String reason = "The camera couldn't be opened: " + (why == null ? it[1] : why);
         Logging.e(TAG, reason);
-        listener.onRefused(start, reason);
+        start.listener.onRefused(number, reason);
+        source.end(number, true);
         break;
       }
       case "cameraLost":
-        listener.onLost(start, "The system took the camera");
+        start.listener.onLost(number, "The system took the camera");
+        source.end(number, true);
+        break;
+      case "cameraClosed":
+        source.end(number, false);
+        start.listener.onClosed();
         break;
       default:
         throw new IllegalStateException(type);
@@ -198,11 +270,18 @@ final class Pictures {
 
   /** {@code page} is gone because of {@code reason}, or ends, and with it every camera that was on in it; on the factory's thread */
   void gone(HiddenPage page, String reason) {
-    for (Source it : new HashMap<>(sources).values()) {
-      CameraListener listener = it.listener;
-      int start = it.start;
-      // the app may have opened it in the next page by now
-      if (listener != null && it.at == page) listener.onLost(start, reason);
+    for (Source source : new ArrayList<>(sources.values())) {
+      Map<Integer, Source.Start> starts;
+      synchronized (source) {
+        starts = new HashMap<>(source.starts);
+      }
+      for (Map.Entry<Integer, Source.Start> it : starts.entrySet()) {
+        // the app may have opened it in the next page by now
+        if (it.getValue().page != page) continue;
+        it.getValue().listener.onLost(it.getKey(), reason);
+        // the page can't say any more that it's closed
+        if (source.end(it.getKey(), false)) it.getValue().listener.onClosed();
+      }
     }
   }
 }

@@ -20,6 +20,7 @@ import android.view.PixelCopy;
 import android.view.SurfaceHolder;
 import android.widget.FrameLayout;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -70,7 +71,7 @@ public class VideoTest {
         + "RTCPeerConnection.prototype.getStats = function () {\n"
         + "  return real.call(this).then((all) => { const list = new Map(); all.forEach((it, id) => list.set(id, it));\n"
         + "    const seen = Array.from(views.values()).map((it) => it.name + (it.element && it.element.srcObject ? ' has a picture' : ' is empty') + (it.element && it.element.paused ? ' and stands still' : ' and goes on'));\n"
-        + "    return list.set('made', { id: 'made', type: 'made', timestamp: Date.now(), seen: seen, last: made.last, open: made.all.filter((it) => it.readyState === 'live').length }); });\n"
+        + "    return list.set('made', { id: 'made', type: 'made', timestamp: Date.now(), kept: [sources, tracks, feeds, counters, views].map((it) => it.size).join(), seen: seen, last: made.last, open: made.all.filter((it) => it.readyState === 'live').length }); });\n"
         + "};";
   }
 
@@ -618,9 +619,11 @@ public class VideoTest {
     assertEquals("disconnected", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
     assertEquals("closed", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
     assertFalse(capturer.isCapturing());
-    makeUp();
-    Side us = new Side();
+    // the camera alone brings the preview back, with nobody asking for the track
+    made = factory.page();
+    made.run(madeUp());
     start();
+    Side us = new Side();
     us.waitForViews("0/" + track.its.number + " has a picture and goes on");
   }
 
@@ -662,6 +665,71 @@ public class VideoTest {
     DEVICE.runOnMainSync(renderer::release);
     // for the end of the test
     factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+  }
+
+  /** What an app has for each call, usually a whole screen, as in a call that's over then; returns what must not be kept */
+  private WeakReference<?>[] call() throws Exception {
+    BlockingQueue<String> told = new LinkedBlockingQueue<>();
+    CameraVideoCapturer.CameraEventsHandler events = new CameraVideoCapturer.CameraEventsHandler() {
+      @Override public void onCameraError(String errorDescription) { told.add(errorDescription); }
+      @Override public void onCameraDisconnected() { told.add("disconnected"); }
+      @Override public void onCameraFreezed(String errorDescription) {}
+      @Override public void onCameraOpening(String cameraName) {}
+      @Override public void onFirstFrameAvailable() { told.add("first frame"); }
+      @Override public void onCameraClosed() { told.add("closed"); }
+    };
+    VideoSink ours = new Proxy(), theirs = new Proxy();
+    Told rendered = new Told();
+    SurfaceViewRenderer renderer = renderer(rendered, 0, 150, 110);
+    VideoSource source = factory.createVideoSource(false);
+    VideoTrack track = factory.createVideoTrack("call", source);
+    CameraVideoCapturer capturer = new Camera2Enumerator(CONTEXT).createCapturer(names[0], events);
+    capturer.initialize(helper, CONTEXT, source.getCapturerObserver());
+    capturer.startCapture(640, 480, 20);
+    track.addSink(ours);
+    track.addSink(renderer);
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track, Collections.singletonList("me"));
+    negotiate(us, them);
+    them.theirs.poll(PATIENCE_S, TimeUnit.SECONDS).addSink(theirs);
+    assertEquals("first frame", told.poll(PATIENCE_S, TimeUnit.SECONDS));
+    rendered.expect("first");
+    capturer.stopCapture();
+    assertEquals("closed", told.poll(PATIENCE_S, TimeUnit.SECONDS));
+    capturer.dispose();
+    us.connection.dispose();
+    them.connection.dispose();
+    track.dispose();
+    source.dispose();
+    DEVICE.runOnMainSync(() -> {
+      renderer.release();
+      activity.root.removeView(renderer);
+    });
+    sides.remove(us);
+    sides.remove(them);
+    renderers.remove(renderer);
+    return new WeakReference<?>[] {new WeakReference<>(events), new WeakReference<>(ours), new WeakReference<>(theirs), new WeakReference<>(renderer), new WeakReference<>(capturer)};
+  }
+
+  /** An app usually has one factory for its whole life, so nothing of a call may stay in it */
+  @Test
+  public void nothingIsLeftOfACall() throws Exception {
+    Side looking = new Side();
+    String before = (String) looking.says("kept");
+    List<WeakReference<?>> all = new ArrayList<>();
+    for (int i = 0; i < 10; i++) all.addAll(Arrays.asList(call()));
+    for (int i = 0; i < 100 && !looking.says("kept").equals(before); i++) Thread.sleep(100);
+    // sources, tracks, feeds, counters and views; the test itself has one track
+    assertEquals(before, looking.says("kept"));
+    List<String> left = null;
+    for (int i = 0; i < 100; i++, Thread.sleep(100)) {
+      Runtime.getRuntime().gc();
+      Runtime.getRuntime().runFinalization();
+      left = new ArrayList<>();
+      for (int k = 0; k < all.size(); k++) if (all.get(k).get() != null) left.add(k / 5 + ": " + new String[] {"handler", "own sink", "their sink", "renderer", "capturer"}[k % 5]);
+      if (left.isEmpty()) return;
+    }
+    assertEquals(Collections.emptyList(), left);
   }
 
   /** Frames of the app's own, filters and codecs would be lost without a word */

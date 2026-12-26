@@ -88,6 +88,7 @@ final class TrackState {
     ear = null;
     feed = "0/" + number;
     home = null;
+    source.add(this);
   }
 
   /** The other side's track {@code id}, which {@code ear} plays if it's sound; {@code home}, the page it's in, calls its pictures {@code feed} */
@@ -113,6 +114,8 @@ final class TrackState {
 
   /** Has {@code sink} show it if it's a renderer, and hear of each frame otherwise */
   synchronized void addSink(VideoSink sink) {
+    // nothing comes any more, and nobody would let go of the sink
+    if (ended) return;
     if (sink instanceof SurfaceViewRenderer) {
       SurfaceViewRenderer renderer = (SurfaceViewRenderer) sink;
       renderer.show(this, page(), true);
@@ -131,8 +134,11 @@ final class TrackState {
       ((SurfaceViewRenderer) sink).leave(this);
       return;
     }
-    if (!sinks.remove(sink) || !sinks.isEmpty()) return;
-    // only where it is, as this mustn't open a page
+    if (sinks.remove(sink) && sinks.isEmpty()) stopCounting();
+  }
+
+  /** Has no page tell of its frames any more, only where it is, as this mustn't open one */
+  private void stopCounting() {
     if (home != null) pictures.stopCounting(this, home);
     for (HiddenPage it : pages) pictures.stopCounting(this, it);
   }
@@ -210,6 +216,11 @@ final class TrackState {
   synchronized void end() {
     if (ended) return;
     ended = true;
+    // sinks and renderers are often a whole screen
+    if (!sinks.isEmpty()) stopCounting();
+    sinks.clear();
+    renderers.clear();
+    if (source != null) source.remove(this);
     for (HiddenPage it : pages) it.run("endTrack(" + number + ")");
     pages.clear();
   }

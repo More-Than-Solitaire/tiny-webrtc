@@ -18,6 +18,7 @@ function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], 
     } })),
   };
   const it = page({ mediaDevices: devices });
+  it.context.devices = devices;
   it.js('newSource(1); newVideo(2, 1, true)');
   return Object.assign(it, { asked, opened, live: () => opened.filter((one) => !one.stopped), told: () => it.posts.filter((post) => post.startsWith('0 camera')).map((post) => post.split(' ')[1]) });
 }
@@ -49,7 +50,7 @@ test('a camera that opens after the app turned it off is closed at once, and nob
   const it = filming();
   it.js(START);
   await it.settled();
-  it.js('stopCamera(1)');
+  it.js('stopCamera(1, 4)');
   it.asked[0].give();
   await it.settled();
   assert.equal(it.live().length, 0);
@@ -88,9 +89,70 @@ test('one that could not be opened is told, and one that the system takes, but n
   await it.settled();
   it.asked[2].give();
   await it.settled();
-  it.js('stopCamera(1)');
+  it.js('stopCamera(1, 4)');
   assert.equal(it.opened[1].onended, null);
   assert.deepEqual(it.told().slice(3), ['cameraOpen', 'cameraClosed']);
+});
+
+test('no camera stays on that the app was told is off, wherever it fails', async () => {
+  // the names can't be asked for any more, once one is open
+  const nameless = filming(undefined, false);
+  nameless.js(START);
+  await nameless.settled();
+  nameless.js("devices.enumerateDevices = async () => { throw new Error('gone'); }");
+  nameless.asked[0].give();
+  await nameless.settled();
+  assert.deepEqual([nameless.live().length, nameless.told()], [0, ['cameraRefused']]);
+  // the right one doesn't open after another one did
+  const refused = filming(undefined, false);
+  refused.js(START);
+  await refused.settled();
+  refused.asked[0].give();
+  await refused.settled();
+  refused.asked[1].refuse(new Error('NotReadableError'));
+  await refused.settled();
+  assert.deepEqual([refused.live().length, refused.told()], [0, ['cameraRefused']]);
+  // it's open, and whoever gets it fails
+  const failing = filming();
+  failing.js("tracks.get(2).users.add((live) => { if (live) throw new Error('no'); })");
+  failing.js(START);
+  await failing.settled();
+  failing.asked[0].give();
+  await failing.settled();
+  assert.deepEqual([failing.live().length, failing.told()], [0, ['cameraRefused']]);
+  assert.equal(failing.js('tracks.get(2).live'), null);
+});
+
+test('nothing is left of a source once it is given up, its camera is off and its tracks are over, in any order', async () => {
+  const size = (it) => it.js('[sources, tracks, feeds, counters].map((all) => all.size).join()');
+  const steps = ['dropSource(1)', 'stopCamera(1, 4)', 'endTrack(2)'];
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    const it = filming();
+    it.js(`${START}; countFrames('0/2')`);
+    await it.settled();
+    it.asked[0].give();
+    await it.settled();
+    const look = FakeElement.all.filter((one) => one.isThere && one.srcObject?.tracks[0] === it.live()[0]);
+    assert.equal(look.length, 1);
+    order.forEach((i) => { assert.notEqual(size(it), '0,0,0,0'); it.js(steps[i]); });
+    assert.equal(size(it), '0,0,0,0', order.join());
+    // nor what waited for its first picture
+    assert.deepEqual([look[0].isThere, look[0].srcObject, it.live().length], [false, null, 0]);
+  }
+});
+
+test('a camera that is used after its source was given up works, and is gone again after that', async () => {
+  const it = filming();
+  it.js('endTrack(2); dropSource(1)');
+  assert.equal(it.js('sources.size'), 0);
+  it.js(`${START}; newVideo(3, 1, true)`);
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  assert.equal(it.js('!!tracks.get(3).live'), true);
+  it.js('stopCamera(1, 4); endTrack(3)');
+  assert.equal(it.js('sources.size'), 0);
+  assert.equal(it.last('cameraClosed'), '4');
 });
 
 test('while the app is away the camera is closed, and it opens again only if the app still wants it', async () => {
@@ -129,7 +191,7 @@ test('each track of a camera is a copy of its own, and goes with the camera or b
   assert.deepEqual([first.enabled, second.enabled], [true, false]);
   it.js('endTrack(2)');
   assert.deepEqual([first.stopped, second.stopped, it.live().length], [true, false, 1]);
-  it.js('stopCamera(1)');
+  it.js('stopCamera(1, 4)');
   assert.equal(second.stopped, true);
 });
 

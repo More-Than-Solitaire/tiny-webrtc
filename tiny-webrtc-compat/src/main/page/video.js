@@ -4,11 +4,27 @@
 const sources = new Map();
 let isAway = false;
 function newSource(number) {
-  sources.set(number, { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '' });
+  const it = { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '', isDropped: false, endLook: () => {} };
+  sources.set(number, it);
+  return it;
+}
+// The app gave a source up. An app can have one page for its whole life, so the source goes once its camera is off and it has no track.
+function dropSource(number) {
+  const it = sources.get(number);
+  if (!it) return;
+  it.isDropped = true;
+  freeSource(it);
+}
+function freeSource(it) {
+  if (it.isDropped && !it.wants && it.tracks.size === 0) sources.delete(it.number);
+}
+// a source that's used, also if it's gone, as its capturer and tracks can go on without the app's object
+function sourceOf(number) {
+  return sources.get(number) || Object.assign(newSource(number), { isDropped: true });
 }
 // a track of a source, which gets pictures of its own from the camera, as each can be turned off by itself
 function newVideo(number, source, isOn) {
-  const it = { number: number, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null, source: sources.get(source) };
+  const it = { number: number, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null, source: sourceOf(source) };
   tracks.set(number, it);
   it.source.tracks.add(it);
   supply(it);
@@ -32,10 +48,11 @@ function endVideo(it) {
   if (it.live) it.live.stop();
   it.live = null;
   dropFeed('0/' + it.number);
+  freeSource(it.source);
 }
 // Opens the camera for a source. What's told of it has the number that the app gave this [start], as the app may have gone on by then. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
 function startCamera(number, wants) {
-  const it = sources.get(number);
+  const it = sourceOf(number);
   it.wants = wants;
   openCamera(it);
 }
@@ -46,7 +63,9 @@ function openCamera(it) {
   if (isAway) return;
   const ideal = (name, most) => ({ ideal: most ? Math.min(wants[name], most) : wants[name] });
   const video = { width: ideal('width', it.limits.width), height: ideal('height', it.limits.height), frameRate: ideal('frameRate', it.limits.frameRate) };
-  const open = (which) => navigator.mediaDevices.getUserMedia({ video: Object.assign({}, video, which) }).then((stream) => stream.getVideoTracks()[0]);
+  // the last one that opened, which nothing else knows of if something fails after that
+  let opened = null;
+  const open = (which) => navigator.mediaDevices.getUserMedia({ video: Object.assign({}, video, which) }).then((stream) => opened = stream.getVideoTracks()[0]);
   // Android's number of a camera is in the name that Chrome has for it, which the page only sees once it may use one
   const isIt = (label) => new RegExp('^camera2? ' + wants.id + ',').test(label);
   const find = () => navigator.mediaDevices.enumerateDevices().then((all) => all.find((one) => one.kind === 'videoinput' && isIt(one.label)));
@@ -76,40 +95,51 @@ function openCamera(it) {
       it.wants = null;
       closeCamera(it);
       tellFactory('cameraLost', wants.start, it.number);
+      freeSource(it);
     };
     it.tracks.forEach(supply);
     tellFactory('cameraOpen', wants.start, it.number);
     // the first picture, which only an element tells
     const element = play(document, new MediaStream([live]));
-    element.onloadeddata = () => {
+    it.endLook = () => {
       element.srcObject = null;
       element.remove();
+    };
+    element.onloadeddata = () => {
+      it.endLook();
       if (it.live === live) tellFactory('cameraFrames', wants.start, it.number);
     };
   }).catch((e) => {
+    // whatever failed, no camera stays on that the app was told is off
+    if (opened) opened.stop();
     if (turn !== it.turns) return;
     it.wants = null;
     tellFactory('cameraRefused', wants.start + ' ' + e, it.number);
+    closeCamera(it);
+    freeSource(it);
   });
 }
 // lets go of the camera, which leaves what the app wants as it is
 function closeCamera(it) {
   if (!it.live) return;
+  it.endLook();
   it.live.onended = null;
   it.live.stop();
   it.live = null;
   it.tracks.forEach(supply);
 }
-function stopCamera(number) {
-  const it = sources.get(number);
+function stopCamera(number, start) {
+  const it = sourceOf(number);
   it.turns++;
   it.wants = null;
   closeCamera(it);
-  tellFactory('cameraClosed', '', number);
+  tellFactory('cameraClosed', start, number);
+  freeSource(it);
 }
 // has a source give pictures of at most this size, and so many a second; 0 is no limit
 function limitSource(number, width, height, frameRate) {
   const it = sources.get(number);
+  if (!it) return;
   it.limits = { width: width, height: height, frameRate: frameRate };
   if (!it.live) return;
   const most = {};
@@ -119,6 +149,7 @@ function limitSource(number, width, height, frameRate) {
 // whether a source's pictures are a screen's, which should stay sharp rather than smooth
 function hintSource(number, isScreen) {
   const it = sources.get(number);
+  if (!it) return;
   it.hint = isScreen ? 'detail' : '';
   it.tracks.forEach((track) => { if (track.live) track.live.contentHint = it.hint; });
 }

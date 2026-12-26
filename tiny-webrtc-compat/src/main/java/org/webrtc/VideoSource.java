@@ -96,6 +96,7 @@ public class VideoSource extends MediaSource {
   @Override
   public void dispose() {
     super.dispose();
+    its.drop();
   }
 
   /** What a capturer of {@link Camera1Enumerator} or {@link Camera2Enumerator} is initialized with */
