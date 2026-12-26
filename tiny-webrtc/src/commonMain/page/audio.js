@@ -1,7 +1,8 @@
 // Goes after media.js in the pages of connections with audio
 players.audio = { start: playVoice, end: endVoice };
 extras.answered.push(() => { if (microphone && !isReceived('audio')) stopMicrophone(); });
-extras.closing.push(stopMicrophone, () => voices.forEach((it) => it.audio.pause()));
+// the page stays for a moment after that, and mustn't keep the output from another one's call; see playAgain
+extras.closing.push(stopMicrophone, () => voices.forEach(mute));
 extras.stats.push(audioStats);
 // what the other side's tracks play in, by the number of each: an element, how loud the app wants it, and the line; and how loud all are
 const voices = new Map();
@@ -16,6 +17,9 @@ function playVoice(track) {
 function endVoice(track) {
   const it = voices.get(track.key);
   voices.delete(track.key);
+  mute(it);
+}
+function mute(it) {
   it.audio.pause();
   it.audio.srcObject = null;
 }
