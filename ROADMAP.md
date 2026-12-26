@@ -166,6 +166,25 @@ that would make every closing some 18 seconds late. Chrome 69 and 74 have an old
 the page doesn't wait there. It does on iOS, whose web view doesn't say which WebRTC it has. Whether it loses anything there hasn't been measured, nor
 whether the wait helps.
 
+**Chrome 146 and later can't close a channel towards an older WebRTC if a packet gets lost**, in a plain web page either. If the last messages are still on
+their way, the other side answers the question to reset the channel with "in progress", and has to be asked again. Until Chrome 145, WebRTC asked again under a
+new number. Since 146, it asks under the same one, as the standard wants it, and WebRTC before Chrome 144 answers that from memory: "in progress", twice a second, for good.
+Neither side ever hears that the channel closed, though every message arrives. Seen in the packets, with a web view of Chrome 159 and Google's library 1.3.10. The other way
+round it works. So the page waits for the 3 seconds there too, which it didn't from Chrome 125 on, as nothing is lost any more by closing early.
+
+Chrome 159 closing a channel, with the packets of the last messages lost for 0.3 to 3 seconds, or a single message on a line that loses each tenth packet:
+
+| Never heard by the other side | End lost, by 143 | One message, by 143 | Either, by 159 |
+|---|---|---|---|
+| Plain page, once `bufferedAmount` is 0 | 66 of 80 | 9 of 80 | 0 of 160 |
+| This library until 0.9.0, after 0.25 s of silence | 87 of 100 | 12 of 100 | 0 of 200 |
+| After 1.25 s | 48 of 100 | 0 of 100 | 0 of 200 |
+| After 2.25 s | 21 of 100 | 0 of 100 | 0 of 200 |
+| After 3.25 s, as it is now | 0 of 300 | 0 of 300 | 0 of 600 |
+
+By 124 and 131, it was none of 1,200 with it either, also after 5 and 8 seconds. Between two phones with a current web view, the wait isn't needed, but a page
+can't tell what the other side has. Nor can one that listens do anything if a plain page closes too early.
+
 **Before Chrome 80, a channel with an agreed id can lose what was sent last**, without a word, if the line lets nothing through for 9 seconds or longer while
 it closes. After 10 seconds, the page takes it that the other side never opened the channel. Newer web views wait 25 seconds, with which messages arrived
 after 9 and 12 seconds in Chrome 69 and 74 too. But with all of 0.4.1's waits, 7 of 12 full test runs on Android 9 failed or didn't end, with only this

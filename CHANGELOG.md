@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **With a web view from Chrome 146 on**, a channel that your app closed right after sending could stay `CLOSING` for good, and the other side never heard of it, though every message
+  came. It happened if a packet got lost and the other side has a WebRTC from before Chrome 144, such as Google's library for Android 1.3.10 or an older web view. All versions
+  so far have this. Now a channel that was busy a moment ago closes only once nothing has gone out for 3 seconds, as it does already in Chrome 80 to 124.
 - `tiny-webrtc-compat` can share the screen, send an app's own frames, choose codecs and send DTMF tones, with Google's own classes for them, such as `ScreenCapturerAndroid`,
   `SurfaceTextureHelper` and `JavaI420Buffer`. Its [README](tiny-webrtc-compat/README.md#moving-an-app-over) says how to move an app over from Google's library.
   **The screen has only been shared on emulators so far, not on a real phone.**
