@@ -46,6 +46,12 @@ public class BesideGoogleTest {
     /** Where what's for the other side goes */
     Side other;
 
+    /** What loses packets between both, or null */
+    volatile Relay relay;
+
+    /** What the relay calls this side */
+    int number;
+
     /** Has the side do something; see {@link Peer#run} */
     abstract void run(String... order);
 
@@ -53,7 +59,8 @@ public class BesideGoogleTest {
     void onEvent(String... event) {
       if (event[0].startsWith("to")) {
         event[0] = event[0].substring(2);
-        other.run(event);
+        if (relay != null && event[0].equals("candidate")) event[3] = relay.candidate(number, event[3]);
+        if (event[event.length - 1] != null) other.run(event);
       } else {
         events.add(String.join(" ", event));
       }
@@ -132,6 +139,7 @@ public class BesideGoogleTest {
     };
     ours.other = googles;
     googles.other = ours;
+    googles.number = 1;
   }
 
   @After
@@ -294,6 +302,26 @@ public class BesideGoogleTest {
   @Test
   public void losesNothingWhenWeClose() throws Exception {
     weOffer(BesideGoogleTest::losesNothingOnClosing);
+  }
+
+  /** Runs {@code it}, whose messages take some 2700 packets, on a network that loses the last of them for a moment */
+  private void onABadLine(Trial it, Side offering, Side answering) throws Exception {
+    try (Relay relay = new Relay(2500, 1000)) {
+      ours.relay = googles.relay = relay;
+      it.run(offering, answering);
+      assertTrue("Nothing was lost on the way", relay.lost() > 0);
+    }
+  }
+
+  /** The reset of a channel can overtake what was lost, and has to be asked for again then */
+  @Test
+  public void losesNothingOnABadLineWhenWeClose() throws Exception {
+    onABadLine(BesideGoogleTest::losesNothingOnClosing, ours, googles);
+  }
+
+  @Test
+  public void losesNothingOnABadLineWhenGoogleCloses() throws Exception {
+    onABadLine(BesideGoogleTest::losesNothingOnClosing, googles, ours);
   }
 
   @Test
