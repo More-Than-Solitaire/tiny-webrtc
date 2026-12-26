@@ -281,22 +281,23 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
     suspend fun sendsDialTones(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
         val start = TimeSource.Monotonic.markNow()
         coroutineScope {
-            val sending = launch { peer.sendTones("5,D", duration = 2.seconds) }
-            val next = launch { peer.sendTones("1", duration = 2.seconds) }
-            page.hearsDialTone(770, 1336)
-            page.hearsNothing()
-            page.hearsDialTone(941, 1633)
+            page.notesDialTones()
+            val sending = launch { peer.sendTones("5,D*", duration = 1.seconds, gap = 500.milliseconds) }
+            val next = launch { peer.sendTones("1", duration = 1.seconds) }
             sending.join()
-            check(start.elapsedNow() > 6.seconds) { "They took only ${start.elapsedNow()}" }
-            page.hearsDialTone(697, 1209)
+            val time = start.elapsedNow()
+            check(time > 6.seconds) { "They took only $time" }
             next.join()
+            page.heardDialTones("5D*1")
             page.hearsNothing()
+            page.notesDialTones()
             val cancelled = launch { peer.sendTones("5".repeat(20), duration = 1.seconds) }
-            page.hearsDialTone(770, 1336)
+            page.heardDialTones("5")
             cancelled.cancelAndJoin()
             page.hearsNothing()
-            launch { peer.sendTones("1", duration = 2.seconds) }
-            page.hearsDialTone(697, 1209)
+            page.notesDialTones()
+            peer.sendTones("08", duration = 1.seconds)
+            page.heardDialTones("08")
         }
         check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
     }
@@ -307,28 +308,35 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         listening(page, AudioConfig(sound = true, tones = true, codecs = listOf(AudioCodec.PCMU))) { peer ->
             sending(peer, 48_000, tone(48_000, 960, 1000)) {
                 page.hears(1000)
-                val tones = launch { peer.sendTones("5", duration = 3.seconds) }
-                page.hearsDialTone(770, 1336)
-                tones.join()
+                page.notesDialTones()
+                peer.sendTones("59", duration = 1.seconds)
+                page.heardDialTones("59")
                 page.hears(1000)
                 check(peer.stats().audioCodec == AudioCodec.PCMU) { "It sends with ${peer.stats().audioCodec}" }
             }
         }
 
-    /** Fails unless the page gets to hear a dial tone, which is one at [low] and one at [high] Hz together */
-    private suspend fun WebPage.hearsDialTone(low: Int, high: Int) {
+    /** Has the page write down the dial tones it hears from now on, once for each tone however long it is */
+    private suspend fun WebPage.notesDialTones() {
+        next("window.ear ? 'yes' : ''")
+        runSoon(DIAL_TONES)
+    }
+
+    /** Fails unless these are the dial tones the page wrote down, or get to be */
+    private suspend fun WebPage.heardDialTones(tones: String) {
         var last = ""
         try {
-            within("a dial tone", limit = 20.seconds) {
-                while (true) {
-                    last = runSoon("heard()")
-                    val (loudest, level) = last.split(' ').map { it.toDouble() }
-                    if ((loudest in low - 25.0..low + 25.0 || loudest in high - 25.0..high + 25.0) && level > 0.03) break
-                    delay(50.milliseconds)
+            within("the dial tones $tones", limit = 15.seconds) {
+                while (last != tones) {
+                    delay(100.milliseconds)
+                    last = runSoon("digits")
                 }
             }
         } catch (ex: IllegalStateException) {
-            throw IllegalStateException("${ex.message} at $low and $high Hz; it hears $last. ${pages()}", ex)
+            throw IllegalStateException("The page heard the dial tones \"$last\" instead of \"$tones\". ${pages()}", ex)
+        }
+    }
+
     /** Sends it with the codec the app likes best, which the page takes too, and which the stats tell */
     @Throws(Exception::class)
     suspend fun sendsWithTheCodecItLikes(page: WebPage) {
@@ -372,6 +380,25 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
     private companion object {
         /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
         const val MESSAGES = 200
+
+        /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count */
+        val DIAL_TONES =
+            """
+            var digits = '', digit = '', before = '', hear = window.hear || ear.onaudioprocess;
+            ear.onaudioprocess = (event) => {
+              hear(event);
+              var level = (hertz) => {
+                var a = 0, b = 0, w = 2 * Math.PI * hertz / context.sampleRate;
+                for (var i = 0; i < kept.length; i++) { a += kept[i] * Math.cos(w * i); b += kept[i] * Math.sin(w * i); }
+                return 2 * Math.sqrt(a * a + b * b) / kept.length;
+              };
+              var best = (all) => { var levels = all.map(level), most = Math.max.apply(null, levels); return most > 0.03 ? levels.indexOf(most) : NaN; };
+              var now = '123A456B789C*0#D'[best([697, 770, 852, 941]) * 4 + best([1209, 1336, 1477, 1633])] || '';
+              if (now === before && now !== digit) { digit = now; digits += now; }
+              before = now;
+            };
+            ''
+            """.trimIndent()
 
         /** What a page with [TALKING_PAGE] needs to hear something, without playing it */
         val EAR_PAGE =
