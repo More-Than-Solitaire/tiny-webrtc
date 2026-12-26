@@ -3,6 +3,7 @@ package org.webrtc;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 /**
@@ -32,7 +33,9 @@ public final class MadeUp {
     Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     boolean isAllowed = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-    if (!isAllowed) factory.page().run("window.loud = 0; " + DEVICES);
+    // the emulator of Android 9 ends itself when an app uses its camera like this
+    boolean isBroken = Build.VERSION.SDK_INT == Build.VERSION_CODES.P && Build.HARDWARE.equals("ranchu");
+    if (!isAllowed || isBroken) factory.page().run("window.loud = 0; " + DEVICES);
   }
 
   /** Has the page of {@code connection} use them in any case, with a tone that can be heard */

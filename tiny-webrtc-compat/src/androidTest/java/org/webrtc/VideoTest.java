@@ -130,10 +130,17 @@ public class VideoTest {
     @Override public void onFirstFrameRendered() { all.add("first"); }
     @Override public void onFrameResolutionChanged(int videoWidth, int videoHeight, int rotation) { all.add(videoWidth + "x" + videoHeight + " " + rotation); }
     String next() throws Exception { return all.poll(PATIENCE_S, TimeUnit.SECONDS); }
+    /** The first picture, which can be smaller than what's filmed until the network is known */
+    void expectPicture() throws Exception {
+      expect("first");
+      String[] size = next().split("[x ]");
+      assertEquals("0", size[2]);
+      assertEquals(4 * Integer.parseInt(size[1]), 3 * Integer.parseInt(size[0]));
+    }
     void expect(String... wanted) throws Exception { for (String it : wanted) assertEquals(it, next()); }
   }
 
-  /** A renderer on the screen, at `x`, `y` with this size, or as large as it wants to be up to that if it's negative */
+  /** A renderer on the screen, so far from the left with this size, in pixels; an emulator's screen can have as few as 320 */
   private SurfaceViewRenderer renderer(Told told, int x, int width, int height) {
     SurfaceViewRenderer[] made = new SurfaceViewRenderer[1];
     DEVICE.runOnMainSync(() -> {
@@ -235,16 +242,16 @@ public class VideoTest {
   @Test
   public void renderersShowTheCameraAndTheOtherSide() throws Exception {
     Told ours = new Told(), theirs = new Told();
-    track.addSink(renderer(ours, 0, 320, 240));
+    track.addSink(renderer(ours, 0, 150, 110));
     start();
     ours.expect("first", "640x480 0");
     Side us = new Side(), them = new Side();
     assertNotNull(us.connection.addTrack(track, Collections.singletonList("me")));
     negotiate(us, them);
     VideoTrack arrived = them.theirs.poll(PATIENCE_S, TimeUnit.SECONDS);
-    SurfaceViewRenderer renderer = renderer(theirs, 330, 320, 240);
+    SurfaceViewRenderer renderer = renderer(theirs, 160, 150, 110);
     arrived.addSink(renderer);
-    theirs.expect("first", "640x480 0");
+    theirs.expectPicture();
     assertColor(renderer, Color.RED);
     // no picture is told of that isn't there
     assertNull(ours.all.poll(300, TimeUnit.MILLISECONDS));
@@ -289,12 +296,12 @@ public class VideoTest {
     VideoFrame frame = proxy.last;
     assertEquals("640x480", frame.getRotatedWidth() + "x" + frame.getRotatedHeight());
     assertThrows(UnsupportedOperationException.class, () -> frame.getBuffer().toI420());
-    VideoFrame.Buffer half = frame.getBuffer().cropAndScale(0, 0, 640, 480, 320, 240);
+    VideoFrame.Buffer half = frame.getBuffer().cropAndScale(0, 0, 640, 480, 150, 110);
     assertEquals(320, half.getWidth());
     half.release();
     assertThrows(IllegalStateException.class, half::release);
     Told first = new Told(), second = new Told();
-    SurfaceViewRenderer one = renderer(first, 0, 320, 240), two = renderer(second, 330, 320, 240);
+    SurfaceViewRenderer one = renderer(first, 0, 150, 110), two = renderer(second, 160, 150, 110);
     proxy.target = one;
     first.expect("first", "640x480 0");
     us.waitForViews("0/" + track.its.number + " has a picture and goes on");
@@ -325,7 +332,7 @@ public class VideoTest {
   public void theLastPictureStaysUntilItIsCleared() throws Exception {
     Side us = new Side();
     Told told = new Told();
-    SurfaceViewRenderer renderer = renderer(told, 0, 320, 240);
+    SurfaceViewRenderer renderer = renderer(told, 0, 150, 110);
     String name = "0/" + track.its.number;
     track.addSink(renderer);
     start();
@@ -363,7 +370,7 @@ public class VideoTest {
     SurfaceViewRenderer[] renderer = new SurfaceViewRenderer[1];
     DEVICE.runOnMainSync(() -> {
       renderer[0] = new SurfaceViewRenderer(activity);
-      activity.root.addView(renderer[0], new FrameLayout.LayoutParams(320, 240));
+      activity.root.addView(renderer[0], new FrameLayout.LayoutParams(150, 110));
       renderers.add(renderer[0]);
     });
     track.addSink(renderer[0]);
@@ -375,7 +382,7 @@ public class VideoTest {
   @Test
   public void aCameraThatIsStoppedIsClosedAndOneThatOpensLateToo() throws Exception {
     Side us = new Side();
-    track.addSink(renderer(new Told(), 0, 320, 240));
+    track.addSink(renderer(new Told(), 0, 150, 110));
     start();
     assertEquals(1, us.openCameras());
     capturer.stopCapture();
@@ -428,7 +435,7 @@ public class VideoTest {
   @Test
   public void theCameraIsClosedWhileTheAppIsAwayAndComesBack() throws Exception {
     Side us = new Side();
-    track.addSink(renderer(new Told(), 0, 320, 240));
+    track.addSink(renderer(new Told(), 0, 150, 110));
     start();
     DEVICE.runOnMainSync(() -> activity.moveTaskToBack(true));
     waitForCameras(us, 0);
@@ -505,7 +512,7 @@ public class VideoTest {
     assumeTrue("There's only one camera", names.length > 1);
     Side us = new Side();
     Told told = new Told();
-    SurfaceViewRenderer renderer = renderer(told, 0, 320, 240);
+    SurfaceViewRenderer renderer = renderer(told, 0, 150, 110);
     track.addSink(renderer);
     start();
     told.expect("first", "640x480 0");
@@ -529,7 +536,7 @@ public class VideoTest {
   @Test
   public void aPageThatGoesTakesTheCameraWithItAndANewOneShowsAgain() throws Exception {
     Told told = new Told();
-    SurfaceViewRenderer renderer = renderer(told, 0, 320, 240);
+    SurfaceViewRenderer renderer = renderer(told, 0, 150, 110);
     track.addSink(renderer);
     start();
     told.expect("first", "640x480 0");
@@ -548,14 +555,14 @@ public class VideoTest {
   @Test
   public void theHolderTellsWhenTheViewIsThereAndHasNoSurface() throws Exception {
     BlockingQueue<String> all = new LinkedBlockingQueue<>();
-    SurfaceViewRenderer renderer = renderer(new Told(), 0, 320, 240);
+    SurfaceViewRenderer renderer = renderer(new Told(), 0, 150, 110);
     renderer.getHolder().addCallback(new SurfaceHolder.Callback() {
       @Override public void surfaceCreated(SurfaceHolder holder) { all.add("created"); }
       @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { all.add(width + "x" + height); }
       @Override public void surfaceDestroyed(SurfaceHolder holder) { all.add("destroyed"); }
     });
     assertEquals("created", all.poll(PATIENCE_S, TimeUnit.SECONDS));
-    assertEquals("320x240", all.poll(PATIENCE_S, TimeUnit.SECONDS));
+    assertEquals("150x110", all.poll(PATIENCE_S, TimeUnit.SECONDS));
     assertThrows(UnsupportedOperationException.class, () -> renderer.getHolder().getSurface());
     DEVICE.runOnMainSync(() -> activity.root.removeView(renderer));
     assertEquals("destroyed", all.poll(PATIENCE_S, TimeUnit.SECONDS));

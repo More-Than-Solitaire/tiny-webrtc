@@ -101,7 +101,7 @@ Android 9, 10 and 15. What's changed in them:
 | | `testCompleteSession` doesn't dispose its `AudioTrack` right after adding it | It would be over then, see above |
 | | It leaves out DTMF and the histograms of `Metrics` | DTMF isn't there yet; histograms are native code |
 | | `testTrackRemovalAndAddition`, `testRemoteStreamUpdatedWhenTracksAddedOrRemoved` use `UNIFIED_PLAN`, and the second one sets its first offer | `PLAN_B` throws. In `UNIFIED_PLAN`, lines only keep their names in the next offer if one was set |
-| | On a phone, where the app may use no real camera or microphone, the page makes them up | Nothing real should be recorded for a test. Emulators use their own |
+| | On a phone, and on the emulator of Android 9, the page makes up the camera and the microphone | Nothing real should be recorded for a test, and that emulator ends itself when its camera is used. The others use their own |
 | `PeerConnectionTest` | `testCreationWithCryptoOptions` doesn't require frame encryption | That throws (`CompatTest`), as a `FrameEncryptor` is native code |
 | | `testCreationWithCertificate` is left out | It needs a certificate of the app's own, which throws (`CompatTest`) |
 | | `testDisposeInCertificateVerifierCallback` is left out | It needs `SSLCertificateVerifier`, which throws (`CompatTest`) |
