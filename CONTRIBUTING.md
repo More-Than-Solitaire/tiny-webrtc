@@ -11,9 +11,13 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 - `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `encryption.js` is in those that encrypt, and has
   `cryptor.js` run in a worker. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
+- The engine, `engine/` in the library's Kotlin code: one page for many connections, whose descriptions, lines and tracks the app handles itself, as with WebRTC. It's internal so far, and
+  `tiny-webrtc-compat` moves onto it bit by bit. `factory.js`, `tracks.js` and `cameras.js` are there once in its page, and `channels.js`, `lines.js` and `connection.js` once for each
+  connection. Its Kotlin code is called from Java too, so it has no `suspend`, `Flow` or default arguments. Kotlin's functions for texts, such as `split` and `substringBefore`, bring some 1.5 KB
+  into an app that has none of them yet: use `indexOf` and `substring` there, and look at `size/`.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
-- `tiny-webrtc-compat/`: the API of Google's WebRTC library on this library's page, an artifact of its own for Android, in Java. `connection.js` is its script
-  for a connection, and runs `channels.js` too. It uses what's internal in `tiny-webrtc`, so both always have the same version. `checkSignatures` compares it
+- `tiny-webrtc-compat/`: the API of Google's WebRTC library on this library's page, an artifact of its own for Android, in Java. It runs on the library's
+  engine and uses what's internal in `tiny-webrtc`, so both always have the same version. `checkSignatures` compares it
   with Google's library, and its README has a table of what's changed in Google's tests; keep both up to date.
 - `compare/`: an app that's either tiny-webrtc-compat or Google's own library, `stream-webrtc-android`. It runs the same tests of Google's with both, and connects one to
   the other, as two apps on one device. Not published, and the only place that may have a WebRTC library: it's never part of an artifact.
@@ -44,7 +48,7 @@ tests works on Windows, Linux and macOS.
 ```
 ./gradlew spotlessApply                          # format
 ./gradlew :tiny-webrtc:testAndroidHostTest       # tests that don't need a web view
-node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/*.test.mjs # tests of the page's script on a fake slow network
+node --test tiny-webrtc/src/pageTest/*.test.mjs # tests of the page's script on a fake slow network
 ./gradlew :loopback:connectedAndroidDeviceTest   # tests in the web view of a connected Android device; on a real phone, those with a camera, microphone or screen are skipped
 ./gradlew :tiny-webrtc:compileKotlinIosArm64     # compile for iOS
 ./gradlew :tiny-webrtc:checkKotlinAbi            # fails if the public API changed; updateKotlinAbi accepts the change

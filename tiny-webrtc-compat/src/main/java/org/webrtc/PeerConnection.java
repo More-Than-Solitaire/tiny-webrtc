@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /**
  * A connection to another device, with the API of Google's library and the WebRTC of the system's web view. What the app reads, such as
@@ -590,7 +591,7 @@ public class PeerConnection {
   final WebRtcThread thread;
 
   /** Has the connection */
-  private final HiddenPage page;
+  private final FactoryPage page;
 
   /** What the page calls it */
   private final int number;
@@ -667,12 +668,12 @@ public class PeerConnection {
   }
 
   /** A connection that {@code page} knows of, but hasn't made yet */
-  private PeerConnection(HiddenPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, Observer observer) {
+  private PeerConnection(FactoryPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, Observer observer) {
     this.page = page;
     this.thread = thread;
     this.observer = observer;
     bundlePolicy = config.bundlePolicy;
-    number = page.add(new HiddenPage.Listener() {
+    number = page.add(new FactoryPage.Connection() {
       @Override
       public void onPosted(String type, int key, String value) {
         PeerConnection.this.onPosted(type, key, value);
@@ -690,7 +691,7 @@ public class PeerConnection {
 
   /** A new connection in {@code page}, with {@code settings} from {@link ConnectionSettings#script}, or null if the page is gone */
   @Nullable
-  static PeerConnection create(HiddenPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, String settings, Observer observer) {
+  static PeerConnection create(FactoryPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, String settings, Observer observer) {
     PeerConnection it = new PeerConnection(page, thread, pictures, config, observer);
     if (it.number == 0) return null;
     page.run("begin(" + it.number + ", " + settings + ", " + config.enableImplicitRollback + ")");
@@ -703,7 +704,7 @@ public class PeerConnection {
   }
 
   /** The page it's in, for tests */
-  HiddenPage page() {
+  FactoryPage page() {
     return page;
   }
 
@@ -906,7 +907,7 @@ public class PeerConnection {
 
   /** {@code it} as a part of a script */
   private static String script(SessionDescription it) {
-    return "{ type: '" + it.type.canonicalForm() + "', sdp: " + HiddenPage.quote(it.description) + " }";
+    return "{ type: '" + it.type.canonicalForm() + "', sdp: " + FactoryPage.quote(it.description) + " }";
   }
 
   /** Makes the state of ICE {@code now}, and tells the app; on the factory's thread */
@@ -986,11 +987,11 @@ public class PeerConnection {
     int key = made.incrementAndGet();
     DataChannel channel = new DataChannel(this, key, label, init.negotiated ? init.id : -1);
     channels.put(key, channel);
-    StringBuilder options = new StringBuilder("{ ordered: " + init.ordered + ", protocol: " + HiddenPage.quote(init.protocol));
+    StringBuilder options = new StringBuilder("{ ordered: " + init.ordered + ", protocol: " + FactoryPage.quote(init.protocol));
     if (init.maxRetransmits >= 0) options.append(", maxRetransmits: ").append(Math.min(init.maxRetransmits, HIGHEST_SHORT));
     if (init.maxRetransmitTimeMs >= 0) options.append(", maxPacketLifeTime: ").append(Math.min(init.maxRetransmitTimeMs, HIGHEST_SHORT));
     if (init.negotiated) options.append(", negotiated: true, id: ").append(init.id);
-    run("openChannel(" + key + ", " + HiddenPage.quote(label) + ", " + options + " })");
+    run("openChannel(" + key + ", " + FactoryPage.quote(label) + ", " + options + " })");
     // it may have broken or closed before it could see this channel
     thread.post(() -> {
       if (broken != null || closed) endChannels();
@@ -1211,7 +1212,7 @@ public class PeerConnection {
 
   /** The script that adds {@code it} */
   private static String script(IceCandidate it) {
-    return "addCandidate({ candidate: " + HiddenPage.quote(it.sdp) + ", sdpMid: " + (it.sdpMid == null ? "null" : HiddenPage.quote(it.sdpMid))
+    return "addCandidate({ candidate: " + FactoryPage.quote(it.sdp) + ", sdpMid: " + (it.sdpMid == null ? "null" : FactoryPage.quote(it.sdpMid))
         + ", sdpMLineIndex: " + Math.max(0, Math.min(HIGHEST_SHORT, it.sdpMLineIndex)) + " })";
   }
 

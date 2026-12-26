@@ -83,6 +83,18 @@ abstract class SizeTask : DefaultTask() {
         if (inEverything.isNotEmpty()) {
             problems += "An app that doesn't encrypt has code for that in it: ${inEverything.joinToString()}"
         }
+        // what the simple API's scripts call the same doesn't count
+        val simple = listOf("peer.js", "media.js", "audio.js", "video.js", "pictures.js", "sound.js", "encryption.js").flatMap(::functions)
+        val engine = listOf("factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js").flatMap(::functions) - simple.toSet()
+        for (name in listOf("data", "everything", "encrypted")) {
+            val inIt = engine.filter(code(apps.getValue(name))::contains)
+            if (inIt.isNotEmpty()) problems += "An app that uses ${USES[name]} has code of the engine in it: ${inIt.joinToString()}"
+        }
+        val lost = engine.filterNot(code(apps.getValue("compat"))::contains)
+        if (lost.isNotEmpty()) {
+            problems +=
+                "An app with tiny-webrtc-compat doesn't have these of the engine's functions: ${lost.joinToString()}"
+        }
         // if these weren't found, the checks above would never find anything either
         val missing = (
             functions(

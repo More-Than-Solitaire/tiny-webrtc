@@ -18,6 +18,7 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** When an app hears which codecs the web view has: it's asked once, and the answer comes on the thread that calls the app's observers */
 public class CodecsTest {
@@ -107,7 +108,7 @@ public class CodecsTest {
   }
 
   /** The page once it runs, as one that's lost before is opened again by itself, and answers nobody */
-  private HiddenPage silentPage() throws Exception {
+  private FactoryPage silentPage() throws Exception {
     assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O);
     factory.page().run(SILENCE);
     inAnObserver(() -> null);
@@ -134,7 +135,7 @@ public class CodecsTest {
   /** The system can end a page at any time, also before it answered */
   @Test
   public void theNextPageIsAskedAsWell() throws Exception {
-    HiddenPage before = silentPage();
+    FactoryPage before = silentPage();
     factory.createAudioSource(new MediaConstraints()).dispose();
     LostPage.lose(before);
     while (before.isAlive()) Thread.sleep(10);
@@ -143,7 +144,7 @@ public class CodecsTest {
 
   @Test
   public void whoeverWaitsHearsFromTheNextPage() throws Exception {
-    HiddenPage before = silentPage();
+    FactoryPage before = silentPage();
     CompletableFuture<RtpCapabilities> heard = CompletableFuture.supplyAsync(this::video);
     Thread.sleep(500);
     assertFalse(heard.isDone());

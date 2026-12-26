@@ -1,5 +1,5 @@
-// The page of a PeerConnectionFactory, with all its connections. HiddenPage puts it together: this one, and then `make`, which is channels.js and
-// connection.js in a function, so that each connection has its own of everything in them.
+// The engine's page, with all connections of a factory. FactoryPage puts it together: this one, tracks.js and cameras.js, and then `make`, which is channels.js, lines.js
+// and connection.js in a function, so that each connection has its own of everything in them.
 const connections = new Map();
 const at = (number) => connections.get(number);
 // makes a connection, which the app calls [number]

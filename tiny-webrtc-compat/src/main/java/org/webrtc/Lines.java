@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.webrtc.RtpTransceiver.RtpTransceiverDirection;
 
 /**
@@ -108,7 +109,7 @@ final class Lines {
   private final PeerConnection connection;
 
   /** The page it's in */
-  private final HiddenPage page;
+  private final FactoryPage page;
 
   /** What shows the videos in it */
   private final Pictures pictures;
@@ -138,7 +139,7 @@ final class Lines {
   private boolean isOver;
 
   /** The lines of {@code connection}, which is in {@code page} */
-  Lines(PeerConnection connection, HiddenPage page, Pictures pictures) {
+  Lines(PeerConnection connection, FactoryPage page, Pictures pictures) {
     this.connection = connection;
     this.page = page;
     this.pictures = pictures;
@@ -147,7 +148,7 @@ final class Lines {
   /** {@code texts} as a list in a script */
   private static String quote(List<String> texts) {
     StringBuilder script = new StringBuilder("[");
-    for (String it : texts) script.append(HiddenPage.quote(it)).append(", ");
+    for (String it : texts) script.append(FactoryPage.quote(it)).append(", ");
     return script.append("]").toString();
   }
 
@@ -169,7 +170,7 @@ final class Lines {
       line.sender.streams = new ArrayList<>(streamIds);
       line.direction = direction(true, receives(line.direction));
     }
-    connection.run("addTrack(" + line.key + ", " + track.number + ", " + HiddenPage.quote(line.sender.id) + ", " + quote(streamIds) + ")");
+    connection.run("addTrack(" + line.key + ", " + track.number + ", " + FactoryPage.quote(line.sender.id) + ", " + quote(streamIds) + ")");
     RtpSender sender = new RtpSender(this, line.sender);
     senders.add(sender);
     return sender;
@@ -189,7 +190,7 @@ final class Lines {
     Line line = make(kind, init.direction);
     line.sender = new Sender(senderId(track), line, track, init.streamIds);
     if (!init.sendEncodings.isEmpty()) line.sender.encodings = SenderParameters.copy(init.sendEncodings);
-    connection.run("addTransceiver(" + line.key + ", '" + kind + "', " + (track == null ? "null" : track.number) + ", " + HiddenPage.quote(line.sender.id) + ", "
+    connection.run("addTransceiver(" + line.key + ", '" + kind + "', " + (track == null ? "null" : track.number) + ", " + FactoryPage.quote(line.sender.id) + ", "
         + quote(init.streamIds) + ", '" + DIRECTIONS[init.direction.ordinal()] + "', " + SenderParameters.script(init.sendEncodings) + ")");
     RtpTransceiver transceiver = new RtpTransceiver(this, line);
     transceivers.add(transceiver);
@@ -314,7 +315,7 @@ final class Lines {
     sender.tones = tones;
     sender.toneMs = toneMs;
     sender.gapMs = gapMs;
-    connection.run("sendTones(" + sender.line.key + ", " + HiddenPage.quote(tones) + ", " + toneMs + ", " + gapMs + ")");
+    connection.run("sendTones(" + sender.line.key + ", " + FactoryPage.quote(tones) + ", " + toneMs + ", " + gapMs + ")");
     return true;
   }
 

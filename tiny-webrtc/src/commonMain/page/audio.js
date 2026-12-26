@@ -34,6 +34,7 @@ function playAgain() {
   if (!(chromium < 92) || ending) return;
   voices.forEach((it) => { it.audio.srcObject = null; });
   later(200).then(() => {
+    if (ending) return;
     voices.forEach((it) => { it.audio.srcObject = it.audio.srcObject || new MediaStream([it.line.receiver.track]); });
     resume();
   });

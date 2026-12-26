@@ -8,6 +8,7 @@ import android.util.Base64;
 import androidx.annotation.Nullable;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /**
  * Has the page draw the frames that an app gives a {@link VideoSource}, such as those of the screen, so that its tracks have them. While the page draws one, the next is made ready.
@@ -36,16 +37,16 @@ final class Drawing {
   @Nullable private String ready;
 
   /** The page that {@link #ready} is for; guarded by this */
-  @Nullable private HiddenPage to;
+  @Nullable private FactoryPage to;
 
   /** How often it was cleared; guarded by this */
   private int turn;
 
   /** The page that has a picture of it, or null for none; guarded by this */
-  @Nullable private HiddenPage at;
+  @Nullable private FactoryPage at;
 
   /** The page that still has to say that there's room for the next, or null; guarded by this */
-  @Nullable private HiddenPage asked;
+  @Nullable private FactoryPage asked;
 
   /** Draws for {@code source}, on the thread of {@code painter} */
   Drawing(Pictures.Source source, Handler painter) {
@@ -83,7 +84,7 @@ final class Drawing {
   }
 
   /** {@code page} is gone, and what it was to draw is for the next one */
-  synchronized void gone(HiddenPage page) {
+  synchronized void gone(FactoryPage page) {
     if (at == page) at = null;
     if (asked == page) asked = null;
     if (to == page) painter.post(this::openAnother);
@@ -92,7 +93,7 @@ final class Drawing {
 
   /** Finds a page for what's ready, on the painter's thread, as that waits for the factory */
   private void openAnother() {
-    HiddenPage page = source.open();
+    FactoryPage page = source.open();
     synchronized (this) {
       to = page;
       goOn();
@@ -133,7 +134,7 @@ final class Drawing {
     } finally {
       frame.release();
     }
-    HiddenPage page = picture == null ? null : source.open();
+    FactoryPage page = picture == null ? null : source.open();
     synchronized (this) {
       isEncoding = false;
       if (page != null && now == turn) {

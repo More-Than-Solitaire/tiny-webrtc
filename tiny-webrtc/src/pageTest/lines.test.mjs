@@ -1,8 +1,8 @@
-// Tests of the page's script for audio (page/sound.js and page/media.js): when the microphone is open, what's sent, and whose ids are where. WebRTC is fake. Run
-// with `node --test tiny-webrtc-compat/src/pageTest/media.test.mjs`.
+// Tests of the engine's script for audio (page/tracks.js and page/lines.js): when the microphone is open, what's sent, and whose ids are where. WebRTC is fake. Run
+// with `node --test tiny-webrtc/src/pageTest/lines.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FakeAudio, FakeMedia, FakeTrack, page, theirs } from './fakes.mjs';
+import { FakeAudio, FakeMedia, FakeTrack, page, theirs } from './engine.mjs';
 
 /** A page whose microphones are in `microphones`, and open when `opens` says so */
 function speaking({ opens = async () => {}, ...rest } = {}) {
