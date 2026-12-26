@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Before;
 import org.junit.Test;
 import org.webrtc.PeerConnection.TlsCertPolicy;
@@ -271,6 +272,125 @@ public class PeerConnectionTest {
 
   @Test
   @SmallTest
+  public void testDisposeInSdpObserverCallback() throws Exception {
+    PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    PeerConnection.RTCConfiguration config =
+        new PeerConnection.RTCConfiguration(Collections.emptyList());
+    PeerConnection pc = factory.createPeerConnection(config, new EmptyObserver());
+    assertNotNull(pc);
+    pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO);
+    // Populate cached Java wrappers so that their disposal is exercised too.
+    assertFalse(pc.getSenders().isEmpty());
+    assertFalse(pc.getReceivers().isEmpty());
+    assertFalse(pc.getTransceivers().isEmpty());
+
+    CountDownLatch disposed = new CountDownLatch(1);
+    pc.createOffer(
+        new FailingSdpObserver() {
+          @Override
+          public void onCreateSuccess(SessionDescription sdp) {
+            pc.setLocalDescription(
+                new FailingSdpObserver() {
+                  @Override
+                  public void onSetSuccess() {
+                    pc.dispose();
+                    factory.dispose();
+                    disposed.countDown();
+                  }
+                },
+                sdp);
+          }
+        },
+        new MediaConstraints());
+    assertTrue(disposed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    // Waits for the teardown that the callback started.
+    factory.dispose();
+  }
+
+  @Test
+  @SmallTest
+  public void testDisposeInStatsCallback() throws Exception {
+    PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    PeerConnection.RTCConfiguration config =
+        new PeerConnection.RTCConfiguration(Collections.emptyList());
+    PeerConnection pc = factory.createPeerConnection(config, new EmptyObserver());
+    assertNotNull(pc);
+    pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO);
+    assertFalse(pc.getReceivers().isEmpty());
+
+    CountDownLatch disposed = new CountDownLatch(1);
+    pc.getStats(
+        report -> {
+          assertNotNull(report);
+          pc.dispose();
+          factory.dispose();
+          disposed.countDown();
+        });
+    assertTrue(disposed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    // Waits for the teardown that the callback started.
+    factory.dispose();
+  }
+
+  @Test
+  @SmallTest
+  public void testDisposeTrackInCallbackDuringLegacyGetStats() throws Exception {
+    PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    PeerConnection.RTCConfiguration config =
+        new PeerConnection.RTCConfiguration(Collections.emptyList());
+    PeerConnection pc = factory.createPeerConnection(config, new EmptyObserver());
+    assertNotNull(pc);
+    AudioSource source = factory.createAudioSource(new MediaConstraints());
+    AudioTrack track = factory.createAudioTrack("audio", source);
+    assertNotNull(pc.addTrack(track));
+
+    disposeOnSignalingThreadDuringCall(pc, () -> pc.getStats(reports -> {}, track), track::dispose);
+    pc.dispose();
+    source.dispose();
+    factory.dispose();
+  }
+
+  @Test
+  @SmallTest
+  public void testDisposeTrackInCallbackDuringSetTrack() throws Exception {
+    PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    PeerConnection.RTCConfiguration config =
+        new PeerConnection.RTCConfiguration(Collections.emptyList());
+    PeerConnection pc = factory.createPeerConnection(config, new EmptyObserver());
+    assertNotNull(pc);
+    AudioSource source = factory.createAudioSource(new MediaConstraints());
+    AudioTrack track = factory.createAudioTrack("audio", source);
+    RtpSender sender = pc.addTrack(track);
+    assertNotNull(sender);
+    AudioTrack newTrack = factory.createAudioTrack("audio2", source);
+
+    disposeOnSignalingThreadDuringCall(
+        pc, () -> sender.setTrack(newTrack, /* takeOwnership= */ false), newTrack::dispose);
+    track.dispose();
+    pc.dispose();
+    source.dispose();
+    factory.dispose();
+  }
+
+  @Test
+  @SmallTest
+  public void testDisposeTrackInCallbackDuringSetEnabled() throws Exception {
+    PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    PeerConnection.RTCConfiguration config =
+        new PeerConnection.RTCConfiguration(Collections.emptyList());
+    PeerConnection pc = factory.createPeerConnection(config, new EmptyObserver());
+    assertNotNull(pc);
+    AudioSource source = factory.createAudioSource(new MediaConstraints());
+    AudioTrack track = factory.createAudioTrack("audio", source);
+
+    // setEnabled() holds the track's own lock during its blocking call.
+    disposeOnSignalingThreadDuringCall(pc, () -> track.setEnabled(false), track::dispose);
+    pc.dispose();
+    source.dispose();
+    factory.dispose();
+  }
+
+  @Test
+  @SmallTest
   public void testDisposeDataChannelWithObserverInCallback() throws Exception {
     PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     PeerConnection.RTCConfiguration config =
@@ -298,6 +418,49 @@ public class PeerConnectionTest {
     // Runs after the pending release of the data channel.
     factory.dispose();
     assertDisposed(dataChannel::state);
+  }
+
+  @Test
+  @SmallTest
+  public void testDisposeTrackInCallbackDuringTeardownStartedInCallback() throws Exception {
+    PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    PeerConnection.RTCConfiguration config =
+        new PeerConnection.RTCConfiguration(Collections.emptyList());
+    AudioSource source = factory.createAudioSource(new MediaConstraints());
+    AudioTrack track = factory.createAudioTrack("audio", source);
+    PeerConnection pc =
+        factory.createPeerConnection(
+            config,
+            new EmptyObserver() {
+              @Override
+              public void onSignalingChange(PeerConnection.SignalingState newState) {
+                // Runs on the signaling thread while the teardown closes the PeerConnection, after
+                // the factory's teardown has been requested. The track and source must be released
+                // before the factory stops the WebRTC threads.
+                if (newState == PeerConnection.SignalingState.CLOSED) {
+                  track.dispose();
+                  source.dispose();
+                }
+              }
+            });
+    assertNotNull(pc);
+
+    CountDownLatch disposed = new CountDownLatch(1);
+    pc.createOffer(
+        new FailingSdpObserver() {
+          @Override
+          public void onCreateSuccess(SessionDescription sdp) {
+            pc.dispose();
+            factory.dispose();
+            disposed.countDown();
+          }
+        },
+        new MediaConstraints());
+    assertTrue(disposed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    // Waits for the teardown that the callback started.
+    factory.dispose();
+    assertDisposed(track::state);
+    assertDisposed(source::state);
   }
 
   @Test
@@ -335,6 +498,76 @@ public class PeerConnectionTest {
     factory.dispose();
   }
 
+  @Test
+  @SmallTest
+  public void testDisposeInObserverCallback() throws Exception {
+    PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    PeerConnection.RTCConfiguration config =
+        new PeerConnection.RTCConfiguration(Collections.emptyList());
+    AtomicReference<PeerConnection> pcRef = new AtomicReference<>();
+    CountDownLatch disposed = new CountDownLatch(1);
+    PeerConnection pc =
+        factory.createPeerConnection(
+            config,
+            new EmptyObserver() {
+              @Override
+              public void onSignalingChange(PeerConnection.SignalingState newState) {
+                if (newState == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                  pcRef.get().dispose();
+                  disposed.countDown();
+                }
+              }
+            });
+    assertNotNull(pc);
+    pcRef.set(pc);
+    pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO);
+
+    AtomicReference<SessionDescription> offer = new AtomicReference<>();
+    CountDownLatch offerCreated = new CountDownLatch(1);
+    pc.createOffer(
+        new FailingSdpObserver() {
+          @Override
+          public void onCreateSuccess(SessionDescription sdp) {
+            offer.set(sdp);
+            offerCreated.countDown();
+          }
+        },
+        new MediaConstraints());
+    assertTrue(offerCreated.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+
+    // onSignalingChange() runs on the signaling thread while this thread is still blocked in
+    // setLocalDescription().
+    pc.setLocalDescription(new FailingSdpObserver(), offer.get());
+    assertTrue(disposed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    // Runs after the PeerConnection teardown, which may still be pending.
+    factory.dispose();
+  }
+
+  /**
+   * Runs {@code blockingCall} on another thread while the signaling thread is busy in a callback.
+   * The callback gives the call time to reach its blocking call to the signaling thread before it
+   * runs {@code dispose}. Fails if either of them doesn't finish.
+   */
+  private static void disposeOnSignalingThreadDuringCall(
+      PeerConnection pc, Runnable blockingCall, Runnable dispose) throws InterruptedException {
+    CountDownLatch disposed = new CountDownLatch(1);
+    Thread caller = new Thread(blockingCall);
+    pc.createOffer(
+        new FailingSdpObserver() {
+          @Override
+          public void onCreateSuccess(SessionDescription sdp) {
+            caller.start();
+            SystemClock.sleep(100);
+            dispose.run();
+            disposed.countDown();
+          }
+        },
+        new MediaConstraints());
+    assertTrue(disposed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    caller.join(TIMEOUT_SECONDS * 1000);
+    assertFalse(caller.isAlive());
+  }
+
   /** Fails unless {@code call} throws because its object has been disposed. */
   private static void assertDisposed(Runnable call) {
     try {
@@ -344,5 +577,4 @@ public class PeerConnectionTest {
     }
     fail("Expected IllegalStateException");
   }
-
 }

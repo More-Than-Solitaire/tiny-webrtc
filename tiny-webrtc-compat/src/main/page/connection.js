@@ -1,4 +1,4 @@
-// One connection of Google's API, after channels.js, which has its channels. The app says when to do what, as it does with Google's; here it's only
+// One connection of Google's API, after channels.js and media.js, which have its channels and its lines. The app says when to do what, as it does with Google's; here it's only
 // done, in order. [number] is what the app calls the connection.
 function tell(type, value, key) {
   bridge.post(number + ' ' + type + ' ' + (key || 0) + '\n' + (value === undefined ? '' : value));
@@ -11,7 +11,7 @@ const known = { local: '', remote: '', link: 'new' };
 function describe() {
   const say = (name, it) => {
     // before there's one, Chrome 69 has an empty one
-    const text = it && it.type && it.sdp ? it.type + '\n' + it.sdp : '';
+    const text = it && it.type && it.sdp ? it.type + '\n' + (name === 'local' ? toApp(it.sdp) : it.sdp) : '';
     if (text === known[name]) return;
     known[name] = text;
     post(name, text);
@@ -35,7 +35,7 @@ function start(configuration, rollsBack) {
   // Chrome 69 has the old kind of SDP otherwise; newer ones don't know this any more
   configuration.sdpSemantics = 'unified-plan';
   try { pc = new RTCPeerConnection(configuration); } catch (e) { return fail(e); }
-  pc.onsignalingstatechange = () => { describe(); post('signaling', pc.signalingState); };
+  pc.onsignalingstatechange = () => { describe(); post('signaling', pc.signalingState, running); };
   pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));
   onLink(follow);
   pc.onicegatheringstatechange = () => { describe(); post('gathering', pc.iceGatheringState); };
@@ -64,15 +64,19 @@ function openChannel(key, label, options) {
   // lowest() counts on these, though nothing here needs its answer
   if (options.negotiated) agreed.push(options.id);
 }
-// what the app wants done, one after another
-let steps = Promise.resolve();
+// what the app wants done, one after another, and which of it is being done, or 0
+let steps = Promise.resolve(), running = 0;
 // Runs a step, which the app calls [id], and says how it went. The descriptions come first, as the app may ask for them right then.
 function step(id, run) {
-  steps = steps.then(run).then((it) => {
+  steps = steps.then(() => { running = id; return run(); }).then((it) => {
+    running = 0;
     describe();
-    post('done', it && it.type ? it.type + '\n' + it.sdp : '', id);
+    followLines();
+    post('done', it && it.type ? it.type + '\n' + toApp(it.sdp) : '', id);
   }).catch((e) => {
+    running = 0;
     describe();
+    followLines();
     post('undone', e, id);
   });
 }
@@ -89,14 +93,14 @@ function offer(options) {
   restarts = false;
   return pc.createOffer(options).catch((e) => { restarts = restarts || again; throw e; });
 }
-// answers, and turns down audio and video, which nothing here could play yet
+// answers, and turns down video, which nothing here could show yet
 function answer() {
-  pc.getTransceivers().forEach((it) => { if (!it.stopped) it.direction = 'inactive'; });
+  pc.getTransceivers().forEach((it) => { if (it.receiver.track.kind === 'video' && !isStopped(it)) it.direction = 'inactive'; });
   return pc.createAnswer();
 }
 // sets this side's description, or the one WebRTC would make now if it's null, which web views only do themselves from Chrome 80 on
 function setLocal(it) {
-  if (it) return pc.setLocalDescription(it);
+  if (it) return pc.setLocalDescription({ type: it.type, sdp: toWeb(it.sdp) });
   const answers = pc.signalingState === 'have-remote-offer' || pc.signalingState === 'have-local-pranswer';
   return (answers ? answer() : offer({})).then((made) => pc.setLocalDescription(made));
 }
@@ -123,13 +127,19 @@ function addCandidate(it) {
 }
 // the last stats, as JSON, and what waits for newer ones
 let stats = '[]', asked = Promise.resolve();
+function listed(all) {
+  const list = [];
+  all.forEach((it) => list.push(it));
+  return JSON.stringify(list);
+}
 function look() {
-  const seen = (all) => {
-    const list = [];
-    all.forEach((it) => list.push(it));
-    stats = JSON.stringify(list);
-  };
-  asked = ask(pc).then(seen).catch(() => {});
+  asked = ask(pc).then((all) => { stats = listed(all); }).catch(() => {});
+}
+// Posts the stats of a line's sender or receiver as the answer to [question]; none if the line is gone or the connection closed
+function tellLineStats(question, key, isSender) {
+  const it = !ending && lines.get(key);
+  const all = it ? ask(isSender ? it.t.sender : it.t.receiver).then(listed) : Promise.reject();
+  all.catch(() => '[]').then((list) => tell('stats', list, question));
 }
 // Posts the stats as the answer to [question]. Once the app closed the connection, that's how it was then.
 function tellStats(question) {
@@ -139,14 +149,21 @@ function tellStats(question) {
 }
 function close() {
   if (!pc) return post('shut');
+  endLines();
   // not in Chrome 69, where the connection mustn't end while it's asked (see `closes`)
   if (!closes.locksUp) look();
   shut();
 }
 // ends the connection though something may still wait to go out
 function cut() {
-  if (pc) pc.close();
+  if (!pc) return;
+  endLines();
+  pc.close();
 }
 const sendBytes = (key, base64, size) => send(key, decode(base64), size);
 const configure = (it) => pc.setConfiguration(it);
-return { start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, close, cut };
+return {
+  start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
+  addTrack, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording,
+  senderOf, receiverOf,
+};

@@ -32,7 +32,7 @@ In a multiplatform project, add it to `commonMain` if you only build for Android
 dependency is kotlinx-coroutines. Android apps need Kotlin 2.2 or later, and iOS apps the Kotlin version it's built with
 ([gradle/libs.versions.toml](gradle/libs.versions.toml)) or later.
 
-**Coming from Google's library?** [tiny-webrtc-compat](tiny-webrtc-compat/README.md) has its API (`org.webrtc`) on Android, so far for data channels only.
+**Coming from Google's library?** [tiny-webrtc-compat](tiny-webrtc-compat/README.md) has its API (`org.webrtc`) on Android, so far for data channels and audio.
 
 ## Use
 
@@ -600,7 +600,8 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
   `incoming` doesn't end, though every message came. That was so in up to half of the tries, and nothing tells the page. Have that side say which message is the last, or
-  close a second after its `bufferedAmount` is 0. This library waits by itself.
+  close once your app has answered it: in Chrome 124, that was heard in all of 2,701 tries. A second after its `bufferedAmount` is 0 isn't quite enough, as 1 of
+  907 wasn't. This library waits by itself when your app closes a channel, and there it was 1 of 792.
 - **A web page that makes the offer**, and sends and closes the moment its channel opens, often loses that message: Chrome 159 receives it but doesn't
   hand it over, in some 6 of 10 tries. Have the page wait for an answer before it closes, or for a second. This library waits by itself.
 - **Web views from 2018** never say so if the other side isn't the one that its offer or answer was for: the connection stays `CONNECTING`, so set

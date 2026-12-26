@@ -1,0 +1,263 @@
+// Tests of the page's script for audio (page/sound.js and page/media.js): when the microphone is open, what's sent, and whose ids are where. WebRTC is fake. Run
+// with `node --test tiny-webrtc-compat/src/pageTest/media.test.mjs`.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { FakeAudio, FakeMedia, FakeTrack, page, theirs } from './fakes.mjs';
+
+/** A page whose microphones are in `microphones`, and open when `opens` says so */
+function speaking({ opens = async () => {}, ...rest } = {}) {
+  const microphones = [];
+  const mediaDevices = {
+    async getUserMedia() {
+      await opens();
+      const it = new FakeTrack('microphone');
+      microphones.push(it);
+      return { getAudioTracks: () => [it] };
+    },
+  };
+  const it = page({ connection: FakeMedia, mediaDevices, ...rest });
+  it.js("newTrack(7, { echoCancellation: true }, true)");
+  return Object.assign(it, { microphones, open: () => microphones.filter((one) => !one.stopped) });
+}
+const set = (type, sdp, who = 'Remote') => `set${who}(${JSON.stringify({ type, sdp })})`;
+/** What the other side hears in the line `i`: the microphone if it's on, silence, or nothing */
+const heard = (it, i = 0) => {
+  const track = it.pc.lines[i].sender.track;
+  return !track ? 'nothing' : track.name === 'microphone' && track.enabled && !track.stopped ? 'the microphone' : 'silence';
+};
+/** Sends the app's track 7 in a connection that both sides agreed on */
+async function talking(options) {
+  const it = speaking(options);
+  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  await it.steps('setLocal(null)', set('answer', theirs(['0', 'sendrecv', 'them their-mic'])));
+  await it.settled();
+  return it;
+}
+
+test('the microphone opens once both sides agreed that it is sent, and not before', async () => {
+  const it = speaking();
+  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  await it.steps('setLocal(null)');
+  assert.equal(it.microphones.length, 0);
+  assert.equal(heard(it), 'silence');
+  await it.steps(set('answer', theirs(['0', 'recvonly'])));
+  await it.settled();
+  assert.equal(it.open().length, 1);
+  assert.equal(heard(it), 'the microphone');
+  assert.equal(it.last('recording'), 'true');
+});
+
+test('it stays closed if the other side takes no audio', async () => {
+  const it = speaking();
+  it.js("at(1).addTrack(1, 7, 'mic', [])");
+  await it.steps('setLocal(null)', set('answer', theirs(['0', 'inactive'])));
+  await it.settled();
+  assert.equal(it.microphones.length, 0);
+});
+
+for (const [what, script, sent] of [
+  ['turned off', 'turnTrack(7, false)', 'silence'],
+  ['muted with all others', 'muteMicrophone(true)', 'silence'],
+  ['ended', 'endTrack(7)', 'silence'],
+  ['taken out of its line', 'at(1).setTrack(1, null)', 'nothing'],
+  ['removed', 'at(1).removeTrack(1)', 'nothing'],
+  ['in a line that is stopped', 'at(1).stopLine(1)', 'nothing'],
+  ['in a connection that closes', 'at(1).close()', 'silence'],
+  ['in a connection that failed', 'at(1).cut()', 'silence'],
+]) {
+  test(`a track that's ${what} isn't heard any more`, async () => {
+    const it = await talking();
+    it.js(script);
+    await it.settled();
+    assert.equal(heard(it), sent);
+    const stays = /^(turnTrack|mute)/.test(script);
+    assert.equal(it.open().length, stays ? 1 : 0);
+    assert.equal(it.last('recording'), String(stays));
+  });
+
+  test(`nor one that's ${what} while the microphone opens`, async () => {
+    let open;
+    const it = await talking({ opens: () => new Promise((done) => { open = done; }) });
+    it.js(script);
+    open();
+    await it.settled();
+    assert.equal(heard(it), sent);
+    assert.equal(it.open().length, /^(turnTrack|mute)/.test(script) ? 1 : 0);
+  });
+}
+
+test('the other side hears of a track that was removed, with the next offer', async () => {
+  const it = await talking();
+  it.js('at(1).removeTrack(1)');
+  assert.equal(it.pc.lines[0].direction, 'recvonly');
+});
+
+test('turned on again, it is heard again', async () => {
+  const it = await talking();
+  it.js('turnTrack(7, false)');
+  it.js('turnTrack(7, true)');
+  assert.equal(heard(it), 'the microphone');
+});
+
+test('a microphone that could not be opened is told, and gets another try when the app turns its track on', async () => {
+  let refuses = true;
+  const it = await talking({ opens: async () => { if (refuses) throw new Error('NotAllowedError'); } });
+  assert.equal(it.last('refused'), 'Error: NotAllowedError');
+  assert.equal(heard(it), 'silence');
+  refuses = false;
+  it.js('turnTrack(7, true)');
+  await it.settled();
+  assert.equal(heard(it), 'the microphone');
+});
+
+test('a microphone that the system takes is told, and nothing is sent of it', async () => {
+  const it = await talking();
+  it.open()[0].onended();
+  await it.settled();
+  assert.equal(it.last('lost'), 'The system ended it');
+  assert.equal(heard(it), 'silence');
+  assert.equal(it.last('recording'), 'false');
+});
+
+test('nothing goes on recording if the line ends just as the microphone opens', async () => {
+  const it = speaking();
+  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  await it.steps('setLocal(null)');
+  it.pc.lines[0].sender.replaceTrack = async () => { throw new Error('InvalidStateError'); };
+  await it.steps(set('answer', theirs(['0', 'sendrecv'])));
+  await it.settled();
+  assert.notEqual(it.microphones.length, 0);
+  assert.equal(it.open().length, 0);
+});
+
+test('one track in two connections opens the microphone once, and it closes with the last one', async () => {
+  const it = await talking();
+  const first = it.pc;
+  it.js("begin(2, {}, false); at(2).addTrack(1, 7, 'mic', ['me'])");
+  it.js('at(2).step(1, () => at(2).setLocal(null))');
+  it.js(`at(2).step(2, () => at(2).${set('answer', theirs(['0', 'sendrecv']))})`);
+  await it.settled();
+  assert.equal(it.microphones.length, 1);
+  assert.equal(heard(it), 'the microphone');
+  it.js('at(2).close()');
+  await it.settled();
+  assert.equal(it.open().length, 1);
+  assert.equal(first.lines[0].sender.track, it.open()[0]);
+  it.js('at(1).removeTrack(1)');
+  await it.settled();
+  assert.equal(it.open().length, 0);
+});
+
+test('another track takes the place of the one before', async () => {
+  const it = await talking();
+  it.js("newTrack(8, {}, true); at(1).setTrack(1, 8)");
+  await it.settled();
+  assert.equal(it.microphones.length, 2);
+  assert.deepEqual(it.open(), [it.microphones[1]]);
+  assert.equal(it.pc.lines[0].sender.track, it.microphones[1]);
+});
+
+test('a track that is added right after one was removed is there, and in the same line if nothing was sent yet', async () => {
+  const it = speaking();
+  it.js("at(1).addTrack(1, 7, 'mic', [])");
+  it.js("at(1).removeTrack(1); newTrack(8, {}, true); at(1).addTrack(1, 8, 'mic-2', [])");
+  await it.settled();
+  assert.equal(it.pc.lines.length, 1);
+  assert.equal(heard(it), 'silence');
+});
+
+test('the app hears of a line it did not expect its track in', async () => {
+  const it = speaking();
+  await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));
+  it.js("at(1).addTrack(5, 7, 'mic', ['me'])");
+  assert.equal(it.posts.filter((one) => one.startsWith('1 sender ')).pop(), '1 sender 5\n-1 false');
+  assert.equal(it.pc.lines.length, 1);
+  // and the other way round: the line it expected had been used
+  it.pc.lines[0].hasSent = true;
+  it.js("at(1).removeTrack(-1); newTrack(8, {}, true); at(1).addTrack(-1, 8, 'mic-2', [])");
+  assert.equal(it.posts.filter((one) => one.startsWith('1 sender ')).pop(), '1 sender -1\n-2 true');
+  assert.equal(it.pc.lines.length, 2);
+});
+
+test("what's in the lines is told before a description counts as set", async () => {
+  const it = speaking();
+  await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t', 'all t'], ['1', 'recvonly'])));
+  const lines = JSON.parse(it.last('lines'));
+  assert.deepEqual(lines.map(({ key, mid, receives, streams }) => ({ key, mid, receives, streams })),
+    [{ key: -1, mid: '0', receives: true, streams: ['them', 'all'] }, { key: -2, mid: '1', receives: false, streams: [] }]);
+  const kinds = it.posts.map((one) => one.split(' ')[1]);
+  assert.ok(kinds.indexOf('signaling') < kinds.indexOf('lines') && kinds.indexOf('lines') < kinds.indexOf('done'), kinds.join());
+});
+
+test('what arrives is played, as loud as the app wants, until it ends', async () => {
+  FakeAudio.all = [];
+  const it = speaking();
+  await it.steps(set('offer', theirs(['0', 'sendonly', 'them t'])), 'setLocal(null)');
+  const [audio] = FakeAudio.all;
+  assert.equal(audio.paused, false);
+  it.js('at(1).hear(-1, true, 0.5)');
+  assert.deepEqual([audio.volume, audio.muted, it.pc.lines[0].receiver.track.enabled], [0.5, false, true]);
+  it.js('mutePlaying(true)');
+  assert.equal(audio.muted, true);
+  it.js('mutePlaying(false); at(1).hear(-1, false, 1)');
+  assert.deepEqual([audio.muted, it.pc.lines[0].receiver.track.enabled], [false, false]);
+  await it.steps(set('offer', theirs(['0', 'inactive'])));
+  assert.equal(audio.paused, true);
+  assert.equal(JSON.parse(it.last('lines'))[0].receives, false);
+});
+
+test('nothing is played any more once the app closes the connection', async () => {
+  FakeAudio.all = [];
+  const it = await talking();
+  assert.equal(FakeAudio.all[0].paused, false);
+  it.js('at(1).close()');
+  assert.equal(FakeAudio.all[0].paused, true);
+});
+
+test("the descriptions the app gets have its ids, and the web view gets its own back", async () => {
+  const it = speaking();
+  it.js("at(1).addTrack(1, 7, 'mic', ['me', 'all$&'])");
+  it.js("newTrack(8, {}, true); at(1).addTransceiver(2, 8, 'music', [], 'sendonly')");
+  await it.steps('offer({})');
+  const offer = it.last('done');
+  assert.deepEqual(offer.match(/^a=(msid|ssrc).*$/gm).map((one) => one.trim()), [
+    'a=msid-semantic: WMS me all$&', 'a=msid:me mic', 'a=msid:all$& mic', 'a=ssrc:7 msid:me mic', 'a=msid:- music', 'a=ssrc:7 msid:- music',
+  ]);
+  assert.doesNotMatch(offer, /web-/);
+  let given;
+  const before = it.pc.setLocalDescription.bind(it.pc);
+  it.pc.setLocalDescription = (one) => { given = one.sdp; return before(one); };
+  const text = offer.slice('offer\n'.length).replace('UDP 111', 'UDP 111 0');
+  await it.steps(set('offer', text, 'Local'));
+  assert.deepEqual(given.match(/^a=(msid:|ssrc).*$/gm).map((one) => one.trim()), it.pc.lines.flatMap((line) =>
+    [`a=msid:${line.stream.id} ${line.first}`, `a=ssrc:7 msid:${line.stream.id} ${line.first}`]));
+  assert.match(given, /UDP 111 0/);
+  assert.match(it.last('local'), /a=msid:me mic/);
+  it.js("at(1).setStreams(1, ['me-2'])");
+  await it.steps('offer({})');
+  assert.match(it.last('done'), /a=msid:me-2 mic\r\n/);
+});
+
+test('a line that goes on is not gone for a moment in Chrome 69, where it knows its direction only after the signaling state', async () => {
+  const it = speaking({ chrome: 69 });
+  const early = it.pc.agree.bind(it.pc);
+  it.pc.agree = () => {
+    const before = it.pc.lines.map((line) => line.currentDirection);
+    early();
+    const now = it.pc.lines.map((line) => line.currentDirection);
+    it.pc.lines.forEach((line, i) => { line.currentDirection = before[i]; });
+    it.pc.catchUp = () => it.pc.lines.forEach((line, i) => { line.currentDirection = now[i]; });
+  };
+  const setLocal = it.pc.setLocalDescription.bind(it.pc);
+  it.pc.setLocalDescription = async (one) => { await setLocal(one); it.pc.catchUp?.(); };
+  await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])), 'setLocal(null)');
+  const told = it.posts.filter((one) => one.startsWith('1 lines')).map((one) => JSON.parse(one.split('\n')[1])[0].receives);
+  assert.ok(told.length > 0 && told.every((one) => one), told.join());
+});
+
+test('the app is told once that something arrives', async () => {
+  const it = await talking();
+  it.js('at(1).watch(1); at(1).watch(1)');
+  await it.settled();
+  assert.equal(it.posts.filter((one) => one.startsWith('1 arrives 1')).length, 1);
+});

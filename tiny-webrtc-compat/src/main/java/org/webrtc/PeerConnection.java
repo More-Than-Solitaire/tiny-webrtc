@@ -601,6 +601,9 @@ public class PeerConnection {
   /** What the connection was made with, which {@link #setConfiguration} can't change all of */
   private final BundlePolicy bundlePolicy;
 
+  /** Who sends and receives sound */
+  private final Lines lines;
+
   /** The channels there are, by what the page calls them */
   private final Map<Integer, DataChannel> channels = new ConcurrentHashMap<>();
 
@@ -649,6 +652,9 @@ public class PeerConnection {
   /** Why the page has no connection, or null if it has one; only used on the factory's thread */
   private String broken;
 
+  /** The step whose description took effect last, though it may not have been told yet that it's done; only used on the factory's thread */
+  private int effective;
+
   /** Whether the connection has ended in the page; only used on the factory's thread */
   private boolean shut;
 
@@ -666,6 +672,7 @@ public class PeerConnection {
     this.thread = thread;
     this.observer = observer;
     bundlePolicy = config.bundlePolicy;
+    lines = new Lines(this, page);
     number = page.add(new HiddenPage.Listener() {
       @Override
       public void onPosted(String type, int key, String value) {
@@ -728,7 +735,18 @@ public class PeerConnection {
     synchronized (steps) {
       all = new ArrayList<>(steps.keySet());
     }
-    for (int id : all) end(id, reason);
+    for (int id : all) {
+      if (id != effective) {
+        end(id, reason);
+        continue;
+      }
+      // the app only heard of the change, and closed the connection for that
+      Step it;
+      synchronized (steps) {
+        it = steps.remove(id);
+      }
+      if (it != null) it.done("");
+    }
   }
 
   /** Follows the page; on the factory's thread */
@@ -761,6 +779,7 @@ public class PeerConnection {
         break;
       case "signaling": {
         SignalingState now = SignalingState.valueOf(constant(value));
+        effective = key;
         synchronized (this) {
           if (closed) return;
           signaling = now;
@@ -807,6 +826,15 @@ public class PeerConnection {
         observer.onDataChannel(arrived);
         break;
       }
+      case "lines":
+        lines.follow(value, observer);
+        break;
+      case "sender":
+        lines.moved(Integer.parseInt(value.split(" ")[0]), key, value.endsWith("true"));
+        break;
+      case "arrives":
+        lines.arrives(key);
+        break;
       case "open":
         // a script writes Infinity for no limit
         if (channel != null) channel.open(value.equals("Infinity") ? Long.MAX_VALUE : Long.parseLong(value));
@@ -894,6 +922,7 @@ public class PeerConnection {
     // so that the other side doesn't go on sending
     run("cut()");
     if (closed) return;
+    lines.end();
     endChannels();
     endAll(reason);
     changeIce(IceConnectionState.FAILED);
@@ -955,33 +984,132 @@ public class PeerConnection {
     return channel;
   }
 
-  /** Makes an offer, for {@link #setLocalDescription} and the other side; of {@code constraints}, only IceRestart counts so far */
-  public void createOffer(SdpObserver observer, MediaConstraints constraints) {
-    ignoreOthers(constraints);
-    create("offer({ iceRestart: " + isSet(constraints, "IceRestart") + " })", observer);
+  /**
+   * Sends {@code track} in no stream; see {@link #addTrack(MediaStreamTrack, List)}
+   */
+  public RtpSender addTrack(MediaStreamTrack track) {
+    return addTrack(track, Collections.emptyList());
   }
 
-  /** Makes an answer to the other side's offer, for {@link #setLocalDescription} and the other side; it turns down audio and video */
+  /**
+   * Sends {@code track}, once there's an offer and an answer with it. The other side sees it in the streams with these ids.
+   *
+   * @throws IllegalStateException if the connection is closed, or the track is over, sent here already or the other side's
+   */
+  public RtpSender addTrack(MediaStreamTrack track, List<String> streamIds) {
+    if (track == null) throw new NullPointerException("No MediaStreamTrack specified in addTrack.");
+    checkDisposed();
+    track.handle.check();
+    return lines.addTrack(track.its, streamIds);
+  }
+
+  /** Stops sending what {@code sender} sends, which stays among the senders; false if it isn't one of this connection, or that's closed */
+  public boolean removeTrack(RtpSender sender) {
+    if (sender == null) throw new NullPointerException("No RtpSender specified for removeTrack.");
+    checkDisposed();
+    return !sender.handle.isDisposed() && lines.removeTrack(sender.its);
+  }
+
+  /** Adds a line that sends {@code track} and receives; see {@link #addTransceiver(MediaStreamTrack, RtpTransceiver.RtpTransceiverInit)} */
+  public RtpTransceiver addTransceiver(MediaStreamTrack track) {
+    return addTransceiver(track, new RtpTransceiver.RtpTransceiverInit());
+  }
+
+  /**
+   * Adds a line for {@code track}, as {@code init} says, or to send and receive if it's null.
+   *
+   * @throws IllegalStateException if the connection is closed, or the track is over or the other side's
+   */
+  public RtpTransceiver addTransceiver(MediaStreamTrack track, @Nullable RtpTransceiver.RtpTransceiverInit init) {
+    if (track == null) throw new NullPointerException("No MediaStreamTrack specified for addTransceiver.");
+    checkDisposed();
+    track.handle.check();
+    return lines.addTransceiver(track.its, init == null ? new RtpTransceiver.RtpTransceiverInit() : init);
+  }
+
+  /** Adds a line for {@code mediaType} to send and receive; see {@link #addTransceiver(MediaStreamTrack.MediaType, RtpTransceiver.RtpTransceiverInit)} */
+  public RtpTransceiver addTransceiver(MediaStreamTrack.MediaType mediaType) {
+    return addTransceiver(mediaType, new RtpTransceiver.RtpTransceiverInit());
+  }
+
+  /**
+   * Adds a line without a track, as {@code init} says, or to send and receive if it's null.
+   *
+   * @throws IllegalStateException if the connection is closed
+   * @throws UnsupportedOperationException for video, which isn't there yet
+   */
+  public RtpTransceiver addTransceiver(MediaStreamTrack.MediaType mediaType, @Nullable RtpTransceiver.RtpTransceiverInit init) {
+    if (mediaType == null) throw new NullPointerException("No MediaType specified for addTransceiver.");
+    checkDisposed();
+    if (mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) throw Unavailable.refuse("video", "it isn't there yet");
+    return lines.addTransceiver(null, init == null ? new RtpTransceiver.RtpTransceiverInit() : init);
+  }
+
+  /** All senders. Those that an earlier call gave are disposed by this. */
+  public List<RtpSender> getSenders() {
+    checkDisposed();
+    return lines.getSenders();
+  }
+
+  /** All receivers. Those that an earlier call gave are disposed by this. */
+  public List<RtpReceiver> getReceivers() {
+    checkDisposed();
+    return lines.getReceivers();
+  }
+
+  /** All lines. Those that an earlier call gave are disposed by this. */
+  public List<RtpTransceiver> getTransceivers() {
+    checkDisposed();
+    return lines.getTransceivers();
+  }
+
+  /** Throws an {@link IllegalStateException} if the app gave this up */
+  private void checkDisposed() {
+    if (disposed) throw new IllegalStateException("PeerConnection has been disposed.");
+  }
+
+  /** Turns all that this connection plays on or off; Google removed it since */
+  public void setAudioPlayout(boolean playout) {
+    if (!closed) run("setPlayout(" + playout + ")");
+  }
+
+  /** Turns all that this connection records on or off; Google removed it since */
+  public void setAudioRecording(boolean recording) {
+    if (!closed) run("setRecording(" + recording + ")");
+  }
+
+  /** Makes an offer, for {@link #setLocalDescription} and the other side; of {@code constraints}, IceRestart and OfferToReceiveAudio count so far */
+  public void createOffer(SdpObserver observer, MediaConstraints constraints) {
+    ignoreOthers(constraints);
+    String receives = value(constraints, "OfferToReceiveAudio");
+    // left out, it only counts what this side sends and has lines for, and that's not the same as false
+    String audio = receives == null ? "" : ", offerToReceiveAudio: " + receives.equals("true");
+    create("offer({ iceRestart: " + "true".equals(value(constraints, "IceRestart")) + audio + " })", observer);
+  }
+
+  /** Makes an answer to the other side's offer, for {@link #setLocalDescription} and the other side; it takes audio and turns down video */
   public void createAnswer(SdpObserver observer, MediaConstraints constraints) {
     ignoreOthers(constraints);
     create("answer()", observer);
   }
 
-  /** Whether {@code constraints} say that {@code key} is true */
-  private static boolean isSet(@Nullable MediaConstraints constraints, String key) {
-    if (constraints == null) return false;
-    MediaConstraints.KeyValuePair it = new MediaConstraints.KeyValuePair(key, "true");
-    return constraints.mandatory.contains(it) || constraints.optional.contains(it);
+  /** What {@code constraints} say for {@code key}, or null for nothing */
+  @Nullable
+  private static String value(@Nullable MediaConstraints constraints, String key) {
+    if (constraints == null) return null;
+    for (MediaConstraints.KeyValuePair it : constraints.mandatory) if (it.getKey().equals(key)) return it.getValue();
+    for (MediaConstraints.KeyValuePair it : constraints.optional) if (it.getKey().equals(key)) return it.getValue();
+    return null;
   }
 
-  /** Logs that everything in {@code constraints} but IceRestart does nothing, such as OfferToReceiveAudio, unless it's only turned off */
+  /** Logs what does nothing in {@code constraints}, such as OfferToReceiveVideo, unless it's only turned off */
   private static void ignoreOthers(@Nullable MediaConstraints constraints) {
     if (constraints == null) return;
     List<MediaConstraints.KeyValuePair> all = new ArrayList<>(constraints.mandatory);
     all.addAll(constraints.optional);
     for (MediaConstraints.KeyValuePair it : all) {
-      if (it.getKey().equals("IceRestart") || it.getValue().equals("false")) continue;
-      Unavailable.ignore("MediaConstraints for an offer or answer, except IceRestart", "there's no audio and video yet");
+      if (it.getKey().equals("IceRestart") || it.getKey().equals("OfferToReceiveAudio") || it.getValue().equals("false")) continue;
+      Unavailable.ignore("MediaConstraints for an offer or answer, except IceRestart and OfferToReceiveAudio", "there's no video yet");
     }
   }
 
@@ -1108,22 +1236,44 @@ public class PeerConnection {
   public boolean getStats(StatsObserver observer, @Nullable MediaStreamTrack track) {
     if (disposed) return false;
     Unavailable.ignore("The old getStats", "it has the same stats as the new one, and none of the old names that start with goog");
-    getStats(report -> observer.onComplete(WebStats.old(report)));
+    if (track != null && track.handle.isDisposed()) return false;
+    RTCStatsCollectorCallback to = report -> observer.onComplete(WebStats.old(report));
+    int id = question(to);
+    if (track == null || !lines.askStats(id, track.its)) run("tellStats(" + id + ")");
     return true;
   }
 
   /** Asks for the stats, which are how it was before if the connection is closed */
   public void getStats(RTCStatsCollectorCallback callback) {
     if (disposed) return;
+    run("tellStats(" + question(callback) + ")");
+  }
+
+  /** Asks for the stats of what {@code sender} sends; none if the connection is closed */
+  public void getStats(RtpSender sender, RTCStatsCollectorCallback callback) {
+    if (disposed) return;
+    sender.handle.check();
+    lines.askStats(question(callback), sender.its);
+  }
+
+  /** Asks for the stats of what {@code receiver} receives; none if the connection is closed */
+  public void getStats(RtpReceiver receiver, RTCStatsCollectorCallback callback) {
+    if (disposed) return;
+    receiver.handle.check();
+    lines.askStats(question(callback), receiver.its);
+  }
+
+  /** The number of a question that {@code callback} gets the answer to */
+  private int question(RTCStatsCollectorCallback callback) {
     int id = made.incrementAndGet();
     synchronized (questions) {
       questions.put(id, callback);
     }
-    run("tellStats(" + id + ")");
     // the page may have ended before it could see this question
     thread.post(() -> {
       if (!page.isAlive()) answer(id, WebStats.report("[]"));
     });
+    return id;
   }
 
   /** Gives {@code report} to who asked the question {@code id}, unless they have it; on the factory's thread */
@@ -1144,9 +1294,9 @@ public class PeerConnection {
     for (int id : all) answer(id, WebStats.report("[]"));
   }
 
-  /** Does nothing, as this version sends no audio and video; false if the limits, in bits a second, make no sense */
+  /** Does nothing, as a web view finds out by itself what the network can take; false if the limits, in bits a second, make no sense */
   public boolean setBitrate(Integer min, Integer current, Integer max) {
-    Unavailable.ignore("setBitrate", "there's no audio and video yet");
+    Unavailable.ignore("setBitrate", "the web view finds out by itself what the network can take");
     int least = min == null ? 0 : min;
     int most = max == null ? Integer.MAX_VALUE : max;
     return !closed && least >= 0 && least <= most && (current == null || (current >= least && current <= most));
@@ -1204,6 +1354,7 @@ public class PeerConnection {
       state = PeerConnectionState.CLOSED;
     }
     run("close()");
+    lines.end();
     thread.call(() -> {
       endChannels();
       endAll("The connection was closed");
@@ -1243,6 +1394,7 @@ public class PeerConnection {
       disposed = true;
     }
     thread.call(() -> {
+      lines.dispose();
       if (shut) page.remove(number);
     });
   }

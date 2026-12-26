@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `tiny-webrtc-compat` has audio: senders, receivers and transceivers, the microphone, and what the other side sends. An app needs the permission for the microphone, as with
+  Google's library.
 - If an app gave up on its first `acceptOffer`, such as with a timeout, and went on with another offer at once, the web view could get both at the same time. With
   encryption, that could end the connection with "It names the sources of the line …". Now one waits for the other.
 

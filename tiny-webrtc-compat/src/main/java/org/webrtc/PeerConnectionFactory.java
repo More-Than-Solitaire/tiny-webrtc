@@ -14,6 +14,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import androidx.annotation.Nullable;
 import java.util.List;
+import org.webrtc.audio.AudioDeviceModule;
+import org.webrtc.audio.JavaAudioDeviceModule;
 
 /**
  * Makes connections, which share one web page that nobody sees. The page opens with the first connection, and goes once the factory and all its
@@ -33,6 +35,9 @@ public class PeerConnectionFactory {
 
   /** Calls the observers of this factory's connections */
   private final WebRtcThread thread = new WebRtcThread();
+
+  /** The microphone and what's played */
+  private final Sound sound;
 
   /** The page of the connections, or null before the first; guarded by this */
   @Nullable private HiddenPage page;
@@ -145,6 +150,9 @@ public class PeerConnectionFactory {
 
   /** Makes a {@link PeerConnectionFactory} */
   public static class Builder {
+    /** See {@link #setAudioDeviceModule} */
+    @Nullable private AudioDeviceModule audio;
+
     /** The first thing that's native code, or null */
     @Nullable private String nativePart;
 
@@ -170,6 +178,12 @@ public class PeerConnectionFactory {
     public Builder setFieldTrials(String fieldTrials) {
       ignoreTrials(fieldTrials);
       return this;
+    }
+
+    /** Has the factory use {@code audioDeviceModule}, or its own if that's null. One that isn't a {@link JavaAudioDeviceModule} is native code, and throws. */
+    public Builder setAudioDeviceModule(AudioDeviceModule audioDeviceModule) {
+      audio = audioDeviceModule;
+      return refuse("AudioDeviceModule", audioDeviceModule instanceof JavaAudioDeviceModule ? null : audioDeviceModule);
     }
 
     /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} */
@@ -212,12 +226,14 @@ public class PeerConnectionFactory {
         throw new IllegalStateException("PeerConnectionFactory.initialize was not called before creating a PeerConnectionFactory.");
       }
       if (nativePart != null) throw Unavailable.refuse(nativePart, "it's native code");
-      return new PeerConnectionFactory();
+      return new PeerConnectionFactory(new Sound(audio));
     }
   }
 
   /** See {@link Builder#createPeerConnectionFactory} */
-  private PeerConnectionFactory() {}
+  private PeerConnectionFactory(Sound sound) {
+    this.sound = sound;
+  }
 
   /** A builder with nothing set */
   public static Builder builder() {
@@ -297,7 +313,10 @@ public class PeerConnectionFactory {
       PeerConnection it = null;
       while (it == null) {
         // the system can end a page at any time, for example to update the web view
-        if (page == null || !page.isAlive()) page = new HiddenPage(context, thread);
+        if (page == null || !page.isAlive()) {
+          page = new HiddenPage(context, thread, sound);
+          sound.in(page);
+        }
         it = PeerConnection.create(page, thread, rtcConfig, settings, observer);
       }
       return it;
@@ -311,6 +330,30 @@ public class PeerConnectionFactory {
       throw Unavailable.refuse("SSLCertificateVerifier", "the web view checks the certificates of TURN servers by itself");
     }
     return createPeerConnection(rtcConfig, dependencies.getObserver());
+  }
+
+  /** A stream for tracks of the app, to keep them together; {@link PeerConnection#addTrack} only needs its id */
+  public MediaStream createLocalMediaStream(String label) {
+    checkDisposed();
+    return new MediaStream(label);
+  }
+
+  /** The microphone, with the echo cancellation, noise suppression and gain control that {@code constraints} ask for, or all three. It isn't opened by this. */
+  public AudioSource createAudioSource(MediaConstraints constraints) {
+    checkDisposed();
+    return new AudioSource(constraints);
+  }
+
+  /** A track of {@code source}. The microphone is only opened once a connection sends the track, and closed when none does. */
+  public AudioTrack createAudioTrack(String id, AudioSource source) {
+    checkDisposed();
+    source.handle.check();
+    return new AudioTrack(sound.track(id, source), true);
+  }
+
+  /** Throws an {@link IllegalStateException} if the app gave this up */
+  private synchronized void checkDisposed() {
+    if (disposed) throw new IllegalStateException("PeerConnectionFactory has been disposed.");
   }
 
   /** Closes the file and returns false: a web view can't record this */
