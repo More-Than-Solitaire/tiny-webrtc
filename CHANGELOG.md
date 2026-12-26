@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-26)
 
 - `tiny-webrtc-compat` has audio and video: senders, receivers and transceivers, the microphone, the camera, `SurfaceViewRenderer`, and what the other side sends. An app needs the
   permissions for the microphone and the camera, as with Google's library. Its [README](tiny-webrtc-compat/README.md) says what's different, above all that an app can show and send

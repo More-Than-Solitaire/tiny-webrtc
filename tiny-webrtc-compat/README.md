@@ -5,7 +5,7 @@ only makes ordinary calls swaps the dependency and keeps its code.
 
 ```kotlin
 // instead of io.getstream:stream-webrtc-android or Google's own build, never beside it
-implementation("org.morethansolitaire:tiny-webrtc-compat:0.8.0")
+implementation("org.morethansolitaire:tiny-webrtc-compat:0.9.0")
 ```
 
 An app that also uses `tiny-webrtc` itself needs both in the same version. Gradle raises an older `tiny-webrtc` to it, and fails with "Cannot find a version …
