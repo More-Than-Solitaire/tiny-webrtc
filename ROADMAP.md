@@ -109,7 +109,7 @@ iOS **only in the simulator** (iOS 26.2).
   Android 14 and 15 (Chrome 113 and 124) WebRTC finds that encoder broken and goes on with VP8 by itself. A real phone (Chrome 159) sent H.264 in both sizes.
 - **One video in several sizes** (simulcast) works with Janus and LiveKit from Chrome 91 on. Chrome 69 leaves the sizes out of its offer, and 74 names them wrongly and then sends nothing; those between weren't
   tried. If the other side takes only one, WebRTC sends the first in the list, so that has to be the largest. Janus 1.1 can stay with the old size for good after it was asked for another, in 4 of 36 tries: this side sent all of
-  them, and no request for a whole picture came. Asking Janus again helps.
+  them, and no request for a whole picture came. Asking Janus again helps: with that, 48 of 48 tries worked, 5 of them only at the second request.
 - **Left: several sizes with encryption.** It has to be checked in every web view first that each size goes through what encrypts, as one that doesn't would go out readable. `PeerConfig` refuses both together until then.
 - **A web view for each video, fed by one hidden page.** The page opens another with `window.open`, the app gives that one a web view of its own,
   and the hidden page puts the track in its `<video>`. The connection never moves, so nothing that happens to the views on the screen can touch it,
