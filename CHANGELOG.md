@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **On Android with a web view before Chrome 92**, a call could stay silent though its sound arrived: often if your app had closed another call right before, and always once
+  another call was closed that had begun to play earlier. All versions so far have this, `tiny-webrtc-compat` with more than one `PeerConnectionFactory`. Now every call
+  goes on playing, with a gap of some 0.2 seconds when another one ends.
 - **Choose codecs**: `VideoConfig(codecs = listOf(VideoCodec.VP9, VideoCodec.VP8))` and the same for `AudioConfig`, the best first. It's a preference and doesn't rule any out.
   `ConnectionStats.videoCodec` and `audioCodec` say what's really sent, and `TinyWebRtc.mediaSupport()` what the device's web view has. If no picture comes out of the device's encoder
   for one, which some never say, the connection goes on with the next.

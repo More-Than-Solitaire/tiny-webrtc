@@ -150,6 +150,15 @@ function seeLine(it, receives) {
 }
 const resumeLine = (it) => { if (it.audio && it.audio.paused) it.audio.play().catch(() => {}); };
 const resumeAll = () => lines.forEach(resumeLine);
+// goes on playing after another page of the app is gone; see audio.js of the library
+function goOnPlaying() {
+  if (!(chromium < 92)) return;
+  lines.forEach((it) => { if (it.audio) it.audio.srcObject = null; });
+  later(200).then(() => {
+    lines.forEach((it) => { if (it.audio && !it.audio.srcObject) it.audio.srcObject = new MediaStream([it.t.receiver.track]); });
+    resumeAll();
+  });
+}
 document.addEventListener('visibilitychange', resumeAll);
 function tuneLine(it) {
   it.t.receiver.track.enabled = it.isOn;

@@ -58,6 +58,13 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **In the background on Android**, playing went on for as long as it was tried, 75 seconds. The microphone goes silent, after 5 seconds on
   Android 15 and a minute on Android 10, and the page isn't told: its track stays `live` and not `muted`. It works again in the foreground.
 - **Audio focus** is left to the app: today's web view never asks for it, and plays on when another app has it. The one of 2019 takes it.
+- **Before Chrome 92, all web views of an app play their calls through one output**, which Chrome ties to the page that played first. Once that page is gone, nobody hears the
+  others, for good: their sound arrives, but nothing plays it, and the `audioLevel` in the stats stays what it was last. With a page for each call, a call right after another was
+  silent in 110 of 192 tries in Chrome 69 and 74, and one that went on while the first closed in all of 70. The tests had put that down to old web views. Chrome only makes
+  another output once no page plays any more. So when a page ends, the library has all others stop and go on 0.2 seconds later: then it was none of 2,673 and none of 610. A page also lets
+  go as soon as its own call closes, as a web view that isn't the library's can't be told to: with one that plays too, as in the tests, the next call stayed silent otherwise. An
+  element's `currentTime` stands still when its output is gone, but also while the other side sends nothing, so that's no way to tell. When Android ends the process itself, the
+  next page has an output of its own (2,264 tries).
 - **An open microphone puts an Android phone in call mode**, which can change the volume and the speaker in use, unless echo cancellation is off.
 - **On iOS, a page can send the microphone and play the other side at once.** In the background, iOS ended the microphone's track within seconds in one
   run, even with the `audio` background mode, and left it `live` in two others. Then it has to be opened again.

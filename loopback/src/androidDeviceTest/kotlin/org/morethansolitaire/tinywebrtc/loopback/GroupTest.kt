@@ -21,7 +21,7 @@ class GroupTest {
 
     /** The tests, with the library under test */
     private val tests =
-        GroupTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), canBeSilent = webViewVersion() < 80)
+        GroupTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
 
     @Test
     fun followsWhoComesAndGoes() = inWebPage { tests.followsWhoComesAndGoes(it) }
