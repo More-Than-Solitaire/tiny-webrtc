@@ -220,6 +220,8 @@ public class BesideGoogleTest {
     offering.run("speak", "first-track", "first", "all");
     offering.run("start");
     assertEquals("speaker first-track first all", answering.next());
+    // it's told in the middle of the answer, and there can't be a new offer before that's done
+    answering.waitFor("connection CONNECTED");
     if (offering == ours) hears(googles, "true");
     // the line has a sender on that side too, so its id is the one that was made here, with both libraries
     answering.run("speak", "second-track", "second");
