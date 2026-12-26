@@ -623,6 +623,31 @@ public class AudioTest {
     assertTrue(told, isAllowed ? told.equals("start") : told.contains("android.permission.RECORD_AUDIO"));
   }
 
+  /** Each factory has a page, and before Chrome 92 all pages play through one output, which goes with the page that played first */
+  @Test
+  public void aConnectionIsHeardAfterThoseOfAnotherFactoryClosed() throws Exception {
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track);
+    negotiate(us, them);
+    them.waitFor(true);
+    PeerConnectionFactory first = factory;
+    AudioSource firstSource = source;
+    factory = PeerConnectionFactory.builder().setAudioDeviceModule(module).createPeerConnectionFactory();
+    source = factory.createAudioSource(new MediaConstraints());
+    track = factory.createAudioTrack("mic", source);
+    Side we = new Side(), others = new Side();
+    we.connection.addTrack(track);
+    negotiate(we, others);
+    others.waitFor(true);
+    us.connection.dispose();
+    them.connection.dispose();
+    sides.removeAll(Arrays.asList(us, them));
+    firstSource.dispose();
+    first.dispose();
+    Thread.sleep(2000);
+    others.waitFor(true);
+  }
+
   /** Otherwise an app would go on showing that it records */
   @Test
   public void aPageThatGoesTellsThatTheMicrophoneIsClosed() throws Exception {

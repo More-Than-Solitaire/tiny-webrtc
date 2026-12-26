@@ -17,15 +17,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
- * Checks of [webRtc] with audio and no data channel, as calls on some servers are. Audio [canBeSilent] in web views from 2019, which also
- * [noticeLate] that the other side closed, only once nothing comes from it, as iOS does now and then.
+ * Checks of [webRtc] with audio and no data channel, as calls on some servers are. Web views from 2019 [noticeLate] that the other side closed,
+ * only once nothing comes from it, as iOS does now and then.
  */
-class NoChannelTests(
-    private val webRtc: TinyWebRtc,
-    private val newNetwork: () -> Network,
-    private val canBeSilent: Boolean = false,
-    private val noticeLate: Boolean = false,
-) {
+class NoChannelTests(private val webRtc: TinyWebRtc, private val newNetwork: () -> Network, private val noticeLate: Boolean = false) {
     /** Opens with a page whose offer has no line for channels, plays its audio, and closes when the page does */
     @Throws(Exception::class)
     suspend fun opensWithAnOfferWithoutChannels(page: WebPage) {
@@ -36,7 +31,7 @@ class NoChannelTests(
             page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
             peer.checkOpen()
             check(peer.channel.state.value == PeerConnectionState.CONNECTING && !peer.send("hello")) { "It has a channel" }
-            peer.audio("the tone", canBeSilent) { it.isPlaying && it.level > 0.005 }
+            peer.audio("the tone") { it.isPlaying && it.level > 0.005 }
             peer.checkRefuses()
             page.runSoon("pc.close(); ''")
             peer.checkCloses()
@@ -57,7 +52,7 @@ class NoChannelTests(
             peer.checkOpen()
             waiting.closed()
             check(!peer.send("hello")) { "It has a channel" }
-            peer.audio("the tone", canBeSilent) { it.isPlaying && it.level > 0.005 }
+            peer.audio("the tone") { it.isPlaying && it.level > 0.005 }
             peer.checkRefuses()
         } finally {
             peer.close()
