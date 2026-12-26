@@ -296,7 +296,7 @@ public class VideoTest {
     VideoFrame frame = proxy.last;
     assertEquals("640x480", frame.getRotatedWidth() + "x" + frame.getRotatedHeight());
     assertThrows(UnsupportedOperationException.class, () -> frame.getBuffer().toI420());
-    VideoFrame.Buffer half = frame.getBuffer().cropAndScale(0, 0, 640, 480, 150, 110);
+    VideoFrame.Buffer half = frame.getBuffer().cropAndScale(0, 0, 640, 480, 320, 240);
     assertEquals(320, half.getWidth());
     half.release();
     assertThrows(IllegalStateException.class, half::release);
