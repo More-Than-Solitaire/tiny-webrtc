@@ -30,6 +30,9 @@ public class RtpSender {
   /** Whether {@link #track} is given up with this; guarded by this */
   private boolean ownsTrack = true;
 
+  /** See {@link #dtmf} */
+  @Nullable private final DtmfSender dtmf;
+
   /** Throws an {@link UnsupportedOperationException}; {@link PeerConnection#addTrack} makes one */
   public RtpSender(long nativeRtpSender) {
     throw Unavailable.refuse("native RtpSender", "there's no native code");
@@ -39,6 +42,7 @@ public class RtpSender {
   RtpSender(Lines lines, Lines.Sender its) {
     this.lines = lines;
     this.its = its;
+    dtmf = lines.isForAudio(its) ? new DtmfSender(lines, its) : null;
     track = MediaStreamTrack.of(lines.track(its));
   }
 
@@ -77,6 +81,12 @@ public class RtpSender {
     return lines.streams(its);
   }
 
+  /** What sends the tones of a telephone's keys here, or null if it's for video */
+  @Nullable
+  public DtmfSender dtmf() {
+    return dtmf;
+  }
+
   /** Has the track be sent as {@code parameters} say, which have to come from {@link #getParameters}; false if they don't fit. If the web view refuses them, that's logged. */
   public boolean setParameters(RtpParameters parameters) {
     handle.check();
@@ -103,6 +113,7 @@ public class RtpSender {
   /** Gives this object up; the line goes on sending */
   public void dispose() {
     if (!handle.dispose()) return;
+    if (dtmf != null) dtmf.dispose();
     MediaStreamTrack last;
     synchronized (this) {
       last = ownsTrack ? track : null;

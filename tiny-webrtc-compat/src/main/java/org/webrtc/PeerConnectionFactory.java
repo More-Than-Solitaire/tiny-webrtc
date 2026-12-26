@@ -371,6 +371,7 @@ public class PeerConnectionFactory {
   /** The microphone, with the echo cancellation, noise suppression and gain control that {@code constraints} ask for, or all three. It isn't opened by this. */
   public AudioSource createAudioSource(MediaConstraints constraints) {
     checkDisposed();
+    pictures.codecs.ask();
     return new AudioSource(constraints);
   }
 
@@ -389,6 +390,7 @@ public class PeerConnectionFactory {
   /** The same; {@code alignTimestamps} does nothing */
   public VideoSource createVideoSource(boolean isScreencast, boolean alignTimestamps) {
     checkDisposed();
+    pictures.codecs.ask();
     VideoSource it = new VideoSource(pictures.source());
     if (isScreencast) it.setIsScreencast(true);
     return it;
@@ -399,6 +401,21 @@ public class PeerConnectionFactory {
     checkDisposed();
     source.handle.check();
     return new VideoTrack(new TrackState(id, sound.number(), source.its, pictures), true);
+  }
+
+  /** What the web view can send of {@code mediaType}; see {@link #getRtpReceiverCapabilities} */
+  public RtpCapabilities getRtpSenderCapabilities(MediaStreamTrack.MediaType mediaType) {
+    checkDisposed();
+    return pictures.codecs.get(true, mediaType);
+  }
+
+  /**
+   * What the web view can receive of {@code mediaType}. It's asked when the app makes its first source, or by this. Until it has answered, this waits for some seconds, or has
+   * only VP8, VP9 and Opus if it's called on the main thread.
+   */
+  public RtpCapabilities getRtpReceiverCapabilities(MediaStreamTrack.MediaType mediaType) {
+    checkDisposed();
+    return pictures.codecs.get(false, mediaType);
   }
 
   /** Throws an {@link IllegalStateException} if the app gave this up */
@@ -425,6 +442,7 @@ public class PeerConnectionFactory {
     synchronized (this) {
       if (disposed) return;
       disposed = true;
+      pictures.end();
       if (page == null) thread.end(); else page.endAfterLast();
     }
   }

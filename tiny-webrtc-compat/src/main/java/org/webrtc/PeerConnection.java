@@ -840,6 +840,12 @@ public class PeerConnection {
       case "parameters":
         Logging.e(TAG, "The parameters of a sender weren't set: " + value);
         break;
+      case "preferences":
+        Logging.e(TAG, "The codecs of a line weren't chosen: " + value);
+        break;
+      case "tones":
+        lines.waits(key, value);
+        break;
       case "arrives":
         lines.arrives(key, value.equals("first"));
         break;

@@ -152,6 +152,21 @@ final class TrackState {
     }
   }
 
+  /** Whether its frames are the app's own, which {@link #tellFrame} tells of */
+  boolean hasOwnFrames() {
+    return source != null && source.isDrawing();
+  }
+
+  /** The app has a {@code frame} of its own for it, which its sinks get with its pixels, on the app's thread; a black one while it's turned off, as with Google's library */
+  void tellFrame(VideoFrame frame) {
+    if (sinks.isEmpty()) return;
+    VideoFrame.Buffer pixels = frame.getBuffer();
+    if (enabled) pixels.retain(); else pixels = JavaI420Buffer.black(pixels.getWidth(), pixels.getHeight());
+    VideoFrame it = new VideoFrame(new PageBuffer(this, pixels), frame.getRotation(), frame.getTimestampNs());
+    for (VideoSink sink : sinks) sink.onFrame(it);
+    it.release();
+  }
+
   /** Has {@code page} know the app's own track, before a connection there sends it; false if it's over */
   synchronized boolean tell(HiddenPage page) {
     if (ended) return false;

@@ -6,12 +6,9 @@ public abstract @interface org.webrtc.CalledByNative implements java.lang.annota
 public abstract @interface org.webrtc.CalledByNativeUnchecked implements java.lang.annotation.Annotation
 public abstract class org.webrtc.WrappedNativeVideoDecoder implements org.webrtc.VideoDecoder
 public abstract class org.webrtc.WrappedNativeVideoEncoder implements org.webrtc.VideoEncoder
-public abstract static interface org.webrtc.ThreadUtils$BlockingOperation
 public class org.webrtc.ApplicationContextProvider
 public class org.webrtc.ContextUtils
 public class org.webrtc.JniCommon
-public class org.webrtc.ThreadUtils
-public static class org.webrtc.ThreadUtils$ThreadChecker
 
 # About the native library: its log, its histograms, and how it follows Android's networks, which the web view does by itself
 public abstract @interface org.webrtc.NetworkPreference implements java.lang.annotation.Annotation
@@ -36,9 +33,6 @@ protected void org.webrtc.Camera2Capturer.createCameraSession(org.webrtc.CameraS
 public final java.util.List<java.lang.String> org.webrtc.VideoCodecInfo.scalabilityModes
 public org.webrtc.EglRenderer(java.lang.String,org.webrtc.VideoFrameDrawer)
 public org.webrtc.VideoCodecInfo(java.lang.String,java.util.Map<java.lang.String, java.lang.String>,java.util.List<java.lang.String>)
-public org.webrtc.VideoFrame$I420Buffer org.webrtc.SurfaceTextureHelper.textureToYuv(org.webrtc.VideoFrame$TextureBuffer)
-public static org.webrtc.SurfaceTextureHelper org.webrtc.SurfaceTextureHelper.create(java.lang.String,org.webrtc.EglBase$Context,boolean,org.webrtc.YuvConverter)
-public static org.webrtc.SurfaceTextureHelper org.webrtc.SurfaceTextureHelper.create(java.lang.String,org.webrtc.EglBase$Context,boolean,org.webrtc.YuvConverter,org.webrtc.SurfaceTextureHelper$FrameRefMonitor)
 public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float)
 public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer)
 public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer,boolean)
@@ -63,9 +57,7 @@ public void org.webrtc.EglRenderer.setFpsReduction(float)
 public void org.webrtc.EglRenderer.setLayoutAspectRatio(float)
 public void org.webrtc.EglRenderer.setMirror(boolean)
 public void org.webrtc.EglRenderer.setMirrorVertically(boolean)
-public void org.webrtc.SurfaceTextureHelper.forceFrame()
 public boolean org.webrtc.VideoTrack.shouldReceive()
-public org.webrtc.DtmfSender org.webrtc.RtpSender.dtmf()
 public void org.webrtc.VideoTrack.setShouldReceive(boolean)
 public abstract interface org.webrtc.AudioDecoderFactoryFactory
 public abstract interface org.webrtc.AudioEncoderFactoryFactory
@@ -74,51 +66,28 @@ public abstract static interface org.webrtc.EglRenderer$RenderListener
 public abstract static interface org.webrtc.EglThread$ReleaseMonitor
 public abstract static interface org.webrtc.EglThread$RenderUpdate
 public abstract static interface org.webrtc.RenderSynchronizer$Listener
-public abstract static interface org.webrtc.SurfaceTextureHelper$FrameRefMonitor
 public class org.webrtc.BuiltinAudioDecoderFactoryFactory implements org.webrtc.AudioDecoderFactoryFactory
 public class org.webrtc.BuiltinAudioEncoderFactoryFactory implements org.webrtc.AudioEncoderFactoryFactory
 public class org.webrtc.Dav1dDecoder extends org.webrtc.WrappedNativeVideoDecoder
-public class org.webrtc.DtmfSender
 public class org.webrtc.EglThread implements org.webrtc.RenderSynchronizer$Listener
-public class org.webrtc.FileVideoCapturer implements org.webrtc.VideoCapturer
-public class org.webrtc.GlRectDrawer extends org.webrtc.GlGenericDrawer
-public class org.webrtc.GlShader
-public class org.webrtc.GlTextureFrameBuffer
-public class org.webrtc.GlUtil
-public class org.webrtc.JavaI420Buffer implements org.webrtc.VideoFrame$I420Buffer
 public class org.webrtc.LibaomAv1Encoder extends org.webrtc.WrappedNativeVideoEncoder
 public class org.webrtc.LibvpxVp8Decoder extends org.webrtc.WrappedNativeVideoDecoder
 public class org.webrtc.LibvpxVp8Encoder extends org.webrtc.WrappedNativeVideoEncoder
 public class org.webrtc.LibvpxVp9Decoder extends org.webrtc.WrappedNativeVideoDecoder
 public class org.webrtc.LibvpxVp9Encoder extends org.webrtc.WrappedNativeVideoEncoder
-public class org.webrtc.NV12Buffer implements org.webrtc.VideoFrame$Buffer
-public class org.webrtc.NV21Buffer implements org.webrtc.VideoFrame$Buffer
-public org.webrtc.RtpCapabilities org.webrtc.PeerConnectionFactory.getRtpReceiverCapabilities(org.webrtc.MediaStreamTrack$MediaType)
-public org.webrtc.RtpCapabilities org.webrtc.PeerConnectionFactory.getRtpSenderCapabilities(org.webrtc.MediaStreamTrack$MediaType)
 public class org.webrtc.PlatformSoftwareVideoDecoderFactory extends org.webrtc.MediaCodecVideoDecoderFactory
-public class org.webrtc.RtcError
-public class org.webrtc.RtcException extends java.lang.RuntimeException
-public class org.webrtc.RtpCapabilities
 public org.webrtc.RtpParameters org.webrtc.RtpReceiver.getParameters()
-public org.webrtc.RtcError org.webrtc.RtpTransceiver.setCodecPreferences(java.util.List<org.webrtc.RtpCapabilities$CodecCapability>)
-public class org.webrtc.ScreenCapturerAndroid implements org.webrtc.VideoCapturer, org.webrtc.VideoSink
 public class org.webrtc.SurfaceEglRenderer extends org.webrtc.EglRenderer implements android.view.SurfaceHolder$Callback
-public class org.webrtc.TextureBufferImpl implements org.webrtc.VideoFrame$TextureBuffer
 public class org.webrtc.VideoDecoderFallback extends org.webrtc.WrappedNativeVideoDecoder
 public class org.webrtc.VideoEncoderFallback extends org.webrtc.WrappedNativeVideoEncoder
 public class org.webrtc.VideoFileRenderer implements org.webrtc.VideoSink
-public class org.webrtc.VideoFrameDrawer
 public class org.webrtc.YuvHelper
 public final class org.webrtc.Environment implements java.lang.AutoCloseable
 public final class org.webrtc.RenderSynchronizer
-public final class org.webrtc.YuvConverter
 public final class org.webrtc.audio.WebRtcAudioUtils
 public static class org.webrtc.Environment$Builder
-public static class org.webrtc.GlUtil$GlOutOfMemoryException extends android.opengl.GLException
 public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioDecoderFactoryFactory(org.webrtc.AudioDecoderFactoryFactory)
 public org.webrtc.PeerConnectionFactory$Builder org.webrtc.PeerConnectionFactory$Builder.setAudioEncoderFactoryFactory(org.webrtc.AudioEncoderFactoryFactory)
-public static class org.webrtc.RtpCapabilities$CodecCapability
-public static class org.webrtc.RtpCapabilities$HeaderExtensionCapability
 
 # Audio and video too, but only in Stream's version, or in Google's until some months ago
 public class org.webrtc.DefaultBlacklistedVideoDecoderFactory implements org.webrtc.VideoDecoderFactory

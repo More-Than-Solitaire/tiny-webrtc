@@ -1,0 +1,385 @@
+package org.webrtc;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.view.Surface;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.Timeout;
+
+/** Frames that an app makes itself, looked at where they arrive. Each has another color in each corner, so that a frame that's turned, mirrored or cut shows it. */
+public class FramesTest {
+  /** How long the slowest emulator may take for one thing, in s */
+  private static final long PATIENCE_S = 60;
+
+  /** The corners of a frame: top left, top right, bottom left, bottom right */
+  private static final String CORNERS = "red green blue white";
+
+  /** A stats entry `look` with the size of what arrives, the colors of its corners, how many frames came, and how many canvases the page draws on */
+  private static final String LOOKING = "const real = RTCPeerConnection.prototype.getStats; let eye = null;\n"
+      + "const named = (r, g, b) => { const is = (x, y, z) => Math.abs(r - x) < 45 && Math.abs(g - y) < 45 && Math.abs(b - z) < 45;\n"
+      + "  return is(255, 0, 0) ? 'red' : is(0, 255, 0) ? 'green' : is(0, 0, 255) ? 'blue' : is(255, 255, 255) ? 'white' : is(0, 0, 0) ? 'black' : [r, g, b].join('-'); };\n"
+      + "RTCPeerConnection.prototype.getStats = function () {\n"
+      + "  return real.call(this).then((all) => { const list = new Map(); all.forEach((it, id) => list.set(id, it));\n"
+      + "    const look = { id: 'look', type: 'look', timestamp: Date.now(), size: 'nothing', corners: 'nothing', count: 0, drawings: Array.from(sources.values()).filter((it) => it.pen).length };\n"
+      + "    feeds.forEach((stream, name) => { if (!stream || name.startsWith('0/')) return;\n"
+      + "      if (!eye || eye.srcObject !== stream) eye = play(document, stream); if (!eye.videoWidth) return;\n"
+      + "      const w = eye.videoWidth, h = eye.videoHeight, canvas = document.createElement('canvas'), pen = canvas.getContext('2d'); canvas.width = w; canvas.height = h;\n"
+      + "      pen.drawImage(eye, 0, 0); look.size = w + 'x' + h; look.count = eye.webkitDecodedFrameCount;\n"
+      + "      look.corners = [[1, 1], [3, 1], [1, 3], [3, 3]].map((it) => named(...pen.getImageData(it[0] * w / 4, it[1] * h / 4, 1, 1).data)).join(' '); });\n"
+      + "    return list.set('look', look); });\n"
+      + "};";
+
+  @Rule public final Timeout limit = Timeout.seconds(4 * PATIENCE_S);
+
+  private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+  private PeerConnectionFactory factory;
+  private VideoSource source;
+  private VideoTrack track;
+  private CapturerObserver to;
+  private final List<Side> sides = new ArrayList<>();
+
+  @Before
+  public void setUp() {
+    PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions());
+    factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    source = factory.createVideoSource(true);
+    track = factory.createVideoTrack("own", source);
+    to = source.getCapturerObserver();
+    factory.page().run(LOOKING);
+  }
+
+  @After
+  public void tearDown() {
+    for (Side it : sides) it.connection.dispose();
+    track.dispose();
+    source.dispose();
+    factory.dispose();
+  }
+
+  /** The colors of {@link #CORNERS} as a frame has them: how bright, and how blue and red */
+  private static final int[][] YUV = {{81, 90, 240}, {145, 54, 34}, {41, 240, 110}, {235, 128, 128}};
+
+  /** A frame of this size with {@link #CORNERS} */
+  private static JavaI420Buffer corners(int width, int height) {
+    JavaI420Buffer it = JavaI420Buffer.allocate(width, height);
+    ByteBuffer[] planes = {it.getDataY(), it.getDataU(), it.getDataV()};
+    for (int p = 0; p < 3; p++) {
+      int w = p == 0 ? width : (width + 1) / 2, h = p == 0 ? height : (height + 1) / 2;
+      for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) planes[p].put((byte) YUV[(y >= h / 2 ? 2 : 0) + (x >= w / 2 ? 1 : 0)][p]);
+    }
+    return it;
+  }
+
+  /** Sends {@code buffer}, turned by {@code rotation}, and lets go of it */
+  private void send(VideoFrame.Buffer buffer, int rotation) {
+    VideoFrame frame = new VideoFrame(buffer, rotation, System.nanoTime());
+    to.onFrameCaptured(frame);
+    frame.release();
+  }
+
+  /** One side, whose candidates go to the other at once, or once it can take them */
+  private class Side implements PeerConnection.Observer {
+    final PeerConnection connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), this);
+    private List<IceCandidate> early = new ArrayList<>();
+    private Side other;
+
+    Side() {
+      sides.add(this);
+    }
+
+    synchronized void trickle(Side other) {
+      this.other = other;
+      for (IceCandidate it : early) other.connection.addIceCandidate(it);
+      early = null;
+    }
+
+    @Override public synchronized void onIceCandidate(IceCandidate candidate) {
+      if (early != null) early.add(candidate); else other.connection.addIceCandidate(candidate);
+    }
+    @Override public void onSignalingChange(PeerConnection.SignalingState newState) {}
+    @Override public void onIceConnectionChange(PeerConnection.IceConnectionState newState) {}
+    @Override public void onIceConnectionReceivingChange(boolean receiving) {}
+    @Override public void onIceGatheringChange(PeerConnection.IceGatheringState newState) {}
+    @Override public void onIceCandidatesRemoved(IceCandidate[] candidates) {}
+    @Override public void onDataChannel(DataChannel dataChannel) {}
+    @Override public void onRenegotiationNeeded() {}
+
+    /** What the page says of {@code what}; see {@link #LOOKING} */
+    Object says(String what) throws Exception {
+      CompletableFuture<RTCStatsReport> report = new CompletableFuture<>();
+      connection.getStats(report::complete);
+      return report.get(PATIENCE_S, TimeUnit.SECONDS).getStatsMap().get("look").getMembers().get(what);
+    }
+
+    /** Waits until this arrives */
+    void sees(String corners, String size) throws Exception {
+      String now = null, wanted = size + " " + corners;
+      for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S); System.nanoTime() < end; Thread.sleep(100)) {
+        now = says("size") + " " + says("corners");
+        if (now.equals(wanted)) return;
+      }
+      assertEquals(wanted, now);
+    }
+  }
+
+  private interface Making { void run(SdpObserver observer); }
+
+  private static SessionDescription wait(Making it) throws Exception {
+    CompletableFuture<SessionDescription> done = new CompletableFuture<>();
+    it.run(new SdpObserver() {
+      @Override public void onCreateSuccess(SessionDescription sdp) { done.complete(sdp); }
+      @Override public void onSetSuccess() { done.complete(null); }
+      @Override public void onCreateFailure(String error) { done.completeExceptionally(new AssertionError(error)); }
+      @Override public void onSetFailure(String error) { onCreateFailure(error); }
+    });
+    return done.get(PATIENCE_S, TimeUnit.SECONDS);
+  }
+
+  /** Two sides, of which the first sends {@link #track} to the second, which is returned */
+  private Side connect() throws Exception {
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track, Collections.singletonList("me"));
+    SessionDescription offer = wait(it -> us.connection.createOffer(it, new MediaConstraints()));
+    wait(it -> us.connection.setLocalDescription(it, offer));
+    wait(it -> them.connection.setRemoteDescription(it, offer));
+    us.trickle(them);
+    SessionDescription answer = wait(it -> them.connection.createAnswer(it, new MediaConstraints()));
+    wait(it -> them.connection.setLocalDescription(it, answer));
+    wait(it -> us.connection.setRemoteDescription(it, answer));
+    them.trickle(us);
+    return them;
+  }
+
+  /** One frame is enough, as with a screen that stands still, also for whoever comes later */
+  @Test
+  public void aFrameArrivesAsItIsAndStays() throws Exception {
+    Side them = connect();
+    to.onCapturerStarted(true);
+    send(corners(640, 360), 0);
+    them.sees(CORNERS, "640x360");
+    Side later = connectAnother();
+    later.sees(CORNERS, "640x360");
+  }
+
+  /** The same track in a second pair of sides, whose stream takes the place of the first one's in what's looked at */
+  private Side connectAnother() throws Exception {
+    for (Side it : sides) it.connection.dispose();
+    sides.clear();
+    return connect();
+  }
+
+  @Test
+  public void framesAreTurnedAsTheySay() throws Exception {
+    Side them = connect();
+    String[] seen = {CORNERS, "blue red white green", "white blue green red", "green white red blue"};
+    for (int i = 0; i < 4; i++) {
+      send(corners(640, 360), 90 * i);
+      them.sees(seen[i], i % 2 == 0 ? "640x360" : "360x640");
+    }
+  }
+
+  @Test
+  public void allBuffersOfGooglesLibraryCanBeSent() throws Exception {
+    Side them = connect();
+    int width = 640, height = 360, colors = width * height;
+    byte[] nv21 = new byte[colors * 3 / 2];
+    ByteBuffer nv12 = ByteBuffer.allocateDirect((width + 32) * (height + 8) * 3 / 2);
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        int[] color = YUV[(y >= height / 2 ? 2 : 0) + (x >= width / 2 ? 1 : 0)];
+        nv21[y * width + x] = (byte) color[0];
+        nv12.put(y * (width + 32) + x, (byte) color[0]);
+        if (y % 2 != 0) continue;
+        nv21[colors + y / 2 * width + x] = (byte) color[x % 2 == 0 ? 2 : 1];
+        nv12.put((width + 32) * (height + 8) + y / 2 * (width + 32) + x, (byte) color[x % 2 == 0 ? 1 : 2]);
+      }
+    }
+    AtomicInteger released = new AtomicInteger();
+    send(new NV21Buffer(nv21, width, height, released::incrementAndGet), 0);
+    them.sees(CORNERS, "640x360");
+    send(new NV12Buffer(width, height, width + 32, height + 8, nv12, released::incrementAndGet), 90);
+    them.sees("blue red white green", "360x640");
+    assertEquals(2, released.get());
+  }
+
+  /** What a capturer of the app's own draws with OpenGL or a {@link Canvas}, as {@link ScreenCapturerAndroid} does with the screen */
+  @Test
+  public void whatIsDrawnOnATextureArrives() throws Exception {
+    Side them = connect();
+    SurfaceTextureHelper helper = SurfaceTextureHelper.create("texture", null);
+    assertNotNull(helper);
+    helper.setTextureSize(480, 320);
+    helper.startListening(to::onFrameCaptured);
+    Surface surface = new Surface(helper.getSurfaceTexture());
+    try {
+      for (int i = 0; i < 3; i++) {
+        Canvas canvas = surface.lockCanvas(null);
+        Paint paint = new Paint();
+        int[] colors = {Color.RED, Color.GREEN, Color.BLUE, Color.WHITE};
+        for (int k = 0; k < 4; k++) {
+          paint.setColor(colors[k]);
+          canvas.drawRect(k % 2 * 240, k / 2 * 160, k % 2 * 240 + 240, k / 2 * 160 + 160, paint);
+        }
+        surface.unlockCanvasAndPost(canvas);
+        Thread.sleep(100);
+      }
+      them.sees(CORNERS, "480x320");
+    } finally {
+      helper.stopListening();
+      surface.release();
+      helper.dispose();
+    }
+  }
+
+  /** Nothing of a screen may be seen after its capturer stopped, whatever is still on its way */
+  @Test
+  public void nothingIsSeenOnceTheCapturerStopped() throws Exception {
+    Side them = connect();
+    for (int round = 0; round < 5; round++) {
+      to.onCapturerStarted(true);
+      send(corners(640, 360), 0);
+      them.sees(CORNERS, "640x360");
+      int before = ((Number) them.says("count")).intValue();
+      for (int i = 0; i < 20; i++) send(corners(640, 360), 0);
+      Thread.sleep(20 * round);
+      to.onCapturerStopped();
+      // as from another thread that didn't know yet
+      send(corners(640, 360), 0);
+      Thread.sleep(1500);
+      assertEquals(0, ((Number) them.says("drawings")).intValue());
+      int then = ((Number) them.says("count")).intValue();
+      Thread.sleep(1500);
+      assertEquals(then, ((Number) them.says("count")).intValue());
+      assertTrue(then >= before);
+    }
+  }
+
+  /** What wasn't sent has to be given back, or an app with a pool of buffers has none left */
+  @Test
+  public void everyFrameIsReleased() throws Exception {
+    connect();
+    AtomicInteger released = new AtomicInteger();
+    for (int i = 0; i < 100; i++) {
+      JavaI420Buffer it = corners(320, 180);
+      send(JavaI420Buffer.wrap(320, 180, it.getDataY(), 320, it.getDataU(), 160, it.getDataV(), 160, released::incrementAndGet), 0);
+      Thread.sleep(5);
+    }
+    for (int i = 0; i < 100 && released.get() < 100; i++) Thread.sleep(50);
+    assertEquals(100, released.get());
+  }
+
+  /** Sinks of the app's own track get its frames at once and with their pixels; one that's turned off is black */
+  @Test
+  public void sinksOfTheTrackGetThePixels() throws Exception {
+    BlockingQueue<String> seen = new LinkedBlockingQueue<>();
+    track.addSink(frame -> {
+      VideoFrame.I420Buffer it = frame.getBuffer().toI420();
+      seen.add(it.getWidth() + "x" + it.getHeight() + " " + frame.getRotation() + " " + (it.getDataY().get(0) & 255));
+      it.release();
+    });
+    send(corners(320, 180), 90);
+    assertEquals("320x180 90 81", seen.poll());
+    track.setEnabled(false);
+    send(corners(320, 180), 0);
+    assertEquals("320x180 0 16", seen.poll());
+    Thread.sleep(1000);
+    // the page counts its frames too, which are the same
+    assertNull(seen.poll());
+  }
+
+  @Test
+  public void framesAreCutAndScaledAsTheAppWants() throws Exception {
+    Side them = connect();
+    source.adaptOutputFormat(320, 320, 30);
+    send(corners(640, 360), 0);
+    them.sees(CORNERS, "320x320");
+    source.adaptOutputFormat(320, 180, 30);
+    send(corners(640, 360), 90);
+    them.sees("blue red white green", "180x320");
+    // no more than ten a second
+    source.adaptOutputFormat(640, 360, 10);
+    AtomicInteger count = new AtomicInteger();
+    track.addSink(frame -> count.incrementAndGet());
+    for (int i = 0; i < 60; i++) {
+      VideoFrame frame = new VideoFrame(corners(64, 36), 0, i * 33_333_333L);
+      to.onFrameCaptured(frame);
+      frame.release();
+    }
+    assertTrue(count + " of 60 in 2 s", count.get() >= 19 && count.get() <= 21);
+  }
+
+  /** Such as one that hides what's behind somebody */
+  @Test
+  public void aProcessorChangesFramesAndNeverMissesOne() throws Exception {
+    Side them = connect();
+    List<String> told = new ArrayList<>();
+    VideoSink[] sink = new VideoSink[1];
+    source.setVideoProcessor(new VideoProcessor() {
+      @Override public void setSink(VideoSink it) { sink[0] = it; }
+      @Override public void onCapturerStarted(boolean success) { told.add("started " + success); }
+      @Override public void onCapturerStopped() { told.add("stopped"); }
+      @Override public void onFrameCaptured(VideoFrame frame) {
+        VideoFrame other = new VideoFrame(JavaI420Buffer.black(320, 180), 0, frame.getTimestampNs());
+        sink[0].onFrame(other);
+        other.release();
+      }
+    });
+    to.onCapturerStarted(true);
+    send(corners(640, 360), 0);
+    them.sees("black black black black", "320x180");
+    to.onCapturerStopped();
+    source.setVideoProcessor(null);
+    assertNull(sink[0]);
+    assertEquals("[started true, stopped]", told.toString());
+  }
+
+  /** The page can go at any time, and a factory has another one then */
+  @Test
+  public void framesGoOnInTheNextPage() throws Exception {
+    connect();
+    send(corners(640, 360), 0);
+    Thread.sleep(500);
+    HiddenPage before = factory.page();
+    InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> before.onGone("The WebView crashed"));
+    factory.page().run(LOOKING);
+    sides.clear();
+    Side them = connect();
+    send(corners(640, 360), 180);
+    them.sees("white blue green red", "640x360");
+  }
+
+  @Test
+  public void aSourceThatIsGivenUpSendsNothing() throws Exception {
+    Side them = connect();
+    send(corners(640, 360), 0);
+    them.sees(CORNERS, "640x360");
+    source.dispose();
+    send(corners(640, 360), 90);
+    Thread.sleep(1000);
+    assertEquals(0, ((Number) them.says("drawings")).intValue());
+    assertFalse(source.its.isDrawing());
+    assertThrows(IllegalStateException.class, () -> factory.createVideoTrack("late", source));
+  }
+}

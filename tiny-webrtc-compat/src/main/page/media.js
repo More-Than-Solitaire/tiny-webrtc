@@ -216,7 +216,7 @@ function followLines() {
     settleLine(it);
     now.push({
       key: it.key, kind: kindOf(t), mid: t.mid, direction: t.direction, now: t.currentDirection, stopped: !!over, receives: receives, track: t.receiver.track.id,
-      streams: receives ? streamsIn(part) : [],
+      streams: receives ? streamsIn(part) : [], tones: !!t.sender.dtmf && t.sender.dtmf.canInsertDTMF,
     });
   });
   // those that ended aren't in the list any more
@@ -305,6 +305,28 @@ function setParameters(key, wants, tries) {
   new Promise((done) => done(sender.setParameters(now))).catch((e) => {
     if (tries > 0) later(200).then(() => setParameters(key, wants, tries - 1)); else post('parameters', e, key);
   });
+}
+// Has the next description name only these codecs for a line, in this order, or all if there are none. The web view wants those that it said itself.
+function preferCodecs(key, wants) {
+  const it = anyLine(key);
+  if (!it || isOver || isStopped(it.t)) return;
+  const kind = kindOf(it.t), all = codecsOf(RTCRtpSender, kind).codecs.concat(codecsOf(RTCRtpReceiver, kind).codecs);
+  const text = (line) => (line || '').split(';').map((one) => one.trim()).sort().join(';');
+  const chosen = wants.map((one) => {
+    const parameters = text(Object.keys(one.parameters).map((name) => (name ? name + '=' : '') + one.parameters[name]).join(';'));
+    return all.find((its) => its.mimeType.toLowerCase() === (kind + '/' + one.name).toLowerCase() && text(its.sdpFmtpLine) === parameters);
+  });
+  new Promise((done) => {
+    if (chosen.some((one) => !one)) throw new Error('There is no such codec');
+    done(it.t.setCodecPreferences(chosen));
+  }).catch((e) => post('preferences', e, key));
+}
+// Sends tones in a line for audio, and says which still wait after each.
+function sendTones(key, tones, duration, gap) {
+  const it = senderLine(key), dtmf = it && it.t.sender.dtmf;
+  if (!dtmf || !dtmf.canInsertDTMF) return;
+  dtmf.ontonechange = () => post('tones', dtmf.toneBuffer, it.key);
+  dtmf.insertDTMF(tones, duration, gap);
 }
 // the sender or the receiver of a line, for whatever has to work on it
 const senderOf = (key) => senderLine(key).t.sender;
