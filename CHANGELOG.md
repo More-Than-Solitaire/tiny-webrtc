@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-12-25)
 
 - **On Android 9 without updates of its web view** (Chrome 69), the whole app could end when Android ended the web view's process while a connection was
   there, as it may do when memory runs short. In tests, that happened in one of seven to ten cases. Now the connection closes with a `failure`, as it
