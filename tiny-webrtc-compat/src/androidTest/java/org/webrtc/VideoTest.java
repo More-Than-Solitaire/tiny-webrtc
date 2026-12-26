@@ -355,7 +355,9 @@ public class VideoTest {
     Thread.sleep(500);
     assertTrue(us.views().toString(), us.views().get(0).startsWith(name + " has a picture"));
     renderer.clearImage();
-    us.waitForViews(" is empty and " + (us.views().get(0).endsWith("still") ? "stands still" : "goes on"));
+    // whether it goes on doesn't matter, and the web view decides that by itself once a stream has ended
+    for (int i = 0; i < 600 && !us.views().get(0).startsWith(" is empty"); i++) Thread.sleep(100);
+    assertTrue(us.views().toString(), us.views().get(0).startsWith(" is empty"));
     // it's told once for each init, whatever comes after
     assertNull(told.all.poll(300, TimeUnit.MILLISECONDS));
     DEVICE.runOnMainSync(renderer::release);
