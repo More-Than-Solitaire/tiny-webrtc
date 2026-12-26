@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -282,7 +283,9 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         val start = TimeSource.Monotonic.markNow()
         coroutineScope {
             page.notesDialTones()
-            val sending = launch { peer.sendTones("5,D*", duration = 1.seconds, gap = 500.milliseconds) }
+            // at once, as on iOS the one after it could otherwise be first, on another thread
+            val sending =
+                launch(start = CoroutineStart.UNDISPATCHED) { peer.sendTones("5,D*", duration = 1.seconds, gap = 500.milliseconds) }
             val next = launch { peer.sendTones("1", duration = 1.seconds) }
             sending.join()
             val time = start.elapsedNow()
