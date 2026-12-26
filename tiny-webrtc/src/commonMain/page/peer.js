@@ -125,7 +125,7 @@ function offer(configuration, label, options, line, others) {
     connect(configuration);
     agree(others);
     if (named) use(pc.createDataChannel(label, options), $MAIN);
-    Promise.all(each('offering')).then(() => pc.createOffer()).then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
+    steps = Promise.all(each('offering')).then(() => pc.createOffer()).then((it) => pc.setLocalDescription(it)).then(() => made($MAIN)).catch(fail);
   } catch (e) { fail(e); }
 }
 function answer(configuration, sdp, all) {
@@ -137,7 +137,7 @@ function answer(configuration, sdp, all) {
     agree(all);
     post('data', hasData(sdp));
     dropChannels();
-    take(pc, 'offer', sdp).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
+    steps = take(pc, 'offer', sdp).then(checkUse).then(createAnswer).then((it) => pc.setLocalDescription(it)).then(() => {
       each('answered');
       made($MAIN);
     }).catch(fail);
@@ -159,7 +159,7 @@ function createAnswer() {
   lines.forEach((line) => { if (!line.stopped) line.direction = 'inactive'; });
   return Promise.all(each('answering', lines)).then(() => pc.createAnswer());
 }
-// what's after the first offer and answer, one step after another
+// the first offer or answer and all after it, one step after another, as an app can give up on one and go on with the next
 let steps = Promise.resolve();
 // Runs a step, which the app calls [number]. One that fails leaves the connection as it was.
 function step(number, run) {

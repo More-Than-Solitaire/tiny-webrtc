@@ -576,6 +576,38 @@ test('refuses an offer whose lines WebRTC takes for others than they seem to be,
   }
 });
 
+test('takes the next offer only once the first one is answered, though the app gave up on that', async () => {
+  const page = new Page({ change: quiet });
+  const first = 'v=0\r\n' + part('audio', 0, 11), second = first + part('audio', 1, 12);
+  const Connection = page.context.RTCPeerConnection.prototype, take = Connection.setRemoteDescription;
+  // a web view has a new line for each in the offer, and takes one description after another; the second offer takes a while
+  let go = null, last = Promise.resolve();
+  Object.assign(Connection, {
+    setRemoteDescription(it) {
+      if (this !== page.pc) return take.call(this, it);
+      return last = last.then(async () => {
+        if (it.sdp === without(second) && !go) await new Promise((done) => { go = done; });
+        await take.call(this, it);
+        it.sdp.split(/^m=/m).slice(1 + this.lines.length).forEach(() => this.addTransceiver('audio'));
+      });
+    },
+    async createAnswer() { return { type: 'answer', sdp: 'v=0\r\n' }; },
+    async setLocalDescription(it) { this.localDescription = it; },
+  });
+  page.run(`answer({}, ${JSON.stringify(first)})`);
+  await soon();
+  page.run(`answerAgain(1, ${JSON.stringify(second)})`);
+  await soon();
+  // the worker only has the first line now
+  for (let i = 0; i < 12; i++) {
+    page.takes();
+    await soon();
+    if (i > 2 && go) go();
+  }
+  assert.deepEqual(page.posts.filter((it) => /^(failed|rejected)/.test(it)), []);
+  assert.deepEqual(page.given.filter(([type]) => type !== 'trial').map(([, sdp]) => sdp), [without(first), first, first + without(part('audio', 1, 12)), second]);
+});
+
 test('goes on after a line that ended, though it still names its sources', async () => {
   const { page, answers } = answering();
   const ended = 'v=0\r\n' + part('audio', 0, 11) + part('audio', 1, 12).replace('audio 9', 'audio 0');

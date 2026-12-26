@@ -1027,6 +1027,24 @@ test('an answer says which offer it is for', async () => {
   assert.match(answer, /^a=tiny-webrtc-answers:them 7\r$/m);
 });
 
+test('an offer that comes while the first one is still being answered waits for that, as the app may have given up on it', async () => {
+  const page = new Page();
+  // what encryption does until its worker has the lines
+  page.js('var go; extras.answering.push(() => (go ? null : new Promise((done) => { go = done; })))');
+  page.js(`answer({}, ${JSON.stringify(description({ version: 2 }))})`);
+  await page.run(20);
+  const seen = page.js('pc.remoteDescription.sdp');
+  assert.deepEqual(await step(page, 'answerAgain', 1, description({ version: 3 })), []);
+  assert.equal(page.js('pc.remoteDescription.sdp'), seen);
+  assert.equal(page.js('theirs'), seen);
+  page.js('go()');
+  await page.run(50);
+  const answers = page.posts.filter((it) => it.type === 'sdp').map((it) => /^a=tiny-webrtc-answers:them (\d)/m.exec(it.value)[1]);
+  assert.deepEqual([...new Set(answers)], ['2', '3']);
+  assert.equal(page.js('pc.signalingState'), 'stable');
+  assert.deepEqual(page.posts.filter((it) => ['failed', 'rejected'].includes(it.type)), []);
+});
+
 test('what is out of date or of another connection is refused, and changes nothing', async () => {
   const page = await linked({ offers: false });
   assert.equal(outcome(await step(page, 'answerAgain', 1, description({ version: 5 }))), 'described');
