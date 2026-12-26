@@ -542,8 +542,14 @@ val config = PeerConfig(
 peer.limitVideo(300_000) // such as while the phone pays for its network; null for no limit
 ```
 
+- **Most apps should leave `codecs` alone.** Without it, a web view sends VP8 and Opus, which every other one can play. Ask for another only with a reason:
+  - `H264` if calls are long and heat or battery matter, as most phones have a chip for it, or if the other side needs it.
+  - `VP9` if the network is slow and the phones are fast: it needs fewer bits for the same picture, and more work.
+  - `AV1` needs the fewest bits and by far the most work, and few web views can send it.
+  - For sound, `PCMU` or `PCMA` only for a telephone gateway that has no Opus. All but Opus sound worse and take more.
 - **It's a preference, and doesn't rule a codec out.** Each side sends with the first codec in its own list that the other side takes, or, without a list, by the other side's. All others come
   after those, so a call never fails for it. `peer.stats().videoCodec` and `audioCodec` say what this side really sends with.
+- **An app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing.
 - `webRtc.mediaSupport()` tells which codecs the device's web view has. Every one has `VP8`, `VP9` and all of `AudioCodec`.
 - **If no picture comes out of the device's encoder**, this side goes on with the next codec after some seconds, and says so in the log. That was so for `H264` with small pictures on
   Android 13's emulator.

@@ -80,7 +80,6 @@ public final class org/morethansolitaire/tinywebrtc/ChannelStats {
 }
 
 public final class org/morethansolitaire/tinywebrtc/ConnectionStats {
-	public fun <init> ()V
 	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/AudioStats;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/VideoCodec;Lorg/morethansolitaire/tinywebrtc/AudioCodec;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Lorg/morethansolitaire/tinywebrtc/Route;Lkotlin/time/Duration;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/AudioStats;Ljava/util/Map;Lorg/morethansolitaire/tinywebrtc/VideoCodec;Lorg/morethansolitaire/tinywebrtc/AudioCodec;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAudio ()Lorg/morethansolitaire/tinywebrtc/AudioStats;

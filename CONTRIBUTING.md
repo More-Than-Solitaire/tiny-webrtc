@@ -8,7 +8,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 
 - `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`), its channels (`PageDataChannel`) and what runs its script (`PeerPage`); `androidMain` and
   `iosMain` only show how to run a page nobody sees (`ScriptPage`).
-- `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `senders.js` and `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `codecs.js` is in those that like some codecs better, and `support.js` in the one that only tells what the web view can do. `encryption.js` is in those that encrypt, and has
+- `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `senders.js` and `limits.js` are in those with a limit or `sound.js`, and run in others once the app sets one. `codecs.js` is in those that like some codecs better, and `support.js` is alone in the one that only tells what the web view can do. `encryption.js` is in those that encrypt, and has
   `cryptor.js` run in a worker. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
@@ -32,8 +32,8 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 - `ios-test/`: the app those tests run in on iOS.
 - `published/`: a release app that gets `tiny-webrtc-compat` from Maven local, as any other app gets it from Maven Central; a build of its own. Run `publishToMavenLocal` for both
   artifacts first, then `./gradlew -p published assembleRelease`. The app logs `published: hello` if it works.
-- `size/`: an app without the library, one that uses data channels only, one that uses everything but encryption, one that encrypts too and one with `tiny-webrtc-compat`, to measure what the library adds. Not
-  published. CI fails if that's 2 KB more than `sizes.properties` says, or if the one with data channels only has code for audio or video in it. If
+- `size/`: an app without the library, one that uses data channels only, one with audio and video, one with what few calls need too, one that encrypts and one with `tiny-webrtc-compat`, to measure what the library adds. Not
+  published. CI fails if that's 2 KB more than `sizes.properties` says, or if one has code of a script in it that it can't use. If
   a change is worth its size, run `updateSize`, commit the file, and say in the pull request what it's for.
 
 ## Build and test

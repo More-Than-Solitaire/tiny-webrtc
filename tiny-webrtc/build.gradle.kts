@@ -17,6 +17,7 @@ val pageScripts by tasks.registering(PageScriptsTask::class) {
             "channels.js",
             "peer.js",
             "senders.js",
+            "limits.js",
             "media.js",
             "audio.js",
             "sound.js",
