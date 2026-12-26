@@ -33,7 +33,7 @@ function endVideo(it) {
   it.live = null;
   setFeed('0/' + it.number, null);
 }
-// Opens the camera for a source. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
+// Opens the camera for a source. What's told of it has the number that the app gave this [start], as the app may have gone on by then. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
 function startCamera(number, wants) {
   const it = sources.get(number);
   it.wants = wants;
@@ -75,21 +75,21 @@ function openCamera(it) {
       it.turns++;
       it.wants = null;
       closeCamera(it);
-      tellFactory('cameraLost', '', it.number);
+      tellFactory('cameraLost', wants.start, it.number);
     };
     it.tracks.forEach(supply);
-    tellFactory('cameraOpen', live.label, it.number);
+    tellFactory('cameraOpen', wants.start, it.number);
     // the first picture, which only an element tells
     const element = play(document, new MediaStream([live]));
     element.onloadeddata = () => {
       element.srcObject = null;
       element.remove();
-      if (it.live === live) tellFactory('cameraFrames', '', it.number);
+      if (it.live === live) tellFactory('cameraFrames', wants.start, it.number);
     };
   }).catch((e) => {
     if (turn !== it.turns) return;
     it.wants = null;
-    tellFactory('cameraRefused', e, it.number);
+    tellFactory('cameraRefused', wants.start + ' ' + e, it.number);
   });
 }
 // lets go of the camera, which leaves what the app wants as it is

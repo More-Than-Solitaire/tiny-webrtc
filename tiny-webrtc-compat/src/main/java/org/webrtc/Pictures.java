@@ -15,19 +15,19 @@ final class Pictures {
     HiddenPage get();
   }
 
-  /** What an app hears of its camera; called on the factory's thread */
+  /** What an app hears of its camera, with the number that {@link Source#start} returned; called on the factory's thread */
   interface CameraListener {
     /** The camera is open */
-    void onOpen();
+    void onOpen(int start);
 
     /** Its first picture is there */
-    void onFrames();
+    void onFrames(int start);
 
     /** It couldn't be opened because of {@code reason}; it's off then */
-    void onRefused(String reason);
+    void onRefused(int start, String reason);
 
     /** The system took it, or the page is gone; it's off then */
-    void onLost(String reason);
+    void onLost(int start, String reason);
 
     /** It was closed, as the app asked for */
     void onClosed();
@@ -75,6 +75,12 @@ final class Pictures {
     /** Hears of the camera, or null before one was on; the last capturer that opened one */
     private volatile CameraListener listener;
 
+    /** The number of the last start, which the page says with whatever it tells of it */
+    private volatile int start;
+
+    /** The page of the last start; null before */
+    private volatile HiddenPage at;
+
     /** Has {@code page} know it, before anything about it */
     synchronized void in(HiddenPage page) {
       if (!known.add(page)) return;
@@ -98,13 +104,18 @@ final class Pictures {
       run("hintSource(" + number + ", " + isScreen + ")");
     }
 
-    /** Opens the camera with Android's {@code id}, or another one in place of the one that's on, and tells {@code listener} */
-    void start(String id, boolean isFront, int width, int height, int frameRate, CameraListener listener) {
-      this.listener = listener;
+    /** Opens the camera with Android's {@code id}, or another one in place of the one that's on, and tells {@code listener}; returns the number that it's told with */
+    int start(String id, boolean isFront, int width, int height, int frameRate, CameraListener listener) {
+      // before the lock, as that takes the factory's
       HiddenPage page = page();
-      in(page);
-      page.run("startCamera(" + number + ", { id: " + HiddenPage.quote(id) + ", facing: '" + (isFront ? "user" : "environment") + "', width: " + width + ", height: " + height
-          + ", frameRate: " + frameRate + " })");
+      synchronized (this) {
+        in(page);
+        this.listener = listener;
+        at = page;
+        page.run("startCamera(" + number + ", { start: " + ++start + ", id: " + HiddenPage.quote(id) + ", facing: '" + (isFront ? "user" : "environment") + "', width: " + width
+            + ", height: " + height + ", frameRate: " + frameRate + " })");
+        return start;
+      }
     }
 
     /** Closes the camera, which the listener hears of once it's done */
@@ -157,36 +168,41 @@ final class Pictures {
       return;
     }
     if (listener == null) return;
+    if (type.equals("cameraClosed")) {
+      listener.onClosed();
+      return;
+    }
+    String[] it = value.split(" ", 2);
+    int start = Integer.parseInt(it[0]);
     switch (type) {
       case "cameraOpen":
-        listener.onOpen();
+        listener.onOpen(start);
         break;
       case "cameraFrames":
-        listener.onFrames();
+        listener.onFrames(start);
         break;
       case "cameraRefused": {
         String why = from.refusesCamera();
-        String reason = "The camera couldn't be opened: " + (why == null ? value : why);
+        String reason = "The camera couldn't be opened: " + (why == null ? it[1] : why);
         Logging.e(TAG, reason);
-        listener.onRefused(reason);
+        listener.onRefused(start, reason);
         break;
       }
       case "cameraLost":
-        listener.onLost("The system took the camera");
-        break;
-      case "cameraClosed":
-        listener.onClosed();
+        listener.onLost(start, "The system took the camera");
         break;
       default:
         throw new IllegalStateException(type);
     }
   }
 
-  /** The page is gone because of {@code reason}, or ends, and with it every camera that was on; on the factory's thread */
-  void gone(String reason) {
+  /** {@code page} is gone because of {@code reason}, or ends, and with it every camera that was on in it; on the factory's thread */
+  void gone(HiddenPage page, String reason) {
     for (Source it : new HashMap<>(sources).values()) {
       CameraListener listener = it.listener;
-      if (listener != null) listener.onLost(reason);
+      int start = it.start;
+      // the app may have opened it in the next page by now
+      if (listener != null && it.at == page) listener.onLost(start, reason);
     }
   }
 }

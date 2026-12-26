@@ -404,6 +404,102 @@ public class VideoTest {
     start();
   }
 
+  /** The page's words about a camera come some time after the app went on, and mustn't be taken for those about the next one, which would stay open then */
+  @Test
+  public void whatIsToldOfAnEarlierStartDoesNotCount() throws Exception {
+    Side us = new Side();
+    for (int i = 0; i < 30; i++) {
+      made.run("made.refuses = true; made.wait = " + i % 3);
+      capturer.startCapture(640, 480, 20);
+      Thread.sleep(i);
+      capturer.stopCapture();
+      made.run("made.refuses = false");
+      capturer.startCapture(640, 480, 20);
+      Thread.sleep(i);
+      assertTrue(capturer.isCapturing());
+      capturer.stopCapture();
+      assertFalse(capturer.isCapturing());
+    }
+    Thread.sleep(500);
+    assertEquals(0, us.openCameras());
+  }
+
+  /** Android takes the camera from an app that isn't on the screen */
+  @Test
+  public void theCameraIsClosedWhileTheAppIsAwayAndComesBack() throws Exception {
+    Side us = new Side();
+    track.addSink(renderer(new Told(), 0, 320, 240));
+    start();
+    DEVICE.runOnMainSync(() -> activity.moveTaskToBack(true));
+    waitForCameras(us, 0);
+    assertTrue(capturer.isCapturing());
+    CONTEXT.startActivity(new Intent(CONTEXT, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    waitForCameras(us, 1);
+    assertEquals("first frame", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
+    us.waitForViews("0/" + track.its.number + " has a picture and goes on");
+  }
+
+  /** Waits until so many cameras are open */
+  private static void waitForCameras(Side side, int wanted) throws Exception {
+    for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S); System.nanoTime() < end && side.openCameras() != wanted; ) Thread.sleep(50);
+    assertEquals(wanted, side.openCameras());
+  }
+
+  /** What an app may do to have the other side see nothing any more; each is told what the camera is sent with */
+  private interface Stopping {
+    void run(Side us, RtpSender sender) throws Exception;
+  }
+
+  /** Fails unless the other side gets pictures, and none any more some moments after {@code stop} */
+  private void hides(Stopping stop) throws Exception {
+    Side us = new Side(), them = new Side();
+    RtpSender sender = us.connection.addTrack(track, Collections.singletonList("me"));
+    negotiate(us, them);
+    start();
+    int[] count = new int[1];
+    them.theirs.poll(PATIENCE_S, TimeUnit.SECONDS).addSink(frame -> count[0]++);
+    for (int i = 0; i < 600 && count[0] < 5; i++) Thread.sleep(100);
+    assertTrue(count[0] >= 5);
+    stop.run(us, sender);
+    // for what's on its way
+    Thread.sleep(1500);
+    int before = count[0];
+    Thread.sleep(1000);
+    assertEquals(before, count[0]);
+  }
+
+  @Test
+  public void aTrackThatIsDisposedIsNotSeen() throws Exception {
+    hides((us, sender) -> track.dispose());
+  }
+
+  @Test
+  public void aTrackThatIsTakenOutIsNotSeen() throws Exception {
+    hides((us, sender) -> sender.setTrack(null, false));
+  }
+
+  @Test
+  public void aTrackThatIsRemovedIsNotSeen() throws Exception {
+    hides((us, sender) -> us.connection.removeTrack(sender));
+  }
+
+  @Test
+  public void aCameraThatIsStoppedIsNotSeen() throws Exception {
+    hides((us, sender) -> {
+      capturer.stopCapture();
+      waitForCameras(us, 0);
+    });
+  }
+
+  @Test
+  public void aSenderThatIsTurnedOffIsNotSeen() throws Exception {
+    hides((us, sender) -> {
+      RtpParameters parameters = sender.getParameters();
+      parameters.encodings.get(0).active = false;
+      assertTrue(sender.setParameters(parameters));
+    });
+  }
+
   @Test
   public void theCameraWithTheRightNameIsOpenedAndSwitched() throws Exception {
     assumeTrue("There's only one camera", names.length > 1);

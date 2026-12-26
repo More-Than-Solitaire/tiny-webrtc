@@ -21,7 +21,7 @@ function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], 
   it.js('newSource(1); newVideo(2, 1, true)');
   return Object.assign(it, { asked, opened, live: () => opened.filter((one) => !one.stopped), told: () => it.posts.filter((post) => post.startsWith('0 camera')).map((post) => post.split(' ')[1]) });
 }
-const START = "startCamera(1, { id: '1', facing: 'user', width: 640, height: 480, frameRate: 30 })";
+const START = "startCamera(1, { start: 4, id: '1', facing: 'user', width: 640, height: 480, frameRate: 30 })";
 
 test('the camera with the id that the app has is opened, also if the page learns the names only then', async () => {
   const known = filming();
@@ -41,6 +41,8 @@ test('the camera with the id that the app has is opened, also if the page learns
   await unknown.settled();
   assert.deepEqual(unknown.live().map((it) => it.label), ['camera2 1, facing front']);
   assert.deepEqual(unknown.told(), ['cameraOpen']);
+  // the app knows by this number which of its starts it was
+  assert.equal(unknown.last('cameraOpen'), '4');
 });
 
 test('a camera that opens after the app turned it off is closed at once, and nobody hears of it', async () => {
@@ -74,7 +76,7 @@ test('one that could not be opened is told, and one that the system takes, but n
   await it.settled();
   it.asked[0].refuse(new Error('NotReadableError'));
   await it.settled();
-  assert.match(it.last('cameraRefused'), /NotReadableError/);
+  assert.match(it.last('cameraRefused'), /^4 .*NotReadableError/);
   it.js(START);
   await it.settled();
   it.asked[1].give();

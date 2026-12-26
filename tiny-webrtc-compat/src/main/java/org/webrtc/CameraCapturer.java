@@ -35,6 +35,9 @@ abstract class CameraCapturer implements CameraVideoCapturer {
   /** Whether the app has it on; guarded by this */
   private boolean isOn;
 
+  /** The number of the last start, as {@link Pictures.Source#start} gave it; what's told of an earlier one is over; guarded by this */
+  private int start;
+
   /** What the app wants of the pictures; guarded by this */
   private int width, height, frameRate;
 
@@ -84,16 +87,22 @@ abstract class CameraCapturer implements CameraVideoCapturer {
 
   /** Has the page open the camera {@link #name} */
   private void open() {
-    source.start(idOf(name), enumerator.isFrontFacing(name), width, height, frameRate, listener);
+    start = source.start(idOf(name), enumerator.isFrontFacing(name), width, height, frameRate, listener);
+  }
+
+  /** Whether what's told of the start with this number doesn't count any more, as the app stopped it or wanted something else since; needs the lock */
+  private boolean isOver(int start) {
+    return !isOn || start != this.start;
   }
 
   /** Follows the camera; on the factory's thread */
   private final Pictures.CameraListener listener = new Pictures.CameraListener() {
     @Override
-    public void onOpen() {
+    public void onOpen(int start) {
       CameraSwitchHandler handler;
       boolean isFront;
       synchronized (CameraCapturer.this) {
+        if (isOver(start)) return;
         handler = switching;
         switching = null;
         isFront = enumerator.isFrontFacing(name);
@@ -102,14 +111,18 @@ abstract class CameraCapturer implements CameraVideoCapturer {
     }
 
     @Override
-    public void onFrames() {
+    public void onFrames(int start) {
+      synchronized (CameraCapturer.this) {
+        if (isOver(start)) return;
+      }
       if (events != null) events.onFirstFrameAvailable();
     }
 
     @Override
-    public void onRefused(String reason) {
+    public void onRefused(int start, String reason) {
       CameraSwitchHandler handler;
       synchronized (CameraCapturer.this) {
+        if (isOver(start)) return;
         handler = switching;
         switching = null;
         // the one from before is closed by now
@@ -121,12 +134,15 @@ abstract class CameraCapturer implements CameraVideoCapturer {
     }
 
     @Override
-    public void onLost(String reason) {
+    public void onLost(int start, String reason) {
+      CameraSwitchHandler handler;
       synchronized (CameraCapturer.this) {
-        // it's told of every page that goes
-        if (!isOn) return;
+        if (isOver(start)) return;
+        handler = switching;
+        switching = null;
         isOn = false;
       }
+      if (handler != null) handler.onCameraSwitchError(reason);
       if (events == null) return;
       events.onCameraDisconnected();
       events.onCameraClosed();
