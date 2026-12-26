@@ -30,7 +30,9 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.Timeout;
 
 /**
  * Pictures, with cameras that are made up in the page: the first one is red, and the second one green. What a renderer tells has to be so, and whatever turns a camera off
@@ -39,6 +41,9 @@ import org.junit.Test;
 public class VideoTest {
   /** How long the slowest emulator may take for one thing, in s */
   private static final long PATIENCE_S = 60;
+
+  /** An activity that Android doesn't start would be waited for without an end */
+  @Rule public final Timeout limit = Timeout.seconds(4 * PATIENCE_S);
 
   private static final Instrumentation DEVICE = InstrumentationRegistry.getInstrumentation();
   private static final Context CONTEXT = DEVICE.getTargetContext();
@@ -440,7 +445,8 @@ public class VideoTest {
     DEVICE.runOnMainSync(() -> activity.moveTaskToBack(true));
     waitForCameras(us, 0);
     assertTrue(capturer.isCapturing());
-    CONTEXT.startActivity(new Intent(CONTEXT, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    // as a tap on the app's icon does
+    DEVICE.runOnMainSync(() -> activity.startActivity(new Intent(activity, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
     waitForCameras(us, 1);
     assertEquals("first frame", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
     us.waitForViews("0/" + track.its.number + " has a picture and goes on");

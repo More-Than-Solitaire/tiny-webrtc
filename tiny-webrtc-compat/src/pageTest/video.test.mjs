@@ -150,6 +150,16 @@ test('each frame is told of once, until nobody wants to know any more', async ()
   assert.equal(told().length, 2);
 });
 
+test("this side's own frames are told before the other side's, in whatever order the app asked for them", async () => {
+  const it = page();
+  it.context.stream = new FakeTrack('any');
+  it.js("setFeed('1/1', stream); countFrames('1/1'); setFeed('0/2', stream); countFrames('0/2')");
+  FakeElement.all.slice(-2).forEach((element) => Object.assign(element, { videoWidth: 4, videoHeight: 3, webkitDecodedFrameCount: 1 }));
+  await new Promise((done) => setTimeout(done, 250));
+  assert.deepEqual(it.posts.filter((post) => post.startsWith('0 frames')).map((post) => post.split('\n')[1]), ['0/2 1 4 3', '1/1 1 4 3']);
+  it.js("stopCounting('1/1'); stopCounting('0/2')");
+});
+
 test('a view shows what its feed has, and keeps the last picture until the app takes it away', async () => {
   const windows = [], it = page({ window: { open: () => { windows.push({ document: fakeDocument() }); return windows.at(-1); } } });
   it.context.one = new FakeTrack('one');

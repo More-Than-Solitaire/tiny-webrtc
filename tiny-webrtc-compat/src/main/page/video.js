@@ -163,6 +163,7 @@ function play(page, stream) {
 }
 // what counts the frames of a feed for sinks of the app's own, by the feed's name
 const counters = new Map();
+let isCounting = false;
 function countFrames(name) {
   if (counters.has(name)) return;
   let element = null, before = 0;
@@ -179,20 +180,24 @@ function countFrames(name) {
       element.remove();
       element = null;
     },
+    tell: () => {
+      const now = element ? element.webkitDecodedFrameCount : 0;
+      if (now <= before || !element.videoWidth) return;
+      tellFactory('frames', [name, now - before, element.videoWidth, element.videoHeight].join(' '));
+      before = now;
+    },
   };
   counters.set(name, it);
   if (feeds.get(name)) it.look(feeds.get(name));
-  const tick = () => {
-    if (counters.get(name) !== it) return it.end();
-    const now = element ? element.webkitDecodedFrameCount : 0;
-    if (now > before && element.videoWidth) {
-      tellFactory('frames', [name, now - before, element.videoWidth, element.videoHeight].join(' '));
-      before = now;
-    }
-    // each frame by itself would be a call to the app for each
-    setTimeout(tick, 100);
-  };
-  tick();
+  if (!isCounting) tellFrames();
+}
+// Tells all new frames, some at once, as each by itself would be a call to the app for each. This side's own come first: with timers of their own, the app could hear of what
+// the other side sends back before it hears of the frame that it was.
+function tellFrames() {
+  isCounting = counters.size > 0;
+  if (!isCounting) return;
+  [true, false].forEach((isOwn) => counters.forEach((it, name) => { if (name.startsWith('0/') === isOwn) it.tell(); }));
+  setTimeout(tellFrames, 100);
 }
 function stopCounting(name) {
   const it = counters.get(name);
