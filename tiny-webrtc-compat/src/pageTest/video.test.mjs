@@ -206,15 +206,16 @@ function drawing() {
 test("the app's own frames are drawn, turned, and the app hears when there is room for the next", async () => {
   const it = drawing();
   it.draw('a').ready();
+  // the first at once, and the next not before 33 ms after it
   await it.settled();
-  assert.equal(it.drawn(), 0);
-  await it.waited();
   assert.equal(it.drawn(), 1);
   const canvas = it.js('sources.get(1).pen.canvas');
   assert.deepEqual([canvas.width, canvas.height, it.js('!!tracks.get(2).live')], [64, 36, true]);
   it.draw('b', 90).ready();
   await it.settled();
-  assert.deepEqual([canvas.width, canvas.height], [36, 64]);
+  assert.deepEqual([canvas.width, canvas.height, it.drawn()], [36, 64, 1]);
+  await it.waited();
+  assert.equal(it.drawn(), 2);
   // it goes on being sent while there's no other
   const before = canvas.drawn.length;
   await new Promise((done) => setTimeout(done, 250));

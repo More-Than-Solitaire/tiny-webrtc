@@ -10,8 +10,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 
 /**
- * Has the page draw the frames that an app gives a {@link VideoSource}, such as those of the screen, so that its tracks have them. One at a time, and the page says when there's room
- * for the next. Of those that come meanwhile only the last one is kept: the others would be late, but a screen that stands still has no other than the last.
+ * Has the page draw the frames that an app gives a {@link VideoSource}, such as those of the screen, so that its tracks have them. While the page draws one, the next is made ready.
+ * Of those that come meanwhile only the last one is kept: the others would be late, but a screen that stands still has no other than the last.
  */
 final class Drawing {
   /** What the log says for it */
@@ -32,8 +32,14 @@ final class Drawing {
   /** The frame that's next, or null; guarded by this */
   @Nullable private VideoFrame next;
 
-  /** Whether one is on its way; guarded by this */
-  private boolean isBusy;
+  /** Whether one is being made ready; guarded by this */
+  private boolean isEncoding;
+
+  /** The script that draws the one that's ready, or null; guarded by this */
+  @Nullable private String ready;
+
+  /** The page that {@link #ready} is for; guarded by this */
+  @Nullable private HiddenPage to;
 
   /** How often it was stopped; guarded by this */
   private int turn;
@@ -61,53 +67,73 @@ final class Drawing {
     turn++;
     if (next != null) next.release();
     next = null;
+    ready = null;
     if (at != null) at.run("stopDrawing(" + source.number + ")");
     at = null;
   }
 
-  /** Whether the page has a picture of it */
+  /** Whether the page has a picture of it, or gets one */
   synchronized boolean isDrawing() {
-    return isOn && (isBusy || at != null);
+    return isOn && (next != null || isEncoding || ready != null || at != null);
   }
 
   /** Draws {@code frame}, or a later one */
-  void draw(VideoFrame frame) {
+  synchronized void draw(VideoFrame frame) {
+    if (!isOn) return;
+    frame.retain();
+    if (next != null) next.release();
+    next = frame;
+    goOn();
+  }
+
+  /** The page has room for the next */
+  synchronized void drawn() {
+    asked = null;
+    goOn();
+  }
+
+  /** {@code page} is gone, and what it was to draw is for the next one */
+  synchronized void gone(HiddenPage page) {
+    if (at == page) at = null;
+    if (asked == page) asked = null;
+    if (to == page) painter.post(this::openAnother);
+    else goOn();
+  }
+
+  /** Finds a page for what's ready, on the painter's thread, as that waits for the factory */
+  private void openAnother() {
+    HiddenPage page = source.open();
     synchronized (this) {
-      if (!isOn) return;
-      frame.retain();
-      if (next != null) next.release();
-      next = frame;
-      if (isBusy) return;
-      isBusy = true;
+      to = page;
+      goOn();
     }
-    painter.post(this::drawNext);
   }
 
-  /** The page has drawn one, or it's gone and never will */
-  void drawn() {
-    painter.post(this::drawNext);
-  }
-
-  /** {@code page} is gone; the next frame is for another one */
-  void gone(HiddenPage page) {
-    synchronized (this) {
-      if (at == page) at = null;
-      if (asked != page) return;
+  /** Has the page draw what's ready, if there's room, and makes the next one ready, if there's none; needs the lock */
+  private void goOn() {
+    if (ready != null && asked == null && to != null) {
+      at = asked = to;
+      to.run(ready);
+      ready = null;
     }
-    drawn();
+    if (next == null || ready != null || isEncoding) return;
+    isEncoding = true;
+    painter.post(this::encodeNext);
   }
 
-  /** Hands the next frame to the page, on the painter's thread */
-  private void drawNext() {
+  /** Makes the next frame ready, on the painter's thread */
+  private void encodeNext() {
     VideoFrame frame;
     int now;
     synchronized (this) {
-      asked = null;
       frame = next;
       next = null;
       now = turn;
-      isBusy = frame != null;
-      if (frame == null) return;
+      if (frame == null) {
+        // stopped meanwhile
+        isEncoding = false;
+        return;
+      }
     }
     String picture = null;
     try {
@@ -119,13 +145,13 @@ final class Drawing {
     }
     HiddenPage page = picture == null ? null : source.open();
     synchronized (this) {
+      isEncoding = false;
       if (page != null && now == turn) {
-        at = asked = page;
-        page.run("drawFrame(" + source.number + ", " + frame.getRotation() + ", '" + picture + "')");
-        return;
+        to = page;
+        ready = "drawFrame(" + source.number + ", " + frame.getRotation() + ", '" + picture + "')";
       }
+      goOn();
     }
-    drawn();
   }
 
   /** {@code frame} as a JPEG in Base64, or null if it's too small to be one */

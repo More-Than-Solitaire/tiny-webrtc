@@ -10,7 +10,7 @@ function tellCodecs() {
 const sources = new Map();
 let isAway = false;
 function newSource(number) {
-  const it = { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '', isDropped: false, pen: null, picture: null, draws: 0, endLook: () => {} };
+  const it = { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '', isDropped: false, pen: null, picture: null, draws: 0, nextAt: 0, endLook: () => {} };
   sources.set(number, it);
   return it;
 }
@@ -168,7 +168,9 @@ function drawFrame(number, rotation, data) {
     keepDrawing(it, it.picture, 0);
   }).then(() => '', (e) => e).then((failed) => {
     // more than 30 a second don't go out
-    setTimeout(() => tellFactory('drawn', failed, number), 33);
+    const wait = Math.max(0, it.nextAt - performance.now());
+    it.nextAt = performance.now() + wait + 33;
+    setTimeout(() => tellFactory('drawn', failed, number), wait);
   });
 }
 function redraw(it) {
