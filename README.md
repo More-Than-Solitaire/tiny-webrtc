@@ -407,26 +407,29 @@ peer.stopCamera()
 
 ### A video's pictures
 
-On Android, an app can have the pictures of a video too, such as to record it, run a filter over it or look for a face:
+An app can have the pictures of a video too, such as to record it, run a filter over it or look for a face:
 
 ```kotlin
 peer.remoteVideo.value?.frames?.collect { image ->
-    // an android.media.Image with RGBA pixels, only until this block is over
+    // Android: an android.media.Image with RGBA pixels, only until this block is over; iOS: a CIImage
 }
 ```
 
-Or it has them drawn on a surface of its own, such as that of a `MediaCodec` or a `SurfaceTexture`, without having any pixels in memory:
+On Android, it can also have them drawn on a surface of its own, such as that of a `MediaCodec` or a `SurfaceTexture`, without having any pixels in memory:
 
 ```kotlin
 launch { track.drawOn(encoder.createInputSurface(), 1280, 720) } // cancel it to stop
 ```
 
-- **It costs as much as showing the video once more**: about half a processor core for 30 pictures a second on a phone, for 640x480 a little less and for 1920x1080 a little more. The log says so
+- **On Android, it costs as much as showing the video once more**: about half a processor core for 30 pictures a second on a phone, for 640x480 a little less and for 1920x1080 a little more. The log says so
   once. To only show a video, a `VideoView` is enough, and nothing runs while nobody asks for pictures.
 - **Nothing waits.** If your app is slower than the video, it gets the newest picture and never those between.
 - **Each picture is as large as the video is then.** After another size, the first one took up to 0.3 seconds on a phone; until then they come in the size before. `drawOn` keeps the size you
   give it, and fits the video into that.
 - The colors are those a `VideoView` shows. `localVideo` has pictures as well.
+- **On iOS, `frames` gives a `CIImage` for each picture**, the right way up, and there's no `drawOn`. From iOS 18 on, its `pixelBuffer` has the pixels as they were decoded, unless the picture
+  had to be turned; before that, each is a JPEG, and there are fewer of them. A picture can be kept. Each is copied out of the web view, which takes more than showing the video:
+  more than half a processor core for 1280x720. It has only been tried in the simulator of iOS 26.
 - Both end when the video does. No activity is needed, and the screen can go off; [in the background](#good-to-know), it takes a foreground service.
 
 ### The app's own pictures

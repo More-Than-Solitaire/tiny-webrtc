@@ -101,13 +101,13 @@ internal object PeerPage {
      */
     class Event(val type: String, val channel: Int, val value: String)
 
-    /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
-    fun html(config: PeerConfig, start: String): String = "<!doctype html>\n" +
+    /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer], and may [copy pictures][ScriptPage.copiesPictures] */
+    fun html(config: PeerConfig, start: String, copiesPictures: Boolean = false): String = "<!doctype html>\n" +
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'" +
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
         (if (config.video?.pictures == true) "; img-src data:" else "") +
-        // what encrypts, which is part of the script too
-        (if (config.encryption == null) "" else "; worker-src blob:") + "\">\n" +
+        // what encrypts and what copies pictures, which are part of the script too
+        (if (config.encryption != null || (copiesPictures && config.video != null)) "; worker-src blob:" else "") + "\">\n" +
         "<script>\n" +
         PageScripts.CHANNELS + "\n" +
         PageScripts.PEER + "\n" +

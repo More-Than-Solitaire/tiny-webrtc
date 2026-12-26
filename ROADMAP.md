@@ -144,6 +144,9 @@ iOS **only in the simulator** (iOS 26.2).
   display, and the one before goes on until that has its first picture. The web view draws a video black before that, so a mark in the middle tells when the display counts.
 - **Chrome 91 shows a page in white where it should be transparent**, if the page was opened by another. So beside a video of another shape, a `VideoView` is white there. The display's page paints that
   black itself.
+- **On iOS, the page copies the pictures for the app**, as iOS has no display of the app's own, and `takeSnapshot` gave nothing readable of a video. A worker reads them with
+  `MediaStreamTrackProcessor`, which Safari only has there, from 18 on, and posts them in base64: 29 a second at 1280x720 in the simulator of iOS 26, where one took 7 ms in the worker and 8 in
+  the app. Before Safari 18, a canvas makes JPEGs of them, 15 a second at that size. That was tried on iOS 26, as no older simulator is at hand.
 - **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. So the app captures it
   and hands over pictures, as JPEGs in the script's text that an `<img>` decodes. That was faster than decoding them in the script, or fetching them from
   the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only

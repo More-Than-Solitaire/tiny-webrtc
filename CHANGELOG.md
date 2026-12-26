@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **On Android, an app can have the pictures of a video**, such as to record or filter it: `track.frames`, or drawn on a surface of its own with `track.drawOn(surface, width, height)`. It costs as
-  much as another `VideoView`, which the log says once.
+- **An app can have the pictures of a video**, such as to record or filter it: `track.frames`, or on Android drawn on a surface of its own with `track.drawOn(surface, width, height)`. On Android it
+  costs as much as another `VideoView`, and more on iOS, which the log says once.
 
 ## 0.10.0 (2026-12-26)
 

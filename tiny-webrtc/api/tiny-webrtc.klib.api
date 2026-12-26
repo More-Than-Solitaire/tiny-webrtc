@@ -398,4 +398,7 @@ final class org.morethansolitaire.tinywebrtc/VideoView : platform.UIKit/UIView {
     final fun layoutSubviews() // org.morethansolitaire.tinywebrtc/VideoView.layoutSubviews|objc:layoutSubviews[0]
 }
 
+final val org.morethansolitaire.tinywebrtc/frames // org.morethansolitaire.tinywebrtc/frames|@org.morethansolitaire.tinywebrtc.VideoTrack{}frames[0]
+    final fun (org.morethansolitaire.tinywebrtc/VideoTrack).<get-frames>(): kotlinx.coroutines.flow/Flow<platform.CoreImage/CIImage> // org.morethansolitaire.tinywebrtc/frames.<get-frames>|<get-frames>@org.morethansolitaire.tinywebrtc.VideoTrack(){}[0]
+
 final fun org.morethansolitaire.tinywebrtc/TinyWebRtc(): org.morethansolitaire.tinywebrtc/TinyWebRtc // org.morethansolitaire.tinywebrtc/TinyWebRtc|TinyWebRtc(){}[0]
