@@ -192,6 +192,7 @@ Chrome 159 closing a channel, with the packets of the last messages lost for 0.3
 
 By 124 and 131, it was none of 1,200 with it either, also after 5 and 8 seconds. Between two phones with a current web view, the wait isn't needed, but a page
 can't tell what the other side has. Nor can one that listens do anything if a plain page closes too early.
+Reported as https://issues.webrtc.org/issues/600653062.
 
 **Before Chrome 80, a channel with an agreed id can lose what was sent last**, without a word, if the line lets nothing through for 9 seconds or longer while
 it closes. After 10 seconds, the page takes it that the other side never opened the channel. Newer web views wait 25 seconds, with which messages arrived
