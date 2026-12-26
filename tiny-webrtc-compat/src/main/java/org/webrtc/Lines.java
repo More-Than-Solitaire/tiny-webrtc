@@ -331,8 +331,11 @@ final class Lines {
     return null;
   }
 
-  /** The web view put the track for the line {@code expected} into {@code actual}, as another one was free by then; on the factory's thread */
-  synchronized void moved(int actual, int expected) {
+  /**
+   * The web view put the track for the line {@code expected} into {@code actual}, as it knew better which one is free; {@code stays} is whether it has the first at all. On
+   * the factory's thread.
+   */
+  synchronized void moved(int actual, int expected, boolean stays) {
     Line from = line(expected), to = line(actual);
     if (from == null || isOver) return;
     if (to == null) {
@@ -342,8 +345,12 @@ final class Lines {
     to.sender = from.sender;
     to.sender.line = to;
     to.direction = direction(true, receives(to.direction));
-    // one that was only made for this track was never there
-    if (from.mid == null && from.key == made) all.remove(from); else from.sender = new Sender(UUID.randomUUID().toString(), from, null, Collections.emptyList());
+    if (!stays) {
+      all.remove(from);
+      return;
+    }
+    from.sender = new Sender(UUID.randomUUID().toString(), from, null, Collections.emptyList());
+    from.direction = direction(false, receives(from.direction));
   }
 
   /** What changed for the app with a description */

@@ -21,7 +21,8 @@ function addLine(key, t, stream, ids) {
   lines.set(key, it);
   return it;
 }
-// The app's track [number] in a line for it: one that's free, or a new one. The web view decides which, as Google's library does, and the app is told if it took another.
+// The app's track [number] in a line for it: one that's free, or a new one. The web view decides which, as Google's library does, and the app is told
+// if it took another, and whether there's one by the name of [key] at all.
 function addTrack(key, number, id, streams) {
   if (!pc) return;
   const stream = new MediaStream(), silent = placeholder();
@@ -32,7 +33,7 @@ function addTrack(key, number, id, streams) {
   it.silent = silent;
   it.ids = { track: id, streams: streams };
   it.track = tracks.get(number);
-  if (it.key !== key) post('sender', it.key, key);
+  if (it.key !== key) post('sender', it.key + ' ' + lines.has(key), key);
   settleLine(it);
   // also if one that was taken out of it a moment ago is only gone now
   if (!it.uses || !it.uses.live) it.give(null);

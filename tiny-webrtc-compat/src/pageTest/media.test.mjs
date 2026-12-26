@@ -170,8 +170,13 @@ test('the app hears of a line it did not expect its track in', async () => {
   const it = speaking();
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));
   it.js("at(1).addTrack(5, 7, 'mic', ['me'])");
-  assert.equal(it.posts.filter((one) => one.startsWith('1 sender ')).pop(), '1 sender 5\n-1');
+  assert.equal(it.posts.filter((one) => one.startsWith('1 sender ')).pop(), '1 sender 5\n-1 false');
   assert.equal(it.pc.lines.length, 1);
+  // and the other way round: the line it expected had been used
+  it.pc.lines[0].hasSent = true;
+  it.js("at(1).removeTrack(-1); newTrack(8, {}, true); at(1).addTrack(-1, 8, 'mic-2', [])");
+  assert.equal(it.posts.filter((one) => one.startsWith('1 sender ')).pop(), '1 sender -1\n-2 true');
+  assert.equal(it.pc.lines.length, 2);
 });
 
 test("what's in the lines is told before a description counts as set", async () => {

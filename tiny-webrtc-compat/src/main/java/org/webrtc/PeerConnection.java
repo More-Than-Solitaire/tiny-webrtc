@@ -830,7 +830,7 @@ public class PeerConnection {
         lines.follow(value, observer);
         break;
       case "sender":
-        lines.moved(Integer.parseInt(value), key);
+        lines.moved(Integer.parseInt(value.split(" ")[0]), key, value.endsWith("true"));
         break;
       case "arrives":
         lines.arrives(key);
