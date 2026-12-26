@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- If an app gave up on its first `acceptOffer`, such as with a timeout, and went on with another offer at once, the web view could get both at the same time. With
+  encryption, that could end the connection with "It names the sources of the line …". Now one waits for the other.
+
 ## 0.8.0 (2026-12-25)
 
 - **On Android 9 without updates of its web view** (Chrome 69), the whole app could end when Android ended the web view's process while a connection was
