@@ -16,7 +16,9 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Runs [block] with two connected sides, and closes both. [changeOffer] is what the network does to the offer on its way, and [before]
@@ -106,6 +108,26 @@ internal suspend fun PeerConnection.floods(other: PeerConnection, block: suspend
         if (!isStalled) throw ex
         println("The web view's WebRTC stalled: ${after - before} bytes in 20 seconds, with ${bufferedAmount.value} waiting")
     }
+}
+
+/**
+ * Waits until the page has counted [count] messages in `got`, and fails if some are lost. If they only come slowly, as while Chrome 124's WebRTC stalls
+ * (see [floods]), it just says so.
+ */
+internal suspend fun WebPage.getsAll(count: Int) {
+    suspend fun got() = runSoon("String(got)").toInt()
+    val start = TimeSource.Monotonic.markNow()
+    var before = got()
+    // no withTimeout, as [runSoon] would take the end of that for its own
+    while (before < count && start.elapsedNow() < 60.seconds) {
+        delay(100.milliseconds)
+        before = got()
+    }
+    if (before == count) return
+    delay(20.seconds)
+    val after = got()
+    check(after == count || after > before) { "Only $after of $count messages came, and no more in 20 seconds" }
+    println("The web view's WebRTC stalled: $before of $count messages after a minute, and $after 20 seconds later")
 }
 
 /** What [block] returns, or an error that says [what] didn't come; generous, for a slow emulator */
