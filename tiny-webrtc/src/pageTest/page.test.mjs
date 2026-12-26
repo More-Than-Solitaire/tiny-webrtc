@@ -10,7 +10,7 @@ import { names, script } from './script.mjs';
 const DATA = ['channels', 'peer'].map((it) => script(it, 'PeerPage')).join('\n');
 
 /** The same with that for audio */
-const SCRIPT = [DATA, ...['senders', 'media', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
+const SCRIPT = [DATA, ...['media', 'senders', 'limits', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
 
 /** The same for a page that can also send the app's own sound */
 const WITH_SOUND = SCRIPT + '\n' + script('sound', 'PeerPage');
@@ -188,10 +188,10 @@ class Page {
       navigator: {
         userAgent: `Mozilla/5.0 AppleWebKit/537.36 Version/4.0 Chrome/${chrome}.0.0.0 Mobile Safari/537.36`,
         mediaDevices: {
-          getUserMedia: ({ audio }) => new Promise((done, refuse) => {
+          getUserMedia: ({ audio, video }) => new Promise((done, refuse) => {
             page.asked.push((reason) => {
-              const track = { ...audio, muted: false, live: true, stop() { this.live = false; } };
-              if (reason) refuse(reason); else done({ getAudioTracks: () => [track] });
+              const track = { ...audio, ...video, muted: false, live: true, stop() { this.live = false; } };
+              if (reason) refuse(reason); else done({ getAudioTracks: () => [track], getVideoTracks: () => [track] });
               return track;
             });
           }),
@@ -2472,6 +2472,54 @@ test('a codec stays if its pictures come out, are only few, wait for the network
   assert.deepEqual(paused.taken, ['H264', 'VP8']);
 });
 
+test('a codec stays while the other side takes no video, whose camera is off then, and is watched again after that', async () => {
+  // with the camera's own script, as it's what turns that off
+  const page = new Page({ code: [SCRIPT, script('video', 'VideoScript'), script('codecs', 'PeerPage')].join('\n') });
+  Object.assign(page.context.document, { createElement: () => ({ style: {}, setAttribute() {}, play: async () => {}, remove() {} }), body: { appendChild() {} } });
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS, codecs: ['H264'] } })}; offer({}, 'main', {})`);
+  await page.run(20);
+  const theirs = (version, direction) => JSON.stringify(description({ version, setup: version === 2 ? 'passive' : 'actpass' }) + VIDEO + `a=${direction}\r\n`);
+  const films = async (step) => {
+    page.js(`startCamera(${step}, { facingMode: 'user' })`);
+    const camera = page.asked.at(-1)();
+    await page.run(50);
+    assert.deepEqual([page.types(step).at(-1), page.js('sent.video')], ['accepted', camera]);
+    return camera;
+  };
+  page.js(`accept(1, ${theirs(2, 'recvonly')}); pc.iceGatheringState = 'complete'; pc.connectionState = 'connected'; media.video.currentDirection = 'sendonly'`);
+  await page.run(20);
+  const camera = await films(2);
+  let taken = 0, encoded = 0, works = true;
+  const run = (ms) => page.run(ms, {
+    every: () => {
+      // as WebRTC does: the source goes on as long as there's a track, and nothing is encoded for a side that doesn't take it
+      if (page.now % 1000 === 0 && page.js('sent.video')) { taken += 30; if (works && page.js("isReceived('video')")) encoded += 30; }
+      page.more = {
+        out: { type: 'outbound-rtp', kind: 'video', codecId: 'codec', framesEncoded: encoded, qualityLimitationReason: 'none' },
+        source: { type: 'media-source', kind: 'video', frames: taken }, codec: { mimeType: 'video/H264' },
+      };
+    },
+  });
+  const warnings = () => page.posts.filter((it) => it.type === 'warn').length;
+  await run(6000);
+  page.js(`media.video.currentDirection = 'inactive'; answerAgain(3, ${theirs(3, 'inactive')})`);
+  await run(100);
+  assert.deepEqual([page.types(3).at(-1), camera.live, page.js('sent.video')], ['described', false, null]);
+  // also if something were still sent
+  page.js('sent.video = {}');
+  await run(60_000);
+  assert.equal(warnings(), 0);
+  page.js(`sent.video = null; media.video.currentDirection = 'sendonly'; answerAgain(4, ${theirs(4, 'recvonly')})`);
+  await run(100);
+  await films(5);
+  await run(10_000);
+  assert.equal(warnings(), 0);
+  // and one that's stuck is still found out
+  works = false;
+  await run(40_000);
+  assert.deepEqual(page.posts.filter((it) => it.type === 'warn').map((it) => it.value.split('\n')[0]), ['H264', 'pictures']);
+});
+
 test('while an offer is on its way, the other codec waits for its answer', async () => {
   const { page, taken, run } = await filming(['H264'], { H264: 0, VP8: 30 });
   page.js('offerAgain(5)');
@@ -2519,6 +2567,25 @@ test('a limit counts at once and after each description, and without one the usu
   }
 });
 
+test('a page that has no limit gets the script for it with the first one, and again with each', async () => {
+  const page = new Page({ code: [DATA, script('media', 'PeerPage')].join('\n') });
+  page.js(`wants = ${JSON.stringify({ video: SENDS })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  // as the app sends them, one of them before there's an answer
+  const limits = (step, most) => page.js(`${script('senders', 'PeerPage')}\n${script('limits', 'PeerPage')}\nlimit(${step}, 'video', ${most})`);
+  limits(2, 300_000);
+  limits(3, 200_000);
+  page.js('media.video.sender.rate = null');
+  page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+  await page.run(20);
+  // the answer has it done again, once
+  assert.deepEqual([page.js('media.video.sender.rate'), page.types(2), page.types(3)], [200_000, ['accepted'], ['accepted']]);
+  assert.equal(page.js('extras.answered.length'), new Page({ code: [DATA, script('media', 'PeerPage')].join('\n') }).js('extras.answered.length') + 1);
+  limits(4, null);
+  await page.run(20);
+  assert.deepEqual(page.types(4), ['accepted']);
+});
+
 test('a limit the web view refuses for good leaves the one before, and one it refuses once counts', async () => {
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
@@ -2549,7 +2616,7 @@ test('stats say what this side sends with', async () => {
 });
 
 test('a page tells which codecs the web view has, also if it does not know the question', () => {
-  const page = new Page({ code: DATA + '\n' + script('support', 'PeerPage') });
+  const page = new Page({ code: script('support', 'PeerPage') });
   page.js('tellSupport()');
   assert.equal(page.posts.at(-1).value, '\n\n');
   page.context.RTCRtpSender = { getCapabilities: (kind) => ({ codecs: [{ mimeType: kind === 'video' ? 'video/VP8' : 'audio/opus' }] }) };

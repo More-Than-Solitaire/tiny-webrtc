@@ -65,11 +65,11 @@ public class AudioConfig(
     /** Whether it can also send dial tones, with [PeerConnection.sendTones], which takes no permission */
     public val tones: Boolean = false,
     /**
-     * The formats this side would like, the best first. It sends with the first one that the other side takes too, and asks the other side to do the same,
+     * The formats this side would like, the best first, or null to leave it to the web view, as most apps should. It sends with the first one that the other side takes too, and asks the other side to do the same,
      * which goes by its own list if it has one. That's only a preference, **no way to rule a format out**: the others come after these, so that a call never
      * fails for it. [ConnectionStats.audioCodec] says what's really sent.
      */
-    public val codecs: List<AudioCodec> = emptyList(),
+    public val codecs: List<AudioCodec>? = null,
     /**
      * The most bits a second this side sends at first, from 10,000 on, or null to leave it to WebRTC, which gives a voice some 30,000 and [PeerConnection.sendSound]
      * up to 128,000. [PeerConnection.limitAudio] changes it. Only [AudioCodec.OPUS] can do with less than its usual rate.
@@ -91,12 +91,12 @@ public class VideoConfig(
     /** Whether it can also send the app's own pictures, with [PeerConnection.sendPictures], which takes no permission */
     public val pictures: Boolean = false,
     /**
-     * The formats this side would like, the best first. It sends with the first one that the other side takes too, and asks the other side to do the same,
+     * The formats this side would like, the best first, or null to leave it to the web view, as most apps should. It sends with the first one that the other side takes too, and asks the other side to do the same,
      * which goes by its own list if it has one. That's only a preference, **no way to rule a format out**: the others come after these, so that a call never
      * fails for it, and if no picture comes out of the device's encoder for one, this side goes on with the next after some seconds.
      * [ConnectionStats.videoCodec] says what's really sent.
      */
-    public val codecs: List<VideoCodec> = emptyList(),
+    public val codecs: List<VideoCodec>? = null,
     /** The most bits a second this side sends at first, from 10,000 on, or null for as many as WebRTC finds room for; [PeerConnection.limitVideo] changes it */
     public val maxBitrate: Int? = null,
 ) {

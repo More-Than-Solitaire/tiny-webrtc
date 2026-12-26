@@ -220,10 +220,10 @@ sealed interface org.morethansolitaire.tinywebrtc/Message { // org.morethansolit
 }
 
 final class org.morethansolitaire.tinywebrtc/AudioConfig { // org.morethansolitaire.tinywebrtc/AudioConfig|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.collections/List<org.morethansolitaire.tinywebrtc/AudioCodec> = ..., kotlin/Int? = ...) // org.morethansolitaire.tinywebrtc/AudioConfig.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<org.morethansolitaire.tinywebrtc.AudioCodec>;kotlin.Int?){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin.collections/List<org.morethansolitaire.tinywebrtc/AudioCodec>? = ..., kotlin/Int? = ...) // org.morethansolitaire.tinywebrtc/AudioConfig.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.collections.List<org.morethansolitaire.tinywebrtc.AudioCodec>?;kotlin.Int?){}[0]
 
     final val codecs // org.morethansolitaire.tinywebrtc/AudioConfig.codecs|{}codecs[0]
-        final fun <get-codecs>(): kotlin.collections/List<org.morethansolitaire.tinywebrtc/AudioCodec> // org.morethansolitaire.tinywebrtc/AudioConfig.codecs.<get-codecs>|<get-codecs>(){}[0]
+        final fun <get-codecs>(): kotlin.collections/List<org.morethansolitaire.tinywebrtc/AudioCodec>? // org.morethansolitaire.tinywebrtc/AudioConfig.codecs.<get-codecs>|<get-codecs>(){}[0]
     final val maxBitrate // org.morethansolitaire.tinywebrtc/AudioConfig.maxBitrate|{}maxBitrate[0]
         final fun <get-maxBitrate>(): kotlin/Int? // org.morethansolitaire.tinywebrtc/AudioConfig.maxBitrate.<get-maxBitrate>|<get-maxBitrate>(){}[0]
     final val maxIncoming // org.morethansolitaire.tinywebrtc/AudioConfig.maxIncoming|{}maxIncoming[0]
@@ -397,12 +397,12 @@ final class org.morethansolitaire.tinywebrtc/PeerConnectionException : kotlin/Ex
 }
 
 final class org.morethansolitaire.tinywebrtc/VideoConfig { // org.morethansolitaire.tinywebrtc/VideoConfig|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<org.morethansolitaire.tinywebrtc/VideoCodec> = ..., kotlin/Int? = ...) // org.morethansolitaire.tinywebrtc/VideoConfig.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.collections.List<org.morethansolitaire.tinywebrtc.VideoCodec>;kotlin.Int?){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin.collections/List<org.morethansolitaire.tinywebrtc/VideoCodec>? = ..., kotlin/Int? = ...) // org.morethansolitaire.tinywebrtc/VideoConfig.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.collections.List<org.morethansolitaire.tinywebrtc.VideoCodec>?;kotlin.Int?){}[0]
 
     final val camera // org.morethansolitaire.tinywebrtc/VideoConfig.camera|{}camera[0]
         final fun <get-camera>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc/VideoConfig.camera.<get-camera>|<get-camera>(){}[0]
     final val codecs // org.morethansolitaire.tinywebrtc/VideoConfig.codecs|{}codecs[0]
-        final fun <get-codecs>(): kotlin.collections/List<org.morethansolitaire.tinywebrtc/VideoCodec> // org.morethansolitaire.tinywebrtc/VideoConfig.codecs.<get-codecs>|<get-codecs>(){}[0]
+        final fun <get-codecs>(): kotlin.collections/List<org.morethansolitaire.tinywebrtc/VideoCodec>? // org.morethansolitaire.tinywebrtc/VideoConfig.codecs.<get-codecs>|<get-codecs>(){}[0]
     final val maxBitrate // org.morethansolitaire.tinywebrtc/VideoConfig.maxBitrate|{}maxBitrate[0]
         final fun <get-maxBitrate>(): kotlin/Int? // org.morethansolitaire.tinywebrtc/VideoConfig.maxBitrate.<get-maxBitrate>|<get-maxBitrate>(){}[0]
     final val maxIncoming // org.morethansolitaire.tinywebrtc/VideoConfig.maxIncoming|{}maxIncoming[0]

@@ -34,7 +34,7 @@ function watchPictures() {
   let last = {};
   let isOver = false;
   // less often once some came out, as it rarely ends after that
-  const look = () => later(last.encoded ? 5000 : 1000).then(() => (ending || !sent.video || linkState() !== 'connected' ? null : ask(pc))).then((all) => {
+  const look = () => later(last.encoded ? 5000 : 1000).then(() => (ending || !sent.video || !isReceived('video') || linkState() !== 'connected' ? null : ask(pc))).then((all) => {
     if (ending) return;
     const now = { codec: '', taken: 0, encoded: 0, looks: 0 };
     if (all) all.forEach((s) => {
@@ -75,4 +75,20 @@ function skip(codec) {
     });
   };
   again();
+}
+// Puts the codecs [names] first in the lines for [kind] of the SDP [sdp], in that order, each with what repeats its lost packets. WebRTC sends with the first one
+// in the other side's description that it can.
+function inOrder(sdp, kind, names) {
+  return sdp.split(/^(?=m=)/m).map((part) => {
+    const head = part.indexOf('m=' + kind + ' ') === 0 && /^(m=\S+ \S+ \S+ )([\d ]+)/.exec(part);
+    if (!head) return part;
+    const all = head[2].trim().split(' '), first = [];
+    const add = (number) => { if (all.indexOf(number) >= 0 && first.indexOf(number) < 0) first.push(number); };
+    names.forEach((name) => part.replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (line, number, codec) => {
+      if (codec.toLowerCase() !== name.toLowerCase()) return;
+      add(number);
+      part.replace(new RegExp('^a=fmtp:(\\d+) apt=' + number + '(?!\\d)', 'gm'), (text, repeats) => add(repeats));
+    }));
+    return head[1] + first.concat(all.filter((it) => first.indexOf(it) < 0)).join(' ') + part.slice(head[0].length);
+  }).join('');
 }

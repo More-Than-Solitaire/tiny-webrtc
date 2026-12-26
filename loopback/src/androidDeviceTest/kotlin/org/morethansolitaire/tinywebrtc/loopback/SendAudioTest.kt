@@ -12,7 +12,7 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 class SendAudioTest {
     /** The tests, with the library under test */
     private val tests =
-        SendAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), canBeSilent = webViewVersion() < 80)
+        SendAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
 
     @Before
     fun allowTheMicrophone() = with(InstrumentationRegistry.getInstrumentation()) {
