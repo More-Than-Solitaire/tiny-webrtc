@@ -74,5 +74,8 @@ internal fun webViewVersion(): Int {
 /** Skips the test in web views before Chrome [version], as on Android 9 without updates, because one like that [does] something else */
 internal fun assumeWebView(version: Int, does: String) = assumeTrue("Chrome ${webViewVersion()} $does", webViewVersion() >= version)
 
+/** Skips the test on a real device, whose microphone, camera and screen are somebody's, so that no test opens them, not even for a moment */
+internal fun assumeEmulator() = assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
+
 /** Skips what's left of the test on the emulator of Android 9: that program ends when an app takes pictures with its camera, and with it the test run */
 internal fun assumeCamera() = assumeTrue("The emulator itself would end", Build.VERSION.SDK_INT >= 29 || Build.HARDWARE != "ranchu")

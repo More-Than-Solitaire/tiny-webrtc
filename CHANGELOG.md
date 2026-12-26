@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-26)
 
 - **With a web view from Chrome 146 on**, a channel that your app closed right after sending could stay `CLOSING` for good, and the other side never heard of it, though every message
   came. It happened if a packet got lost and the other side has a WebRTC from before Chrome 144, such as Google's library for Android 1.3.10 or an older web view. All versions

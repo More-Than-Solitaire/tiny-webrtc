@@ -4,14 +4,13 @@ import android.Manifest
 import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 
-/** [SendVideoTests] in the device's WebView. A phone's camera is only opened, as it's in someone's room. */
+/** [SendVideoTests] in the device's WebView. Only for emulators, as a phone's is in someone's room. */
 class SendVideoTest {
     /** For each test, as a camera that doesn't answer mustn't hold up the others */
     @get:Rule
@@ -29,6 +28,7 @@ class SendVideoTest {
 
     @Before
     fun allowTheCamera() {
+        assumeEmulator()
         assumeCamera()
         // Android before 9 has it from the installation
         if (Build.VERSION.SDK_INT < 28) return
@@ -43,14 +43,12 @@ class SendVideoTest {
 
     @Test
     fun sendsTheCamera() = runBlocking {
-        assumeEmulator()
         screens.activity()
         tests.sendsTheCamera()
     }
 
     @Test
     fun isSeenInALineOfItsOwn() {
-        assumeEmulator()
         screens.activity()
         inWebPage { tests.isSeenInALineOfItsOwn(it) }
     }
@@ -63,18 +61,13 @@ class SendVideoTest {
 
     @Test
     fun stopsACameraNobodyTakes() = runBlocking {
-        assumeEmulator()
         screens.activity()
         tests.stopsACameraNobodyTakes()
     }
 
     @Test
     fun pausesTheCameraWhileTheAppIsNotOnScreen() = runBlocking {
-        assumeEmulator()
         val screen = screens.activity()
         tests.pausesTheCamera(leave = { screens.leave() }, comeBack = { screens.comeBack(screen) })
     }
-
-    /** Skips the test on a real device */
-    private fun assumeEmulator() = assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
 }
