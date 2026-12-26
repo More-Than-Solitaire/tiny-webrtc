@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.8.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.9.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -24,7 +24,7 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.8.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.9.0")
 }
 ```
 
@@ -366,7 +366,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.8.0`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.9.0`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -603,7 +603,7 @@ If you need one of the first list, use a WebRTC library that brings its own. For
   close once your app has answered it: in Chrome 124, that was heard in all of 2,701 tries. A second after its `bufferedAmount` is 0 isn't quite enough, as 1 of
   907 wasn't. This library waits by itself when your app closes a channel, and there it was 1 of 792.
 - **A web page that makes the offer**, and sends and closes the moment its channel opens, often loses that message: Chrome 159 receives it but doesn't
-  hand it over, in some 6 of 10 tries. Have the page wait for an answer before it closes, or for a second. This library waits by itself.
+  hand it over, in some 6 of 10 tries ([reported](https://issues.chromium.org/issues/600429838)). Have the page wait for an answer before it closes, or for a second. This library waits by itself.
 - **Web views from 2018** never say so if the other side isn't the one that its offer or answer was for: the connection stays `CONNECTING`, so set
   yourself a time limit. Nothing gets through to a stranger, and later web views close it with a `failure`.
 - **Web views from 2018**, such as the Chrome 69 that Android 9 came with, still receive audio or video you didn't ask for, though it isn't played or

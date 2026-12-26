@@ -228,7 +228,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             // what was on its way
             delay(1.seconds)
             page.hearsNothing()
-            within("the messages") { while (page.runSoon("String(got)").toInt() < MESSAGES) delay(100.milliseconds) }
+            page.getsAll(MESSAGES)
         }
     }
 

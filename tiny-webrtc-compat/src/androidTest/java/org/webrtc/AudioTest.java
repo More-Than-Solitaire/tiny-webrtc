@@ -633,13 +633,13 @@ public class AudioTest {
       them.waitFor(true);
       assertEquals("start", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
       HiddenPage page = us.connection.page();
-      InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> page.onGone("The WebView crashed"));
-      assertEquals("lost: The WebView crashed", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
+      LostPage.lose(page);
+      assertEquals("lost: The system ended the WebView", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
       assertEquals("stop", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
     }
     // one that had it closed has nothing to tell
     Side last = new Side();
-    InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> last.connection.page().onGone("The WebView crashed"));
+    LostPage.lose(last.connection.page());
     assertNull(microphone.poll(1, TimeUnit.SECONDS));
   }
 
