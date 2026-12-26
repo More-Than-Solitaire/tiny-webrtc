@@ -217,6 +217,8 @@ class Page {
         createMediaStreamSource({ tracks: [track] }) {
           return { connect: () => this.voices.push(track), disconnect: () => this.voices.splice(this.voices.indexOf(track), 1) };
         }
+        createOscillator() { return { connect() {}, start() {} }; }
+        createGain() { return { gain: {}, connect() {} }; }
         createBuffer(channels, length, rate) { const data = new Float32Array(length); return { rate, data, getChannelData: () => data }; }
         createBufferSource() {
           const player = this;
@@ -2589,7 +2591,10 @@ async function dialing({ takes = true, wants = SENDS } = {}) {
 test('dial tones are over once the web view says so, with silence beside them if nothing else is sent', async () => {
   const { page, heard, beside } = await dialing();
   page.js("sendTones(5, '12,#', 100, 70)");
-  await page.run(2400);
+  await page.run(300);
+  // the silence goes first
+  assert.deepEqual(heard, []);
+  await page.run(2500);
   assert.deepEqual([heard.join(''), page.types(5)], ['12,#', []]);
   await page.run(300);
   assert.deepEqual(page.types(5), ['accepted']);
@@ -2597,8 +2602,13 @@ test('dial tones are over once the web view says so, with silence beside them if
   // which ends with them
   assert.deepEqual([page.js('sent.audio'), page.players[0].closed], [null, true]);
   page.js("sendTones(6, '3', 100, 70)");
-  await page.run(500);
+  await page.run(1000);
   assert.deepEqual([heard.join(''), page.types(6)], ['12,#3', ['accepted']]);
+  // a web view that plays nothing would say that it sent them
+  page.context.AudioContext = class extends page.context.AudioContext { get currentTime() { return 0; } };
+  page.js("sendTones(7, '4', 100, 70)");
+  await page.run(12_000);
+  assert.deepEqual([heard.join(''), page.types(7), page.posts.at(-1).value], ['12,#3', ['rejected'], 'The web view makes no sound now']);
 });
 
 test('dial tones go on beside the microphone and the sound, whichever starts or stops meanwhile', async () => {
@@ -2627,7 +2637,7 @@ test('dial tones go on beside the microphone and the sound, whichever starts or 
   const another = page.asked.at(-1)();
   await page.run(50);
   page.js("sendTones(9, '1', 100, 70)");
-  await page.run(500);
+  await page.run(1000);
   assert.deepEqual([page.types(9), page.js('sent.audio')], [['accepted'], another]);
 });
 
@@ -2644,16 +2654,16 @@ test('dial tones that nobody takes are refused, and those that wait for the conn
   await page.run(20_000);
   assert.deepEqual([heard, page.types(5)], [[], []]);
   page.js("pc.connectionState = 'connected'");
-  await page.run(500);
+  await page.run(1000);
   page.js('dtmf.canInsertDTMF = true');
-  await page.run(500);
+  await page.run(1000);
   assert.deepEqual([heard, page.types(5)], [['1'], ['accepted']]);
 });
 
 test('dial tones end when the app or the connection does, or if the web view forgets them', async () => {
   const { page, heard } = await dialing();
   page.js("sendTones(5, '1234', 100, 70)");
-  await page.run(250);
+  await page.run(650);
   page.js('endTones(5)');
   await page.run(2000);
   assert.deepEqual([heard.join(''), page.js('sent.audio'), page.players[0].closed], ['12', null, true]);
@@ -2662,7 +2672,7 @@ test('dial tones end when the app or the connection does, or if the web view for
   await page.run(1000);
   assert.deepEqual([heard.join(''), page.types(6)], ['1256', ['accepted']]);
   page.js("sendTones(7, '78', 100, 70)");
-  await page.run(200);
+  await page.run(5000, { done: () => heard.at(-1) === '7' });
   page.js('dtmf.ontonechange = null');
   await page.run(12_000);
   assert.deepEqual([page.types(7), page.posts.at(-1).value], [['rejected'], 'The web view stopped in the middle of the tones']);

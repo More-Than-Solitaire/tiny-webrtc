@@ -297,7 +297,8 @@ public interface PeerConnection {
 
     /**
      * Uses other STUN and TURN servers, such as with a new password, and other ways to the other side if [iceTransportPolicy] isn't null. The connection goes on as it is, and they
-     * count from the next ICE restart on, so call [restartIce] to use them now. Before the first offer or answer, they count from that on.
+     * count from the next ICE restart on, so call [restartIce] to use them now. A direct way that's in use stays so, though, also with [IceTransportPolicy.RELAY]: to hide this device's
+     * address, start with that, and allow [IceTransportPolicy.ALL] later. Before the first offer or answer, they count from that on.
      * @throws PeerConnectionException if WebRTC can't read an address, after which the servers are as before, or if the connection closes first
      */
     public suspend fun setIceServers(iceServers: List<IceServer>, iceTransportPolicy: IceTransportPolicy? = null)

@@ -43,7 +43,9 @@ class LoopbackTest {
     fun usesOnlyTurnServers() = TurnServer().use { runBlocking { Loopback(webRtc).usesOnlyTurnServers(it.iceServer) } }
 
     @Test
-    fun changesToATurnServer() = TurnServer().use { runBlocking { Loopback(webRtc).changesToATurnServer(it.iceServer) } }
+    fun changesToATurnServer() = TurnServer().use { old ->
+        TurnServer().use { new -> runBlocking { Loopback(webRtc).changesToATurnServer(old.iceServer, new.iceServer, end = old::close) } }
+    }
 
     @Test
     fun refusesABadServer() = runBlocking { Loopback(webRtc).refusesABadServer() }

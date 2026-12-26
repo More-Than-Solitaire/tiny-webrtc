@@ -9,6 +9,13 @@ function sendTones(number, tones, duration, gap) {
     if (dialing !== number) throw 'The tones were stopped';
     if (!isReceived('audio')) throw 'The other side takes no audio';
   };
+  // A tone right at the start of the sound isn't heard by a WebRTC that receives it. The silence's own clock tells how long it has been going, and stands still at first.
+  const sounding = (tries) => {
+    check();
+    if (quiet.currentTime > 0.3) return;
+    if (!tries) throw 'The web view makes no sound now';
+    return later(50).then(() => sounding(tries - 1));
+  };
   // the web view may take a moment more than the link
   const ready = (tries) => later(tries < 50 ? 100 : 0).then(() => {
     check();
@@ -18,12 +25,17 @@ function sendTones(number, tones, duration, gap) {
     return ready(linkState() === 'connected' ? tries - 1 : 50);
   });
   Promise.resolve().then(check).then(() => ready(50)).then(() => {
-    // Web views before Chrome 110 stop after the first tone if there's no sound that goes out beside it, and Chrome 69 sends none at all
+    // Tones only go out along with sound. Without any, a web view says that it sent them, and nothing arrives. Silence is enough, but something has to make it.
     quiet = new (window.AudioContext || window.webkitAudioContext)();
     quiet.resume().catch(() => {});
-    filler = quiet.createMediaStreamDestination().stream.getAudioTracks()[0];
+    const source = quiet.createOscillator(), muted = quiet.createGain(), end = quiet.createMediaStreamDestination();
+    muted.gain.value = 0;
+    source.connect(muted);
+    muted.connect(end);
+    source.start();
+    filler = end.stream.getAudioTracks()[0];
     return sent.audio || speak(null);
-  }).then(() => new Promise((done, refuse) => {
+  }).then(() => sounding(200)).then(() => new Promise((done, refuse) => {
     check();
     dialer.ontonechange = (e) => { if (!e.tone) done(); };
     dialer.insertDTMF(tones, duration, gap);
