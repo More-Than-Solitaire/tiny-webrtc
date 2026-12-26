@@ -96,12 +96,13 @@ public class Peer implements PeerConnection.Observer {
         connection.addTrack(factory.createAudioTrack(order[1], factory.createAudioSource(new MediaConstraints())),
             Arrays.asList(order).subList(2, order.length));
         break;
+      case "draw":
       case "film": {
-        // the same with pictures
+        // the same with pictures, which the app makes itself or has of a camera
         VideoSource source = factory.createVideoSource(false);
         film = factory.createVideoTrack(order[1], source);
         connection.addTrack(film, Arrays.asList(order).subList(2, order.length));
-        Film.start(app, source.getCapturerObserver());
+        if (order[0].equals("draw")) Drawing.start(source.getCapturerObserver()); else Film.start(app, source.getCapturerObserver());
         break;
       }
       case "cover":

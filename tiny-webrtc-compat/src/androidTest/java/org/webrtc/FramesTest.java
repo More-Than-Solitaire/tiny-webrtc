@@ -473,6 +473,7 @@ public class FramesTest {
     Thread.sleep(500);
     HiddenPage before = factory.page();
     InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> before.onGone("The WebView crashed"));
+    while (before.isAlive()) Thread.sleep(10);
     factory.page().run(LOOKING);
     sides.clear();
     Side them = connect();

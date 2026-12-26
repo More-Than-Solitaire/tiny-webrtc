@@ -245,6 +245,17 @@ public class BesideGoogleTest {
     googles.waitFor("sees red 4:3");
   }
 
+  /** The same frames with both libraries, which the apps make themselves; nothing may be seen of ours once they're covered */
+  private void draws(Side offering, Side answering) throws Exception {
+    ours.run("draw", "our-frames", "ours");
+    googles.run("draw", "their-frames", "theirs");
+    offering.run("start");
+    googles.waitFor("sees green 4:3");
+    ours.waitFor("sees something 4:3");
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+  }
+
   /** Waits until {@code side} hears something, or nothing */
   private static void hears(Side side, String isLoud) throws Exception {
     long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S);
@@ -323,6 +334,16 @@ public class BesideGoogleTest {
   @Test
   public void bothSeeEachOtherIfGoogleOffers() throws Exception {
     googleOffers(this::films);
+  }
+
+  @Test
+  public void framesOfTheAppArriveIfWeOffer() throws Exception {
+    weOffer(this::draws);
+  }
+
+  @Test
+  public void framesOfTheAppArriveIfGoogleOffers() throws Exception {
+    googleOffers(this::draws);
   }
 
   @Test
