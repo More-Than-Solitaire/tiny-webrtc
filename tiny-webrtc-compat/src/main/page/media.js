@@ -207,6 +207,7 @@ function followLines() {
   const all = pc.getTransceivers(), offered = /^have-remote/.test(pc.signalingState);
   const about = new Map(sections((pc.remoteDescription && pc.remoteDescription.sdp) || '').slice(1).map((part) => [midOf(part), part]));
   const now = [];
+  let isQuiet = false;
   all.forEach((t) => {
     const it = lineOf(t) || addLine(--theirLines, t), part = t.mid === null ? null : about.get(t.mid), over = isStopped(t);
     const sent = part && !over && !isOff(part.slice(2)) && !/^a=(recvonly|inactive)/m.test(part);
@@ -214,9 +215,11 @@ function followLines() {
     const receives = !!sent && (offered || /recv/.test(t.currentDirection || ''));
     playLine(it, receives);
     settleLine(it);
+    const dtmf = t.sender.dtmf, tones = !!dtmf && dtmf.canInsertDTMF;
+    if (dtmf && !tones && !over && /send/.test(t.currentDirection || '')) isQuiet = true;
     now.push({
       key: it.key, kind: kindOf(t), mid: t.mid, direction: t.direction, now: t.currentDirection, stopped: !!over, receives: receives, track: t.receiver.track.id,
-      streams: receives ? streamsIn(part) : [], tones: !!t.sender.dtmf && t.sender.dtmf.canInsertDTMF,
+      streams: receives ? streamsIn(part) : [], tones: tones,
     });
   });
   // those that ended aren't in the list any more
@@ -229,6 +232,17 @@ function followLines() {
   });
   const told = JSON.stringify(now);
   if (told !== linesTold) post('lines', linesTold = told);
+  if (isQuiet && linkState() === 'connected') awaitTones(); else tonesTries = 0;
+}
+// WebRTC only takes tones a moment after the connection is up, and doesn't say when. It never does if the other side doesn't know them, so this gives up after 5 s.
+let tonesTries = 0, awaitsTones = false;
+function awaitTones() {
+  if (awaitsTones) return;
+  awaitsTones = true;
+  later(tonesTries < 10 ? 20 : 250).then(() => {
+    awaitsTones = false;
+    if (++tonesTries < 30) followLines(); else tonesTries = 0;
+  });
 }
 // the ids of the streams that the other side says its track in this part of its description is in
 function streamsIn(part) {

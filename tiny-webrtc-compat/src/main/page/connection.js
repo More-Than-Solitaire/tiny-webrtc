@@ -22,7 +22,12 @@ function describe() {
 // follows the link, whose state Chrome 69 only has as that of ICE
 function follow() {
   const state = linkState();
-  if (state !== known.link) post('connection', known.link = state);
+  if (state !== known.link) {
+    known.link = state;
+    // before the app hears that it's connected, as it may send tones at once
+    if (state === 'connected') followLines();
+    post('connection', state);
+  }
   // closing has to know about an outage
   if (lost() && !resending) recover();
 }
