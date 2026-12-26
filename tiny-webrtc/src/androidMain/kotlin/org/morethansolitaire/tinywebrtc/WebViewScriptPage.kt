@@ -39,6 +39,14 @@ internal fun newScriptPage(context: Context): ScriptPage = WebViewScriptPage(con
  */
 private val loaded = mutableSetOf<ScriptPage>()
 
+/**
+ * Destroys this WebView, whose process ended, a second later, on the main thread. Chrome 69 still cleans up after the process then, and if its WebViews go
+ * at once, it takes the whole app down in one of six or so cases (see ROADMAP.md). It holds its memory until then, though that may be what's short.
+ */
+internal fun WebView.destroyAfterItsProcess() {
+    Handler(Looper.getMainLooper()).postDelayed(::destroy, 1_000)
+}
+
 /** A [ScriptPage] in a WebView that's on no screen. Everything happens on the main thread, which a WebView needs. */
 private class WebViewScriptPage(private val app: Context) :
     ScriptPage,
@@ -139,9 +147,9 @@ private class WebViewScriptPage(private val app: Context) :
         openFirst()
     }
 
-    /** Ends the pages this one opened, which show nothing without it */
-    private fun endWindows() {
-        windows.forEach { it.close() }
+    /** Ends the pages this one opened, which show nothing without it; [isProcessGone] is for [VideoWindow.close] */
+    private fun endWindows(isProcessGone: Boolean = false) {
+        windows.forEach { it.close(isProcessGone) }
         windows.clear()
         opening.clear()
     }
@@ -304,9 +312,9 @@ private class WebViewScriptPage(private val app: Context) :
         // unhandled, it ends the app too
         @TargetApi(Build.VERSION_CODES.O)
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            view.destroy()
+            view.destroyAfterItsProcess()
             if (web === view) web = null
-            endWindows()
+            endWindows(isProcessGone = true)
             if (orElse != null && poster.giveUp()) {
                 main.post(orElse)
                 return true
@@ -323,7 +331,7 @@ private class WebViewScriptPage(private val app: Context) :
         // unhandled, it ends the app too
         @TargetApi(Build.VERSION_CODES.O)
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            window.close()
+            window.close(isProcessGone = true)
             return true
         }
     }
