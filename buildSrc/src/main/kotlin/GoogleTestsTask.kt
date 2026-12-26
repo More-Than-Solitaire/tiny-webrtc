@@ -52,7 +52,9 @@ abstract class GoogleTestsTask : DefaultTask() {
 
         /** The override of the method for packets after a change, which isn't there yet */
         val AGAIN =
-            Regex("""@Override(\s+// TODO[^\n]*\s+@SuppressWarnings[^\n]*\s+public synchronized void onFirstPacketReceivedAfterReceptiveChange)""")
+            Regex(
+                """@Override(\s+// TODO[^\n]*\s+@SuppressWarnings[^\n]*\s+public synchronized void onFirstPacketReceivedAfterReceptiveChange)""",
+            )
 
         /** How often the end-to-end test expects to hear of the first packet */
         val PACKETS = Regex("""(expectedFirst(?:Audio|Video)Packet) = 2;""")
