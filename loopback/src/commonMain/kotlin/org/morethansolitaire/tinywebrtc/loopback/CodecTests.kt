@@ -23,7 +23,14 @@ class CodecTests(private val webRtc: TinyWebRtc) {
     @Throws(Exception::class)
     suspend fun sendsWithWhatEachSideLikes(page: WebPage) {
         val pictures = page.pictures(320, 240)
-        exchange(pictures, sending(listOf(VideoCodec.VP9), listOf(AudioCodec.PCMU)), sending(listOf(VideoCodec.VP8), listOf(AudioCodec.G722))) { one, other ->
+        exchange(
+            pictures,
+            sending(listOf(VideoCodec.VP9), listOf(AudioCodec.PCMU)),
+            sending(listOf(VideoCodec.VP8), listOf(AudioCodec.G722)),
+        ) {
+                one,
+                other,
+            ->
             one.sendsWith(VideoCodec.VP9, AudioCodec.PCMU)
             other.sendsWith(VideoCodec.VP8, AudioCodec.G722)
         }
@@ -46,7 +53,9 @@ class CodecTests(private val webRtc: TinyWebRtc) {
         check(support.sentVideo.containsAll(setOf(VideoCodec.VP8, VideoCodec.VP9)) && support.receivedVideo.containsAll(support.sentVideo))
         check(support.audio == AudioCodec.entries.toSet())
         val missing = VideoCodec.entries - support.sentVideo
-        exchange(page.pictures(320, 240), sending(missing + VideoCodec.VP9), sending()) { one, _ -> one.sendsWith(VideoCodec.VP9, AudioCodec.OPUS) }
+        exchange(page.pictures(320, 240), sending(missing + VideoCodec.VP9), sending()) { one, _ ->
+            one.sendsWith(VideoCodec.VP9, AudioCodec.OPUS)
+        }
     }
 
     /**
@@ -62,7 +71,9 @@ class CodecTests(private val webRtc: TinyWebRtc) {
                 for (peer in listOf(one, other)) {
                     within("a picture of $width by $height") { while (peer.remoteVideo.value?.size?.value == null) delay(100.milliseconds) }
                 }
-                println("With H.264 first, pictures of $width by $height came after ${start.elapsedNow()}, with ${one.stats().videoCodec} and ${other.stats().videoCodec}")
+                println(
+                    "With H.264 first, pictures of $width by $height came after ${start.elapsedNow()}, with ${one.stats().videoCodec} and ${other.stats().videoCodec}",
+                )
                 // and they go on
                 val before = other.stats().bytesSent!!
                 delay(5.seconds)
@@ -74,7 +85,14 @@ class CodecTests(private val webRtc: TinyWebRtc) {
     /** A limit counts from the start, can change at any time, on both sides, and ends */
     @Throws(Exception::class)
     suspend fun keepsToTheLimits(page: WebPage) {
-        exchange(page.pictures(640, 480), PeerConfig(video = VideoConfig(pictures = true, maxBitrate = 150_000)), PeerConfig(video = VideoConfig(pictures = true))) { one, other ->
+        exchange(
+            page.pictures(640, 480),
+            PeerConfig(video = VideoConfig(pictures = true, maxBitrate = 150_000)),
+            PeerConfig(video = VideoConfig(pictures = true)),
+        ) {
+                one,
+                other,
+            ->
             other.limitVideo(150_000)
             for (peer in listOf(one, other)) peer.uses { it in 40..230 }
             one.limitVideo(500_000)
@@ -90,14 +108,26 @@ class CodecTests(private val webRtc: TinyWebRtc) {
         PeerConfig(audio = AudioConfig(sound = true, codecs = audio), video = VideoConfig(pictures = true, codecs = video))
 
     /** Runs [block] with a connection of [one] to [other], which offers, while both send [pictures] in turn, and noise if they can */
-    private suspend fun exchange(pictures: List<ByteArray>, one: PeerConfig, other: PeerConfig, block: suspend (PeerConnection, PeerConnection) -> Unit) =
-        webRtc.connected(offeringConfig = other, answeringConfig = one) { offering, answering ->
-            coroutineScope {
-                val all = listOf(offering to other, answering to one).map { (peer, config) -> launch { send(peer, pictures, config.audio != null) } }
-                block(answering, offering)
-                all.forEach { it.cancelAndJoin() }
+    private suspend fun exchange(
+        pictures: List<ByteArray>,
+        one: PeerConfig,
+        other: PeerConfig,
+        block: suspend (PeerConnection, PeerConnection) -> Unit,
+    ) = webRtc.connected(offeringConfig = other, answeringConfig = one) { offering, answering ->
+        coroutineScope {
+            val all = listOf(offering to other, answering to one).map { (peer, config) ->
+                launch {
+                    send(
+                        peer,
+                        pictures,
+                        config.audio != null,
+                    )
+                }
             }
+            block(answering, offering)
+            all.forEach { it.cancelAndJoin() }
         }
+    }
 
     /** Has [peer] send [pictures] in turn, some 15 a second, and noise if it's to have [sound] */
     private fun CoroutineScope.send(peer: PeerConnection, pictures: List<ByteArray>, sound: Boolean) {

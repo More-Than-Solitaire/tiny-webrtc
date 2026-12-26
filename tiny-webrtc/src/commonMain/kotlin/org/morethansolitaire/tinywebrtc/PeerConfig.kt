@@ -107,7 +107,8 @@ public class VideoConfig(
 private fun checkIncoming(many: Int) = require(many in 1..32) { "maxIncoming must be from 1 to 32, and it's $many" }
 
 /** Throws an [IllegalArgumentException] if WebRTC can't keep to [most] bits a second; null is for no limit */
-internal fun checkBitrate(most: Int?) = require(most == null || most >= LEAST_BITRATE) { "A limit must be at least $LEAST_BITRATE bits a second, and it's $most" }
+internal fun checkBitrate(most: Int?) =
+    require(most == null || most >= LEAST_BITRATE) { "A limit must be at least $LEAST_BITRATE bits a second, and it's $most" }
 
 /** The least bits a second there can be for a limit, as WebRTC can't make anything of use with less */
 private const val LEAST_BITRATE = 10_000

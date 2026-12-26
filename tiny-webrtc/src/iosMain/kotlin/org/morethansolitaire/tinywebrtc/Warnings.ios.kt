@@ -2,5 +2,5 @@ package org.morethansolitaire.tinywebrtc
 
 import platform.Foundation.NSLog
 
-// what the text has isn't a format, in which a % would read memory that isn't there
-internal actual fun logWarning(text: String) = NSLog("%@", "tiny-webrtc: $text")
+// NSLog takes it for a format, in which a % would read an argument that isn't there; Kotlin would hand one over as a C string, which %@ can't read
+internal actual fun logWarning(text: String) = NSLog("tiny-webrtc: $text".replace("%", "%%"))

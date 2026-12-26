@@ -119,9 +119,6 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override val camera: StateFlow<CameraState> get() = media?.camera ?: MutableStateFlow(CameraState.OFF)
     override val microphone: StateFlow<MicrophoneState> get() = media?.microphone ?: MutableStateFlow(MicrophoneState.OFF)
 
-    /** What the log says about this connection */
-    private val warnings = Warnings()
-
     /** The index of the key this side encrypts with, or null if there's none yet */
     @Volatile private var usedKey = config.encryption?.key?.index
 
@@ -181,9 +178,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels(), media))
 
-                    "tracks", "video", "camera", "microphone", "decrypted" -> media?.onPosted(event)
-
-                    "warn" -> warnings.once(event.value.substringBefore('\n'), event.value.substringAfter('\n'))
+                    "tracks", "video", "camera", "microphone", "decrypted", "warn" -> media?.onPosted(event)
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }

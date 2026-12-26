@@ -2466,7 +2466,7 @@ test('a codec stays if its pictures come out, are only few, wait for the network
   await paused.run(20_000, 'bandwidth');
   assert.deepEqual(paused.taken, ['H264']);
   // and one that breaks later is found out as well
-  await paused.run(20_000);
+  await paused.run(30_000);
   assert.deepEqual(paused.taken, ['H264', 'VP8']);
 });
 

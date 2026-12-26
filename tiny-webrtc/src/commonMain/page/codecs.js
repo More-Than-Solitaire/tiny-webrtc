@@ -33,7 +33,8 @@ function watchPictures() {
   // the codec, and how many pictures there were and came out, when one last did, and how many looks ago that was
   let last = {};
   let isOver = false;
-  const look = () => later(1000).then(() => (ending || !sent.video || linkState() !== 'connected' ? null : ask(pc))).then((all) => {
+  // less often once some came out, as it rarely ends after that
+  const look = () => later(last.encoded ? 5000 : 1000).then(() => (ending || !sent.video || linkState() !== 'connected' ? null : ask(pc))).then((all) => {
     if (ending) return;
     const now = { codec: '', taken: 0, encoded: 0, looks: 0 };
     if (all) all.forEach((s) => {

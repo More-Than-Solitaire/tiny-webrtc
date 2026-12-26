@@ -23,6 +23,9 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     /** Whether the microphone is sent */
     val microphone = MutableStateFlow(MicrophoneState.OFF)
 
+    /** What the log says about it */
+    private val warnings = Warnings()
+
     /** Tells a track which key it can be decrypted with, from the [value] of a `decrypted` event: its number, and the key's index or nothing */
     private fun decrypted(value: String) {
         val (name, key) = value.split(' ')
@@ -47,6 +50,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
             "video" -> resized(event.value)
             "camera" -> camera(CameraState.valueOf(event.value))
             "microphone" -> microphone.value = MicrophoneState.valueOf(event.value)
+            "warn" -> warnings.once(event.value.substringBefore('\n'), event.value.substringAfter('\n'))
         }
         if (encrypts && event.type == "decrypted") decrypted(event.value)
         // it may have ended before it could see this
@@ -60,6 +64,12 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
             all[track.name]?.let { (_, _, level, isPlaying) -> track to AudioStats(level.toDoubleOrNull() ?: 0.0, isPlaying.toBoolean()) }
         }.toMap()
     }
+
+    /** What this side sends video with, from the [lines] of a `stats` event about that, `codec`, the kind and the name, or null if it's none of these */
+    fun videoCodec(lines: List<String>): VideoCodec? = VideoCodec.entries.find { "codec VIDEO ${it.name}" in lines }
+
+    /** The same for audio */
+    fun audioCodec(lines: List<String>): AudioCodec? = AudioCodec.entries.find { "codec AUDIO ${it.name}" in lines }
 
     /** Ends everything for good, which the page needn't be told */
     fun end() {

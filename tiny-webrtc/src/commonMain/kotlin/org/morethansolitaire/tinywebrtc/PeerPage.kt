@@ -105,7 +105,8 @@ internal object PeerPage {
     class Event(val type: String, val channel: Int, val value: String)
 
     /** The page that only posts `support`, with what [support] reads */
-    val SUPPORT: String get() = page(PageScripts.CHANNELS + "\n" + PageScripts.PEER + "\n" + PageScripts.SUPPORT + "\ntellSupport()")
+    val SUPPORT: String
+        get() = page("${PageScripts.CHANNELS}\n${PageScripts.PEER}\n${PageScripts.SUPPORT}\ntellSupport()")
 
     /** What the web view can do, from the [value] of a `support` event: the names of the codecs it sends and shows video with, and sends sound with */
     fun support(value: String): MediaSupport {
@@ -118,26 +119,26 @@ internal object PeerPage {
     }
 
     /** The page that runs [script] and can load nothing, but for what [allowed] adds */
-    private fun page(script: String, allowed: String = "") =
-        "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'$allowed\">\n" +
-            "<script>\n$script\n</script>"
+    private fun page(script: String, allowed: String = "") = "<!doctype html>\n" +
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'$allowed\">\n" +
+        "<script>\n$script\n</script>"
 
     /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
     fun html(config: PeerConfig, start: String): String = page(
         PageScripts.CHANNELS + "\n" +
-        PageScripts.PEER + "\n" +
-        (if (config.audio == null && config.video == null) "" else PageScripts.SENDERS + "\n" + PageScripts.MEDIA + "\n") +
-        (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
-        (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
-        (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
-        (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
-        (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
-        (if (config.audio?.codecs.isNullOrEmpty() && config.video?.codecs.isNullOrEmpty()) "" else PageScripts.CODECS + "\n") +
-        start,
+            PageScripts.PEER + "\n" +
+            (if (config.audio == null && config.video == null) "" else PageScripts.SENDERS + "\n" + PageScripts.MEDIA + "\n") +
+            (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
+            (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
+            (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
+            (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
+            (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
+            (if (config.audio?.codecs.isNullOrEmpty() && config.video?.codecs.isNullOrEmpty()) "" else PageScripts.CODECS + "\n") +
+            start,
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
         (if (config.video?.pictures == true) "; img-src data:" else "") +
-        // what encrypts, which is part of the script too
-        (if (config.encryption == null) "" else "; worker-src blob:"),
+            // what encrypts, which is part of the script too
+            (if (config.encryption == null) "" else "; worker-src blob:"),
     )
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
@@ -272,16 +273,24 @@ internal object PeerPage {
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
         val wants =
             listOfNotNull(
-                config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone || it.sound}${wishes(it.codecs, it.maxBitrate)} }" },
-                config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera || it.pictures}${wishes(it.codecs, it.maxBitrate)} }" },
+                config.audio?.let {
+                    val sends = it.microphone || it.sound
+                    "audio: { most: ${it.maxIncoming}, sends: $sends${codecs(it.codecs)}${limit(it.maxBitrate)} }"
+                },
+                config.video?.let {
+                    val sends = it.camera || it.pictures
+                    "video: { most: ${it.maxIncoming}, sends: $sends${codecs(it.codecs)}${limit(it.maxBitrate)} }"
+                },
             )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }
 
-    /** What a kind of media wants besides, as the end of an object in the page's script: its [codecs], and at most [maxBitrate] bits a second */
-    private fun wishes(codecs: List<Enum<*>>, maxBitrate: Int?): String =
-        (if (codecs.isEmpty()) "" else codecs.distinct().joinToString(prefix = ", codecs: [", postfix = "]") { "'${it.name}'" }) +
-            (if (maxBitrate == null) "" else ", limit: $maxBitrate")
+    /** The [wanted] codecs of a kind of media, the best first, as the end of an object in the page's script; nothing if there are none */
+    private fun codecs(wanted: List<Enum<*>>): String =
+        if (wanted.isEmpty()) "" else wanted.distinct().joinToString(prefix = ", codecs: [", postfix = "]") { "'${it.name}'" }
+
+    /** The same for the most bits a second it's sent with; nothing if that's null */
+    private fun limit(most: Int?): String = if (most == null) "" else ", limit: $most"
 
     /** The script that has this side send its [kind], `audio` or `video`, with at most [most] bits a second, or null for no limit; as [key] with the step [number] */
     fun limit(number: Int, kind: String, most: Int?): String = "limit($number, '$kind', $most)"
@@ -303,8 +312,8 @@ internal object PeerPage {
             }.toMap(),
             audio = audios.values.firstOrNull(),
             audioTracks = audios,
-            videoCodec = VideoCodec.entries.find { "codec VIDEO ${it.name}" in lines },
-            audioCodec = AudioCodec.entries.find { "codec AUDIO ${it.name}" in lines },
+            videoCodec = media?.videoCodec(lines),
+            audioCodec = media?.audioCodec(lines),
         )
     }
 

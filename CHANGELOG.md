@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Choose codecs**: `VideoConfig(codecs = listOf(VideoCodec.VP9, VideoCodec.VP8))` and the same for `AudioConfig`, the best first. It's a preference and doesn't rule any out.
+  `ConnectionStats.videoCodec` and `audioCodec` say what's really sent, and `TinyWebRtc.mediaSupport()` what the device's web view has. If no picture comes out of the device's encoder
+  for one, which some never say, the connection goes on with the next.
+- **Limit the bits** that this side's audio and video take, from the start with `maxBitrate`, and at any time with `PeerConnection.limitVideo` and `limitAudio`.
+- What a connection does otherwise than asked is in the device's log, once for each thing.
+- **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo` and `limitAudio`.
+
 ## 0.10.0 (2026-12-26)
 
 - **With a web view from Chrome 146 on**, a channel that your app closed right after sending could stay `CLOSING` for good, and the other side never heard of it, though every message

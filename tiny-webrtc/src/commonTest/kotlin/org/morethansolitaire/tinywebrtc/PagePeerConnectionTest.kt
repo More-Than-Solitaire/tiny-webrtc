@@ -1689,15 +1689,21 @@ class PagePeerConnectionTest {
 
     @Test
     fun onlyAConnectionThatLikesSomeCodecsHasTheScriptForIt() {
-        fun page(audio: AudioConfig?, video: VideoConfig?) = PeerPage.html(PeerConfig(audio = audio, video = video), PeerPage.offer(PeerConfig(audio = audio, video = video), emptyMap()))
+        fun page(audio: AudioConfig?, video: VideoConfig?) =
+            PeerPage.html(PeerConfig(audio = audio, video = video), PeerPage.offer(PeerConfig(audio = audio, video = video), emptyMap()))
         val plain = page(AudioConfig(), VideoConfig())
         assertFalse("function askFor(" in plain || "codecs: [" in plain || "limit: " in plain)
         val video = page(null, VideoConfig(codecs = listOf(VideoCodec.H264, VideoCodec.VP9, VideoCodec.H264), maxBitrate = 500_000))
         assertContains(video, "wants = { video: { most: 1, sends: false, codecs: ['H264', 'VP9'], limit: 500000 } }; ")
         assertContains(video, "function askFor(")
-        assertContains(page(AudioConfig(codecs = listOf(AudioCodec.PCMU)), null), "wants = { audio: { most: 1, sends: false, codecs: ['PCMU'] } }; ")
+        assertContains(
+            page(AudioConfig(codecs = listOf(AudioCodec.PCMU)), null),
+            "wants = { audio: { most: 1, sends: false, codecs: ['PCMU'] } }; ",
+        )
         // after all that it changes
-        val scripts = listOf("function inOrder(", "function limit(", "function tellSupport(", "setups.video = ", "function askFor(").map { page(AudioConfig(), VideoConfig(codecs = listOf(VideoCodec.VP8))).indexOf(it) }
+        val scripts = listOf("function inOrder(", "function limit(", "function tellSupport(", "setups.video = ", "function askFor(").map {
+            page(AudioConfig(), VideoConfig(codecs = listOf(VideoCodec.VP8))).indexOf(it)
+        }
         assertEquals(listOf(true, true, false, true, true), scripts.map { it >= 0 })
         assertEquals(scripts.filter { it >= 0 }.sorted(), scripts.filter { it >= 0 })
     }
@@ -1774,7 +1780,7 @@ class PagePeerConnectionTest {
     @Test
     fun whatThePageWarnsOfLeavesTheConnection() = runTest {
         val peer = offering(PeerConfig(video = VideoConfig()))
-        repeat(2) { page.posts("warn", "H264\nNo picture comes out\nof it") }
+        repeat(2) { page.posts("warn", "H264\nNo picture comes out,\n100% of %@ and %s and %n") }
         assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
     }
 
