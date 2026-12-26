@@ -1,4 +1,4 @@
-// Goes after video.js in the pages of connections that send their video in several sizes, the largest first
+// Goes after limits.js and video.js in the pages of connections that send their video in several sizes, the largest first
 // Before Chrome $LAYERS_FROM, web views leave the others out of an offer or, such as Chrome 74, make one with which they then send nothing at all.
 const hasLayers = !chromium || chromium >= $LAYERS_FROM;
 starts.video = () => {

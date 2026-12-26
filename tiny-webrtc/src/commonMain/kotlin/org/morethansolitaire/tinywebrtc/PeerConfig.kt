@@ -43,7 +43,7 @@ public class PeerConfig(
         require(encryption == null || audio != null || video != null) { "Only audio and video are encrypted, and there's neither" }
         require(encryption == null || audio?.codecs.orEmpty().all { it == AudioCodec.OPUS }) { "Only OPUS can be encrypted" }
         require(encryption == null || audio?.tones != true) { "Dial tones can't be encrypted" }
-        require(encryption == null || video?.layers.isNullOrEmpty()) { "A video in several sizes can't be encrypted yet" }
+        require(encryption == null || video?.layers == null) { "A video in several sizes can't be encrypted yet" }
         require(encryption == null || VideoCodec.AV1 !in video?.codecs.orEmpty()) { "AV1 can't be encrypted" }
         channel?.checkAnnounced()
     }
@@ -66,11 +66,11 @@ public class AudioConfig(
     /** Whether it can also send dial tones, with [PeerConnection.sendTones], which takes no permission */
     public val tones: Boolean = false,
     /**
-     * The formats this side would like, the best first. It sends with the first one that the other side takes too, and asks the other side to do the same,
+     * The formats this side would like, the best first, or null to leave it to the web view, as most apps should. It sends with the first one that the other side takes too, and asks the other side to do the same,
      * which goes by its own list if it has one. That's only a preference, **no way to rule a format out**: the others come after these, so that a call never
      * fails for it. [ConnectionStats.audioCodec] says what's really sent.
      */
-    public val codecs: List<AudioCodec> = emptyList(),
+    public val codecs: List<AudioCodec>? = null,
     /**
      * The most bits a second this side sends at first, from 10,000 on, or null to leave it to WebRTC, which gives a voice some 30,000 and [PeerConnection.sendSound]
      * up to 128,000. [PeerConnection.limitAudio] changes it. Only [AudioCodec.OPUS] can do with less than its usual rate.
@@ -92,31 +92,34 @@ public class VideoConfig(
     /** Whether it can also send the app's own pictures, with [PeerConnection.sendPictures], which takes no permission */
     public val pictures: Boolean = false,
     /**
-     * The formats this side would like, the best first. It sends with the first one that the other side takes too, and asks the other side to do the same,
+     * The formats this side would like, the best first, or null to leave it to the web view, as most apps should. It sends with the first one that the other side takes too, and asks the other side to do the same,
      * which goes by its own list if it has one. That's only a preference, **no way to rule a format out**: the others come after these, so that a call never
      * fails for it, and if no picture comes out of the device's encoder for one, this side goes on with the next after some seconds.
      * [ConnectionStats.videoCodec] says what's really sent.
      */
-    public val codecs: List<VideoCodec> = emptyList(),
+    public val codecs: List<VideoCodec>? = null,
     /** The most bits a second this side sends at first, from 10,000 on, or null for as many as WebRTC finds room for; [PeerConnection.limitVideo] changes it */
     public val maxBitrate: Int? = null,
     /**
-     * The sizes this side sends its video in at the same time (simulcast), up to 3 and the largest first, so that a call server can hand each person the one that fits; empty
+     * The sizes this side sends its video in at the same time (simulcast), up to 3 and the largest first, so that a call server can hand each person the one that fits; null
      * for one. A side that takes only one, such as another app with this library, gets the first. If a server's offer names those it wants, the ones with the same [name][VideoLayer.name] are sent. A web view that's too old
      * for it ([MediaSupport.layers]) sends the first only, and the log says so.
      */
-    public val layers: List<VideoLayer> = emptyList(),
+    public val layers: List<VideoLayer>? = null,
 ) {
     init {
         checkIncoming(maxIncoming)
         checkBitrate(maxBitrate)
-        require(layers.size <= 3) { "There can be 3 layers, and it's ${layers.size}" }
-        require(layers.map { it.name }.distinct().size == layers.size) { "Each layer needs a name of its own" }
-        require(
-            layers.zipWithNext().all { (larger, smaller) ->
-                larger.scaleDownBy <= smaller.scaleDownBy
-            },
-        ) { "The largest layer has to be the first" }
+        layers?.let(::checkLayers)
+    }
+}
+
+/** Throws an [IllegalArgumentException] if a video can't be sent in these sizes together */
+private fun checkLayers(layers: List<VideoLayer>) {
+    require(layers.size in 1..3) { "There can be 1 to 3 layers, and it's ${layers.size}" }
+    require(layers.map { it.name }.distinct().size == layers.size) { "Each layer needs a name of its own" }
+    require(layers.zipWithNext().all { (larger, smaller) -> larger.scaleDownBy <= smaller.scaleDownBy }) {
+        "The largest layer has to be the first"
     }
 }
 

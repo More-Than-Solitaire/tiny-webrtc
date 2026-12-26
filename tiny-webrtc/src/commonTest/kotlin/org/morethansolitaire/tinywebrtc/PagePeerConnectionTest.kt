@@ -1700,12 +1700,22 @@ class PagePeerConnectionTest {
             page(AudioConfig(codecs = listOf(AudioCodec.PCMU)), null),
             "wants = { audio: { most: 1, sends: false, codecs: ['PCMU'] } }; ",
         )
-        // after all that it changes
-        val scripts = listOf("function inOrder(", "function limit(", "function tellSupport(", "setups.video = ", "function askFor(").map {
-            page(AudioConfig(), VideoConfig(codecs = listOf(VideoCodec.VP8))).indexOf(it)
-        }
-        assertEquals(listOf(true, true, false, true, true), scripts.map { it >= 0 })
-        assertEquals(scripts.filter { it >= 0 }.sorted(), scripts.filter { it >= 0 })
+        // each after all that it changes, and only where it's needed
+        val scripts =
+            listOf(
+                "function prefer(",
+                "function tune(",
+                "function keepLimit(",
+                "setups.video = ",
+                "function askFor(",
+                "function tellSupport(",
+            )
+        fun places(video: VideoConfig) = page(AudioConfig(), video).let { text -> scripts.map { text.indexOf(it) } }
+        val all = places(VideoConfig(codecs = listOf(VideoCodec.VP8), maxBitrate = 10_000)).dropLast(1)
+        assertEquals(all.sorted(), all)
+        assertTrue(all.first() > 0)
+        assertEquals(listOf(true, false, false, true, false, false), places(VideoConfig()).map { it >= 0 })
+        assertContains(page(AudioConfig(sound = true), null), "function keepLimit(")
     }
 
     @OptIn(UnreviewedEncryption::class)
@@ -1729,12 +1739,15 @@ class PagePeerConnectionTest {
     fun aLimitCountsOnceThePageSaysSo() = runTest {
         val peer = offering(PeerConfig(audio = AudioConfig(), video = VideoConfig()))
         val video = start { peer.limitVideo(150_000) }
-        assertEquals("limit(1, 'video', 150000)", page.scripts.last())
+        assertEquals("limit(1, 'video', 150000)", page.scripts.last().lines().last())
         assertFalse(video.isCompleted)
         page.posts("accepted", channel = 1)
         video.await().getOrThrow()
         val audio = start { peer.limitAudio(null) }
-        assertEquals("limit(2, 'audio', null)", page.scripts.last())
+        assertEquals("limit(2, 'audio', null)", page.scripts.last().lines().last())
+        // a page without a limit doesn't have it yet
+        assertFalse("function keepLimit(" in page.html)
+        assertContains(page.scripts.last(), "function keepLimit(")
         page.posts("rejected", "InvalidStateError", channel = 2)
         assertEquals("InvalidStateError", assertIs<PeerConnectionException>(audio.await().exceptionOrNull()).message)
         assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
@@ -1756,7 +1769,7 @@ class PagePeerConnectionTest {
         val offer = start { peer.createOffer() }
         page.posts("sdp", "v=0 a=candidate:1")
         page.posts("described")
-        assertEquals(listOf("limit(0, 'video', 150000)"), page.scripts)
+        assertEquals(listOf("limit(0, 'video', 150000)"), page.scripts.map { it.lines().last() })
         page.posts("gathered")
         offer.await().getOrThrow()
     }
@@ -1789,7 +1802,9 @@ class PagePeerConnectionTest {
     fun tellsWhatTheWebViewCanDo() = runTest {
         val webRtc = PageWebRtc(isSupported = true) { page }
         val asked = start { webRtc.mediaSupport() }
-        assertTrue(page.html.endsWith("tellSupport()\n</script>") && "new RTCPeerConnection(configuration)" in page.html)
+        assertTrue(page.html.endsWith("tellSupport()\n</script>"))
+        // an app that has the other scripts would have them twice
+        assertFalse("RTCPeerConnection" in page.html)
         assertEquals(null, page.setup!!.address)
         page.posts("support", "VP8 RTX VP9 H264\nVP8 H265 AV1\nOPUS ISAC PCMU\ntrue")
         val support = asked.await().getOrThrow()
@@ -1906,7 +1921,7 @@ class PagePeerConnectionTest {
             "wants = { video: { most: 1, sends: true, limit: 1000000, layers: [{ rid: 'f', scale: 1.0, limit: 900000 }, " +
                 "{ rid: 'h', scale: 2.0 }, { rid: 'q2', scale: 4.5 }] } }; ",
         )
-        assertContains(page, "const hasLayers = ")
+        assertTrue("function keepLimit(" in page && page.indexOf("function keepLimit(") < page.indexOf("const hasLayers = "))
         assertFalse("hasLayers" in PeerPage.html(PeerConfig(video = VideoConfig(camera = true)), ""))
     }
 

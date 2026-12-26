@@ -240,8 +240,8 @@ peer.stopMicrophone()
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
 - **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
 - `peer.stats().audio` tells how loud the other side is, and whether it's playing.
-- In web views from 2019, such as Chrome 74 on an emulator, audio can stay silent though it arrives, as it does in any web page there. Then
-  `isPlaying` is true and the `level` stays 0. Phones update their web view, but an old emulator or a device without Google Play may not.
+- On Android with a web view before Chrome 92, a call has a gap of some 0.2 seconds when another call of your app ends, and it can go silent for good if your app also
+  plays calls in web views of its own and closes one of those. Phones update their web view, but an old emulator or a device without Google Play may not.
 - **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
 
 ### Encrypted from device to device
@@ -564,8 +564,14 @@ val config = PeerConfig(
 peer.limitVideo(300_000) // such as while the phone pays for its network; null for no limit
 ```
 
+- **Most apps should leave `codecs` alone.** Without it, a web view sends VP8 and Opus, which every other one can play. Ask for another only with a reason:
+  - `H264` if calls are long and heat or battery matter, as most phones have a chip for it, or if the other side needs it.
+  - `VP9` if the network is slow and the phones are fast: it needs fewer bits for the same picture, and more work.
+  - `AV1` needs the fewest bits and by far the most work, and few web views can send it.
+  - For sound, `PCMU` or `PCMA` only for a telephone gateway that has no Opus. All but Opus sound worse and take more.
 - **It's a preference, and doesn't rule a codec out.** Each side sends with the first codec in its own list that the other side takes, or, without a list, by the other side's. All others come
   after those, so a call never fails for it. `peer.stats().videoCodec` and `audioCodec` say what this side really sends with.
+- **An app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing. The same goes for dial tones and a video in several sizes.
 - `webRtc.mediaSupport()` tells which codecs the device's web view has. Every one has `VP8`, `VP9` and all of `AudioCodec`.
 - **If no picture comes out of the device's encoder**, this side goes on with the next codec after some seconds, and says so in the log. That was so for `H264` with small pictures on
   Android 13's emulator.

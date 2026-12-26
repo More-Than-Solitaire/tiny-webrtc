@@ -12,8 +12,8 @@ import java.util.Properties
 import java.util.zip.ZipFile
 
 /**
- * Prints what the library adds to a release app that uses data channels only, to one that uses everything but encryption, and to one that uses that too. Fails if
- * that's more than [sizes] says, or if one has scripts in it that it can't use.
+ * Prints what the library adds to release apps that use different parts of it, such as data channels only, or audio and video too. Fails if that's more than [sizes]
+ * says, or if one has scripts in it that it can't use.
  */
 @UntrackedTask(because = "the sizes should be printed each time")
 abstract class SizeTask : DefaultTask() {
@@ -25,9 +25,13 @@ abstract class SizeTask : DefaultTask() {
     @get:InputDirectory
     abstract val data: DirectoryProperty
 
-    /** The folder with the APK of the app that uses everything */
+    /** The folder with the APK of the app that uses audio and video */
     @get:InputDirectory
     abstract val everything: DirectoryProperty
+
+    /** The folder with the APK of the app that also uses what few calls need, such as codecs and limits */
+    @get:InputDirectory
+    abstract val chosen: DirectoryProperty
 
     /** The folder with the APK of the app that uses data channels through tiny-webrtc-compat */
     @get:InputDirectory
@@ -52,7 +56,13 @@ abstract class SizeTask : DefaultTask() {
     /** Measures, prints and compares */
     @TaskAction
     fun measure() {
-        val apps = mapOf("data" to apk(data), "everything" to apk(everything), "encrypted" to apk(encrypted), "compat" to apk(compat))
+        val apps = mapOf(
+            "data" to apk(data),
+            "everything" to apk(everything),
+            "chosen" to apk(chosen),
+            "encrypted" to apk(encrypted),
+            "compat" to apk(compat),
+        )
         val now = apps.mapValues { (_, app) -> (app.length() - apk(without).length()) / 1000.0 }
         val file = sizes.get().asFile
         if (update.get()) {
@@ -72,26 +82,18 @@ abstract class SizeTask : DefaultTask() {
             if (size < before - MARGIN_KB) logger.lifecycle("That's smaller: `./gradlew :size:updateSize` keeps it that way.")
         }
 
-        val media = listOf("senders.js", "media.js", "audio.js", "video.js", "codecs.js").flatMap(::functions)
-        val inData = media.filter(code(apps.getValue("data"))::contains)
-        if (inData.isNotEmpty()) {
-            problems +=
-                "An app that uses data channels only has code for audio or video in it: ${inData.joinToString()}"
-        }
-        val encryption = listOf("cryptor.js", "encryption.js").flatMap(::functions)
-        val inEverything = encryption.filter { it in code(apps.getValue("everything")) || it in code(apps.getValue("data")) }
-        if (inEverything.isNotEmpty()) {
-            problems += "An app that doesn't encrypt has code for that in it: ${inEverything.joinToString()}"
-        }
-        // if these weren't found, the checks above would never find anything either
-        val missing = (
-            functions(
-                "channels.js",
-            ) + functions("peer.js") + media + encryption
-            ).filterNot(code(apps.getValue("encrypted"))::contains)
-        if (missing.isNotEmpty()) {
-            problems +=
-                "An app that encrypts doesn't have these of the page's functions: ${missing.joinToString()}"
+        for ((name, own) in SCRIPTS) {
+            val code = code(apps.getValue(name))
+            for (script in scripts.get().asFile.list().orEmpty().filter { it.endsWith(".js") }.sorted()) {
+                val (found, missing) = functions(script).partition(code::contains)
+                if (script !in own && found.isNotEmpty()) {
+                    problems += "An app that uses ${USES[name]} has code of $script in it, which it can't use: ${found.joinToString()}"
+                }
+                // if these weren't found, the check above would never find anything either
+                if (script in own && missing.isNotEmpty()) {
+                    problems += "An app that uses ${USES[name]} doesn't have these functions of $script: ${missing.joinToString()}"
+                }
+            }
         }
         check(problems.isEmpty()) { problems.joinToString("\n") }
     }
@@ -120,9 +122,33 @@ abstract class SizeTask : DefaultTask() {
         /** What the apps use, by their names in [sizes] */
         val USES = mapOf(
             "data" to "data channels only",
-            "everything" to "everything but encryption",
-            "encrypted" to "encryption too",
+            "everything" to "audio and video",
+            "chosen" to "what few calls need too",
+            "encrypted" to "audio and video, encrypted",
             "compat" to "data channels only, through tiny-webrtc-compat",
         )
+
+        /** The page's scripts that each of them has; tiny-webrtc-compat has its own */
+        val SCRIPTS = run {
+            val data = setOf("channels.js", "peer.js")
+            val media = data + setOf("media.js", "audio.js", "video.js")
+            mapOf(
+                "data" to data,
+                "everything" to media,
+                "chosen" to
+                    media + setOf(
+                        "sound.js",
+                        "pictures.js",
+                        "senders.js",
+                        "limits.js",
+                        "codecs.js",
+                        "support.js",
+                        "tones.js",
+                        "layers.js",
+                        "servers.js",
+                    ),
+                "encrypted" to media + setOf("cryptor.js", "encryption.js"),
+            )
+        }
     }
 }

@@ -110,9 +110,16 @@ internal object PeerPage {
      */
     class Event(val type: String, val channel: Int, val value: String)
 
+    /** Whether the page for this [config] needs [LIMITS] from the start */
+    private fun needsLimits(config: PeerConfig) =
+        config.audio?.maxBitrate != null || config.video?.maxBitrate != null || config.audio?.sound == true || config.video?.layers != null
+
+    /** The scripts for limits, which can run in a page again and again: it has them from the start only if there is one, or anything else that needs them */
+    private val LIMITS: String get() = "${PageScripts.SENDERS}\n${PageScripts.LIMITS}\n"
+
     /** The page that only posts `support`, with what [support] reads */
     val SUPPORT: String
-        get() = page("${PageScripts.CHANNELS}\n${PageScripts.PEER}\n${PageScripts.SUPPORT}\ntellSupport()")
+        get() = page("${PageScripts.SUPPORT}\ntellSupport()")
 
     /** What the web view can do, from the [value] of a `support` event: the names of the codecs it sends and shows video with, and sends sound with, and whether there are layers */
     fun support(value: String): MediaSupport {
@@ -134,15 +141,16 @@ internal object PeerPage {
     fun html(config: PeerConfig, start: String): String = page(
         PageScripts.CHANNELS + "\n" +
             PageScripts.PEER + "\n" +
-            (if (config.audio == null && config.video == null) "" else PageScripts.SENDERS + "\n" + PageScripts.MEDIA + "\n") +
+            (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
+            (if (needsLimits(config)) LIMITS else "") +
             (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
             (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
-            (if (config.video?.layers.isNullOrEmpty()) "" else PageScripts.LAYERS + "\n") +
+            (if (config.video?.layers == null) "" else PageScripts.LAYERS + "\n") +
             (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
-            (if (config.audio?.codecs.isNullOrEmpty() && config.video?.codecs.isNullOrEmpty()) "" else PageScripts.CODECS + "\n") +
+            (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
             start,
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
         (if (config.video?.pictures == true) "; img-src data:" else "") +
@@ -250,6 +258,9 @@ internal object PeerPage {
     /** The script that says whether the system gives the page silence instead of the microphone */
     fun silence(isSilenced: Boolean): String = "silence($isSilenced)"
 
+    /** The script that has a page go on playing after another page of the app is gone, if it plays anything; see audio.js */
+    const val PLAY_AGAIN = "if (window.playAgain) playAgain()"
+
     /** The script that posts a `stats` event as the answer to [question], a number from 1 */
     fun stats(question: Int): String = "stats($question)"
 
@@ -304,14 +315,14 @@ internal object PeerPage {
     }
 
     /** The [wanted] codecs of a kind of media, the best first, as the end of an object in the page's script; nothing if there are none */
-    private fun codecs(wanted: List<Enum<*>>): String =
-        if (wanted.isEmpty()) "" else wanted.distinct().joinToString(prefix = ", codecs: [", postfix = "]") { "'${it.name}'" }
+    private fun codecs(wanted: List<Enum<*>>?): String =
+        if (wanted == null) "" else wanted.distinct().joinToString(prefix = ", codecs: [", postfix = "]") { "'${it.name}'" }
 
     /** The same for the most bits a second it's sent with; nothing if that's null */
     private fun limit(most: Int?): String = if (most == null) "" else ", limit: $most"
 
     /** The same for the sizes a video is sent in */
-    private fun layers(all: List<VideoLayer>): String = if (all.isEmpty()) {
+    private fun layers(all: List<VideoLayer>?): String = if (all == null) {
         ""
     } else {
         all.joinToString(prefix = ", layers: [", postfix = "]") {
@@ -329,7 +340,7 @@ internal object PeerPage {
     fun endTones(number: Int): String = "endTones($number)"
 
     /** The script that has this side send its [kind], `audio` or `video`, with at most [most] bits a second, or null for no limit; as [key] with the step [number] */
-    fun limit(number: Int, kind: String, most: Int?): String = "limit($number, '$kind', $most)"
+    fun limit(number: Int, kind: String, most: Int?): String = "${LIMITS}limit($number, '$kind', $most)"
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them, and its [media] if any */
     fun stats(value: String, channels: Map<Int, DataChannel>, media: PageMedia?): ConnectionStats {
@@ -348,8 +359,7 @@ internal object PeerPage {
             }.toMap(),
             audio = audios.values.firstOrNull(),
             audioTracks = audios,
-            videoCodec = media?.videoCodec(lines),
-            audioCodec = media?.audioCodec(lines),
+            codecs = lines,
         )
     }
 

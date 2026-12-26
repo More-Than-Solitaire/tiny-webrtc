@@ -65,12 +65,6 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
         }.toMap()
     }
 
-    /** What this side sends video with, from the [lines] of a `stats` event about that, `codec`, the kind and the name, or null if it's none of these */
-    fun videoCodec(lines: List<String>): VideoCodec? = VideoCodec.entries.find { "codec VIDEO ${it.name}" in lines }
-
-    /** The same for audio */
-    fun audioCodec(lines: List<String>): AudioCodec? = AudioCodec.entries.find { "codec AUDIO ${it.name}" in lines }
-
     /** Ends everything for good, which the page needn't be told */
     fun end() {
         video(emptyList())
