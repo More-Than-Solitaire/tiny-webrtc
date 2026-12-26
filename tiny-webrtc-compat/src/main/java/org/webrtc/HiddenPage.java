@@ -69,9 +69,9 @@ final class HiddenPage implements ScriptPageListener {
     page.load(html(), new PageSetup(true, true, true, true, false), this);
   }
 
-  /** The page: it can load nothing, and the only scripts are this library's own */
+  /** The page: it can load nothing but the app's own pictures, which are part of the script that has them, and the only scripts are this library's own */
   private static String html() {
-    return "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">\n"
+    return "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; img-src data:\">\n"
         + "<script>\nconst bridge = " + PeerPage.BRIDGE_NAME + ";\n" + PageScripts.PAGE + "\n" + PageScripts.SOUND + "\n" + PageScripts.VIDEO + "\nfunction make(number) {\n"
         + org.morethansolitaire.tinywebrtc.PageScripts.CHANNELS + "\n" + PageScripts.MEDIA + "\n" + PageScripts.CONNECTION + "\n}\nbridge.post('" + READY + "');\n</script>";
   }

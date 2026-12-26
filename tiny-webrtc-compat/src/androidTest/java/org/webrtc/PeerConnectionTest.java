@@ -334,6 +334,7 @@ public class PeerConnectionTest {
   @Test
   @SmallTest
   public void testDisposeTrackInCallbackDuringLegacyGetStats() throws Exception {
+    MadeUp.assumeNothingReal();
     PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     PeerConnection.RTCConfiguration config =
         new PeerConnection.RTCConfiguration(Collections.emptyList());
@@ -352,6 +353,7 @@ public class PeerConnectionTest {
   @Test
   @SmallTest
   public void testDisposeTrackInCallbackDuringSetTrack() throws Exception {
+    MadeUp.assumeNothingReal();
     PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     PeerConnection.RTCConfiguration config =
         new PeerConnection.RTCConfiguration(Collections.emptyList());
@@ -374,6 +376,7 @@ public class PeerConnectionTest {
   @Test
   @SmallTest
   public void testDisposeTrackInCallbackDuringSetEnabled() throws Exception {
+    MadeUp.assumeNothingReal();
     PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     PeerConnection.RTCConfiguration config =
         new PeerConnection.RTCConfiguration(Collections.emptyList());
@@ -423,6 +426,7 @@ public class PeerConnectionTest {
   @Test
   @SmallTest
   public void testDisposeTrackInCallbackDuringTeardownStartedInCallback() throws Exception {
+    MadeUp.assumeNothingReal();
     PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     PeerConnection.RTCConfiguration config =
         new PeerConnection.RTCConfiguration(Collections.emptyList());

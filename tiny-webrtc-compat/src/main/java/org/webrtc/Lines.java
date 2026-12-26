@@ -42,6 +42,12 @@ final class Lines {
     /** What matters more if the network is slow, or null if the app left it open; guarded by the {@link Lines} */
     @Nullable RtpParameters.DegradationPreference preference;
 
+    /** The tones that still wait; guarded by the {@link Lines} */
+    String tones = "";
+
+    /** How long each tone is, and how long it's quiet between two, in ms; guarded by the {@link Lines} */
+    int toneMs = 100, gapMs = 50;
+
     /** One that sends {@code track} in {@code line} */
     private Sender(String id, Line line, @Nullable TrackState track, List<String> streams) {
       this.id = id;
@@ -55,6 +61,9 @@ final class Lines {
   static final class Line {
     /** What the page calls it */
     private final int key;
+
+    /** Whether tones can be sent in it, as the page said last; guarded by the {@link Lines} */
+    boolean takesTones;
 
     /** What arrives in it */
     final TrackState theirs;
@@ -289,6 +298,41 @@ final class Lines {
     line.theirs.end();
   }
 
+  /** Whether {@code sender} is in a line for audio */
+  synchronized boolean isForAudio(Sender sender) {
+    return typeOf(sender.line) == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO;
+  }
+
+  /** See {@link DtmfSender#canInsertDtmf} */
+  synchronized boolean takesTones(Sender sender) {
+    return !isOver && !sender.line.stopped && sender.line.takesTones && sender.track != null;
+  }
+
+  /** See {@link DtmfSender#insertDtmf} */
+  synchronized boolean sendTones(Sender sender, String tones, int toneMs, int gapMs) {
+    if (!takesTones(sender) || !tones.matches("[0-9A-Da-d#*,]*") || toneMs < 40 || toneMs > 6000 || gapMs < 30) return false;
+    sender.tones = tones;
+    sender.toneMs = toneMs;
+    sender.gapMs = gapMs;
+    connection.run("sendTones(" + sender.line.key + ", " + HiddenPage.quote(tones) + ", " + toneMs + ", " + gapMs + ")");
+    return true;
+  }
+
+  /** The page says that {@code tones} still wait in the line {@code key} */
+  synchronized void waits(int key, String tones) {
+    Line it = line(key);
+    if (it != null) it.sender.tones = tones;
+  }
+
+  /** See {@link RtpTransceiver#setCodecPreferences} */
+  synchronized RtcError setCodecPreferences(Line line, List<RtpCapabilities.CodecCapability> codecs) {
+    if (isOver || line.stopped) return RtcError.error("The line has ended.");
+    String refusal = pictures.codecs.refusal(codecs, typeOf(line));
+    if (refusal != null) return RtcError.error(refusal);
+    connection.run("preferCodecs(" + line.key + ", " + Codecs.script(codecs) + ")");
+    return RtcError.success();
+  }
+
   /** How {@code sender} sends its track */
   synchronized RtpParameters getParameters(Sender sender) {
     return SenderParameters.of(sender);
@@ -434,6 +478,7 @@ final class Lines {
       }
       there.add(line);
       line.mid = it.isNull("mid") ? null : it.getString("mid");
+      line.takesTones = it.getBoolean("tones");
       line.now = it.isNull("now") ? null : direction(it.getString("now"));
       line.wasUsed |= line.now == RtpTransceiverDirection.SEND_RECV || line.now == RtpTransceiverDirection.SEND_ONLY;
       if (it.getBoolean("stopped") && !line.stopped) end(line);

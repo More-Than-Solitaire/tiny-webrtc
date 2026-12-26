@@ -1,10 +1,16 @@
+// What the web view can send or receive of a kind; before Chrome 69 or so it doesn't say.
+const codecsOf = (type, kind) => (type.getCapabilities && type.getCapabilities(kind)) || { codecs: [], headerExtensions: [] };
+function tellCodecs() {
+  const of = (type) => ({ audio: codecsOf(type, 'audio'), video: codecsOf(type, 'video') });
+  tellFactory('codecs', JSON.stringify({ prefers: 'setCodecPreferences' in RTCRtpTransceiver.prototype, send: of(RTCRtpSender), receive: of(RTCRtpReceiver) }));
+}
 // Pictures, for all connections of the page, after sound.js: the app's cameras, what's shown in its views, and how many frames there are.
 // The app's sources by its numbers: what each wants of a camera, or null while it's off, how often it was turned on or off, the camera's track while it's open, and the app's
 // tracks of it. While the app isn't on screen, all are closed.
 const sources = new Map();
 let isAway = false;
 function newSource(number) {
-  const it = { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '', isDropped: false, endLook: () => {} };
+  const it = { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '', isDropped: false, pen: null, picture: null, draws: 0, nextAt: 0, endLook: () => {} };
   sources.set(number, it);
   return it;
 }
@@ -16,7 +22,7 @@ function dropSource(number) {
   freeSource(it);
 }
 function freeSource(it) {
-  if (it.isDropped && !it.wants && it.tracks.size === 0) sources.delete(it.number);
+  if (it.isDropped && !it.wants && !it.pen && it.tracks.size === 0) sources.delete(it.number);
 }
 // a source that's used, also if it's gone, as its capturer and tracks can go on without the app's object
 function sourceOf(number) {
@@ -53,6 +59,7 @@ function endVideo(it) {
 // Opens the camera for a source. What's told of it has the number that the app gave this [start], as the app may have gone on by then. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
 function startCamera(number, wants) {
   const it = sourceOf(number);
+  stopDrawing(number);
   it.wants = wants;
   openCamera(it);
 }
@@ -136,12 +143,67 @@ function stopCamera(number, start) {
   tellFactory('cameraClosed', start, number);
   freeSource(it);
 }
+// Draws a frame of the app's own, a JPEG in base64, turned to the right by [rotation], and has the source's tracks send it. The app is told when there's room for the next, whatever
+// became of this one.
+function drawFrame(number, rotation, data) {
+  const it = sourceOf(number), turn = it.draws, picture = new Image();
+  // as an image it can't be a page or run a script, and web views go by what's in it, not by this type
+  picture.src = 'data:image/jpeg;base64,' + data;
+  picture.decode().then(() => {
+    // the app stopped it meanwhile, so nothing may be seen of it
+    if (turn !== it.draws) return;
+    const isFirst = !it.pen, isTurned = rotation % 180 !== 0;
+    if (isFirst) it.pen = document.createElement('canvas').getContext('2d');
+    const width = isTurned ? picture.naturalHeight : picture.naturalWidth, height = isTurned ? picture.naturalWidth : picture.naturalHeight, canvas = it.pen.canvas;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    it.picture = { image: picture, rotation: rotation };
+    redraw(it);
+    if (isFirst) {
+      it.live = canvas.captureStream(30).getVideoTracks()[0];
+      it.tracks.forEach(supply);
+      // only what's drawn from here on is sent
+      redraw(it);
+    }
+    keepDrawing(it, it.picture, 0);
+  }).then(() => '', (e) => e).then((failed) => {
+    // more than 30 a second don't go out
+    const wait = Math.max(0, it.nextAt - performance.now());
+    it.nextAt = performance.now() + wait + 33;
+    setTimeout(() => tellFactory('drawn', failed, number), wait);
+  });
+}
+function redraw(it) {
+  const pen = it.pen, image = it.picture.image;
+  pen.setTransform(1, 0, 0, 1, pen.canvas.width / 2, pen.canvas.height / 2);
+  pen.rotate(it.picture.rotation * Math.PI / 180);
+  pen.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+}
+// Sends a frame again while there's no new one, which was done so many [times]. Otherwise whoever joins, or lost it, would see nothing of a screen that stands still.
+function keepDrawing(it, picture, times) {
+  setTimeout(() => {
+    if (it.picture !== picture) return;
+    redraw(it);
+    keepDrawing(it, picture, times + 1);
+  }, times < 10 ? 100 : 1000);
+}
+// ends the app's own frames, and nothing is left to be seen of them
+function stopDrawing(number) {
+  const it = sources.get(number);
+  if (!it) return;
+  it.draws++;
+  if (!it.pen) return;
+  it.pen = it.picture = null;
+  closeCamera(it);
+  freeSource(it);
+}
 // has a source give pictures of at most this size, and so many a second; 0 is no limit
 function limitSource(number, width, height, frameRate) {
   const it = sources.get(number);
   if (!it) return;
   it.limits = { width: width, height: height, frameRate: frameRate };
-  if (!it.live) return;
+  // the app's own frames have the right size already
+  if (!it.live || it.pen) return;
   const most = {};
   Object.keys(it.limits).forEach((name) => { if (it.limits[name]) most[name] = { max: it.limits[name] }; });
   it.live.applyConstraints(most).catch((e) => tellFactory('limitRefused', e, number));
@@ -157,6 +219,8 @@ function hintSource(number, isScreen) {
 function pauseCamera() {
   isAway = true;
   sources.forEach((it) => {
+    // the app's own frames go on, as those of the screen are of another app then
+    if (it.pen) return;
     it.turns++;
     closeCamera(it);
   });

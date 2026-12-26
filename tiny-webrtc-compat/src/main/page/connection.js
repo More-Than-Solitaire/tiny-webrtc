@@ -22,7 +22,12 @@ function describe() {
 // follows the link, whose state Chrome 69 only has as that of ICE
 function follow() {
   const state = linkState();
-  if (state !== known.link) post('connection', known.link = state);
+  if (state !== known.link) {
+    known.link = state;
+    // before the app hears that it's connected, as it may send tones at once
+    if (state === 'connected') followLines();
+    post('connection', state);
+  }
   // closing has to know about an outage
   if (lost() && !resending) recover();
 }
@@ -170,6 +175,6 @@ const sendBytes = (key, base64, size) => send(key, decode(base64), size);
 const configure = (it) => pc.setConfiguration(it);
 return {
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
-  addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording, setParameters,
+  addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
   senderOf, receiverOf,
 };

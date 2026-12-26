@@ -11,14 +11,40 @@ implementation("org.morethansolitaire:tiny-webrtc-compat:0.9.0")
 An app that also uses `tiny-webrtc` itself needs both in the same version. Gradle raises an older `tiny-webrtc` to it, and fails with "Cannot find a version …
 that satisfies the version constraints" if it's newer.
 
-**It has offers and answers, ICE, data channels, stats, audio, video and the camera.** Not there yet: sharing the screen, pictures that the app makes itself, the choice of
-codecs, and DTMF. The classes and methods for those are missing or throw, so an app hears of it when it's compiled or at once.
+**It has offers and answers, ICE, data channels, stats, audio, video, the camera, the screen, an app's own frames, the choice of codecs, and DTMF.** What isn't there is missing or
+throws, so an app hears of it when it's compiled or at once.
 
 **The camera hasn't been tried on a real phone yet,** only on emulators and with made-up pictures. There, the web view opens the camera that the app names, and pictures are upright
 however the device is held. Real phones have more lenses and other sensors, so try yours before you rely on it.
 
-**Pictures and sound stay in the web view.** An app can show them, send them and count them, but not read, draw or change them: that's what would take native code, which a web view
-can't run.
+**Nor has sharing the screen,** only on the emulators of Android 9, 10 and 15. An app's own frames, the choice of codecs and DTMF have been tried on a phone too, with made-up pictures
+and tones.
+
+**What the camera sees, and what arrives, stays in the web view.** An app can show it, send it and count its frames, but not read, draw or change it: that's what would take native
+code, which a web view can't run. Frames that the app makes itself, or gets of the screen, are its own until it sends them.
+
+## Moving an app over
+
+1. **Swap the dependency,** and take out Google's library everywhere, also where another library brings it along: `./gradlew app:dependencies` shows that. The two can't be in one app.
+2. **Compile.** What doesn't exist here is named in [`api/missing.txt`](api/missing.txt), each with the reason. Most apps need nothing of it.
+3. **Look for these in your code,** as they compile and then do something else or throw:
+
+   | If your app | then |
+   |---|---|
+   | waits on the main thread for an observer | move the waiting elsewhere, as nothing would ever come |
+   | calls `toI420()` on frames of the camera or the other side, to record, filter or analyze them | keep Google's library: they have no pixels here |
+   | has a `VideoProcessor` between the camera and WebRTC | the same, or open the camera yourself and hand its frames to `onFrameCaptured` |
+   | has a `VideoEncoderFactory` or `VideoDecoderFactory` of its own | leave it out, and choose among the web view's codecs with `setCodecPreferences` |
+   | has a `FrameEncryptor` | keep Google's library: it's native code |
+   | uses `PLAN_B` or certificates of its own | move to `UNIFIED_PLAN`, and to certificates that WebRTC makes |
+   | casts a `SurfaceViewRenderer` to `SurfaceView` | don't: here it's another kind of view |
+
+4. **Ask for the same permissions** as before: `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `CAMERA`, and for the screen what
+   [Android's guide](https://developer.android.com/media/grow/media-projection) says.
+5. **Try it on the oldest Android you support.** The web view there may be from 2018, and the table below says what it can't do.
+6. **Read the log once.** What's ignored is there, under `tiny-webrtc`, one line each.
+
+The other side of a call doesn't have to change, and can go on with Google's library.
 
 ## How it works
 
@@ -30,7 +56,7 @@ library, that works.
 
 What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
 
-It adds some 83 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
+It adds some 88 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
 plays them has to be in every app.
 
 ## What's different
@@ -46,10 +72,16 @@ plays them has to be in every app.
 | `SurfaceViewRenderer` | It's a `FrameLayout` with a web view in it, not a `SurfaceView`, but has the methods of one that apps call. `getHolder()` tells its callbacks when the renderer is there and how large it is; asking it for the surface throws, and so does `setSecure(true)` (`FLAG_SECURE` keeps a whole window out of screenshots) |
 | `onFirstFrameRendered` | Comes when the renderer's own web view shows a picture, once for each `init`. `onFrameResolutionChanged` has the size as it's seen, so the rotation is always 0 |
 | When a video ends | The last picture stays until `clearImage()`, `release()` or the renderer leaves its window, as with Google's library, also if the app only stops handing on the frames |
-| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once, and there are no pixels in them: `toI420()` throws. It can hand them on to a renderer, which then shows their track |
+| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once, and there are no pixels in them: `toI420()` throws. It can hand them on to a renderer, which then shows their track. Frames that the app sends itself come to the sinks of their track at once and with their pixels |
+| Frames of the app's own | `onFrameCaptured` takes every buffer of Google's library, and what's drawn on the texture of a `SurfaceTextureHelper`. Each goes to the web view as a JPEG, 30 a second at most. A mid-range phone sent 30 a second at 720 by 1280, and 12 at 1080 by 2400; those in between are left out, never the last one. So a slide or a screen that stands still arrives, and is sent again for whoever comes later |
+| The screen | `ScreenCapturerAndroid` is Google's own class. Its frames go the same way |
+| One `VideoSource` | Has either a camera of this library or the app's own frames, and `onFrameCaptured` throws while a camera is on |
+| Frames after `onCapturerStopped` | They aren't sent until `onCapturerStarted(true)`, as a late one would show a screen again; the log says so once. Google's library sends them. An app that never calls either can send at any time |
+| Codecs | `getRtpSenderCapabilities` and `getRtpReceiverCapabilities` ask the web view. On the main thread and in observers, which can't wait for it, they have only VP8, VP9 and Opus until it has answered, some moments after the app made its first source or connection. Payload types are 0 there. `setCodecPreferences` needs Chrome 76, and returns an error before |
+| `DtmfSender` | `canInsertDtmf` is true once both sides agreed that this one sends |
 | The camera | The app needs the permission `CAMERA`. While the app isn't on the screen, the camera is closed, as Android would take it away, and it opens again after that; the app only hears another `onFirstFrameAvailable`. `startCapture` and `stopCapture` don't wait: the `CameraEventsHandler` hears when the camera is on or closed, and why it couldn't be opened. If the system takes it, that's `onCameraDisconnected`, also if the web view goes. The next `startCapture` then brings the picture back, in renderers and sinks of the app's own track too |
 | Which camera | The web view finds the one that `Camera1Enumerator` or `Camera2Enumerator` gave the app by its number. If it doesn't have that one, it's one that faces the same way |
-| The size of what's sent | As with Google's library, the first pictures can be smaller, until the network is known. `adaptOutputFormat` is the most the camera gives, and cuts nothing off |
+| The size of what's sent | As with Google's library, the first pictures can be smaller, until the network is known. For a camera, `adaptOutputFormat` is the most it gives, and cuts nothing off; the app's own frames are cut and scaled as with Google's library |
 | `RtpSender.setParameters` | Returns true if the parameters fit the sender. If the web view refuses them later, that's in the log. `getParameters` has what the app set, but no codecs or header extensions |
 | Ids of the other side's tracks | As with Google's library, `id()` is the one the other side gave its track only if the line is new to this side. If this side sends there already, it's another one, so find people by the ids of the streams |
 | `RtpTransceiver.stop()` | Before Chrome 88, nothing goes through the line any more, but it stays there for the other side, and isn't used again |
@@ -82,8 +114,9 @@ keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertifica
 run. That includes a `FrameEncryptor`, and so `CryptoOptions.SFrame.requireFrameEncryption`, and an `AudioDeviceModule` of the app's own. A `SamplesReadyCallback` throws too, as
 the sound stays in the web view, and an app would record nothing.
 
-For video, that's what has to do with pixels: a `VideoProcessor`, a `CapturerObserver`, `GlDrawer`, `VideoEncoderFactory` or `VideoDecoderFactory` of the app's own, a
-`FrameListener`, an `EglRenderer`, and frames that the app hands to `onFrameCaptured` or to a renderer. `EglBase` works, as apps make one for the renderers, but nothing needs it.
+For video, that's what has to do with pixels that stay in the web view: with a camera, a `VideoProcessor` or a `CapturerObserver` of the app's own; a `GlDrawer`,
+`VideoEncoderFactory` or `VideoDecoderFactory` of the app's own; a `FrameListener`, an `EglRenderer`, frames of the app's own that it hands to a renderer, and frames of another track
+that it sends on. `EglBase` works, as apps make one for the renderers, but nothing needs it.
 
 `api/google.txt` has all public classes and methods of Google's own sources, `api/stream.txt` those of `stream-webrtc-android` 1.3.10, which still has some that
 Google removed since, and `api/missing.txt` those that aren't here. CI fails if that's not so, as an app that was compiled with either has to find the same ones here.
@@ -101,16 +134,21 @@ Android 9, 10 and 15. What's changed in them:
 | | One candidate of each side is enough, not two | A web view gives out one address |
 | | `testSurfaceIceCandidatesWhenIceTransportTypeChanged` is left out | It needs `IceTransportsType.NONE`, which throws (`CompatTest`) |
 | | Frames may be smaller than what's filmed, if they have the same shape | Chrome 124 starts at half the size on an emulator |
-| | It leaves out DTMF and the histograms of `Metrics` | DTMF isn't there yet; histograms are native code |
+| | It leaves out the histograms of `Metrics` | They're native code |
 | | `testTrackRemovalAndAddition`, `testRemoteStreamUpdatedWhenTracksAddedOrRemoved` use `UNIFIED_PLAN`, and the second one sets its first offer | `PLAN_B` throws. In `UNIFIED_PLAN`, lines only keep their names in the next offer if one was set |
-| | On a phone, and on the emulator of Android 9, the page makes up the camera and the microphone | Nothing real should be recorded for a test, and that emulator ends itself when its camera is used. The others use their own |
-| `PeerConnectionTest` | `testCreationWithCryptoOptions` doesn't require frame encryption | That throws (`CompatTest`), as a `FrameEncryptor` is native code |
+| | The three of them that film and record are skipped on real phones, and on the emulator of Android 9 the page makes up the camera and the microphone | Nothing real may be recorded for a test, and that emulator ends itself when its camera is used. The others use their own |
+| `PeerConnectionTest` | Those with an audio track are skipped on a real phone if the app may use its microphone, as after Gradle's own installation | It would stay closed there, but nothing may depend on that |
+| | `testCreationWithCryptoOptions` doesn't require frame encryption | That throws (`CompatTest`), as a `FrameEncryptor` is native code |
 | | `testCreationWithCertificate` is left out | It needs a certificate of the app's own, which throws (`CompatTest`) |
 | | `testDisposeInCertificateVerifierCallback` is left out | It needs `SSLCertificateVerifier`, which throws (`CompatTest`) |
-| `RtpSenderTest`, `RtpTransceiverTest` | None | |
+| `RtpSenderTest`, `RtpTransceiverTest`, `VideoTrackTest`, `RendererCommonTest` | None | |
+| `SurfaceTextureHelperTest`, `GlRectDrawerTest` | Three are skipped on the emulator of Android 15 | They fail there with Google's own library too, as the emulator gives black instead of a texture |
+| `RtpCapabilitiesTest` | It has Google's codec factories instead of its own, and looks for VP9 instead of H.264 | An app's own throw, and not every web view has H.264 |
+| | `testSetCodecPreferences` is skipped before Chrome 76 | The web view chooses the codecs there |
+| `VideoFrameBufferTest` | It loads no native library | There's none; what it asks of it is Java in `NativeStandIns` |
 
 **Google's library passes the same tests,** with the same changes: `compare/` in this repository runs those of `PeerConnectionTest`, `PeerConnectionEndToEndTest` and
-`RtpTransceiverTest` with `stream-webrtc-android` 1.3.10 too. The other two need a newer version.
+`RtpTransceiverTest` with `stream-webrtc-android` 1.3.10 too, and the two with textures. The others need a newer version, or have nothing to do with it.
 
 **Google's sample app** calls itself: `SampleTest` there has two of AppRTC's `PeerConnectionClient` in a call with audio, video and a data channel. That class and those it needs are
 compiled as they are, without a change.

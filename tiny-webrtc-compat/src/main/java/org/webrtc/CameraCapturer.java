@@ -77,6 +77,7 @@ abstract class CameraCapturer implements CameraVideoCapturer {
       Logging.w(TAG, "Session already open");
       return;
     }
+    source.checkCamera();
     isOn = true;
     this.width = width;
     this.height = height;

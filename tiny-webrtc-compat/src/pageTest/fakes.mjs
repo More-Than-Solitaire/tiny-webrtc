@@ -65,7 +65,16 @@ export class FakeElement {
   async play() { this.paused = false; }
   pause() { this.paused = true; }
   captureStream() { return new FakeStream([new FakeTrack('black')]); }
-  getContext() { return { fillRect() {} }; }
+  getContext() { return { canvas: this, fillRect() {}, setTransform() {}, rotate() {}, drawImage: (it) => { this.drawn = (this.drawn ?? []).concat(it.name); } }; }
+}
+/** A picture, which is decoded once its test says so; all of them in `all` */
+export class FakeImage {
+  static all = [];
+  naturalWidth = 64;
+  naturalHeight = 36;
+  constructor() { FakeImage.all.push(this); }
+  set src(it) { this.name = it.split(',')[1]; }
+  decode() { return new Promise((ready, broken) => Object.assign(this, { ready, broken })); }
 }
 /** A page's document, with listeners that never hear anything */
 export const fakeDocument = () => {
@@ -159,7 +168,7 @@ export function page({ rollsBack = false, adds = {}, chrome = 124, mediaDevices 
   const context = vm.createContext({
     bridge: { post: (it) => posts.push(it) },
     window, navigator: { userAgent: `Chrome/${chrome}.0`, mediaDevices }, setTimeout, atob, btoa, document: fakeDocument(),
-    AudioContext: FakeContext, MediaStream: FakeStream, Audio: FakeAudio,
+    AudioContext: FakeContext, MediaStream: FakeStream, Audio: FakeAudio, Image: FakeImage, performance,
     RTCPeerConnection: function () { pc = Object.assign(new connection(), adds); return pc; },
   });
   vm.runInContext(`${SCRIPT}\nbegin(1, {}, ${rollsBack});`, context);

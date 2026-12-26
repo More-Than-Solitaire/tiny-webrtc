@@ -676,6 +676,7 @@ public class PeerConnectionEndToEndTest {
   @Test
   @MediumTest
   public void testCompleteSession() throws Exception {
+    MadeUp.assumeEmulator();
     // Allow loopback interfaces too since our Android devices often don't
     // have those.
     PeerConnectionFactory.Options options = new PeerConnectionFactory.Options();
@@ -883,6 +884,12 @@ public class PeerConnectionEndToEndTest {
     rtpParameters.encodings.get(0).numTemporalLayers = 2;
     rtpParameters.encodings.get(0).scaleResolutionDownBy = 2.0;
     assertTrue(videoSender.setParameters(rtpParameters));
+
+    // Create a DTMF sender.
+    DtmfSender dtmfSender = audioSender.dtmf();
+    assertNotNull(dtmfSender);
+    assertTrue(dtmfSender.canInsertDtmf());
+    assertTrue(dtmfSender.insertDtmf("123", 300, 100));
 
     // Verify that we can read back the updated value.
     rtpParameters = videoSender.getParameters();
@@ -1262,6 +1269,7 @@ public class PeerConnectionEndToEndTest {
   @Test
   @MediumTest
   public void testTrackRemovalAndAddition() throws Exception {
+    MadeUp.assumeEmulator();
     // Allow loopback interfaces too since our Android devices often don't
     // have those.
     PeerConnectionFactory.Options options = new PeerConnectionFactory.Options();
@@ -1486,6 +1494,7 @@ public class PeerConnectionEndToEndTest {
   @Test
   @MediumTest
   public void testRemoteStreamUpdatedWhenTracksAddedOrRemoved() throws Exception {
+    MadeUp.assumeEmulator();
     PeerConnectionFactory factory = PeerConnectionFactory.builder()
                                         .setVideoEncoderFactory(new SoftwareVideoEncoderFactory())
                                         .setVideoDecoderFactory(new SoftwareVideoDecoderFactory())

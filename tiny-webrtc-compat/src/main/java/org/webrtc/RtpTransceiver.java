@@ -144,6 +144,15 @@ public class RtpTransceiver {
     stopInternal();
   }
 
+  /**
+   * Has the next offer or answer name only {@code codecs} for the line, in this order, or all again if it's empty. They come from
+   * {@link PeerConnectionFactory#getRtpSenderCapabilities} or the one for receiving. Returns an error if they don't fit, and before Chrome 76.
+   */
+  public RtcError setCodecPreferences(List<RtpCapabilities.CodecCapability> codecs) {
+    handle.check();
+    return lines.setCodecPreferences(its, codecs);
+  }
+
   /** Ends the line at once for this side, and for the other one with the next offer. Web views from before Chrome 88 only stop using it. */
   public void stopInternal() {
     handle.check();

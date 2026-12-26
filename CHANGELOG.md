@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `tiny-webrtc-compat` can share the screen, send an app's own frames, choose codecs and send DTMF tones, with Google's own classes for them, such as `ScreenCapturerAndroid`,
+  `SurfaceTextureHelper` and `JavaI420Buffer`. Its [README](tiny-webrtc-compat/README.md#moving-an-app-over) says how to move an app over from Google's library.
+  **The screen has only been shared on emulators so far, not on a real phone.**
+
 ## 0.9.0 (2026-12-26)
 
 - `tiny-webrtc-compat` has audio and video: senders, receivers and transceivers, the microphone, the camera, `SurfaceViewRenderer`, and what the other side sends. An app needs the

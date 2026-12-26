@@ -72,6 +72,7 @@ public class AudioTest {
 
   @Before
   public void setUp() {
+    MadeUp.assumeNothingReal();
     Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions());
     module = JavaAudioDeviceModule.builder(context)
@@ -502,6 +503,32 @@ public class AudioTest {
     us.connection.close();
     assertThrows(IllegalStateException.class, () -> us.connection.addTrack(factory.createAudioTrack("late", source)));
     assertEquals(1, us.connection.getTransceivers().size());
+  }
+
+  /** The other side hears them, though the microphone is off */
+  @Test
+  public void tonesOfATelephoneAreHeard() throws Exception {
+    Side us = new Side(), them = new Side();
+    RtpSender sender = us.connection.addTrack(track);
+    DtmfSender tones = sender.dtmf();
+    assertFalse("There's nobody yet", tones.canInsertDtmf());
+    assertFalse(tones.insertDtmf("1", 200, 50));
+    negotiate(us, them);
+    them.waitFor(true);
+    track.setEnabled(false);
+    them.waitFor(false);
+    assertTrue(tones.canInsertDtmf());
+    assertFalse("No key", tones.insertDtmf("x", 200, 50));
+    assertFalse("Too short", tones.insertDtmf("1", 10, 50));
+    assertTrue(tones.insertDtmf("159D#", 1000, 50));
+    assertEquals(1000, tones.duration());
+    assertEquals(50, tones.interToneGap());
+    them.waitFor(true);
+    for (int i = 0; i < 600 && !tones.tones().isEmpty(); i++) Thread.sleep(50);
+    assertEquals("", tones.tones());
+    them.waitFor(false);
+    us.connection.close();
+    assertFalse(tones.canInsertDtmf());
   }
 
   /** Every order of `items`, one after another */

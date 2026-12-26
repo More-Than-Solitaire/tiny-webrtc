@@ -207,6 +207,7 @@ function followLines() {
   const all = pc.getTransceivers(), offered = /^have-remote/.test(pc.signalingState);
   const about = new Map(sections((pc.remoteDescription && pc.remoteDescription.sdp) || '').slice(1).map((part) => [midOf(part), part]));
   const now = [];
+  let isQuiet = false;
   all.forEach((t) => {
     const it = lineOf(t) || addLine(--theirLines, t), part = t.mid === null ? null : about.get(t.mid), over = isStopped(t);
     const sent = part && !over && !isOff(part.slice(2)) && !/^a=(recvonly|inactive)/m.test(part);
@@ -214,9 +215,11 @@ function followLines() {
     const receives = !!sent && (offered || /recv/.test(t.currentDirection || ''));
     playLine(it, receives);
     settleLine(it);
+    const dtmf = t.sender.dtmf, tones = !!dtmf && dtmf.canInsertDTMF;
+    if (dtmf && !tones && !over && /send/.test(t.currentDirection || '')) isQuiet = true;
     now.push({
       key: it.key, kind: kindOf(t), mid: t.mid, direction: t.direction, now: t.currentDirection, stopped: !!over, receives: receives, track: t.receiver.track.id,
-      streams: receives ? streamsIn(part) : [],
+      streams: receives ? streamsIn(part) : [], tones: tones,
     });
   });
   // those that ended aren't in the list any more
@@ -229,6 +232,17 @@ function followLines() {
   });
   const told = JSON.stringify(now);
   if (told !== linesTold) post('lines', linesTold = told);
+  if (isQuiet && linkState() === 'connected') awaitTones(); else tonesTries = 0;
+}
+// WebRTC only takes tones a moment after the connection is up, and doesn't say when. It never does if the other side doesn't know them, so this gives up after 5 s.
+let tonesTries = 0, awaitsTones = false;
+function awaitTones() {
+  if (awaitsTones) return;
+  awaitsTones = true;
+  later(tonesTries < 10 ? 20 : 250).then(() => {
+    awaitsTones = false;
+    if (++tonesTries < 30) followLines(); else tonesTries = 0;
+  });
 }
 // the ids of the streams that the other side says its track in this part of its description is in
 function streamsIn(part) {
@@ -305,6 +319,28 @@ function setParameters(key, wants, tries) {
   new Promise((done) => done(sender.setParameters(now))).catch((e) => {
     if (tries > 0) later(200).then(() => setParameters(key, wants, tries - 1)); else post('parameters', e, key);
   });
+}
+// Has the next description name only these codecs for a line, in this order, or all if there are none. The web view wants those that it said itself.
+function preferCodecs(key, wants) {
+  const it = anyLine(key);
+  if (!it || isOver || isStopped(it.t)) return;
+  const kind = kindOf(it.t), all = codecsOf(RTCRtpSender, kind).codecs.concat(codecsOf(RTCRtpReceiver, kind).codecs);
+  const text = (line) => (line || '').split(';').map((one) => one.trim()).sort().join(';');
+  const chosen = wants.map((one) => {
+    const parameters = text(Object.keys(one.parameters).map((name) => (name ? name + '=' : '') + one.parameters[name]).join(';'));
+    return all.find((its) => its.mimeType.toLowerCase() === (kind + '/' + one.name).toLowerCase() && text(its.sdpFmtpLine) === parameters);
+  });
+  new Promise((done) => {
+    if (chosen.some((one) => !one)) throw new Error('There is no such codec');
+    done(it.t.setCodecPreferences(chosen));
+  }).catch((e) => post('preferences', e, key));
+}
+// Sends tones in a line for audio, and says which still wait after each.
+function sendTones(key, tones, duration, gap) {
+  const it = senderLine(key), dtmf = it && it.t.sender.dtmf;
+  if (!dtmf || !dtmf.canInsertDTMF) return;
+  dtmf.ontonechange = () => post('tones', dtmf.toneBuffer, it.key);
+  dtmf.insertDTMF(tones, duration, gap);
 }
 // the sender or the receiver of a line, for whatever has to work on it
 const senderOf = (key) => senderLine(key).t.sender;

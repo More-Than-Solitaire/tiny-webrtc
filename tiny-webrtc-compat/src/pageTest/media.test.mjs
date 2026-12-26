@@ -181,6 +181,25 @@ test('a track that went into another line can be stopped before the app hears of
   }
 });
 
+test('the app hears that tones can be sent, though the web view only takes them a moment after it is connected', async () => {
+  const it = speaking(), tones = () => JSON.parse(it.last('lines'))[0].tones;
+  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  const dtmf = it.pc.lines[0].sender.dtmf = { canInsertDTMF: false };
+  await it.steps('setLocal(null)', set('answer', theirs(['0', 'sendrecv', 'them t'])));
+  assert.equal(tones(), false);
+  it.pc.connectionState = 'connected';
+  it.pc.onconnectionstatechange();
+  assert.equal(tones(), false);
+  dtmf.canInsertDTMF = true;
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(tones(), true);
+  // it looks no more after that
+  const told = it.posts.length;
+  dtmf.canInsertDTMF = false;
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(it.posts.length, told);
+});
+
 test('the app hears of a line it did not expect its track in', async () => {
   const it = speaking();
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));

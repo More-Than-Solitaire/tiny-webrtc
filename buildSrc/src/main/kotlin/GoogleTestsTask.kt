@@ -30,6 +30,8 @@ abstract class GoogleTestsTask : DefaultTask() {
             "org/webrtc/PeerConnectionTest.java",
             "org/webrtc/PeerConnectionEndToEndTest.java",
             "org/webrtc/RtpTransceiverTest.java",
+            "org/webrtc/GlRectDrawerTest.java",
+            "org/webrtc/SurfaceTextureHelperTest.java",
             "org/mockito/Mockito.java",
         )) {
             val text = tests.file(path).get().asFile.readText()
