@@ -89,7 +89,8 @@ class CodecTests(private val webRtc: TinyWebRtc) {
         println("The web view sends several sizes: ${webRtc.mediaSupport().layers}")
         val layers = listOf(VideoLayer("f"), VideoLayer("h", scaleDownBy = 2.0), VideoLayer("q", scaleDownBy = 4.0, maxBitrate = 100_000))
         val several = PeerConfig(video = VideoConfig(pictures = true, layers = layers))
-        for ((one, other) in listOf(several to sending(), sending() to several)) {
+        val single = PeerConfig(video = VideoConfig(pictures = true))
+        for ((one, other) in listOf(several to single, single to several)) {
             exchange(page.pictures(640, 480), one, other) { answering, offering ->
                 val seen = if (one === several) offering else answering
                 var size: Any? = null

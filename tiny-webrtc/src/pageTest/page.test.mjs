@@ -2556,7 +2556,7 @@ test('a page tells which codecs the web view has, also if it does not know the q
   page.context.RTCRtpReceiver = { getCapabilities: () => ({ codecs: [{ mimeType: 'video/VP8' }, { mimeType: 'video/AV1' }] }) };
   page.js('tellSupport()');
   assert.deepEqual(page.posts.at(-1), { type: 'support', key: 0, value: 'VP8\nVP8 AV1\nOPUS\ntrue' });
-  const old = new Page({ code: DATA + '\n' + script('support', 'PeerPage'), chrome: 108 });
+  const old = new Page({ code: DATA + '\n' + script('support', 'PeerPage'), chrome: 90 });
   old.js('tellSupport()');
   assert.ok(old.posts.at(-1).value.endsWith('\nfalse'));
 });
@@ -2711,7 +2711,7 @@ function sized(more = {}, options = {}) {
 
 test('a video is offered in the sizes the app wants, or in one by a web view that is too old, which the log says', async () => {
   const offered = [];
-  for (const options of [{}, { chrome: 108 }]) {
+  for (const options of [{}, { chrome: 90 }]) {
     const page = sized({}, options);
     page.js("const add = RTCPeerConnection.prototype.addTransceiver; RTCPeerConnection.prototype.addTransceiver = function (kind, init) { this.init = init; return add.call(this, kind, init); }; offer({}, 'main', {})");
     await page.run(20);

@@ -584,7 +584,7 @@ VideoConfig(
 
 - Up to three, the largest first. A side that takes only one, such as another app with this library, gets the first.
 - A limit is for all of them together. The small ones get their bits first, and the large ones aren't sent when there are too few.
-- **It takes a web view with Chrome 109 or later**, which phones have, as they update theirs. Older ones send the first size only, and the log says so; `mediaSupport().layers` tells.
+- **It takes a web view with Chrome 91 or later**, which phones have, as they update theirs. Older ones send the first size only, and the log says so; `mediaSupport().layers` tells.
 - It can't be combined with [encryption](#encrypted-from-device-to-device) yet.
 - WebRTC leaves out the large sizes of a small picture by itself: three need some 960 by 540.
 

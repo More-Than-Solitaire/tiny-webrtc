@@ -75,7 +75,7 @@ internal object PeerPage {
     const val VOICE_KBITS = 32
 
     /** The oldest Chrome that sends a video in several sizes */
-    const val LAYERS_FROM = 109
+    const val LAYERS_FROM = 91
 
     /** The least one of these sizes can have to be sent, in kbit/s, as WebRTC sends none with less */
     const val LAYER_KBITS = 30
