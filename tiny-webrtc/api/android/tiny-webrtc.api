@@ -10,13 +10,14 @@ public final class org/morethansolitaire/tinywebrtc/AudioCodec : java/lang/Enum 
 
 public final class org/morethansolitaire/tinywebrtc/AudioConfig {
 	public fun <init> ()V
-	public fun <init> (ZIZLjava/util/List;Ljava/lang/Integer;)V
-	public synthetic fun <init> (ZIZLjava/util/List;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZIZZLjava/util/List;Ljava/lang/Integer;)V
+	public synthetic fun <init> (ZIZZLjava/util/List;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCodecs ()Ljava/util/List;
 	public final fun getMaxBitrate ()Ljava/lang/Integer;
 	public final fun getMaxIncoming ()I
 	public final fun getMicrophone ()Z
 	public final fun getSound ()Z
+	public final fun getTones ()Z
 }
 
 public final class org/morethansolitaire/tinywebrtc/AudioStats {
@@ -220,8 +221,12 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 	public abstract fun sendPictures (Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun sendSound (ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun sendSound$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun sendTones-vLdBGDU (Ljava/lang/String;JJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun sendTones-vLdBGDU$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Ljava/lang/String;JJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun setEncryptionKey (Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun setEncryptionKey$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun setIceServers (Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun setIceServers$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun setVolume (D)V
 	public abstract fun startCamera (Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun startCamera$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -234,7 +239,9 @@ public abstract interface class org/morethansolitaire/tinywebrtc/PeerConnection 
 
 public final class org/morethansolitaire/tinywebrtc/PeerConnection$DefaultImpls {
 	public static synthetic fun sendSound$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ILkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun sendTones-vLdBGDU$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Ljava/lang/String;JJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun setEncryptionKey$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/EncryptionKey;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun setIceServers$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Ljava/util/List;Lorg/morethansolitaire/tinywebrtc/IceTransportPolicy;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun startCamera$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;Lorg/morethansolitaire/tinywebrtc/CameraConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun startMicrophone$default (Lorg/morethansolitaire/tinywebrtc/PeerConnection;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }

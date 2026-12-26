@@ -43,6 +43,12 @@ class LoopbackTest {
     fun usesOnlyTurnServers() = TurnServer().use { runBlocking { Loopback(webRtc).usesOnlyTurnServers(it.iceServer) } }
 
     @Test
+    fun changesToATurnServer() = TurnServer().use { runBlocking { Loopback(webRtc).changesToATurnServer(it.iceServer) } }
+
+    @Test
+    fun refusesABadServer() = runBlocking { Loopback(webRtc).refusesABadServer() }
+
+    @Test
     fun closesAChannelWhileAnotherIsBusy() = runBlocking { Loopback(webRtc).closesAChannelWhileAnotherIsBusy() }
 
     @Test

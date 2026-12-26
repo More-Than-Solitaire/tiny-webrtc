@@ -2555,3 +2555,135 @@ test('a page tells which codecs the web view has, also if it does not know the q
   page.js('tellSupport()');
   assert.deepEqual(page.posts.at(-1), { type: 'support', key: 0, value: 'VP8\nVP8 AV1\nOPUS' });
 });
+
+/** A page that can send dial tones, connected with a side that takes them, or not if `takes` says so; `chrome` sends them as WebRTC does. `heard` has what the other side got, and when */
+async function dialing({ takes = true, wants = SENDS } = {}) {
+  const page = new Page({ code: WITH_SOUND + '\n' + script('tones', 'PeerPage') });
+  page.js(`wants = ${JSON.stringify({ audio: wants })}; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['audio'] }))})`);
+  await page.run(20);
+  page.js("pc.connectionState = 'connected'; pc.lines[0].currentDirection = 'sendrecv'");
+  const heard = [], beside = [];
+  let left = '', series = 0;
+  page.context.dtmf = {
+    canInsertDTMF: takes, ontonechange: null,
+    insertDTMF(tones, duration, gap) {
+      left = tones;
+      const its = ++series;
+      const next = () => {
+        if (its !== series) return;
+        const tone = left[0] ?? '';
+        left = left.slice(1);
+        if (tone) { heard.push(tone); beside.push(page.js('sent.audio')); }
+        this.ontonechange?.({ tone });
+        if (tone) page.timers.push({ at: page.now + (tone === ',' ? 2000 : duration + gap), block: next });
+      };
+      if (tones) page.timers.push({ at: page.now, block: next });
+    },
+  };
+  page.js('media.audio.sender.dtmf = dtmf');
+  return { page, heard, beside };
+}
+
+test('dial tones are over once the web view says so, with silence beside them if nothing else is sent', async () => {
+  const { page, heard, beside } = await dialing();
+  page.js("sendTones(5, '12,#', 100, 70)");
+  await page.run(2400);
+  assert.deepEqual([heard.join(''), page.types(5)], ['12,#', []]);
+  await page.run(300);
+  assert.deepEqual(page.types(5), ['accepted']);
+  assert.ok(beside.every((it) => it && it === page.players[0].track));
+  // which ends with them
+  assert.deepEqual([page.js('sent.audio'), page.players[0].closed], [null, true]);
+  page.js("sendTones(6, '3', 100, 70)");
+  await page.run(500);
+  assert.deepEqual([heard.join(''), page.types(6)], ['12,#3', ['accepted']]);
+});
+
+test('dial tones go on beside the microphone and the sound, whichever starts or stops meanwhile', async () => {
+  const { page, heard } = await dialing();
+  page.js("sendTones(5, '1234567890', 100, 70)");
+  await page.run(300);
+  page.js('startMicrophone(6, true)');
+  const track = page.asked.at(-1)();
+  await page.run(100);
+  assert.equal(page.js('sent.audio'), track);
+  page.js('stopMicrophone()');
+  await page.run(100);
+  assert.equal(page.js('sent.audio'), page.players[0].track);
+  page.js("playSound(7, 7, 8000, '')");
+  await page.run(200);
+  assert.equal(page.js('sent.audio'), page.players[1].track);
+  // the silence isn't taken for the microphone
+  assert.equal(page.js('spoken'), null);
+  page.js('stopSound(7)');
+  await page.run(100);
+  assert.equal(page.js('sent.audio'), page.players[0].track);
+  await page.run(2000);
+  assert.deepEqual([heard.join(''), page.types(5), page.js('sent.audio'), page.players.map((it) => it.closed)], ['1234567890', ['accepted'], null, [true, true]]);
+  // the microphone stays as it is if it was on before
+  page.js('startMicrophone(8, true)');
+  const another = page.asked.at(-1)();
+  await page.run(50);
+  page.js("sendTones(9, '1', 100, 70)");
+  await page.run(500);
+  assert.deepEqual([page.types(9), page.js('sent.audio')], [['accepted'], another]);
+});
+
+test('dial tones that nobody takes are refused, and those that wait for the connection are not', async () => {
+  const refused = await dialing({ takes: false });
+  refused.page.js("sendTones(5, '1', 100, 70)");
+  await refused.page.run(8000);
+  assert.deepEqual([refused.page.posts.at(-1).value, refused.page.types(5)], ['The other side takes no dial tones', ['rejected']]);
+  refused.page.js("pc.lines[0].currentDirection = 'inactive'; sendTones(6, '1', 100, 70)");
+  await refused.page.run(200);
+  assert.equal(refused.page.posts.at(-1).value, 'The other side takes no audio');
+  const { page, heard } = await dialing();
+  page.js("pc.connectionState = 'connecting'; dtmf.canInsertDTMF = false; sendTones(5, '1', 100, 70)");
+  await page.run(20_000);
+  assert.deepEqual([heard, page.types(5)], [[], []]);
+  page.js("pc.connectionState = 'connected'");
+  await page.run(500);
+  page.js('dtmf.canInsertDTMF = true');
+  await page.run(500);
+  assert.deepEqual([heard, page.types(5)], [['1'], ['accepted']]);
+});
+
+test('dial tones end when the app or the connection does, or if the web view forgets them', async () => {
+  const { page, heard } = await dialing();
+  page.js("sendTones(5, '1234', 100, 70)");
+  await page.run(250);
+  page.js('endTones(5)');
+  await page.run(2000);
+  assert.deepEqual([heard.join(''), page.js('sent.audio'), page.players[0].closed], ['12', null, true]);
+  // too late for the next one
+  page.js("sendTones(6, '56', 100, 70); endTones(5)");
+  await page.run(1000);
+  assert.deepEqual([heard.join(''), page.types(6)], ['1256', ['accepted']]);
+  page.js("sendTones(7, '78', 100, 70)");
+  await page.run(200);
+  page.js('dtmf.ontonechange = null');
+  await page.run(12_000);
+  assert.deepEqual([page.types(7), page.posts.at(-1).value], [['rejected'], 'The web view stopped in the middle of the tones']);
+  page.js("sendTones(8, '90', 100, 70)");
+  await page.run(50);
+  page.js('shut()');
+  await page.run(1000);
+  assert.equal(heard.join('').endsWith('0'), false);
+  assert.ok(page.players.every((it) => it.closed));
+});
+
+test('other servers replace the ones before, and what else the connection was made with stays', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ audio: SENDS })}; offer({ iceServers: [1], iceTransportPolicy: 'all' }, 'main', {})`);
+  await page.run(20);
+  page.js("const had = []; pc.setConfiguration = (it) => { if (it.iceServers[0] === 3) throw 'SyntaxError'; had.push(it); }");
+  page.js(script('servers', 'PeerPage') + "\nsetServers(1, { iceServers: [2], iceTransportPolicy: 'relay' })");
+  page.js(script('servers', 'PeerPage') + "\nsetServers(2, { iceServers: [3], iceTransportPolicy: 'all' })");
+  page.js(script('servers', 'PeerPage') + "\nsetServers(3, { iceServers: [4] })");
+  assert.equal(page.js('JSON.stringify(had)'), JSON.stringify([
+    { iceServers: [2], iceTransportPolicy: 'relay', sdpSemantics: 'unified-plan' }, { iceServers: [4], iceTransportPolicy: 'relay', sdpSemantics: 'unified-plan' },
+  ]));
+  assert.deepEqual([1, 2, 3].map((it) => page.types(it).join()), ['accepted', 'rejected', 'accepted']);
+});

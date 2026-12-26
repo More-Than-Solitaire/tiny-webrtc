@@ -104,8 +104,10 @@ function addEarly() {
   early = [];
   all.forEach((add) => add());
 }
+let settings;
 function connect(configuration) {
   each('connecting', configuration);
+  settings = configuration;
   pc = new RTCPeerConnection(configuration);
   pc.onicecandidate = (e) => { describe(); found(e.candidate); };
   pc.onicegatheringstatechange = () => {

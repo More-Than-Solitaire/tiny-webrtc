@@ -48,8 +48,10 @@ let microphone = null, silenced = false, turns = 0;
 let mixing = null;
 // sends the microphone's [track], or none if it's null; and which one that was last, unless the web view refused to mix it
 let speaking = null;
+// what's sent instead of nothing, if anything
+let filler = null;
 const speak = (track) => {
-  const all = mixing ? mixing(track) : track;
+  const all = mixing ? mixing(track) : track || filler;
   speaking = track;
   return transmit('audio', all);
 };

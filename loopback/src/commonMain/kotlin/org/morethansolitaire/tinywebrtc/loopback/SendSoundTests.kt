@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.AudioCodec
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.MicrophoneState
 import org.morethansolitaire.tinywebrtc.PeerConfig
@@ -22,6 +23,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Checks of the app's own sound with [webRtc]: tones that a web page gets and measures. Neither side plays anything. Only
@@ -271,6 +273,62 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             block(peer)
         } finally {
             peer.close()
+        }
+    }
+
+    /** Sends dial tones, in turn, with nothing else beside them, and ends them at once when the app does */
+    @Throws(Exception::class)
+    suspend fun sendsDialTones(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
+        val start = TimeSource.Monotonic.markNow()
+        coroutineScope {
+            val sending = launch { peer.sendTones("5,D", duration = 2.seconds) }
+            val next = launch { peer.sendTones("1", duration = 2.seconds) }
+            page.hearsDialTone(770, 1336)
+            page.hearsNothing()
+            page.hearsDialTone(941, 1633)
+            sending.join()
+            check(start.elapsedNow() > 6.seconds) { "They took only ${start.elapsedNow()}" }
+            page.hearsDialTone(697, 1209)
+            next.join()
+            page.hearsNothing()
+            val cancelled = launch { peer.sendTones("5".repeat(20), duration = 1.seconds) }
+            page.hearsDialTone(770, 1336)
+            cancelled.cancelAndJoin()
+            page.hearsNothing()
+            launch { peer.sendTones("1", duration = 2.seconds) }
+            page.hearsDialTone(697, 1209)
+        }
+        check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
+    }
+
+    /** Sends them beside the app's own sound, which goes on after them, and with a codec that telephones have */
+    @Throws(Exception::class)
+    suspend fun sendsDialTonesBesideSound(page: WebPage) =
+        listening(page, AudioConfig(sound = true, tones = true, codecs = listOf(AudioCodec.PCMU))) { peer ->
+            sending(peer, 48_000, tone(48_000, 960, 1000)) {
+                page.hears(1000)
+                val tones = launch { peer.sendTones("5", duration = 3.seconds) }
+                page.hearsDialTone(770, 1336)
+                tones.join()
+                page.hears(1000)
+                check(peer.stats().audioCodec == AudioCodec.PCMU) { "It sends with ${peer.stats().audioCodec}" }
+            }
+        }
+
+    /** Fails unless the page gets to hear a dial tone, which is one at [low] and one at [high] Hz together */
+    private suspend fun WebPage.hearsDialTone(low: Int, high: Int) {
+        var last = ""
+        try {
+            within("a dial tone", limit = 20.seconds) {
+                while (true) {
+                    last = runSoon("heard()")
+                    val (loudest, level) = last.split(' ').map { it.toDouble() }
+                    if ((loudest in low - 25.0..low + 25.0 || loudest in high - 25.0..high + 25.0) && level > 0.03) break
+                    delay(50.milliseconds)
+                }
+            }
+        } catch (ex: IllegalStateException) {
+            throw IllegalStateException("${ex.message} at $low and $high Hz; it hears $last. ${pages()}", ex)
         }
     }
 

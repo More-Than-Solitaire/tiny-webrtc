@@ -24,6 +24,8 @@ val pageScripts by tasks.registering(PageScriptsTask::class) {
             "encryption.js",
             "codecs.js",
             "support.js",
+            "tones.js",
+            "servers.js",
         ).associateWith { "PeerPage" } +
         listOf("video.js", "pictures.js").associateWith { "VideoScript" }
     output.set(layout.buildDirectory.dir("generated/pageScripts"))

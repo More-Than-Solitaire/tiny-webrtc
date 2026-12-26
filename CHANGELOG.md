@@ -6,8 +6,11 @@
   `ConnectionStats.videoCodec` and `audioCodec` say what's really sent, and `TinyWebRtc.mediaSupport()` what the device's web view has. If no picture comes out of the device's encoder
   for one, which some never say, the connection goes on with the next.
 - **Limit the bits** that this side's audio and video take, from the start with `maxBitrate`, and at any time with `PeerConnection.limitVideo` and `limitAudio`.
+- **Send dial tones** (DTMF), with `AudioConfig(tones = true)` and `PeerConnection.sendTones("1,4321#")`. They can't be encrypted, so they aren't there with encryption.
+- **Give a connection other STUN and TURN servers**, such as with a new password: `PeerConnection.setIceServers`. They count from the next ICE restart on.
 - What a connection does otherwise than asked is in the device's log, once for each thing.
-- **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo` and `limitAudio`.
+- **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo`,
+  `limitAudio`, `sendTones` and `setIceServers`.
 
 ## 0.10.0 (2026-12-26)
 

@@ -130,6 +130,7 @@ internal object PeerPage {
             (if (config.audio == null && config.video == null) "" else PageScripts.SENDERS + "\n" + PageScripts.MEDIA + "\n") +
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
             (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
+            (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
             (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
@@ -142,14 +143,22 @@ internal object PeerPage {
     )
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
-    fun offer(config: PeerConfig, agreed: Map<Int, ChannelConfig>): String {
+    fun offer(
+        config: PeerConfig,
+        agreed: Map<Int, ChannelConfig>,
+        settings: String = configuration(config.iceServers, config.iceTransportPolicy),
+    ): String {
         val main = config.channel?.let { "${quote(it.label)}, ${options(it)}" } ?: "null, null"
-        return start(config) + "offer(${configuration(config)}, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
+        return start(config) + "offer($settings, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
     }
 
     /** The script that opens the [agreed] channels and answers the other side's offer [sdp] */
-    fun answer(config: PeerConfig, sdp: String, agreed: Map<Int, ChannelConfig>): String =
-        start(config) + "answer(${configuration(config)}, ${quote(sdp)}, ${channels(agreed)})"
+    fun answer(
+        config: PeerConfig,
+        sdp: String,
+        agreed: Map<Int, ChannelConfig>,
+        settings: String = configuration(config.iceServers, config.iceTransportPolicy),
+    ): String = start(config) + "answer($settings, ${quote(sdp)}, ${channels(agreed)})"
 
     /** What the page's script takes for the channels [agreed], by what the app calls them */
     private fun channels(agreed: Map<Int, ChannelConfig>): String =
@@ -274,7 +283,7 @@ internal object PeerPage {
         val wants =
             listOfNotNull(
                 config.audio?.let {
-                    val sends = it.microphone || it.sound
+                    val sends = it.microphone || it.sound || it.tones
                     "audio: { most: ${it.maxIncoming}, sends: $sends${codecs(it.codecs)}${limit(it.maxBitrate)} }"
                 },
                 config.video?.let {
@@ -291,6 +300,15 @@ internal object PeerPage {
 
     /** The same for the most bits a second it's sent with; nothing if that's null */
     private fun limit(most: Int?): String = if (most == null) "" else ", limit: $most"
+
+    /** The script that uses the [settings], as [configuration] gives them, from the next ICE restart on; it posts `accepted` or `rejected` for the step [number] */
+    fun servers(number: Int, settings: String): String = "${PageScripts.SERVERS}\nsetServers($number, $settings)"
+
+    /** The script that sends dial [tones] as the step [number], each for [duration] ms with [gap] ms after it; it posts `accepted` once they're over */
+    fun tones(number: Int, tones: String, duration: Long, gap: Long): String = "sendTones($number, ${quote(tones)}, $duration, $gap)"
+
+    /** The script that ends the dial tones of the step [number] */
+    fun endTones(number: Int): String = "endTones($number)"
 
     /** The script that has this side send its [kind], `audio` or `video`, with at most [most] bits a second, or null for no limit; as [key] with the step [number] */
     fun limit(number: Int, kind: String, most: Int?): String = "limit($number, '$kind', $most)"
@@ -330,10 +348,10 @@ internal object PeerPage {
         else -> Route.DIRECT
     }
 
-    /** The `RTCConfiguration` of [config] */
-    private fun configuration(config: PeerConfig): String {
-        val policy = if (config.iceTransportPolicy == IceTransportPolicy.RELAY) ", iceTransportPolicy: \"relay\"" else ""
-        return config.iceServers.joinToString(prefix = "{ iceServers: [", postfix = "]$policy }") { server ->
+    /** The `RTCConfiguration` with these [servers] and this [way] to the other side */
+    fun configuration(servers: List<IceServer>, way: IceTransportPolicy): String {
+        val policy = ", iceTransportPolicy: \"${if (way == IceTransportPolicy.RELAY) "relay" else "all"}\""
+        return servers.joinToString(prefix = "{ iceServers: [", postfix = "]$policy }") { server ->
             listOfNotNull(
                 "urls: [${server.urls.joinToString { quote(it) }}]",
                 server.username?.let { "username: ${quote(it)}" },

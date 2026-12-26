@@ -231,7 +231,7 @@ class PagePeerConnectionTest {
             assertContains(
                 page.html,
                 """offer({ iceServers: [{ urls: ["stun:a"] }, """ +
-                    """{ urls: ["turn:b", "turns:c"], username: "me", credential: "\"secret\"" }] }, """ +
+                    """{ urls: ["turn:b", "turns:c"], username: "me", credential: "\"secret\"" }], iceTransportPolicy: "all" }, """ +
                     """"chat", { ordered: false, maxRetransmits: 3, protocol: "v1" }, "a=tiny-webrtc-ids:-\u000d\u000a", [])""",
             )
             page.listener!!.onGone("done")
@@ -1808,5 +1808,89 @@ class PagePeerConnectionTest {
         assertIs<PeerConnectionException>(silent.await().exceptionOrNull())
         assertEquals(10_000, currentTime)
         assertEquals(listOf(0L, 0L), page.closed)
+    }
+
+    @Test
+    fun dialTonesReturnOnceTheyAreOverAndWaitForEachOther() = runTest {
+        val peer = offering(PeerConfig(audio = AudioConfig(tones = true)))
+        assertContains(page.html, "function sendTones(")
+        val first = start { peer.sendTones("12,#") }
+        assertEquals("sendTones(1, \"12,#\", 100, 70)", page.scripts.last())
+        val second = start { peer.sendTones("a", duration = 40.milliseconds, gap = 30.milliseconds) }
+        val scripts = page.scripts.size
+        page.posts("accepted", channel = 1)
+        first.await().getOrThrow()
+        runCurrent()
+        assertEquals(listOf("sendTones(2, \"a\", 40, 30)"), page.scripts.drop(scripts))
+        page.posts("rejected", "The other side takes no dial tones", channel = 2)
+        assertEquals("The other side takes no dial tones", assertIs<PeerConnectionException>(second.await().exceptionOrNull()).message)
+        // giving up on one ends it, and makes room for the next
+        val cancelled = launch { peer.sendTones("1") }
+        runCurrent()
+        val next = start { peer.sendTones("2") }
+        cancelled.cancelAndJoin()
+        runCurrent()
+        assertEquals(listOf("sendTones(3, \"1\", 100, 70)", "endTones(3)", "sendTones(4, \"2\", 100, 70)"), page.scripts.takeLast(3))
+        peer.close()
+        assertIs<PeerConnectionException>(next.await().exceptionOrNull())
+        assertFailsWith<PeerConnectionException> { peer.sendTones("2") }
+    }
+
+    @OptIn(UnreviewedEncryption::class)
+    @Test
+    fun dialTonesThatCantBeSentAreRefused() = runTest {
+        val peer = offering(PeerConfig(audio = AudioConfig(tones = true)))
+        val scripts = page.scripts.size
+        for (tones in listOf("1 2", "E", "\"", "\u0661")) assertFailsWith<IllegalArgumentException> { peer.sendTones(tones) }
+        for (duration in listOf(39.milliseconds, 6_001.milliseconds)) {
+            assertFailsWith<IllegalArgumentException> {
+                peer.sendTones("1", duration)
+            }
+        }
+        for (gap in listOf(29.milliseconds, 6_001.milliseconds)) {
+            assertFailsWith<IllegalArgumentException> {
+                peer.sendTones("1", gap = gap)
+            }
+        }
+        peer.sendTones("")
+        assertEquals(scripts, page.scripts.size)
+        assertFailsWith<IllegalStateException> {
+            PagePeerConnection(FakePage(), PeerConfig(audio = AudioConfig(tones = true))).sendTones("1")
+        }
+        assertFailsWith<IllegalStateException> { offering(PeerConfig(audio = AudioConfig(sound = true))).sendTones("1") }
+        // they'd go out readable
+        assertFailsWith<IllegalArgumentException> { PeerConfig(audio = AudioConfig(tones = true), encryption = EncryptionConfig()) }
+    }
+
+    @Test
+    fun otherServersCountOnceThePageHasThem() = runTest {
+        val peer = offering(PeerConfig(iceServers = listOf(IceServer("stun:old.example"))))
+        val changed = start { peer.setIceServers(listOf(IceServer("turn:new.example", "me", "a\"</script>")), IceTransportPolicy.RELAY) }
+        val server = """{ urls: ["turn:new.example"], username: "me", credential: "a\"\u003c/script>" }"""
+        val settings = """{ iceServers: [$server], iceTransportPolicy: "relay" }"""
+        assertTrue(page.scripts.last().endsWith("\nsetServers(1, $settings)"), page.scripts.last())
+        page.posts("accepted", channel = 1)
+        changed.await().getOrThrow()
+        // one that's refused leaves the ways as they are
+        val refused = start { peer.setIceServers(listOf(IceServer("nonsense")), IceTransportPolicy.ALL) }
+        page.posts("rejected", "SyntaxError", channel = 2)
+        assertEquals("SyntaxError", assertIs<PeerConnectionException>(refused.await().exceptionOrNull()).message)
+        val next = start { peer.setIceServers(emptyList()) }
+        assertContains(page.scripts.last(), "setServers(3, { iceServers: [], iceTransportPolicy: \"relay\" })")
+        peer.close()
+        assertIs<PeerConnectionException>(next.await().exceptionOrNull())
+        assertFailsWith<PeerConnectionException> { peer.setIceServers(emptyList()) }
+    }
+
+    @Test
+    fun serversFromBeforeTheOfferAreInIt() = runTest {
+        peer.setIceServers(listOf(IceServer("turn:new.example")), IceTransportPolicy.RELAY)
+        assertTrue(page.scripts.isEmpty())
+        val offer = start { peer.createOffer() }
+        assertContains(page.html, "offer({ iceServers: [{ urls: [\"turn:new.example\"] }], iceTransportPolicy: \"relay\" }, ")
+        // and so is the way, which leads nowhere here
+        page.posts("sdp", "v=0")
+        page.posts("gathered")
+        assertContains(assertIs<PeerConnectionException>(offer.await().exceptionOrNull()).message!!, "No TURN server")
     }
 }

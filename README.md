@@ -322,6 +322,19 @@ launch { peer.sendSound { nextSamples() } } // 16-bit ones of one channel, 48,00
 - `sendSound` throws if the other side takes no audio. When the connection closes, it returns.
 - On Android, it goes on in the background.
 
+### Dial tones
+
+For a telephone menu behind a gateway, a connection can send dial tones (DTMF):
+
+```kotlin
+val config = PeerConfig(audio = AudioConfig(microphone = true, tones = true))
+…
+peer.sendTones("1,4321#") // returns once they're over; a comma waits for 2 seconds
+```
+
+The other side hears nothing else of this one meanwhile. They need no microphone, and `sendTones` throws if the other side takes none. **They can't be encrypted**, so a connection with
+[encryption](#encrypted-from-device-to-device) refuses them.
+
 ### Stats
 
 `peer.stats()` tells how the connection is doing at that moment:
@@ -339,6 +352,15 @@ stats.audio?.level                   // how loud the other side's audio is playe
 - It never throws because of the connection, and never waits longer than 10 seconds, so you can ask at any time.
 - `RELAYED` and `THROUGH_NAT` are certain. `DIRECT` means there's no sign of NAT, so it's mostly the same network; but with IPv6 it can be
   across the internet, and web views, above all on iOS, don't always notice NAT.
+
+### Other servers during a call
+
+A TURN password often runs out after some hours. Give the connection the new one, and restart ICE to use it at once:
+
+```kotlin
+peer.setIceServers(listOf(IceServer("turn:turn.example.com", user, newPassword)))
+peer.restartIce() // takes a new offer, see "When the network changes"; without it, the next restart uses them
+```
 
 ### Only TURN servers
 
@@ -600,11 +622,11 @@ peer.stats().audioTracks // how loud each one is
 
 **Not built, though a browser could do it:**
 
-- Changing the servers or other settings of a connection there already is. Make a new one instead.
+- Changing the settings of a connection there already is, other than its servers and limits. Make a new one instead.
 - Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
   answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
-- Sending one video in several sizes (simulcast), and dial tones (DTMF).
+- Sending one video in several sizes (simulcast).
 - Handing the other side's pictures and sound to your app as data. They're only shown and played.
 
 If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.

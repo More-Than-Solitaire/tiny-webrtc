@@ -11,6 +11,16 @@ final class SendSoundWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testSendsDialTones() async throws {
+        try await inWebPage { try await tests.sendsDialTones(page: $0) }
+    }
+
+    @MainActor
+    func testSendsDialTonesBesideSound() async throws {
+        try await inWebPage { try await tests.sendsDialTonesBesideSound(page: $0) }
+    }
+
+    @MainActor
     func testGoesOnBesideTheMicrophone() async throws {
         #if !targetEnvironment(simulator)
             throw XCTSkip("It's a real device")
