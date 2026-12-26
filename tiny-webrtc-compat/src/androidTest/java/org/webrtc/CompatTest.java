@@ -372,7 +372,7 @@ public class CompatTest {
   }
 
   @Test
-  public void anOffersAudioIsTakenAndItsVideoTurnedDown() throws Exception {
+  public void anOffersAudioAndVideoAreTaken() throws Exception {
     Side us = side(), them = side();
     us.connection.createDataChannel("data", new DataChannel.Init());
     Waiting offer = new Waiting();
@@ -380,7 +380,7 @@ public class CompatTest {
     String sdp = offer.get().description;
     StringBuilder transport = new StringBuilder(), both = new StringBuilder(sdp);
     for (String it : sdp.split("\r\n")) if (it.matches("a=(ice-|fingerprint|setup).*")) transport.append(it).append("\r\n");
-    // the page can't offer video yet, so this has the lines another library's would
+    // the lines as another library than Chrome's could write them
     for (String[] it : new String[][] {{"audio", "111 opus/48000/2"}, {"video", "96 VP8/90000"}}) {
       both.append("m=").append(it[0]).append(" 9 UDP/TLS/RTP/SAVPF ").append(it[1].split(" ")[0]).append("\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\na=mid:")
           .append(it[0]).append("\r\na=sendrecv\r\na=rtcp-mux\r\na=rtpmap:").append(it[1]).append("\r\na=msid:them ").append(it[0]).append("\r\n").append(transport);
@@ -393,7 +393,7 @@ public class CompatTest {
     String answered = answer.get().description;
     int video = answered.indexOf("m=video");
     assertTrue(answered, answered.substring(answered.indexOf("m=audio"), video).contains("a=recvonly"));
-    assertTrue(answered, answered.substring(video).contains("a=inactive"));
+    assertTrue(answered, answered.substring(video).contains("a=recvonly"));
   }
 
   @Test
@@ -673,7 +673,7 @@ public class CompatTest {
       connection.createOffer(new Waiting(), constraints);
       connection.createDataChannel("usual", new DataChannel.Init());
       assertEquals(Collections.emptyList(), heard);
-      constraints.mandatory.set(0, new MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"));
+      constraints.mandatory.set(0, new MediaConstraints.KeyValuePair("VoiceActivityDetection", "true"));
       DataChannel.Init init = new DataChannel.Init();
       init.id = 5;
       for (int i = 0; i < 2; i++) {

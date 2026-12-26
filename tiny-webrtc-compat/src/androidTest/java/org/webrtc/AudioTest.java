@@ -452,7 +452,6 @@ public class AudioTest {
     assertThrows(IllegalStateException.class, track::id);
     assertThrows(IllegalStateException.class, () -> us.connection.addTransceiver(track));
     assertThrows(UnsupportedOperationException.class, () -> us.connection.getSenders().get(0).setFrameEncryptor(() -> 1));
-    assertThrows(UnsupportedOperationException.class, () -> us.connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO));
     assertThrows(UnsupportedOperationException.class, () -> JavaAudioDeviceModule.builder(null).setSamplesReadyCallback(samples -> {}));
     us.connection.close();
     assertThrows(IllegalStateException.class, () -> us.connection.addTrack(factory.createAudioTrack("late", source)));

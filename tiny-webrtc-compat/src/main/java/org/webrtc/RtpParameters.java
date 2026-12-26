@@ -95,6 +95,11 @@ public class RtpParameters {
       this.scaleResolutionDownBy = scaleResolutionDownBy;
     }
 
+    @Nullable
+    String getRid() {
+      return rid;
+    }
+
     Encoding(String rid, boolean active, double bitratePriority, @Priority int networkPriority,
         Integer maxBitrateBps, Integer minBitrateBps, Integer maxFramerate,
         Integer numTemporalLayers, Double scaleResolutionDownBy, Long ssrc,
@@ -217,5 +222,9 @@ public class RtpParameters {
 
   public List<HeaderExtension> getHeaderExtensions() {
     return headerExtensions;
+  }
+
+  List<Encoding> getEncodings() {
+    return encodings;
   }
 }

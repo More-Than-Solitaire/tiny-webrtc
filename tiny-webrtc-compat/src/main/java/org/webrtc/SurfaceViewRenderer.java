@@ -71,6 +71,9 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** Whether the app was told of the first picture since {@link #init}; only used on the factory's thread and in {@link #init} */
   private volatile boolean hasShown;
 
+  /** The size that the app was told of last, or null since {@link #init}; as {@link #hasShown} */
+  @Nullable private volatile Point toldSize;
+
   /** The size of the picture; only used on the main thread */
   private int pictureWidth, pictureHeight;
 
@@ -127,12 +130,15 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     events = rendererEvents;
     pictureWidth = pictureHeight = 0;
     hasShown = false;
+    toldSize = null;
     isPaused = false;
     all.put(number, new WeakReference<>(this));
     isReady = true;
+    // it may be the sink of a track already
+    open();
   }
 
-  /** Ends it with its picture, until {@link #init} */
+  /** Ends it with its picture, until {@link #init}; it stays the sink of its track, as with Google's library */
   public void release() {
     isReady = false;
     all.remove(number);
@@ -140,11 +146,15 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
       // it may be ready again by now
       if (isReady) return;
       close();
-      shown = null;
-      page = null;
-      isSink = false;
+      if (!isSink) forget();
       events = null;
     });
+  }
+
+  /** Has it show nothing any more, once the web view is closed */
+  private void forget() {
+    shown = null;
+    page = null;
   }
 
   /** Runs {@code it} on the main thread, at once if this is it */
@@ -160,7 +170,8 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** Shows {@code track}, which is in {@code page}; {@code isSink} is whether this is a sink of it */
   void show(TrackState track, HiddenPage page, boolean isSink) {
     run(() -> {
-      if (!isReady) return;
+      // frames that come too late
+      if (!isReady && !isSink) return;
       this.isSink = isSink;
       boolean isSamePage = this.page == page && window != null && !window.isClosed();
       if (shown == track && isSamePage) {
@@ -184,14 +195,14 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     run(() -> {
       if (shown != track || !isSink) return;
       isSink = false;
-      play(false);
+      if (isReady) play(false); else forget();
     });
   }
 
-  /** Opens the web view, if this is in a window and there's something to show */
+  /** Opens the web view, if this is ready, in a window, and there's something to show */
   private void open() {
     TrackState track = shown;
-    if (track == null || !isAttached || (window != null && !window.isClosed())) return;
+    if (track == null || !isReady || !isAttached || (window != null && !window.isClosed())) return;
     isOn = !isPaused;
     window = new VideoWindow(this);
     page.show(window, "openView(" + number + ", " + HiddenPage.quote(track.feed) + ", " + isOn + ", " + isMirrored + ")");
@@ -247,6 +258,10 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
       renderer.hasShown = true;
       renderer.onFirstFrameRendered();
     }
+    Point size = new Point(width, height);
+    // a view that opens again shows the same size once more
+    if (size.equals(renderer.toldSize)) return;
+    renderer.toldSize = size;
     renderer.onFrameResolutionChanged(width, height, 0);
   }
 
@@ -409,23 +424,27 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     /** Who hears of it */
     private final Set<Callback> callbacks = new CopyOnWriteArraySet<>();
 
+    /** Those of {@link #callbacks} that were told that this is in a window, as they mustn't hear of a size before */
+    private final Set<Callback> told = new CopyOnWriteArraySet<>();
+
     /** What the app asked for, which does nothing */
     private int format = PixelFormat.RGBA_8888;
 
     /** Tells that this is in a window */
     void create() {
-      for (Callback it : callbacks) it.surfaceCreated(this);
+      for (Callback it : callbacks) if (told.add(it)) it.surfaceCreated(this);
       change();
     }
 
     /** Tells how large this is */
     void change() {
-      if (isAttached && getWidth() > 0 && getHeight() > 0) for (Callback it : callbacks) it.surfaceChanged(this, format, getWidth(), getHeight());
+      if (isAttached && getWidth() > 0 && getHeight() > 0) for (Callback it : told) it.surfaceChanged(this, format, getWidth(), getHeight());
     }
 
     /** Tells that this is in no window any more */
     void destroy() {
-      for (Callback it : callbacks) it.surfaceDestroyed(this);
+      for (Callback it : told) it.surfaceDestroyed(this);
+      told.clear();
     }
 
     /** Has {@code callback} hear of it, at once if this is in a window already */
@@ -433,7 +452,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     public void addCallback(Callback callback) {
       if (!callbacks.add(callback)) return;
       main.post(() -> {
-        if (!isAttached || !callbacks.contains(callback)) return;
+        if (!isAttached || !callbacks.contains(callback) || !told.add(callback)) return;
         callback.surfaceCreated(this);
         if (getWidth() > 0 && getHeight() > 0) callback.surfaceChanged(this, format, getWidth(), getHeight());
       });
@@ -442,6 +461,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     @Override
     public void removeCallback(Callback callback) {
       callbacks.remove(callback);
+      told.remove(callback);
     }
 
     @Override

@@ -841,7 +841,7 @@ public class PeerConnection {
         Logging.e(TAG, "The parameters of a sender weren't set: " + value);
         break;
       case "arrives":
-        lines.arrives(key);
+        lines.arrives(key, value.equals("first"));
         break;
       case "open":
         // a script writes Infinity for no limit

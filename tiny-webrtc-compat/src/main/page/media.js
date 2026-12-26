@@ -10,7 +10,7 @@ const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
 const isStopped = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 function addLine(key, t, stream, ids) {
-  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false, isSeen: false };
+  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false };
   // gives the sender the microphone's track, or what it has without one
   it.give = (live) => {
     const track = live || (it.track ? it.silent = it.silent || placeholder(kindOf(t)) : null);
@@ -117,6 +117,8 @@ const sections = (sdp) => sdp.split(/^(?=m=)/m);
 const midOf = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
 // Plays what a line receives, or nothing any more. If the system paused it, there's another try when the app is back on screen.
 function playLine(it, receives) {
+  if (receives && it.received === false && it.watched && !it.awaits) countPackets(it).then((before) => awaitPackets(it, 'again', before)).catch(() => {});
+  it.received = receives;
   if (kindOf(it.t) === 'video') return seeLine(it, receives);
   if (receives && !it.audio) {
     it.audio = new Audio();
@@ -162,17 +164,28 @@ function hear(key, isOn, volume) {
   it.volume = volume;
   tuneLine(it);
 }
-// tells once that something arrived in a line
+// tells when something arrives in a line, the first time and whenever it receives again after it didn't
 function watch(key) {
   const it = lines.get(key);
   if (!it || it.watched) return;
   it.watched = true;
+  awaitPackets(it, 'first', 0);
+}
+// what arrived in a line so far, in packets
+const countPackets = (it) => ask(it.t.receiver).then((all) => {
+  let count = 0;
+  all.forEach((s) => { if (s.type === 'inbound-rtp') count += s.packetsReceived || 0; });
+  return count;
+});
+// says so once there are more than [before]
+function awaitPackets(it, which, before) {
+  it.awaits = true;
   const look = () => {
     if (isOver || isStopped(it.t)) return;
-    ask(it.t.receiver).then((all) => {
-      let count = 0;
-      all.forEach((s) => { if (s.type === 'inbound-rtp') count += s.packetsReceived || 0; });
-      if (count > 0) post('arrives', '', key); else later(200).then(look);
+    countPackets(it).then((count) => {
+      if (count <= before) return later(200).then(look);
+      it.awaits = false;
+      post('arrives', which, it.key);
     }).catch(() => later(200).then(look));
   };
   look();

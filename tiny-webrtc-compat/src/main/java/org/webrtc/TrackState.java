@@ -37,8 +37,11 @@ final class TrackState {
   /** The page that has the other side's track, or null if it's the app's own, which every page can have */
   private final HiddenPage home;
 
-  /** Who hears of each frame; renderers aren't in here */
+  /** Who hears of each frame */
   private final List<VideoSink> sinks = new CopyOnWriteArrayList<>();
+
+  /** Who shows it, without hearing of its frames */
+  private final List<SurfaceViewRenderer> renderers = new CopyOnWriteArrayList<>();
 
   /** What plays the other side's track, or null if it's the app's own */
   private final Ear ear;
@@ -105,7 +108,9 @@ final class TrackState {
   /** Has {@code sink} show it if it's a renderer, and hear of each frame otherwise */
   void addSink(VideoSink sink) {
     if (sink instanceof SurfaceViewRenderer) {
-      ((SurfaceViewRenderer) sink).show(this, page(), true);
+      SurfaceViewRenderer renderer = (SurfaceViewRenderer) sink;
+      renderer.show(this, page(), true);
+      renderers.add(renderer);
       return;
     }
     boolean isFirst = sinks.isEmpty();
@@ -116,6 +121,7 @@ final class TrackState {
   /** Has {@code sink} hear and show nothing more */
   void removeSink(VideoSink sink) {
     if (sink instanceof SurfaceViewRenderer) {
+      renderers.remove(sink);
       ((SurfaceViewRenderer) sink).leave(this);
       return;
     }
@@ -142,6 +148,7 @@ final class TrackState {
       page.run("newVideo(" + number + ", " + source.number + ", " + enabled + ")");
     }
     if (!sinks.isEmpty()) pictures.count(this, page);
+    for (SurfaceViewRenderer it : renderers) it.show(this, page, true);
     return true;
   }
 

@@ -344,7 +344,7 @@ public class PeerConnectionFactory {
   }
 
   /** The page, which opens if there's none; also without a connection, as an app can show its camera before it calls anybody */
-  private synchronized HiddenPage page() {
+  synchronized HiddenPage page() {
     // the system can end a page at any time, for example to update the web view
     if (page == null || !page.isAlive()) {
       page = new HiddenPage(context, thread, sound, pictures);

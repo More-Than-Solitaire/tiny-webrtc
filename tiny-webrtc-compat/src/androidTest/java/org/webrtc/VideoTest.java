@@ -348,10 +348,27 @@ public class VideoTest {
     assertNull(told.all.poll(300, TimeUnit.MILLISECONDS));
     DEVICE.runOnMainSync(renderer::release);
     us.waitForViews();
+    // it's still the sink of the track
     DEVICE.runOnMainSync(() -> renderer.init(null, told));
-    track.addSink(renderer);
     camera.clear();
     start();
+    told.expect("first", "640x480 0");
+  }
+
+  /** Google's drops the frames until then */
+  @Test
+  public void aRendererCanBeASinkBeforeItIsReady() throws Exception {
+    Told told = new Told();
+    start();
+    SurfaceViewRenderer[] renderer = new SurfaceViewRenderer[1];
+    DEVICE.runOnMainSync(() -> {
+      renderer[0] = new SurfaceViewRenderer(activity);
+      activity.root.addView(renderer[0], new FrameLayout.LayoutParams(320, 240));
+      renderers.add(renderer[0]);
+    });
+    track.addSink(renderer[0]);
+    assertTrue(new Side().views().isEmpty());
+    DEVICE.runOnMainSync(() -> renderer[0].init(null, told));
     told.expect("first", "640x480 0");
   }
 
@@ -426,8 +443,6 @@ public class VideoTest {
     assertEquals("closed", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
     assertFalse(capturer.isCapturing());
     makeUp();
-    track.removeSink(renderer);
-    track.addSink(renderer);
     Side us = new Side();
     start();
     us.waitForViews("0/" + track.its.number + " has a picture and goes on");

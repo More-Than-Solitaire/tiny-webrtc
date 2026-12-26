@@ -154,7 +154,7 @@ final class Lines {
     }
     if (line == null) {
       line = make(track.kind, RtpTransceiverDirection.SEND_RECV);
-      line.sender = new Sender(track.id, line, track, streamIds);
+      line.sender = new Sender(senderId(track), line, track, streamIds);
     } else {
       line.sender.track = track;
       line.sender.streams = new ArrayList<>(streamIds);
@@ -166,12 +166,19 @@ final class Lines {
     return sender;
   }
 
+  /** The id of a new sender: that of its {@code track}, unless there's none or another sender has it, as an offer with the same one twice is refused */
+  private String senderId(@Nullable TrackState track) {
+    boolean isFree = track != null;
+    for (Line it : all) if (isFree && it.sender != null && it.sender.id.equals(track.id)) isFree = false;
+    return isFree ? track.id : UUID.randomUUID().toString();
+  }
+
   /** Makes a new line for {@code kind}, for {@code track} or one that comes later if it's null */
   synchronized RtpTransceiver addTransceiver(String kind, @Nullable TrackState track, RtpTransceiver.RtpTransceiverInit init) {
     checkAdding(track);
     if (init.direction == RtpTransceiverDirection.STOPPED) throw new IllegalStateException("C++ addTransceiver failed.");
     Line line = make(kind, init.direction);
-    line.sender = new Sender(track == null ? UUID.randomUUID().toString() : track.id, line, track, init.streamIds);
+    line.sender = new Sender(senderId(track), line, track, init.streamIds);
     if (!init.sendEncodings.isEmpty()) line.sender.encodings = SenderParameters.copy(init.sendEncodings);
     connection.run("addTransceiver(" + line.key + ", '" + kind + "', " + (track == null ? "null" : track.number) + ", " + HiddenPage.quote(line.sender.id) + ", "
         + quote(init.streamIds) + ", '" + DIRECTIONS[init.direction.ordinal()] + "', " + SenderParameters.script(init.sendEncodings) + ")");
@@ -285,7 +292,9 @@ final class Lines {
   synchronized boolean setParameters(Sender sender, RtpParameters parameters) {
     if (isOver || sender.line.stopped || !SenderParameters.fit(sender.encodings, parameters.encodings)) return false;
     sender.encodings = SenderParameters.copy(parameters.encodings);
-    sender.preference = parameters.degradationPreference;
+    // the older name for the same, which Google's library doesn't keep either
+    boolean isOlder = parameters.degradationPreference == RtpParameters.DegradationPreference.DISABLED;
+    sender.preference = isOlder ? RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE_AND_RESOLUTION : parameters.degradationPreference;
     connection.run("setParameters(" + sender.line.key + ", { encodings: " + SenderParameters.script(sender.encodings) + ", degradationPreference: "
         + SenderParameters.script(sender.preference) + " }, 25)");
     return true;
@@ -296,7 +305,7 @@ final class Lines {
     return what.of(line);
   }
 
-  /** Tells {@code observer} once when something arrives in {@code line}, or nobody if it's null */
+  /** Tells {@code observer} when something arrives in {@code line}, or nobody if it's null */
   synchronized void watch(Line line, @Nullable RtpReceiver.Observer observer) {
     line.observer = observer;
     if (observer != null && !isOver) connection.run("watch(" + line.key + ")");
@@ -496,15 +505,17 @@ final class Lines {
     return line.theirs.kind.equals(MediaStreamTrack.AUDIO_TRACK_KIND) ? MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO : MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO;
   }
 
-  /** Something arrived in the line {@code key} for the first time; on the factory's thread */
-  void arrives(int key) {
+  /** Something arrived in the line {@code key}, for the first time or since it receives again; on the factory's thread */
+  void arrives(int key, boolean isFirst) {
     RtpReceiver.Observer observer;
     Line line;
     synchronized (this) {
       line = line(key);
       observer = line == null ? null : line.observer;
     }
-    if (observer != null) observer.onFirstPacketReceived(typeOf(line));
+    if (observer == null) return;
+    if (isFirst) observer.onFirstPacketReceived(typeOf(line));
+    observer.onFirstPacketReceivedAfterReceptiveChange(typeOf(line));
   }
 
   /** The connection is closed or has failed: nothing is sent or received any more */
