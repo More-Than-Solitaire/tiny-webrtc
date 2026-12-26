@@ -17,6 +17,9 @@ throws, so an app hears of it when it's compiled or at once.
 **The camera hasn't been tried on a real phone yet,** only on emulators and with made-up pictures. There, the web view opens the camera that the app names, and pictures are upright
 however the device is held. Real phones have more lenses and other sensors, so try yours before you rely on it.
 
+**Nor has sharing the screen,** only on the emulators of Android 9, 10 and 15. An app's own frames, the choice of codecs and DTMF have been tried on a phone too, with made-up pictures
+and tones.
+
 **What the camera sees, and what arrives, stays in the web view.** An app can show it, send it and count its frames, but not read, draw or change it: that's what would take native
 code, which a web view can't run. Frames that the app makes itself, or gets of the screen, are its own until it sends them.
 
@@ -53,7 +56,7 @@ library, that works.
 
 What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
 
-It adds some 87 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
+It adds some 88 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
 plays them has to be in every app.
 
 ## What's different
