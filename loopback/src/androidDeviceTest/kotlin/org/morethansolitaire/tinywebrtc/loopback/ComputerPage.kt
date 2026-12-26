@@ -1,5 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.morethansolitaire.tinywebrtc.Device
 import org.morethansolitaire.tinywebrtc.PageSetup
@@ -76,12 +78,28 @@ internal class ComputerPage : ScriptPage {
     private fun later(block: () -> Unit) {
         if (!worker.isShutdown) runCatching { worker.execute(block) }
     }
+}
 
-    private companion object {
-        /** The way emulators have to their computer */
-        const val COMPUTER = "10.0.2.2"
+/** The way emulators have to their computer */
+private const val COMPUTER = "10.0.2.2"
 
-        /** Where `servers/pages.mjs` waits */
-        const val PORT = 8_101
-    }
+/** Where `servers/pages.mjs` waits */
+private const val PORT = 8_101
+
+/** Runs [block] with an empty page in the computer's Chrome, without anything of the library in it */
+internal suspend fun <T> inComputerPage(block: suspend (WebPage) -> T): T = Socket(COMPUTER, PORT).use { socket ->
+    val lines = socket.getInputStream().bufferedReader()
+    val out = socket.getOutputStream()
+    var number = 0
+    out.write("${JSONObject().put("html", "<!doctype html>").put("bridge", "unused")}\n".encodeToByteArray())
+    val page =
+        object : WebPage {
+            override suspend fun run(script: String): String = withContext(Dispatchers.IO) {
+                out.write("${JSONObject().put("run", script).put("number", ++number)}\n".encodeToByteArray())
+                val it = JSONObject(lines.readLine() ?: error("The computer's page is gone"))
+                check(it.has("result")) { "The computer's page: $it" }
+                it.getString("result")
+            }
+        }
+    block(page)
 }

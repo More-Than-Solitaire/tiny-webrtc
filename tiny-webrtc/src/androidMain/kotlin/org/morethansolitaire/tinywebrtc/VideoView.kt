@@ -82,11 +82,11 @@ internal class VideoWindow(host: VideoView) {
         host.addView(web, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
     }
 
-    /** Ends the page, which does nothing to the video or the connection */
-    fun close() {
+    /** Ends the page, which does nothing to the video or the connection. If [isProcessGone], the system ended its process, which takes care. */
+    fun close(isProcessGone: Boolean = false) {
         web?.let {
             host?.removeView(it)
-            it.destroy()
+            if (isProcessGone) it.destroyAfterItsProcess() else it.destroy()
         }
         web = null
         host = null
