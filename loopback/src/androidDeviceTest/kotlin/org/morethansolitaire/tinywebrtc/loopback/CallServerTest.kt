@@ -136,13 +136,17 @@ class CallServerTest {
     /** Fails unless [width] gets to be that of each of [LAYERS] once the server was [asked][ask] for it, by its number from the smallest on */
     private suspend fun hasEverySize(width: () -> Int?, ask: suspend (Int) -> Unit) {
         for (number in listOf(2, 0, 1, 2)) {
-            ask(number)
             val wanted = 960 / LAYERS[2 - number].scaleDownBy.toInt()
-            try {
-                // the largest only comes once WebRTC has found out that there's room for it
-                within("a width of $wanted", limit = 45.seconds) { while (width() != wanted) delay(200.milliseconds) }
-            } catch (ex: IllegalStateException) {
-                throw IllegalStateException("${ex.message}; it's ${width()}", ex)
+            val start = TimeSource.Monotonic.markNow()
+            var asked = 0
+            while (width() != wanted) {
+                check(start.elapsedNow() < 45.seconds) { "Waited 45 seconds for a width of $wanted, and it's ${width()}" }
+                // Janus waits for a whole picture of the other size, and if the one it asked for gets lost, it never asks again by itself
+                if (start.elapsedNow() >= 5.seconds * asked) {
+                    ask(number)
+                    asked++
+                }
+                delay(200.milliseconds)
             }
         }
     }
