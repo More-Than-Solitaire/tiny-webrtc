@@ -35,7 +35,7 @@ function start(configuration, rollsBack) {
   // Chrome 69 has the old kind of SDP otherwise; newer ones don't know this any more
   configuration.sdpSemantics = 'unified-plan';
   try { pc = new RTCPeerConnection(configuration); } catch (e) { return fail(e); }
-  pc.onsignalingstatechange = () => { describe(); post('signaling', pc.signalingState, running); };
+  pc.onsignalingstatechange = () => { isNeeded = false; describe(); post('signaling', pc.signalingState, running); };
   pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));
   onLink(follow);
   pc.onicegatheringstatechange = () => { describe(); post('gathering', pc.iceGatheringState); };
@@ -47,7 +47,11 @@ function start(configuration, rollsBack) {
     post('candidate', [it.sdpMLineIndex, it.sdpMid, it.url || e.url || '', it.candidate].join('\n'));
   };
   pc.onicecandidateerror = (e) => post('unreachable', [e.address || '', e.port || 0, e.errorCode, e.url, e.errorText].join('\n'));
-  pc.onnegotiationneeded = () => post('needed');
+  // Chrome 69 and 74 say so for each track, and Google's library once until there's an offer
+  pc.onnegotiationneeded = () => {
+    if (!isNeeded) post('needed');
+    isNeeded = true;
+  };
   pc.ondatachannel = (e) => {
     // before the channel, whose observer may ask for it
     post('id', e.channel.id, arrived - 1);
@@ -87,13 +91,19 @@ function restart() {
   restarts = true;
   if (pc.signalingState === 'stable') post('needed');
 }
+// whether the app was told that a new offer is needed, and made none since
+let isNeeded = false;
 function offer(options) {
+  isNeeded = false;
   const again = restarts;
   if (again) options.iceRestart = true;
   restarts = false;
   return pc.createOffer(options).catch((e) => { restarts = restarts || again; throw e; });
 }
-const answer = () => pc.createAnswer();
+function answer() {
+  isNeeded = false;
+  return pc.createAnswer();
+}
 // sets this side's description, or the one WebRTC would make now if it's null, which web views only do themselves from Chrome 80 on
 function setLocal(it) {
   if (it) return pc.setLocalDescription({ type: it.type, sdp: toWeb(it.sdp) });

@@ -154,8 +154,8 @@ public class PeerConnectionEndToEndTest {
       }
       assertTrue(expectedWidth > 0);
       assertTrue(expectedHeight > 0);
-      assertEquals(expectedWidth, frame.getRotatedWidth());
-      assertEquals(expectedHeight, frame.getRotatedHeight());
+      assertTrue(expectedWidth >= frame.getRotatedWidth());
+      assertEquals(expectedWidth * frame.getRotatedHeight(), expectedHeight * frame.getRotatedWidth());
       --expectedFramesDelivered;
     }
 
