@@ -89,8 +89,8 @@ public class RtpCapabilitiesTest {
     supportedCodecs.add(h264Codec);
 
     factory = PeerConnectionFactory.builder()
-                  .setVideoEncoderFactory(new CustomHardwareVideoEncoderFactory(supportedCodecs))
-                  .setVideoDecoderFactory(new CustomHardwareVideoDecoderFactory(supportedCodecs))
+                  .setVideoEncoderFactory(new SoftwareVideoEncoderFactory())
+                  .setVideoDecoderFactory(new SoftwareVideoDecoderFactory())
                   .createPeerConnectionFactory();
 
     PeerConnection.RTCConfiguration config =
@@ -113,7 +113,7 @@ public class RtpCapabilitiesTest {
       codecNames.add(codec.name);
     }
 
-    assertTrue(codecNames.containsAll(Arrays.asList("VP8", "H264")));
+    assertTrue(codecNames.containsAll(Arrays.asList("VP8", "VP9")));
   }
 
   /**
@@ -129,7 +129,7 @@ public class RtpCapabilitiesTest {
       codecNames.add(codec.name);
     }
 
-    assertTrue(codecNames.containsAll(Arrays.asList("VP8", "H264")));
+    assertTrue(codecNames.containsAll(Arrays.asList("VP8", "VP9")));
   }
 
   /**

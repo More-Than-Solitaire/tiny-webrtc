@@ -5,7 +5,11 @@
     <!-- without it, the WebView finds no microphone -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- for the screen, as any app that shares it -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <application>
         <activity android:name="org.webrtc.ViewActivity" android:exported="false" />
+        <service android:name="org.webrtc.ShareService" android:exported="false" android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

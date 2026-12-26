@@ -884,6 +884,12 @@ public class PeerConnectionEndToEndTest {
     rtpParameters.encodings.get(0).scaleResolutionDownBy = 2.0;
     assertTrue(videoSender.setParameters(rtpParameters));
 
+    // Create a DTMF sender.
+    DtmfSender dtmfSender = audioSender.dtmf();
+    assertNotNull(dtmfSender);
+    assertTrue(dtmfSender.canInsertDtmf());
+    assertTrue(dtmfSender.insertDtmf("123", 300, 100));
+
     // Verify that we can read back the updated value.
     rtpParameters = videoSender.getParameters();
     assertEquals(300000, (int) rtpParameters.encodings.get(0).maxBitrateBps);

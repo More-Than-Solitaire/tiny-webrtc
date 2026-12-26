@@ -2,17 +2,29 @@ package org.webrtc;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
+import android.app.Instrumentation;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.ParcelFileDescriptor;
+import android.util.DisplayMetrics;
 import android.view.Surface;
+import android.view.View;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -236,12 +248,7 @@ public class FramesTest {
     try {
       for (int i = 0; i < 3; i++) {
         Canvas canvas = surface.lockCanvas(null);
-        Paint paint = new Paint();
-        int[] colors = {Color.RED, Color.GREEN, Color.BLUE, Color.WHITE};
-        for (int k = 0; k < 4; k++) {
-          paint.setColor(colors[k]);
-          canvas.drawRect(k % 2 * 240, k / 2 * 160, k % 2 * 240 + 240, k / 2 * 160 + 160, paint);
-        }
+        drawCorners(canvas, 480, 320);
         surface.unlockCanvasAndPost(canvas);
         Thread.sleep(100);
       }
@@ -353,6 +360,109 @@ public class FramesTest {
     source.setVideoProcessor(null);
     assertNull(sink[0]);
     assertEquals("[started true, stopped]", told.toString());
+  }
+
+  /** Draws {@link #CORNERS} */
+  private static void drawCorners(Canvas canvas, int width, int height) {
+    Paint paint = new Paint();
+    int[] colors = {Color.RED, Color.GREEN, Color.BLUE, Color.WHITE};
+    for (int k = 0; k < 4; k++) {
+      paint.setColor(colors[k]);
+      canvas.drawRect(k % 2 * width / 2f, k / 2 * height / 2f, k % 2 * width / 2f + width / 2f, k / 2 * height / 2f + height / 2f, paint);
+    }
+  }
+
+  /** What Google's sample does to share the screen, with Google's own class for it. Only in emulators, whose screen is nobody's. */
+  @Test
+  public void theScreenArrivesAndIsGoneOnceItsCapturerStops() throws Exception {
+    assumeTrue("It's somebody's screen", Build.HARDWARE.equals("ranchu"));
+    Instrumentation device = InstrumentationRegistry.getInstrumentation();
+    // so that nobody has to say yes
+    try (ParcelFileDescriptor.AutoCloseInputStream it = new ParcelFileDescriptor.AutoCloseInputStream(
+        device.getUiAutomation().executeShellCommand("appops set " + context.getPackageName() + " PROJECT_MEDIA allow"))) {
+      while (it.read() >= 0);
+    }
+    ViewActivity activity = (ViewActivity) device.startActivitySync(new Intent(context, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    boolean[] isTurned = new boolean[1];
+    View view = new View(activity) {
+      @Override
+      protected void onDraw(Canvas canvas) {
+        canvas.rotate(isTurned[0] ? 180 : 0, getWidth() / 2f, getHeight() / 2f);
+        drawCorners(canvas, getWidth(), getHeight());
+      }
+    };
+    device.runOnMainSync(() -> {
+      activity.root.addView(view);
+      activity.startActivityForResult(context.getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), 1);
+    });
+    Intent answer = activity.answer.get(PATIENCE_S, TimeUnit.SECONDS);
+    assertNotNull(answer);
+    ShareService.started = new CompletableFuture<>();
+    context.startForegroundService(new Intent(context, ShareService.class));
+    ShareService.started.get(PATIENCE_S, TimeUnit.SECONDS);
+    Side them = connect();
+    SurfaceTextureHelper helper = SurfaceTextureHelper.create("screen", null);
+    ScreenCapturerAndroid capturer = new ScreenCapturerAndroid(answer, new MediaProjection.Callback() {});
+    try {
+      capturer.initialize(helper, context, to);
+      DisplayMetrics screen = new DisplayMetrics();
+      activity.getWindowManager().getDefaultDisplay().getRealMetrics(screen);
+      int width = 360, height = 360 * screen.heightPixels / screen.widthPixels & ~1;
+      capturer.startCapture(width, height, 30);
+      them.sees(CORNERS, width + "x" + height);
+      isTurned[0] = true;
+      device.runOnMainSync(view::invalidate);
+      them.sees("white blue green red", width + "x" + height);
+      // while another app is in front, which is what screens are shared for
+      device.runOnMainSync(() -> activity.moveTaskToBack(true));
+      for (int i = 0; i < 100 && them.says("corners").equals("white blue green red"); i++) Thread.sleep(100);
+      assertNotEquals("white blue green red", them.says("corners"));
+      int before = ((Number) them.says("count")).intValue();
+      Thread.sleep(3000);
+      assertTrue(((Number) them.says("count")).intValue() > before);
+      device.runOnMainSync(() -> activity.startActivity(new Intent(activity, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+      them.sees("white blue green red", width + "x" + height);
+      capturer.changeCaptureFormat(width / 2, height / 2 & ~1, 30);
+      them.sees("white blue green red", width / 2 + "x" + (height / 2 & ~1));
+      capturer.stopCapture();
+      assertFalse(capturer.isCapturing());
+      Thread.sleep(1500);
+      assertEquals(0, ((Number) them.says("drawings")).intValue());
+      int then = ((Number) them.says("count")).intValue();
+      Thread.sleep(1500);
+      assertEquals(then, ((Number) them.says("count")).intValue());
+    } finally {
+      capturer.dispose();
+      helper.dispose();
+      context.stopService(new Intent(context, ShareService.class));
+      device.runOnMainSync(activity::finish);
+    }
+  }
+
+  /** Google's own class for it, which many tests of apps have instead of a camera */
+  @Test
+  public void aFileArrives() throws Exception {
+    Side them = connect();
+    File file = new File(context.getCacheDir(), "corners.y4m");
+    try (FileOutputStream out = new FileOutputStream(file)) {
+      out.write("YUV4MPEG2 W320 H180 F30:1 Ip A1:1 C420\n".getBytes());
+      for (int i = 0; i < 3; i++) {
+        out.write("FRAME\n".getBytes());
+        JavaI420Buffer it = corners(320, 180);
+        for (ByteBuffer plane : new ByteBuffer[] {it.getDataY(), it.getDataU(), it.getDataV()}) {
+          byte[] all = new byte[plane.remaining()];
+          plane.get(all);
+          out.write(all);
+        }
+      }
+    }
+    FileVideoCapturer capturer = new FileVideoCapturer(file.getPath());
+    capturer.initialize(null, context, to);
+    capturer.startCapture(320, 180, 10);
+    them.sees(CORNERS, "320x180");
+    capturer.stopCapture();
+    capturer.dispose();
+    assertTrue(file.delete());
   }
 
   /** The page can go at any time, and a factory has another one then */

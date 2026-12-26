@@ -161,8 +161,14 @@ final class Pictures {
       return drawing != null && drawing.isDrawing();
     }
 
-    /** Sends {@code frame}, and hands it to the sinks of its tracks; throws an {@link IllegalStateException} if a camera is on */
+    /**
+     * Sends {@code frame}, and hands it to the sinks of its tracks; throws an {@link IllegalStateException} if a camera is on, and an
+     * {@link UnsupportedOperationException} for a frame without pixels
+     */
     void draw(VideoFrame frame) {
+      if (frame.getBuffer() instanceof PageBuffer && !((PageBuffer) frame.getBuffer()).hasPixels()) {
+        throw Unavailable.refuse("frames of another track sent on", "their pixels stay in the web view; send the track itself");
+      }
       Drawing it;
       synchronized (this) {
         if (isFilming()) throw new IllegalStateException("A camera is on for this source, which can't send the app's own frames at the same time.");

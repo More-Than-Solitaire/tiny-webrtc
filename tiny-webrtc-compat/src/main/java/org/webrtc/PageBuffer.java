@@ -40,6 +40,11 @@ final class PageBuffer implements VideoFrame.Buffer {
     count = new RefCountDelegate(pixels::release);
   }
 
+  /** Whether the pixels are here, as those of the app's own frames are */
+  boolean hasPixels() {
+    return pixels != null;
+  }
+
   @Override
   public int getWidth() {
     return width;
