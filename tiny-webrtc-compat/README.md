@@ -77,6 +77,13 @@ Android 9, 10 and 15. What's changed in them:
 | | `testDisposeInSdpObserverCallback`, `testDisposeInStatsCallback`, `testDisposeInObserverCallback` and the four of `testDisposeTrackInCallback…` | Audio and video aren't there yet |
 | `RtpSenderTest`, `RtpTransceiverTest` | Left out | Audio and video aren't there yet |
 
+**Google's library passes the same tests,** with the same changes: `compare/` in this repository runs those of `PeerConnectionTest` and `PeerConnectionEndToEndTest` with
+`stream-webrtc-android` 1.3.10 too. `PeerConnectionFactoryTest` needs a newer version.
+
+**Both understand each other,** on Android 9, 10 and 15 and on a phone. `BesideGoogleTest` there connects this artifact to that library, each in an app of its own, and each makes the
+offer once: texts, messages of up to 256 KB (64 KB before Chrome 80), a second channel, channels with an agreed id, an ICE restart, 3 MB sent right before closing, and the end of a
+connection.
+
 ## License
 
 Apache 2.0, and for the files with the notice of the WebRTC project authors [theirs](src/main/resources/META-INF/tiny-webrtc-compat-license.txt).

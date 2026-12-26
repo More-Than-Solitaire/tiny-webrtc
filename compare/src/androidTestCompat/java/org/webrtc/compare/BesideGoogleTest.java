@@ -1,0 +1,271 @@
+package org.webrtc.compare;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Messenger;
+import android.webkit.WebSettings;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+/** Connects tiny-webrtc-compat in this app to Google's own library in the app of the other flavor, which has to be installed */
+public class BesideGoogleTest {
+  /** How long the slowest emulator may take for one thing, in s */
+  private static final long PATIENCE_S = 60;
+
+  /** Whether the web view is one that Android 9 or 10 came with, and that was never updated */
+  private static final boolean IS_OLD = Integer.parseInt(WebSettings.getDefaultUserAgent(
+      InstrumentationRegistry.getInstrumentation().getTargetContext()).replaceFirst(".*Chrome/(\\d+).*", "$1")) < 80;
+
+  /** One side, wherever it is */
+  private abstract static class Side {
+    /** What happened there, but for what the other side was told */
+    final BlockingQueue<String> events = new LinkedBlockingQueue<>();
+
+    /** Where what's for the other side goes */
+    Side other;
+
+    /** Has the side do something; see {@link Peer#run} */
+    abstract void run(String... order);
+
+    /** Follows the side */
+    void onEvent(String... event) {
+      if (event[0].startsWith("to")) {
+        event[0] = event[0].substring(2);
+        other.run(event);
+      } else {
+        events.add(String.join(" ", event));
+      }
+    }
+
+    /** The next event that isn't about the connection */
+    String next() throws InterruptedException {
+      while (true) {
+        String it = events.poll(PATIENCE_S, TimeUnit.SECONDS);
+        assertNotNull("Nothing came for " + PATIENCE_S + " s", it);
+        if (!it.startsWith("connection")) return it;
+      }
+    }
+
+    /** Waits for all {@code wanted}, in any order, and skips others */
+    void waitFor(String... wanted) throws InterruptedException {
+      Set<String> missing = new HashSet<>(Arrays.asList(wanted));
+      long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S);
+      while (!missing.isEmpty()) {
+        String it = events.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+        assertNotNull("No " + missing + " for " + PATIENCE_S + " s", it);
+        missing.remove(it);
+      }
+    }
+  }
+
+  private Context context;
+  private ServiceConnection binding;
+
+  /** The one with tiny-webrtc-compat */
+  private Side ours;
+
+  /** The one with Google's library */
+  private Side googles;
+
+  @Before
+  public void setUp() throws Exception {
+    context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    CompletableFuture<Messenger> service = new CompletableFuture<>();
+    binding = new ServiceConnection() {
+      @Override
+      public void onServiceConnected(ComponentName name, IBinder binder) {
+        service.complete(new Messenger(binder));
+      }
+
+      @Override
+      public void onServiceDisconnected(ComponentName name) {}
+    };
+    Intent intent = new Intent().setComponent(new ComponentName("org.webrtc.compare.google", PeerService.class.getName()));
+    assertTrue("The app with Google's library isn't installed", context.bindService(intent, binding, Context.BIND_AUTO_CREATE));
+    Messenger to = service.get(PATIENCE_S, TimeUnit.SECONDS);
+    googles = new Side() {
+      private final Messenger back = new Messenger(new Handler(Looper.getMainLooper(), message -> {
+        onEvent(message.getData().getStringArray(PeerService.WORDS));
+        return true;
+      }));
+
+      @Override
+      void run(String... order) {
+        PeerService.send(to, back, order);
+      }
+    };
+    ours = new Side() {
+      private final Peer peer = new Peer(context, this::onEvent);
+
+      @Override
+      void run(String... order) {
+        peer.run(order);
+      }
+    };
+    ours.other = googles;
+    googles.other = ours;
+  }
+
+  @After
+  public void tearDown() {
+    ours.run("dispose");
+    googles.run("dispose");
+    context.unbindService(binding);
+  }
+
+  /** Something to be tried with each library as the one that makes the offer */
+  private interface Trial {
+    void run(Side offering, Side answering) throws Exception;
+  }
+
+  private static void open(Side offering, Side answering, String label) throws Exception {
+    offering.run("open", label);
+    offering.run("start");
+    assertEquals("state " + label + " OPEN", offering.next());
+    assertEquals("state " + label + " OPEN", answering.next());
+  }
+
+  /** A text with what gets lost or misread most easily */
+  private static final String ODD = "é😀 \"</script>\u2028";
+
+  private static void carriesEverything(Side offering, Side answering, String label) throws Exception {
+    open(offering, answering, label);
+    for (Side[] way : new Side[][] {{offering, answering}, {answering, offering}}) {
+      way[0].run("text", label, "hello " + ODD + "\0");
+      assertEquals("text " + label + " hello " + ODD + "\0", way[1].next());
+      // the last is the most that both take; web views from before Chrome 80 have an older kind of SDP, which can't say more than 64 KB
+      for (int size : IS_OLD ? new int[] {1, 1200, 65_536} : new int[] {1, 1200, 65_536, 262_144}) {
+        way[0].run("bytes", label, "3", String.valueOf(size));
+        for (int i = 0; i < 3; i++) assertEquals("bytes " + label + " " + Peer.sum(i, size), way[1].next());
+      }
+    }
+    // a second channel needs no new offer
+    answering.run("open", "second");
+    assertEquals("state second OPEN", answering.next());
+    assertEquals("state second OPEN", offering.next());
+  }
+
+  private static void losesNothingOnClosing(Side offering, Side answering) throws Exception {
+    open(offering, answering, "all");
+    offering.run("bytes", "all", "50", "60000");
+    offering.run("text", "all", "the end");
+    offering.run("close", "all");
+    for (int i = 0; i < 50; i++) assertEquals("bytes all " + Peer.sum(i, 60_000), answering.next());
+    assertEquals("text all the end", answering.next());
+    for (Side it : new Side[] {offering, answering}) {
+      assertEquals("state all CLOSING", it.next());
+      assertEquals("state all CLOSED", it.next());
+    }
+    // the connection goes on
+    offering.run("open", "next");
+    assertEquals("state next OPEN", offering.next());
+  }
+
+  private static void restarts(Side offering, Side answering) throws Exception {
+    open(offering, answering, "on");
+    offering.run("start", "restart");
+    // whoever answered before
+    Thread.sleep(3000);
+    offering.run("text", "on", "still here");
+    assertEquals("text on still here", answering.next());
+    answering.run("text", "on", "me too");
+    assertEquals("text on me too", offering.next());
+  }
+
+  private static void agreesOnAnId(Side offering, Side answering) throws Exception {
+    offering.run("open", "seven", "7");
+    answering.run("open", "seven", "7");
+    offering.run("start");
+    assertEquals("state seven OPEN", offering.next());
+    assertEquals("state seven OPEN", answering.next());
+    offering.run("text", "seven", "7");
+    assertEquals("text seven 7", answering.next());
+    answering.run("text", "seven", "8");
+    assertEquals("text seven 8", offering.next());
+  }
+
+  private void hearsOfTheEnd(Side offering, Side answering) throws Exception {
+    open(offering, answering, "short");
+    offering.run("text", "short", "bye");
+    offering.run("end");
+    // Old web views don't tell the channels when the other side ends the connection, only that the link is gone. They can do that before the message is here.
+    answering.waitFor("text short bye", answering == ours && IS_OLD ? "connection DISCONNECTED" : "state short CLOSED");
+  }
+
+  private void weOffer(Trial it) throws Exception {
+    it.run(ours, googles);
+  }
+
+  private void googleOffers(Trial it) throws Exception {
+    it.run(googles, ours);
+  }
+
+  @Test
+  public void carriesEverythingIfWeOffer() throws Exception {
+    carriesEverything(ours, googles, ODD);
+  }
+
+  @Test
+  public void carriesEverythingIfGoogleOffers() throws Exception {
+    // its version 1.3.10 ends the app if it makes a channel with a label that isn't ASCII
+    carriesEverything(googles, ours, "plain");
+  }
+
+  @Test
+  public void losesNothingWhenWeClose() throws Exception {
+    weOffer(BesideGoogleTest::losesNothingOnClosing);
+  }
+
+  @Test
+  public void losesNothingWhenGoogleCloses() throws Exception {
+    googleOffers(BesideGoogleTest::losesNothingOnClosing);
+  }
+
+  @Test
+  public void restartsIfWeOffer() throws Exception {
+    weOffer(BesideGoogleTest::restarts);
+  }
+
+  @Test
+  public void restartsIfGoogleOffers() throws Exception {
+    googleOffers(BesideGoogleTest::restarts);
+  }
+
+  @Test
+  public void agreesOnAnIdIfWeOffer() throws Exception {
+    weOffer(BesideGoogleTest::agreesOnAnId);
+  }
+
+  @Test
+  public void agreesOnAnIdIfGoogleOffers() throws Exception {
+    googleOffers(BesideGoogleTest::agreesOnAnId);
+  }
+
+  @Test
+  public void googleHearsThatWeEndIt() throws Exception {
+    weOffer(this::hearsOfTheEnd);
+  }
+
+  @Test
+  public void weHearThatGoogleEndsIt() throws Exception {
+    googleOffers(this::hearsOfTheEnd);
+  }
+}

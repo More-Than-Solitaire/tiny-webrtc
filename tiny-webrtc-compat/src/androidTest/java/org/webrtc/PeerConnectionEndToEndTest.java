@@ -784,7 +784,7 @@ public class PeerConnectionEndToEndTest {
   @Test
   @SmallTest
   public void testRollback() throws Exception {
-    assumeTrue("Rollback needs Chrome 80", CompatTest.webViewVersion() >= 80);
+    assumeTrue("Rollback needs Chrome 80", WebViewVersion.get() >= 80);
     PeerConnectionFactory factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     PeerConnection.RTCConfiguration config =
         new PeerConnection.RTCConfiguration(Collections.emptyList());

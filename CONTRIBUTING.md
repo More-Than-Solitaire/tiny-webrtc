@@ -15,6 +15,8 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 - `tiny-webrtc-compat/`: the API of Google's WebRTC library on this library's page, an artifact of its own for Android, in Java. `connection.js` is its script
   for a connection, and runs `channels.js` too. It uses what's internal in `tiny-webrtc`, so both always have the same version. `checkSignatures` compares it
   with Google's library, and its README has a table of what's changed in Google's tests; keep both up to date.
+- `compare/`: an app that's either tiny-webrtc-compat or Google's own library, `stream-webrtc-android`. It runs the same tests of Google's with both, and connects one to
+  the other, as two apps on one device. Not published, and the only place that may have a WebRTC library: it's never part of an artifact.
 - `servers/`: what lets `CallServerTest` in `loopback/` use real call servers, Janus and LiveKit, next to an emulator. Chrome plays the others in the call.
   Some have LiveKit's own client, whose folder is in `LIVEKIT_CLIENT`.
   `pages.mjs` there gives `OtherVersionTest` a side in today's Chrome on this computer, as all other tests have the same web view on both sides.
@@ -49,6 +51,7 @@ node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/
 ./gradlew :tiny-webrtc:lint                      # Android lint
 ./gradlew :tiny-webrtc-compat:checkSignatures     # fails if a class or method of Google's is missing without a reason
 ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest # Google's tests and others on a connected Android device
+./gradlew :compare:installGoogleDebug && ./gradlew :compare:connectedCompatDebugAndroidTest # tiny-webrtc-compat connected to Google's library
 ./gradlew :size:checkSize                        # fails if the library got larger; updateSize accepts it
 ```
 

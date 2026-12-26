@@ -1,0 +1,252 @@
+package org.webrtc.compare;
+
+import android.content.Context;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.CRC32;
+import org.webrtc.DataChannel;
+import org.webrtc.IceCandidate;
+import org.webrtc.MediaConstraints;
+import org.webrtc.PeerConnection;
+import org.webrtc.PeerConnectionFactory;
+import org.webrtc.SdpObserver;
+import org.webrtc.SessionDescription;
+
+/**
+ * One side of a connection, with whichever library this flavor has. It does what {@link #run} is told, and says what happens to it, so that a test can
+ * have one in its own process and one in the other flavor's.
+ */
+public class Peer implements PeerConnection.Observer {
+  /** Who hears what happens, as a word and what belongs to it. What starts with `to` is for the other side's {@link #run}, without the `to`. */
+  public interface Listener {
+    /** Something happened; called on any thread */
+    void onEvent(String... event);
+  }
+
+  /** Makes {@link #connection} */
+  private final PeerConnectionFactory factory;
+
+  /** The connection */
+  private final PeerConnection connection;
+
+  /** Hears it all */
+  private final Listener listener;
+
+  /** The channels, by their labels */
+  private final Map<String, DataChannel> channels = new ConcurrentHashMap<>();
+
+  /** This side's candidates from before the other side can take them, or null once it can; guarded by this */
+  private List<String[]> early = new ArrayList<>();
+
+  /** A side without a connection yet; any {@code context} does */
+  public Peer(Context context, Listener listener) {
+    this.listener = listener;
+    // Google's library ends the app if this context goes away before it, as a service's does
+    Context app = context.getApplicationContext();
+    PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions());
+    factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), this);
+  }
+
+  /** Does what the first word of {@code order} says, with what follows it */
+  public void run(String... order) {
+    switch (order[0]) {
+      case "open": {
+        DataChannel.Init init = new DataChannel.Init();
+        if (order.length > 2) {
+          init.negotiated = true;
+          init.id = Integer.parseInt(order[2]);
+        }
+        follow(connection.createDataChannel(order[1], init));
+        break;
+      }
+      case "start":
+        describe("tooffer", order.length > 1);
+        break;
+      case "offer":
+        connection.setRemoteDescription(then(it -> describe("toanswer", false)), new SessionDescription(SessionDescription.Type.OFFER, order[1]));
+        break;
+      case "answer":
+        connection.setRemoteDescription(then(it -> {
+          listener.onEvent("toready");
+          ready();
+        }), new SessionDescription(SessionDescription.Type.ANSWER, order[1]));
+        break;
+      case "ready":
+        ready();
+        break;
+      case "candidate":
+        connection.addIceCandidate(new IceCandidate(order[1], Integer.parseInt(order[2]), order[3]));
+        break;
+      case "text":
+        send(order[1], order[2].getBytes(StandardCharsets.UTF_8), false);
+        break;
+      case "bytes":
+        // so many messages of a size, each with another content
+        for (int i = 0; i < Integer.parseInt(order[2]); i++) send(order[1], block(i, Integer.parseInt(order[3])), true);
+        break;
+      case "close":
+        channels.get(order[1]).close();
+        break;
+      case "end":
+        connection.close();
+        break;
+      case "dispose":
+        // the order that Google's documentation asks for
+        for (DataChannel it : channels.values()) {
+          it.unregisterObserver();
+          it.dispose();
+        }
+        connection.dispose();
+        factory.dispose();
+        break;
+      default:
+        throw new IllegalArgumentException(order[0]);
+    }
+  }
+
+  /** The bytes of the message {@code number} with this {@code size} */
+  private static byte[] block(int number, int size) {
+    byte[] bytes = new byte[size];
+    for (int i = 0; i < size; i++) bytes[i] = (byte) (i * 31 + number);
+    return bytes;
+  }
+
+  /** What the event for {@link #block} says */
+  public static String sum(int number, int size) {
+    return sum(block(number, size));
+  }
+
+  /** The size and a checksum of {@code bytes} */
+  private static String sum(byte[] bytes) {
+    CRC32 sum = new CRC32();
+    sum.update(bytes);
+    return bytes.length + ":" + sum.getValue();
+  }
+
+  /** Sends {@code bytes}, and says so if that's refused */
+  private void send(String label, byte[] bytes, boolean binary) {
+    if (!channels.get(label).send(new DataChannel.Buffer(ByteBuffer.wrap(bytes), binary))) listener.onEvent("refused", label);
+  }
+
+  /** Makes a description, sets it and hands it to the other side as {@code event}; {@code restarts} is whether it looks for new candidates */
+  private void describe(String event, boolean restarts) {
+    MediaConstraints constraints = new MediaConstraints();
+    if (restarts) constraints.mandatory.add(new MediaConstraints.KeyValuePair("IceRestart", "true"));
+    SdpObserver made = then(it -> connection.setLocalDescription(then(done -> listener.onEvent(event, it.description)), it));
+    if (event.equals("tooffer")) connection.createOffer(made, constraints); else connection.createAnswer(made, constraints);
+  }
+
+  /** Hands over the candidates found so far, and from now on each as it's found */
+  private synchronized void ready() {
+    if (early == null) return;
+    for (String[] it : early) listener.onEvent(it);
+    early = null;
+  }
+
+  /** What goes on with a description, or with null once one is set */
+  private interface Next {
+    /** Goes on */
+    void run(SessionDescription description);
+  }
+
+  /** Goes on with {@code next}, or says that it `failed` */
+  private SdpObserver then(Next next) {
+    return new SdpObserver() {
+      @Override
+      public void onCreateSuccess(SessionDescription sdp) {
+        next.run(sdp);
+      }
+
+      @Override
+      public void onSetSuccess() {
+        next.run(null);
+      }
+
+      @Override
+      public void onCreateFailure(String error) {
+        listener.onEvent("failed", error);
+      }
+
+      @Override
+      public void onSetFailure(String error) {
+        listener.onEvent("failed", error);
+      }
+    };
+  }
+
+  /** Says what happens in {@code channel}, each with its label */
+  private void follow(DataChannel channel) {
+    String label = channel.label();
+    channels.put(label, channel);
+    AtomicBoolean isOpen = new AtomicBoolean();
+    channel.registerObserver(new DataChannel.Observer() {
+      @Override
+      public void onBufferedAmountChange(long previousAmount) {}
+
+      @Override
+      public void onStateChange() {
+        DataChannel.State state = channel.state();
+        if (state != DataChannel.State.OPEN || !isOpen.getAndSet(true)) listener.onEvent("state", label, state.name());
+      }
+
+      @Override
+      public void onMessage(DataChannel.Buffer buffer) {
+        byte[] bytes = new byte[buffer.data.remaining()];
+        buffer.data.get(bytes);
+        if (buffer.binary) listener.onEvent("bytes", label, sum(bytes)); else listener.onEvent("text", label, new String(bytes, StandardCharsets.UTF_8));
+      }
+    });
+    // Google's library can open one before it has an observer
+    if (channel.state() == DataChannel.State.OPEN && !isOpen.getAndSet(true)) listener.onEvent("state", label, "OPEN");
+  }
+
+  @Override
+  public synchronized void onIceCandidate(IceCandidate candidate) {
+    String[] it = {"tocandidate", candidate.sdpMid, String.valueOf(candidate.sdpMLineIndex), candidate.sdp};
+    if (early != null) early.add(it); else listener.onEvent(it);
+  }
+
+  @Override
+  public void onDataChannel(DataChannel dataChannel) {
+    follow(dataChannel);
+  }
+
+  @Override
+  public void onConnectionChange(PeerConnection.PeerConnectionState newState) {
+    listener.onEvent("connection", newState.name());
+  }
+
+  @Override
+  public void onSignalingChange(PeerConnection.SignalingState newState) {}
+
+  @Override
+  public void onIceConnectionChange(PeerConnection.IceConnectionState newState) {}
+
+  @Override
+  public void onIceConnectionReceivingChange(boolean receiving) {}
+
+  @Override
+  public void onIceGatheringChange(PeerConnection.IceGatheringState newState) {}
+
+  @Override
+  public void onIceCandidatesRemoved(IceCandidate[] candidates) {}
+
+  @Override
+  public void onAddStream(org.webrtc.MediaStream stream) {}
+
+  @Override
+  public void onRemoveStream(org.webrtc.MediaStream stream) {}
+
+  @Override
+  public void onAddTrack(org.webrtc.RtpReceiver receiver, org.webrtc.MediaStream[] mediaStreams) {}
+
+  @Override
+  public void onRenegotiationNeeded() {}
+}
