@@ -181,12 +181,12 @@ class TurnServer(private val refuses: Boolean = false, private val answersAfterM
             }
         }
 
-        /** Sends [bytes] to [to], unless the socket is closed */
+        /** Sends [bytes] to [to], unless the socket is closed; they can get lost, as anything on a network can */
         fun DatagramSocket.reply(to: SocketAddress, bytes: ByteArray) {
             try {
                 send(DatagramPacket(bytes, bytes.size, to))
-            } catch (ex: IOException) {
-                if (ex !is SocketException && !isClosed) throw ex
+            } catch (_: IOException) {
+                // Android now and then refuses a single packet (EPERM), and one that's thrown on here ends all the tests. If none got through, the test would fail by itself.
             }
         }
 
