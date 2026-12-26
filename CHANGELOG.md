@@ -4,7 +4,7 @@
 
 - `tiny-webrtc-compat` has audio and video: senders, receivers and transceivers, the microphone, the camera, `SurfaceViewRenderer`, and what the other side sends. An app needs the
   permissions for the microphone and the camera, as with Google's library. Its [README](tiny-webrtc-compat/README.md) says what's different, above all that an app can show and send
-  pictures but not read or change them.
+  pictures but not read or change them. **The camera has only been tried on emulators and with made-up pictures, not on a real phone.**
 - If an app gave up on its first `acceptOffer`, such as with a timeout, and went on with another offer at once, the web view could get both at the same time. With
   encryption, that could end the connection with "It names the sources of the line …". Now one waits for the other.
 

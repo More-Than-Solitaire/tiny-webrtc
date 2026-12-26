@@ -14,6 +14,9 @@ that satisfies the version constraints" if it's newer.
 **It has offers and answers, ICE, data channels, stats, audio, video and the camera.** Not there yet: sharing the screen, pictures that the app makes itself, the choice of
 codecs, and DTMF. The classes and methods for those are missing or throw, so an app hears of it when it's compiled or at once.
 
+**The camera hasn't been tried on a real phone yet,** only on emulators and with made-up pictures. There, the web view opens the camera that the app names, and pictures are upright
+however the device is held. Real phones have more lenses and other sensors, so try yours before you rely on it.
+
 **Pictures and sound stay in the web view.** An app can show them, send them and count them, but not read, draw or change them: that's what would take native code, which a web view
 can't run.
 

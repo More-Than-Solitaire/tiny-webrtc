@@ -264,8 +264,9 @@ public class EmulatorCameraTest {
   }
 
   /**
-   * Fails unless {@code which} picture shows {@code sensor}, what the camera sees, turned to the right by {@code degrees}, and that far better than any other turn or a mirrored
-   * one, so that a picture that looks alike in all of them proves nothing
+   * Fails unless {@code which} picture shows {@code sensor}, what the camera sees, turned to the right by {@code degrees}, and that far better than any other turn, so that a
+   * picture that looks alike in all of them fails too. The same with a mirror, where the emulators' picture is more alike. With the right turn, it was 0.76 to 1 in Android 10
+   * and 15, as one picture can be brighter than the other, up to 0.16 with a wrong one, and up to 0.76 with a mirror, where the right one was 0.2 better.
    */
   private static void assertTurned(String what, PeerConnection connection, String which, double[] sensor, int degrees) throws Exception {
     String said = "nothing";
@@ -273,17 +274,17 @@ public class EmulatorCameraTest {
       double[] seen = look(connection, which);
       if (seen == null) continue;
       double[] pixels = Arrays.copyOfRange(seen, 2, seen.length), turn = sensor;
-      double right = 0, wrong = -1;
+      double right = 0, wrong = -1, wrongInMirror = -1;
       StringBuilder all = new StringBuilder((int) seen[0] + "x" + (int) seen[1]);
       for (int it = 0; it < 360; it += 90, turn = turned(turn)) {
         double plain = likeness(pixels, turn), mirror = likeness(pixels, mirrored(turn));
         all.append(String.format(" %d: %.2f (mirrored %.2f)", it, plain, mirror));
         if (it == degrees) right = plain; else wrong = Math.max(wrong, plain);
-        wrong = Math.max(wrong, mirror);
+        wrongInMirror = Math.max(wrongInMirror, mirror);
       }
       said = all.toString();
       boolean hasShape = (seen[1] > seen[0]) == (degrees % 180 != 0);
-      if (hasShape && right > 0.8 && right > wrong + 0.3) {
+      if (hasShape && right > 0.6 && right > wrong + 0.4 && right > wrongInMirror + 0.1) {
         Logging.w("EmulatorCameraTest", what + ", " + which + ", " + degrees + " wanted: " + said);
         return;
       }
