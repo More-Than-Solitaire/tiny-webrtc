@@ -39,6 +39,9 @@ public class PeerConnectionFactory {
   /** The microphone and what's played */
   private final Sound sound;
 
+  /** Cameras and what's seen */
+  private final Pictures pictures = new Pictures(this::page);
+
   /** The page of the connections, or null before the first; guarded by this */
   @Nullable private HiddenPage page;
 
@@ -156,12 +159,22 @@ public class PeerConnectionFactory {
     /** The first thing that's native code, or null */
     @Nullable private String nativePart;
 
+    /** Why there's no {@link #nativePart} */
+    private String reason;
+
     /** See {@link PeerConnectionFactory#builder} */
     private Builder() {}
 
     /** Takes note that the app gave {@code part}, which can't be left out without a word, unless it's null */
     private Builder refuse(String name, @Nullable Object part) {
-      if (part != null && nativePart == null) nativePart = name;
+      return refuse(name, part, "it's native code");
+    }
+
+    /** The same because of {@code why} */
+    private Builder refuse(String name, @Nullable Object part, String why) {
+      if (part == null || nativePart != null) return this;
+      nativePart = name;
+      reason = why;
       return this;
     }
 
@@ -184,6 +197,20 @@ public class PeerConnectionFactory {
     public Builder setAudioDeviceModule(AudioDeviceModule audioDeviceModule) {
       audio = audioDeviceModule;
       return refuse("AudioDeviceModule", audioDeviceModule instanceof JavaAudioDeviceModule ? null : audioDeviceModule);
+    }
+
+    /** Takes those of Google's library, which stand for the web view's own; one of the app's throws, as the app would go on as if its codec were used */
+    public Builder setVideoEncoderFactory(VideoEncoderFactory videoEncoderFactory) {
+      boolean isKnown = videoEncoderFactory instanceof DefaultVideoEncoderFactory || videoEncoderFactory instanceof SoftwareVideoEncoderFactory
+          || videoEncoderFactory instanceof HardwareVideoEncoderFactory;
+      return refuse("VideoEncoderFactory of the app's own", isKnown ? null : videoEncoderFactory, "the web view encodes by itself");
+    }
+
+    /** The same for decoders */
+    public Builder setVideoDecoderFactory(VideoDecoderFactory videoDecoderFactory) {
+      boolean isKnown = videoDecoderFactory instanceof DefaultVideoDecoderFactory || videoDecoderFactory instanceof SoftwareVideoDecoderFactory
+          || videoDecoderFactory instanceof MediaCodecVideoDecoderFactory;
+      return refuse("VideoDecoderFactory of the app's own", isKnown ? null : videoDecoderFactory, "the web view decodes by itself");
     }
 
     /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} */
@@ -225,7 +252,7 @@ public class PeerConnectionFactory {
       if (context == null) {
         throw new IllegalStateException("PeerConnectionFactory.initialize was not called before creating a PeerConnectionFactory.");
       }
-      if (nativePart != null) throw Unavailable.refuse(nativePart, "it's native code");
+      if (nativePart != null) throw Unavailable.refuse(nativePart, reason);
       return new PeerConnectionFactory(new Sound(audio));
     }
   }
@@ -311,16 +338,19 @@ public class PeerConnectionFactory {
     synchronized (this) {
       if (disposed) throw new IllegalStateException("PeerConnectionFactory has been disposed.");
       PeerConnection it = null;
-      while (it == null) {
-        // the system can end a page at any time, for example to update the web view
-        if (page == null || !page.isAlive()) {
-          page = new HiddenPage(context, thread, sound);
-          sound.in(page);
-        }
-        it = PeerConnection.create(page, thread, rtcConfig, settings, observer);
-      }
+      while (it == null) it = PeerConnection.create(page(), thread, pictures, rtcConfig, settings, observer);
       return it;
     }
+  }
+
+  /** The page, which opens if there's none; also without a connection, as an app can show its camera before it calls anybody */
+  private synchronized HiddenPage page() {
+    // the system can end a page at any time, for example to update the web view
+    if (page == null || !page.isAlive()) {
+      page = new HiddenPage(context, thread, sound, pictures);
+      sound.in(page);
+    }
+    return page;
   }
 
   /** The same with {@code dependencies}, of which an {@link SSLCertificateVerifier} throws an {@link UnsupportedOperationException} */
@@ -348,7 +378,27 @@ public class PeerConnectionFactory {
   public AudioTrack createAudioTrack(String id, AudioSource source) {
     checkDisposed();
     source.handle.check();
-    return new AudioTrack(sound.track(id, source), true);
+    return new AudioTrack(new TrackState(id, sound.number(), source.asks), true);
+  }
+
+  /** What gives tracks the pictures of a camera; {@code isScreencast} is whether they should stay sharp rather than smooth */
+  public VideoSource createVideoSource(boolean isScreencast) {
+    return createVideoSource(isScreencast, true);
+  }
+
+  /** The same; {@code alignTimestamps} does nothing */
+  public VideoSource createVideoSource(boolean isScreencast, boolean alignTimestamps) {
+    checkDisposed();
+    VideoSource it = new VideoSource(pictures.source());
+    if (isScreencast) it.setIsScreencast(true);
+    return it;
+  }
+
+  /** A track of {@code source}, which has pictures while its camera is on */
+  public VideoTrack createVideoTrack(String id, VideoSource source) {
+    checkDisposed();
+    source.handle.check();
+    return new VideoTrack(new TrackState(id, sound.number(), source.its, pictures), true);
   }
 
   /** Throws an {@link IllegalStateException} if the app gave this up */

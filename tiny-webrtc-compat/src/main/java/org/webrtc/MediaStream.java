@@ -81,8 +81,14 @@ public class MediaStream {
 
   /** Takes out and gives up the object for the other side's track {@code its} */
   void lose(TrackState its) {
-    for (Iterator<AudioTrack> all = audioTracks.iterator(); all.hasNext(); ) {
-      AudioTrack it = all.next();
+    lose(audioTracks, its);
+    lose(videoTracks, its);
+  }
+
+  /** The same for those in {@code tracks} */
+  private static void lose(List<? extends MediaStreamTrack> tracks, TrackState its) {
+    for (Iterator<? extends MediaStreamTrack> all = tracks.iterator(); all.hasNext(); ) {
+      MediaStreamTrack it = all.next();
       if (it.its != its) continue;
       it.dispose();
       all.remove();

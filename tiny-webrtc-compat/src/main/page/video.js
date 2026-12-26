@@ -1,0 +1,276 @@
+// Pictures, for all connections of the page, after sound.js: the app's cameras, what's shown in its views, and how many frames there are.
+// The app's sources by its numbers: what each wants of a camera, or null while it's off, how often it was turned on or off, the camera's track while it's open, and the app's
+// tracks of it. While the app isn't on screen, all are closed.
+const sources = new Map();
+let isAway = false;
+function newSource(number) {
+  sources.set(number, { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '' });
+}
+// a track of a source, which gets pictures of its own from the camera, as each can be turned off by itself
+function newVideo(number, source, isOn) {
+  const it = { number: number, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null, source: sources.get(source) };
+  tracks.set(number, it);
+  it.source.tracks.add(it);
+  supply(it);
+}
+// gives a track what its source has now
+function supply(it) {
+  const before = it.live;
+  it.live = it.source.live && it.source.live.clone();
+  if (it.live) {
+    it.live.contentHint = it.source.hint;
+    adjust(it);
+  }
+  it.users.forEach((give) => give(it.live));
+  setFeed('0/' + it.number, it.live);
+  if (before) before.stop();
+}
+// ends a track of a source
+function endVideo(it) {
+  it.source.tracks.delete(it);
+  it.users.forEach((give) => give(null));
+  if (it.live) it.live.stop();
+  it.live = null;
+  setFeed('0/' + it.number, null);
+}
+// Opens the camera for a source. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
+function startCamera(number, wants) {
+  const it = sources.get(number);
+  it.wants = wants;
+  openCamera(it);
+}
+function openCamera(it) {
+  const turn = ++it.turns, wants = it.wants;
+  // a phone may have only one open at a time
+  closeCamera(it);
+  if (isAway) return;
+  const ideal = (name, most) => ({ ideal: most ? Math.min(wants[name], most) : wants[name] });
+  const video = { width: ideal('width', it.limits.width), height: ideal('height', it.limits.height), frameRate: ideal('frameRate', it.limits.frameRate) };
+  const open = (which) => navigator.mediaDevices.getUserMedia({ video: Object.assign({}, video, which) }).then((stream) => stream.getVideoTracks()[0]);
+  // Android's number of a camera is in the name that Chrome has for it, which the page only sees once it may use one
+  const isIt = (label) => new RegExp('^camera2? ' + wants.id + ',').test(label);
+  const find = () => navigator.mediaDevices.enumerateDevices().then((all) => all.find((one) => one.kind === 'videoinput' && isIt(one.label)));
+  const checked = (live) => {
+    if (turn === it.turns) return live;
+    live.stop();
+    throw null;
+  };
+  new Promise((done) => done(find())).then((one) => {
+    if (turn !== it.turns) throw null;
+    if (one) return open({ deviceId: { exact: one.deviceId } });
+    return open({ facingMode: wants.facing }).then(checked).then((live) => {
+      if (isIt(live.label)) return live;
+      return find().then((other) => {
+        // one without such a name is all there is
+        if (!other || turn !== it.turns) return live;
+        live.stop();
+        return open({ deviceId: { exact: other.deviceId } });
+      });
+    });
+  }).then(checked).then((live) => {
+    it.live = live;
+    // the system took it, which stop() doesn't tell
+    live.onended = () => {
+      if (it.live !== live) return;
+      it.turns++;
+      it.wants = null;
+      closeCamera(it);
+      tellFactory('cameraLost', '', it.number);
+    };
+    it.tracks.forEach(supply);
+    tellFactory('cameraOpen', live.label, it.number);
+    // the first picture, which only an element tells
+    const element = play(document, new MediaStream([live]));
+    element.onloadeddata = () => {
+      element.srcObject = null;
+      element.remove();
+      if (it.live === live) tellFactory('cameraFrames', '', it.number);
+    };
+  }).catch((e) => {
+    if (turn !== it.turns) return;
+    it.wants = null;
+    tellFactory('cameraRefused', e, it.number);
+  });
+}
+// lets go of the camera, which leaves what the app wants as it is
+function closeCamera(it) {
+  if (!it.live) return;
+  it.live.onended = null;
+  it.live.stop();
+  it.live = null;
+  it.tracks.forEach(supply);
+}
+function stopCamera(number) {
+  const it = sources.get(number);
+  it.turns++;
+  it.wants = null;
+  closeCamera(it);
+  tellFactory('cameraClosed', '', number);
+}
+// has a source give pictures of at most this size, and so many a second; 0 is no limit
+function limitSource(number, width, height, frameRate) {
+  const it = sources.get(number);
+  it.limits = { width: width, height: height, frameRate: frameRate };
+  if (!it.live) return;
+  const most = {};
+  Object.keys(it.limits).forEach((name) => { if (it.limits[name]) most[name] = { max: it.limits[name] }; });
+  it.live.applyConstraints(most).catch((e) => tellFactory('limitRefused', e, number));
+}
+// whether a source's pictures are a screen's, which should stay sharp rather than smooth
+function hintSource(number, isScreen) {
+  const it = sources.get(number);
+  it.hint = isScreen ? 'detail' : '';
+  it.tracks.forEach((track) => { if (track.live) track.live.contentHint = it.hint; });
+}
+// The library's page calls these two when the app leaves the screen, as Android takes the camera away then, and when it's back, also if it never left.
+function pauseCamera() {
+  isAway = true;
+  sources.forEach((it) => {
+    it.turns++;
+    closeCamera(it);
+  });
+}
+function resumeCamera() {
+  if (!isAway) return;
+  isAway = false;
+  sources.forEach((it) => { if (it.wants && !it.live) openCamera(it); });
+}
+// What there is to see: the app's tracks as 0/ and their number, and the other side's as the number of the connection, / and that of the line. Each has a stream, or null while
+// there's nothing.
+const feeds = new Map();
+function setFeed(name, track) {
+  const stream = track && new MediaStream([track]);
+  feeds.set(name, stream);
+  // without anything new, what's shown keeps the last picture, as with Google's library
+  if (!stream) return;
+  views.forEach((it) => { if (it.name === name) fillView(it); });
+  const counter = counters.get(name);
+  if (counter) counter.look(stream);
+}
+function dropFeed(name) {
+  feeds.delete(name);
+  stopCounting(name);
+}
+// shows a stream in the page [page]
+function play(page, stream) {
+  const it = page.createElement('video');
+  it.muted = true;
+  it.setAttribute('playsinline', '');
+  it.srcObject = stream;
+  page.body.appendChild(it);
+  it.play().catch(() => {});
+  return it;
+}
+// what counts the frames of a feed for sinks of the app's own, by the feed's name
+const counters = new Map();
+function countFrames(name) {
+  if (counters.has(name)) return;
+  let element = null, before = 0;
+  const it = {
+    look: (stream) => {
+      it.end();
+      before = 0;
+      element = play(document, stream);
+    },
+    end: () => {
+      if (!element) return;
+      // one that's only taken out goes on playing until it's freed
+      element.srcObject = null;
+      element.remove();
+      element = null;
+    },
+  };
+  counters.set(name, it);
+  if (feeds.get(name)) it.look(feeds.get(name));
+  const tick = () => {
+    if (counters.get(name) !== it) return it.end();
+    const now = element ? element.webkitDecodedFrameCount : 0;
+    if (now > before && element.videoWidth) {
+      tellFactory('frames', [name, now - before, element.videoWidth, element.videoHeight].join(' '));
+      before = now;
+    }
+    // each frame by itself would be a call to the app for each
+    setTimeout(tick, 100);
+  };
+  tick();
+}
+function stopCounting(name) {
+  const it = counters.get(name);
+  counters.delete(name);
+  if (it) it.end();
+}
+// The app's views by its numbers: the page of its own that each is in, once it has a web view, the element there, the feed it shows, whether it goes on, and whether it's mirrored.
+const views = new Map();
+const opening = [];
+let opened = 0;
+// Opens a page for a view, for which the web view asks the app for another web view. That page is this one's, so it can be given a stream, which no other page can. Returns
+// whether the web view lets it.
+function openView(number, name, isOn, isMirrored) {
+  const view = window.open('', 'view' + opened++);
+  const it = { number: number, view: view, element: null, name: name, isOn: isOn, isMirrored: isMirrored };
+  views.set(number, it);
+  opening.push(it);
+  return !!view;
+}
+// goes on with the page opened first, once it has the web view the app gave it; the library's page calls this
+function fill() {
+  const it = opening.shift();
+  const put = () => {
+    const page = it.view && it.view.document;
+    // that can take seconds when a slow device opens many
+    if (!page || !page.body) return it.view && !it.view.closed && setTimeout(put, 20);
+    if (views.get(it.number) !== it) return;
+    const viewport = page.createElement('meta');
+    viewport.name = 'viewport';
+    viewport.content = 'width=device-width, initial-scale=1';
+    page.head.appendChild(viewport);
+    it.element = play(page, null);
+    // Google's renderer cuts off what doesn't fit, and the view has the picture's shape if it may choose
+    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'cover' });
+    const tell = () => { if (views.get(it.number) === it && it.element.videoWidth) tellFactory('shown', it.element.videoWidth + ' ' + it.element.videoHeight, it.number); };
+    it.element.onloadeddata = it.element.onresize = tell;
+    dressView(it.number, it.isMirrored);
+    fillView(it);
+  };
+  put();
+}
+function fillView(it) {
+  const stream = feeds.get(it.name);
+  if (!it.element || !stream) return;
+  it.element.srcObject = stream;
+  if (it.isOn) it.element.play().catch(() => {});
+}
+// has a view show another feed, or go on with the one it has
+function turnView(number, name) {
+  const it = views.get(number);
+  if (!it) return;
+  const isOther = it.name !== name;
+  it.name = name;
+  if (isOther) fillView(it);
+}
+// has a view go on, or keep the picture it has
+function playView(number, isOn) {
+  const it = views.get(number);
+  if (!it) return;
+  it.isOn = isOn;
+  if (!it.element) return;
+  if (isOn) it.element.play().catch(() => {}); else it.element.pause();
+}
+function dressView(number, isMirrored) {
+  const it = views.get(number);
+  if (!it) return;
+  it.isMirrored = isMirrored;
+  if (it.element) it.element.style.transform = isMirrored ? 'scaleX(-1)' : '';
+}
+// takes the picture away until there's another one
+function clearView(number) {
+  const it = views.get(number);
+  if (!it) return;
+  it.name = '';
+  if (it.element) it.element.srcObject = null;
+}
+function closeView(number) {
+  const it = views.get(number);
+  views.delete(number);
+  if (it && it.element) it.element.srcObject = null;
+}

@@ -1,4 +1,4 @@
-// A connection's lines for audio, after channels.js and sound.js and before connection.js. A line is a transceiver: the app calls those it makes 1, 2 and so on, and
+// A connection's lines for audio and video, after channels.js, sound.js and video.js and before connection.js. A line is a transceiver: the app calls those it makes 1, 2 and so on, and
 // those the other side's offers make -1, -2 and so on.
 // Each has the transceiver, a stream of its own to know it by before it has a mid, the app's ids for what it sends, the app's track in it, the one of those that's sent now,
 // what's played, whether it's on, and how loud.
@@ -7,12 +7,13 @@ let theirLines = 0, isOver = false, linesTold = '';
 // whether this connection may send the microphone and play, which an app can turn off for all of its lines
 let mayRecord = true, mayPlay = true;
 const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
+const kindOf = (t) => t.receiver.track.kind;
 const isStopped = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 function addLine(key, t, stream, ids) {
-  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false };
+  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false, isSeen: false };
   // gives the sender the microphone's track, or what it has without one
   it.give = (live) => {
-    const track = live || (it.track ? it.silent = it.silent || placeholder() : null);
+    const track = live || (it.track ? it.silent = it.silent || placeholder(kindOf(t)) : null);
     t.sender.replaceTrack(track).catch(() => {
       // the line ended just now, so nothing may be recorded for it
       if (live && it.uses && it.uses.live === live) leave(it);
@@ -25,7 +26,7 @@ function addLine(key, t, stream, ids) {
 // if it took another, and whether there's one by the name of [key] at all.
 function addTrack(key, number, id, streams) {
   if (!pc) return;
-  const stream = new MediaStream(), silent = placeholder();
+  const stream = new MediaStream(), silent = placeholder(tracks.get(number).source ? 'video' : 'audio');
   const sender = pc.addTrack(silent, stream);
   const t = pc.getTransceivers().find((it) => it.sender === sender);
   const it = lineOf(t) || addLine(lines.has(key) ? --theirLines : key, t);
@@ -39,12 +40,17 @@ function addTrack(key, number, id, streams) {
   if (!it.uses || !it.uses.live) it.give(null);
 }
 // a new line for [number], or for a track that comes later if it's null
-function addTransceiver(key, number, id, streams, direction) {
+function addTransceiver(key, kind, number, id, streams, direction, encodings) {
   if (!pc) return;
-  const stream = new MediaStream(), silent = number === null ? null : placeholder();
-  const it = addLine(key, pc.addTransceiver(silent || 'audio', { direction: direction, streams: [stream] }), stream, { track: id, streams: streams });
+  const stream = new MediaStream(), silent = number === null ? null : placeholder(kind);
+  const init = { direction: direction, streams: [stream] };
+  // no limit is null for the app, and 0 for the web view if it gets that
+  encodings.forEach((one) => Object.keys(one).forEach((name) => { if (one[name] === null) delete one[name]; }));
+  const t = pc.addTransceiver(silent || kind, encodings.length > 0 ? Object.assign({ sendEncodings: encodings }, init) : init);
+  const it = addLine(key, t, stream, { track: id, streams: streams });
   it.silent = silent;
   it.track = number === null ? null : tracks.get(number);
+  settleLine(it);
 }
 // puts the app's track [number] into a line in place of the one before, or none if it's null
 function setTrack(key, number) {
@@ -93,9 +99,11 @@ function leave(it) {
   it.give(null);
   settle(before);
 }
-// Sends the app's track in a line if both sides agreed on that, and nothing otherwise. Before, the microphone isn't open.
+// Sends the app's track in a line if both sides agreed on that, and nothing otherwise. Before, the microphone isn't open. A camera is, if the app opened it, so its pictures are
+// there as soon as WebRTC may send them.
 function settleLine(it) {
-  const sends = !isOver && mayRecord && !isStopped(it.t) && /send/.test(it.t.currentDirection || '');
+  const isVideo = kindOf(it.t) === 'video';
+  const sends = !isOver && !isStopped(it.t) && (isVideo || (mayRecord && /send/.test(it.t.currentDirection || '')));
   const now = sends && it.track && tracks.get(it.track.number) === it.track ? it.track : null;
   if (now === it.uses) return;
   leave(it);
@@ -109,6 +117,7 @@ const sections = (sdp) => sdp.split(/^(?=m=)/m);
 const midOf = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
 // Plays what a line receives, or nothing any more. If the system paused it, there's another try when the app is back on screen.
 function playLine(it, receives) {
+  if (kindOf(it.t) === 'video') return seeLine(it, receives);
   if (receives && !it.audio) {
     it.audio = new Audio();
     it.audio.srcObject = new MediaStream([it.t.receiver.track]);
@@ -119,6 +128,13 @@ function playLine(it, receives) {
     it.audio = null;
   }
   resumeLine(it);
+}
+// Has what a line receives be there for the app's views and sinks, or not any more; it's shown until there's something else.
+function seeLine(it, receives) {
+  const name = number + '/' + it.key;
+  if (receives === it.isSeen) return;
+  it.isSeen = receives;
+  setFeed(name, receives ? it.t.receiver.track : null);
 }
 const resumeLine = (it) => { if (it.audio && it.audio.paused) it.audio.play().catch(() => {}); };
 const resumeAll = () => lines.forEach(resumeLine);
@@ -169,7 +185,6 @@ function followLines() {
   const about = new Map(sections((pc.remoteDescription && pc.remoteDescription.sdp) || '').slice(1).map((part) => [midOf(part), part]));
   const now = [];
   all.forEach((t) => {
-    if (t.receiver.track.kind !== 'audio') return;
     const it = lineOf(t) || addLine(--theirLines, t), part = t.mid === null ? null : about.get(t.mid), over = isStopped(t);
     const sent = part && !over && !isOff(part.slice(2)) && !/^a=(recvonly|inactive)/m.test(part);
     // the other side's offer counts before it's answered, as in Google's library
@@ -177,7 +192,7 @@ function followLines() {
     playLine(it, receives);
     settleLine(it);
     now.push({
-      key: it.key, mid: t.mid, direction: t.direction, now: t.currentDirection, stopped: !!over, receives: receives, track: t.receiver.track.id,
+      key: it.key, kind: kindOf(t), mid: t.mid, direction: t.direction, now: t.currentDirection, stopped: !!over, receives: receives, track: t.receiver.track.id,
       streams: receives ? streamsIn(part) : [],
     });
   });
@@ -187,6 +202,7 @@ function followLines() {
     leave(it);
     playLine(it, false);
     lines.delete(key);
+    dropFeed(number + '/' + key);
   });
   const told = JSON.stringify(now);
   if (told !== linesTold) post('lines', linesTold = told);
@@ -244,9 +260,27 @@ function toWeb(sdp) {
 function endLines() {
   isOver = true;
   document.removeEventListener('visibilitychange', resumeAll);
-  lines.forEach((it) => {
+  lines.forEach((it, key) => {
     leave(it);
     playLine(it, false);
+    dropFeed(number + '/' + key);
+  });
+}
+// Sets how a line's track is sent, as the app wants it. WebRTC refuses it while there's a new description, so it's tried again then.
+function setParameters(key, wants, tries) {
+  const it = lines.get(key);
+  if (!it || isOver || isStopped(it.t)) return;
+  const sender = it.t.sender, now = sender.getParameters();
+  // Chrome 69 and 74 have none before there's an answer
+  if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
+  wants.encodings.forEach((one, i) => {
+    const to = now.encodings[i];
+    if (!to) return;
+    Object.keys(one).forEach((name) => { if (one[name] === null) delete to[name]; else to[name] = one[name]; });
+  });
+  if (wants.degradationPreference) now.degradationPreference = wants.degradationPreference;
+  new Promise((done) => done(sender.setParameters(now))).catch((e) => {
+    if (tries > 0) later(200).then(() => setParameters(key, wants, tries - 1)); else post('parameters', e, key);
   });
 }
 // the sender or the receiver of a line, for whatever has to work on it

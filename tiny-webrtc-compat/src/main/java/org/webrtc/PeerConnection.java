@@ -601,7 +601,7 @@ public class PeerConnection {
   /** What the connection was made with, which {@link #setConfiguration} can't change all of */
   private final BundlePolicy bundlePolicy;
 
-  /** Who sends and receives sound */
+  /** Who sends and receives sound and pictures */
   private final Lines lines;
 
   /** The channels there are, by what the page calls them */
@@ -667,12 +667,11 @@ public class PeerConnection {
   }
 
   /** A connection that {@code page} knows of, but hasn't made yet */
-  private PeerConnection(HiddenPage page, WebRtcThread thread, RTCConfiguration config, Observer observer) {
+  private PeerConnection(HiddenPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, Observer observer) {
     this.page = page;
     this.thread = thread;
     this.observer = observer;
     bundlePolicy = config.bundlePolicy;
-    lines = new Lines(this, page);
     number = page.add(new HiddenPage.Listener() {
       @Override
       public void onPosted(String type, int key, String value) {
@@ -686,15 +685,21 @@ public class PeerConnection {
         answerAll();
       }
     });
+    lines = new Lines(this, page, pictures);
   }
 
   /** A new connection in {@code page}, with {@code settings} from {@link ConnectionSettings#script}, or null if the page is gone */
   @Nullable
-  static PeerConnection create(HiddenPage page, WebRtcThread thread, RTCConfiguration config, String settings, Observer observer) {
-    PeerConnection it = new PeerConnection(page, thread, config, observer);
+  static PeerConnection create(HiddenPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, String settings, Observer observer) {
+    PeerConnection it = new PeerConnection(page, thread, pictures, config, observer);
     if (it.number == 0) return null;
     page.run("begin(" + it.number + ", " + settings + ", " + config.enableImplicitRollback + ")");
     return it;
+  }
+
+  /** What the page calls it */
+  int number() {
+    return number;
   }
 
   /** The page it's in, for tests */
@@ -831,6 +836,9 @@ public class PeerConnection {
         break;
       case "sender":
         lines.moved(Integer.parseInt(value.split(" ")[0]), key, value.endsWith("true"));
+        break;
+      case "parameters":
+        Logging.e(TAG, "The parameters of a sender weren't set: " + value);
         break;
       case "arrives":
         lines.arrives(key);
@@ -1024,7 +1032,7 @@ public class PeerConnection {
     if (track == null) throw new NullPointerException("No MediaStreamTrack specified for addTransceiver.");
     checkDisposed();
     track.handle.check();
-    return lines.addTransceiver(track.its, init == null ? new RtpTransceiver.RtpTransceiverInit() : init);
+    return lines.addTransceiver(track.its.kind, track.its, init == null ? new RtpTransceiver.RtpTransceiverInit() : init);
   }
 
   /** Adds a line for {@code mediaType} to send and receive; see {@link #addTransceiver(MediaStreamTrack.MediaType, RtpTransceiver.RtpTransceiverInit)} */
@@ -1036,13 +1044,12 @@ public class PeerConnection {
    * Adds a line without a track, as {@code init} says, or to send and receive if it's null.
    *
    * @throws IllegalStateException if the connection is closed
-   * @throws UnsupportedOperationException for video, which isn't there yet
    */
   public RtpTransceiver addTransceiver(MediaStreamTrack.MediaType mediaType, @Nullable RtpTransceiver.RtpTransceiverInit init) {
     if (mediaType == null) throw new NullPointerException("No MediaType specified for addTransceiver.");
     checkDisposed();
-    if (mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) throw Unavailable.refuse("video", "it isn't there yet");
-    return lines.addTransceiver(null, init == null ? new RtpTransceiver.RtpTransceiverInit() : init);
+    String kind = mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO ? MediaStreamTrack.AUDIO_TRACK_KIND : MediaStreamTrack.VIDEO_TRACK_KIND;
+    return lines.addTransceiver(kind, null, init == null ? new RtpTransceiver.RtpTransceiverInit() : init);
   }
 
   /** All senders. Those that an earlier call gave are disposed by this. */
@@ -1078,16 +1085,19 @@ public class PeerConnection {
     if (!closed) run("setRecording(" + recording + ")");
   }
 
-  /** Makes an offer, for {@link #setLocalDescription} and the other side; of {@code constraints}, IceRestart and OfferToReceiveAudio count so far */
+  /** Makes an offer, for {@link #setLocalDescription} and the other side; of {@code constraints}, IceRestart, OfferToReceiveAudio and OfferToReceiveVideo count */
   public void createOffer(SdpObserver observer, MediaConstraints constraints) {
     ignoreOthers(constraints);
-    String receives = value(constraints, "OfferToReceiveAudio");
-    // left out, it only counts what this side sends and has lines for, and that's not the same as false
-    String audio = receives == null ? "" : ", offerToReceiveAudio: " + receives.equals("true");
-    create("offer({ iceRestart: " + "true".equals(value(constraints, "IceRestart")) + audio + " })", observer);
+    StringBuilder receives = new StringBuilder();
+    for (String it : new String[] {"Audio", "Video"}) {
+      String wanted = value(constraints, "OfferToReceive" + it);
+      // left out, only what this side sends and has lines for counts, and that's not the same as false
+      if (wanted != null) receives.append(", offerToReceive").append(it).append(": ").append(wanted.equals("true"));
+    }
+    create("offer({ iceRestart: " + "true".equals(value(constraints, "IceRestart")) + receives + " })", observer);
   }
 
-  /** Makes an answer to the other side's offer, for {@link #setLocalDescription} and the other side; it takes audio and turns down video */
+  /** Makes an answer to the other side's offer, for {@link #setLocalDescription} and the other side; it takes audio and video, as with Google's library */
   public void createAnswer(SdpObserver observer, MediaConstraints constraints) {
     ignoreOthers(constraints);
     create("answer()", observer);
@@ -1102,14 +1112,14 @@ public class PeerConnection {
     return null;
   }
 
-  /** Logs what does nothing in {@code constraints}, such as OfferToReceiveVideo, unless it's only turned off */
+  /** Logs what does nothing in {@code constraints}, unless it's only turned off */
   private static void ignoreOthers(@Nullable MediaConstraints constraints) {
     if (constraints == null) return;
     List<MediaConstraints.KeyValuePair> all = new ArrayList<>(constraints.mandatory);
     all.addAll(constraints.optional);
     for (MediaConstraints.KeyValuePair it : all) {
-      if (it.getKey().equals("IceRestart") || it.getKey().equals("OfferToReceiveAudio") || it.getValue().equals("false")) continue;
-      Unavailable.ignore("MediaConstraints for an offer or answer, except IceRestart and OfferToReceiveAudio", "there's no video yet");
+      if (it.getKey().equals("IceRestart") || it.getKey().startsWith("OfferToReceive") || it.getValue().equals("false")) continue;
+      Unavailable.ignore("MediaConstraints for an offer or answer, except IceRestart, OfferToReceiveAudio and OfferToReceiveVideo", "the web view has its own");
     }
   }
 

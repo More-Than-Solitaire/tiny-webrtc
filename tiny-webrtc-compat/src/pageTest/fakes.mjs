@@ -7,7 +7,7 @@ import { script } from '../../../tiny-webrtc/src/pageTest/script.mjs';
 export const own = (name) => readFileSync(new URL(`../main/page/${name}.js`, import.meta.url), 'utf8');
 
 /** The page's script, as HiddenPage puts it together */
-export const SCRIPT = `${own('page')}\n${own('sound')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('media')}\n${own('connection')}\n}`;
+export const SCRIPT = `${own('page')}\n${own('sound')}\n${own('video')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('media')}\n${own('connection')}\n}`;
 
 /** An SDP as far as the script reads it */
 export const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=application ${data} X webrtc-datachannel`, 'a=mid:data', ''].join('\r\n');

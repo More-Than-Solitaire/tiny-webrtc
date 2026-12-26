@@ -77,6 +77,18 @@ public class RtpSender {
     return lines.streams(its);
   }
 
+  /** Has the track be sent as {@code parameters} say, which have to come from {@link #getParameters}; false if they don't fit. If the web view refuses them, that's logged. */
+  public boolean setParameters(RtpParameters parameters) {
+    handle.check();
+    return lines.setParameters(its, parameters);
+  }
+
+  /** How the track is sent, as the app set it; what the web view knows besides, such as codecs, isn't in there */
+  public RtpParameters getParameters() {
+    handle.check();
+    return lines.getParameters(its);
+  }
+
   /** The id, which is that of its first track */
   public String id() {
     handle.check();

@@ -62,9 +62,9 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
 }
 
 /** A page that shows a video in the view it's made with, and its web view once there is one; only for the main thread */
-internal class VideoWindow(host: VideoView) {
+internal class VideoWindow(host: FrameLayout) {
     /** The view it's for, or null after [close], as the page it's from may live much longer, and with this the view's whole screen */
-    private var host: VideoView? = host
+    private var host: FrameLayout? = host
 
     /** The page's web view, or null before it's open and after [close] */
     private var web: WebView? = null

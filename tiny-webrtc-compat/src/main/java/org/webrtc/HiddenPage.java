@@ -1,6 +1,8 @@
 package org.webrtc;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +12,7 @@ import org.morethansolitaire.tinywebrtc.PageSetup;
 import org.morethansolitaire.tinywebrtc.PeerPage;
 import org.morethansolitaire.tinywebrtc.ScriptPage;
 import org.morethansolitaire.tinywebrtc.ScriptPageListener;
+import org.morethansolitaire.tinywebrtc.VideoWindow;
 import org.morethansolitaire.tinywebrtc.WebViewScriptPageKt;
 
 /** The web page nobody sees that has the connections of a factory. Any thread may call it. */
@@ -32,8 +35,8 @@ final class HiddenPage implements ScriptPageListener {
   /** The page itself */
   private final ScriptPage page;
 
-  /** The scripts that wait for the page to be there, or null once it is; guarded by this */
-  private List<String> waiting = new ArrayList<>();
+  /** What waits for the page to be there, or null once it is; guarded by this */
+  private List<Runnable> waiting = new ArrayList<>();
 
   /** The connections in the page, by their numbers; guarded by this */
   private final Map<Integer, Listener> listeners = new TreeMap<>();
@@ -47,22 +50,29 @@ final class HiddenPage implements ScriptPageListener {
   /** Why the page is gone, or null if it isn't; guarded by this */
   private String gone;
 
-  /** Hears what the page posts that isn't about a connection */
+  /** Hears what the page posts of the microphone */
   private final Sound sound;
 
-  /** Opens the page; {@code thread} is where the listeners are called, and {@code sound} hears of the microphone */
-  HiddenPage(Context context, WebRtcThread thread, Sound sound) {
+  /** Hears what the page posts of cameras and what's seen */
+  private final Pictures pictures;
+
+  /** The main thread, where pages open others */
+  private final Handler main = new Handler(Looper.getMainLooper());
+
+  /** Opens the page; {@code thread} is where the listeners are called, and {@code sound} and {@code pictures} hear of what no connection does */
+  HiddenPage(Context context, WebRtcThread thread, Sound sound, Pictures pictures) {
     this.thread = thread;
     this.sound = sound;
+    this.pictures = pictures;
     page = WebViewScriptPageKt.newScriptPage(context);
-    // the microphone is only opened once the app sends a track of it, and only if the app may
-    page.load(html(), new PageSetup(true, true, false, false, false), this);
+    // the microphone and the camera are only opened once the app wants them, and only if it may
+    page.load(html(), new PageSetup(true, true, true, true, false), this);
   }
 
   /** The page: it can load nothing, and the only scripts are this library's own */
   private static String html() {
     return "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">\n"
-        + "<script>\nconst bridge = " + PeerPage.BRIDGE_NAME + ";\n" + PageScripts.PAGE + "\n" + PageScripts.SOUND + "\nfunction make(number) {\n"
+        + "<script>\nconst bridge = " + PeerPage.BRIDGE_NAME + ";\n" + PageScripts.PAGE + "\n" + PageScripts.SOUND + "\n" + PageScripts.VIDEO + "\nfunction make(number) {\n"
         + org.morethansolitaire.tinywebrtc.PageScripts.CHANNELS + "\n" + PageScripts.MEDIA + "\n" + PageScripts.CONNECTION + "\n}\nbridge.post('" + READY + "');\n</script>";
   }
 
@@ -74,6 +84,18 @@ final class HiddenPage implements ScriptPageListener {
   /** Why the app can't let the page have the microphone, or null if it can */
   String refusesMicrophone() {
     return page.refusal(Device.MICROPHONE);
+  }
+
+  /** Why the app can't let the page have the camera, or null if it can */
+  String refusesCamera() {
+    return page.refusal(Device.CAMERA);
+  }
+
+  /** Has the page open another one in {@code window}, with {@code script}, after everything before it */
+  synchronized void show(VideoWindow window, String script) {
+    if (gone != null) return;
+    Runnable it = () -> main.post(() -> ((VideoWindow.Opener) page).open(window, script));
+    if (waiting != null) waiting.add(it); else it.run();
   }
 
   /** Whether the page is still there */
@@ -103,7 +125,7 @@ final class HiddenPage implements ScriptPageListener {
   /** Runs {@code script} after those before it, once the page is there */
   synchronized void run(String script) {
     if (gone != null) return;
-    if (waiting != null) waiting.add(script); else page.run(script);
+    if (waiting != null) waiting.add(() -> page.run(script)); else page.run(script);
   }
 
   /** Ends the page and the thread once the last connection is gone */
@@ -120,7 +142,10 @@ final class HiddenPage implements ScriptPageListener {
   private void end() {
     page.close(0);
     // after all that the page said, in case it couldn't say that the microphone is closed
-    thread.post(() -> sound.stopped(this));
+    thread.post(() -> {
+      sound.stopped(this);
+      pictures.gone("The factory was disposed");
+    });
     thread.end();
   }
 
@@ -128,17 +153,18 @@ final class HiddenPage implements ScriptPageListener {
   public void onPosted(String text) {
     if (text.equals(READY)) {
       synchronized (this) {
-        for (String script : waiting) page.run(script);
+        for (Runnable it : waiting) it.run();
         waiting = null;
       }
       return;
     }
     thread.post(() -> {
       int line = text.indexOf('\n');
-      // the connection's number, or 0 for the microphone, what happened, and what it's about
+      // the connection's number, or 0 for the microphone, cameras and views, what happened, and what it's about
       String[] head = text.substring(0, line).split(" ");
       if (head[0].equals("0")) {
-        sound.onPosted(this, head[1], text.substring(line + 1));
+        String value = text.substring(line + 1);
+        if (Pictures.knows(head[1])) pictures.onPosted(this, head[1], Integer.parseInt(head[2]), value); else sound.onPosted(this, head[1], value);
         return;
       }
       Listener listener;
@@ -158,6 +184,7 @@ final class HiddenPage implements ScriptPageListener {
         all = new ArrayList<>(listeners.values());
       }
       sound.gone(this, reason);
+      pictures.gone(reason);
       for (Listener it : all) it.onGone(reason);
     });
   }

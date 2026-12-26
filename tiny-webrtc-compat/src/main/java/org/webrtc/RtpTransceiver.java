@@ -39,6 +39,9 @@ public class RtpTransceiver {
     /** The ids of the streams that the track is in for the other side */
     final List<String> streamIds;
 
+    /** How the track is sent; empty for once, as WebRTC wants to */
+    final List<RtpParameters.Encoding> sendEncodings;
+
     /** For sending and receiving, in no stream */
     public RtpTransceiverInit() {
       this(RtpTransceiverDirection.SEND_RECV);
@@ -51,8 +54,14 @@ public class RtpTransceiver {
 
     /** For {@code direction}, in the streams with these ids */
     public RtpTransceiverInit(RtpTransceiverDirection direction, List<String> streamIds) {
+      this(direction, streamIds, Collections.emptyList());
+    }
+
+    /** For {@code direction}, in the streams with these ids, sent in {@code sendEncodings}, such as several sizes at once */
+    public RtpTransceiverInit(RtpTransceiverDirection direction, List<String> streamIds, List<RtpParameters.Encoding> sendEncodings) {
       this.direction = direction;
       this.streamIds = new ArrayList<>(streamIds);
+      this.sendEncodings = new ArrayList<>(sendEncodings);
     }
   }
 
@@ -87,7 +96,7 @@ public class RtpTransceiver {
   /** What the line is for */
   public MediaStreamTrack.MediaType getMediaType() {
     handle.check();
-    return MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO;
+    return Lines.typeOf(its);
   }
 
   /** What both sides call the line, or null before a description with it is set */

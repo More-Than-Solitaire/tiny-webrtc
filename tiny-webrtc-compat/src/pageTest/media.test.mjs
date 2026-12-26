@@ -217,7 +217,7 @@ test('nothing is played any more once the app closes the connection', async () =
 test("the descriptions the app gets have its ids, and the web view gets its own back", async () => {
   const it = speaking();
   it.js("at(1).addTrack(1, 7, 'mic', ['me', 'all$&'])");
-  it.js("newTrack(8, {}, true); at(1).addTransceiver(2, 8, 'music', [], 'sendonly')");
+  it.js("newTrack(8, {}, true); at(1).addTransceiver(2, 'audio', 8, 'music', [], 'sendonly', [])");
   await it.steps('offer({})');
   const offer = it.last('done');
   assert.deepEqual(offer.match(/^a=(msid|ssrc).*$/gm).map((one) => one.trim()), [

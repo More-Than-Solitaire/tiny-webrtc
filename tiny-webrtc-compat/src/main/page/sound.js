@@ -1,4 +1,5 @@
-// The app's own audio tracks, after page.js, as each can be sent in any of the page's connections. The microphone is only open while one is sent.
+// The app's own tracks, after page.js, as each can be sent in any of the page's connections. For those of the microphone, that's only open while one is sent; those of a camera
+// have a source, and video.js has what's different for them.
 // Each by the app's number: what it asks of the microphone, whether it's on, what gives it to each sender that sends it now, how often it was opened
 // or closed, whether it's being opened, and the microphone's track, or null. What's in here is seen by the connections too, whose scripts have other names.
 const tracks = new Map();
@@ -7,8 +8,9 @@ const tellFactory = (type, value, number) => bridge.post('0 ' + type + ' ' + (nu
 function newTrack(number, asks, isOn) {
   tracks.set(number, { number: number, asks: asks, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null });
 }
-// What a sender has while the microphone isn't open, as a line needs a track for its ids. It makes no sound, and the context plays none.
-function placeholder() {
+// What a sender has while the microphone or the camera isn't open, as a line needs a track for its ids. It makes no sound, and the context plays none; or it has no picture.
+function placeholder(kind) {
+  if (kind === 'video') return document.createElement('canvas').captureStream(0).getVideoTracks()[0];
   if (!context) {
     context = new AudioContext();
     context.suspend().catch(() => {});
@@ -17,6 +19,7 @@ function placeholder() {
 }
 // opens or closes the microphone for [it], whichever its senders need
 function settle(it) {
+  if (it.source) return;
   if (it.users.size === 0) return closeMicrophone(it);
   if (it.live || it.opening) return;
   const turn = ++it.turns;
@@ -52,10 +55,10 @@ function closeMicrophone(it) {
   tellRecording();
 }
 function tellRecording() {
-  const now = Array.from(tracks.values()).some((it) => it.live);
+  const now = Array.from(tracks.values()).some((it) => it.live && !it.source);
   if (now !== recording) tellFactory('recording', recording = now);
 }
-const adjust = (it) => { if (it.live) it.live.enabled = it.isOn && !mutes; };
+const adjust = (it) => { if (it.live) it.live.enabled = it.isOn && (!mutes || !!it.source); };
 // turns the app's track on or off; turning it on is also another try if the microphone couldn't be opened
 function turnTrack(number, isOn) {
   const it = tracks.get(number);
@@ -67,6 +70,7 @@ function turnTrack(number, isOn) {
 function endTrack(number) {
   const it = tracks.get(number);
   tracks.delete(number);
+  if (it.source) return endVideo(it);
   it.users.clear();
   closeMicrophone(it);
 }

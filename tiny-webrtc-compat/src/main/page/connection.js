@@ -93,11 +93,7 @@ function offer(options) {
   restarts = false;
   return pc.createOffer(options).catch((e) => { restarts = restarts || again; throw e; });
 }
-// answers, and turns down video, which nothing here could show yet
-function answer() {
-  pc.getTransceivers().forEach((it) => { if (it.receiver.track.kind === 'video' && !isStopped(it)) it.direction = 'inactive'; });
-  return pc.createAnswer();
-}
+const answer = () => pc.createAnswer();
 // sets this side's description, or the one WebRTC would make now if it's null, which web views only do themselves from Chrome 80 on
 function setLocal(it) {
   if (it) return pc.setLocalDescription({ type: it.type, sdp: toWeb(it.sdp) });
@@ -164,6 +160,6 @@ const sendBytes = (key, base64, size) => send(key, decode(base64), size);
 const configure = (it) => pc.setConfiguration(it);
 return {
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
-  addTrack, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording,
+  addTrack, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording, setParameters,
   senderOf, receiverOf,
 };
