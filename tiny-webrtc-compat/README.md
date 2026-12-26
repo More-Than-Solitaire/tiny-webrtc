@@ -31,7 +31,7 @@ plays it has to be in every app.
 
 | | |
 |---|---|
-| Candidates | A web view gives out one address of the device, or a name instead (mDNS), where Google's library gives all |
+| Candidates | A web view gives out the device's addresses in the network it uses, where Google's library gives those in all networks. They're the real ones, as with Google's library, and not names instead (mDNS) as in browsers. That was so in every web view tried, from Chrome 69 to 159, with the microphone open (up to 133) and without the permission for it |
 | Closing | `close()` reports `CLOSED` at once, as Google's does, but what was sent before still goes out. The other side can hear of it some seconds later. Before Chrome 80, it now and then doesn't hear that the channels closed, and only its `onConnectionChange` tells. Nor do its own channels close when the other side ends the connection |
 | If the other side closes a channel right after sending | Web views up to Chrome 143 sometimes never hear that it closed, though every message came. It happened with a page in Chrome on the other side, and in none of 120 tries with Google's library there. Closing a second after `bufferedAmount` is 0 avoids it |
 | If the web view goes | Android can end it, to update it or for want of memory, and a few devices have none. Every connection of the factory then reports `FAILED`, its channels `CLOSED`, and what hasn't arrived is lost. Close them and make new ones, also with the same factory |
