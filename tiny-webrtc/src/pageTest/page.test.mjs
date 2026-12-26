@@ -378,7 +378,7 @@ test('a page whose other side hangs does not ask for more time, though it sends 
   assert.equal(page.types(0).filter((it) => it === 'sending').length, before);
 });
 
-for (const [chrome, least, most] of [[74, 0, 1_000], [124, 3_000, 4_500], [125, 0, 1_000]]) {
+for (const [chrome, least, most] of [[74, 0, 1_000], [124, 3_000, 4_500], [125, 0, 1_000], [145, 0, 1_000], [146, 3_000, 4_500], [159, 3_000, 4_500]]) {
   test(`a channel closes ${least} to ${most} ms after its last message in Chrome ${chrome}`, async () => {
     const page = await connected({ chrome });
     await page.run(5_000);
