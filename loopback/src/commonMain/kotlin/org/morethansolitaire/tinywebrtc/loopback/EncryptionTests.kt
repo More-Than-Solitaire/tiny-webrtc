@@ -258,8 +258,8 @@ class EncryptionTests(webRtc: TinyWebRtc) {
                 library {
                     it.changed(
                         busy,
-                        "Promise.all(each('answering', lines)).then(() => pc.createAnswer())" to
-                            "(each('answering', lines), pc.createAnswer())",
+                        // offers still go one after another, as what's left of one could have the library refuse the next
+                        "return taking.get(end);" to "return null;",
                         "sure.has(end) && " to "",
                     )
                 },
