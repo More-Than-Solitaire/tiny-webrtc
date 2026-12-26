@@ -265,8 +265,8 @@ public class EmulatorCameraTest {
 
   /**
    * Fails unless {@code which} picture shows {@code sensor}, what the camera sees, turned to the right by {@code degrees}, and that far better than any other turn, so that a
-   * picture that looks alike in all of them fails too. The same with a mirror, where the emulators' picture is more alike. With the right turn, it was 0.76 to 1 in Android 10
-   * and 15, as one picture can be brighter than the other, up to 0.16 with a wrong one, and up to 0.76 with a mirror, where the right one was 0.2 better.
+   * picture that looks alike in all of them fails too. The same with a mirror. In Android 10 and 15, the right turn had 0.62
+   * to 1, as the picture changes a little all the time, a wrong one 0.17 at most, and one in a mirror always at least 0.15 less than the right one.
    */
   private static void assertTurned(String what, PeerConnection connection, String which, double[] sensor, int degrees) throws Exception {
     String said = "nothing";
