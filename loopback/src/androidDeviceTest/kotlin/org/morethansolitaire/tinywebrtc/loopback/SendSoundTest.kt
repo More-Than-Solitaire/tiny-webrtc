@@ -41,6 +41,9 @@ class SendSoundTest {
     fun sendsDialTonesBesideSound() = inWebPage { tests.sendsDialTonesBesideSound(it) }
 
     @Test
+    fun sendsWithTheCodecItLikes() = inWebPage { tests.sendsWithTheCodecItLikes(it) }
+
+    @Test
     fun goesOnInTheBackground() {
         screens.activity()
         inWebPage { tests.goesOnInTheBackground(it, leave = { screens.leave() }) }

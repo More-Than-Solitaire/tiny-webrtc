@@ -21,6 +21,11 @@ final class SendSoundWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testSendsWithTheCodecItLikes() async throws {
+        try await inWebPage { try await tests.sendsWithTheCodecItLikes(page: $0) }
+    }
+
+    @MainActor
     func testGoesOnBesideTheMicrophone() async throws {
         #if !targetEnvironment(simulator)
             throw XCTSkip("It's a real device")
