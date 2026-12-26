@@ -508,6 +508,8 @@ public class FramesTest {
     capturer.startCapture(320, 180, 10);
     them.sees(CORNERS, "320x180");
     capturer.stopCapture();
+    // Google's class doesn't wait for a frame that it's reading, and ends the app if the file is closed meanwhile
+    Thread.sleep(500);
     capturer.dispose();
     assertTrue(file.delete());
   }

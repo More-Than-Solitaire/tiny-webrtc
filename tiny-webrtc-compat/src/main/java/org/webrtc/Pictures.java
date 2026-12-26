@@ -119,6 +119,9 @@ final class Pictures {
     /** Whether the app gave it up; guarded by this */
     private boolean isDropped;
 
+    /** Whether the app's own frames are sent: not after their capturer stopped, as one that's late would show the screen again; guarded by this */
+    private boolean draws = true;
+
     /** Has a page draw the app's own frames, or null before the first; guarded by this */
     @Nullable private Drawing drawing;
 
@@ -148,18 +151,15 @@ final class Pictures {
     }
 
     /** The app's own frames come from now on, or none any more, and then the last one is gone at once */
-    void draws(boolean is) {
-      Drawing it;
-      synchronized (this) {
-        it = drawing;
-      }
-      if (it != null && is) it.start(); else if (it != null) it.stop();
+    synchronized void draws(boolean is) {
+      draws = is;
+      if (!is && drawing != null) drawing.clear();
     }
 
     /** Whether its tracks have the app's own frames, which their sinks get at once and not from the page */
     synchronized boolean isDrawing() {
-      // one that's still being made ready isn't drawn once a camera is on
-      return drawing != null && !isFilming() && drawing.isDrawing();
+      // one that's still being made ready isn't drawn once that stopped or a camera is on
+      return drawing != null && draws && !isFilming() && drawing.isDrawing();
     }
 
     /**
@@ -185,13 +185,14 @@ final class Pictures {
       // as with Google's library, nobody gets a frame from before there was a track
       if (all.isEmpty()) return;
       drawings.put(number, it);
-      boolean isTaken;
+      boolean isSent;
       synchronized (this) {
         // the sinks had their time with it, and another thread could have opened a camera
         checkNotFilming();
-        isTaken = it.draw(frame);
+        isSent = draws;
+        if (isSent) it.draw(frame);
       }
-      if (!isTaken) Unavailable.ignore("Frames after onCapturerStopped", "they aren't sent until onCapturerStarted(true), as a late one would show a screen again");
+      if (!isSent) Unavailable.ignore("Frames after onCapturerStopped", "they aren't sent until onCapturerStarted(true), as a late one would show a screen again");
     }
 
     /** Throws an {@link IllegalStateException} if a camera is on; needs the lock */

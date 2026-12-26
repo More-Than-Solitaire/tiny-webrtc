@@ -26,9 +26,6 @@ final class Drawing {
   /** Where they're turned into something the page can read */
   private final Handler painter;
 
-  /** Whether there may be frames: not after a capturer stopped, as one that's late would show the screen again; guarded by this */
-  private boolean isOn = true;
-
   /** The frame that's next, or null; guarded by this */
   @Nullable private VideoFrame next;
 
@@ -56,17 +53,6 @@ final class Drawing {
     this.painter = painter;
   }
 
-  /** There will be frames */
-  synchronized void start() {
-    isOn = true;
-  }
-
-  /** Has the page show nothing of it any more, whatever is on its way, and takes no frames until {@link #start} */
-  synchronized void stop() {
-    isOn = false;
-    clear();
-  }
-
   /** Has the page show nothing of it any more, whatever is on its way, until the next frame */
   synchronized void clear() {
     turn++;
@@ -79,17 +65,15 @@ final class Drawing {
 
   /** Whether the page has a picture of it, or gets one */
   synchronized boolean isDrawing() {
-    return isOn && (next != null || isEncoding || ready != null || at != null);
+    return next != null || isEncoding || ready != null || at != null;
   }
 
-  /** Draws {@code frame}, or a later one; false after {@link #stop}, and then it does nothing */
-  synchronized boolean draw(VideoFrame frame) {
-    if (!isOn) return false;
+  /** Draws {@code frame}, or a later one */
+  synchronized void draw(VideoFrame frame) {
     frame.retain();
     if (next != null) next.release();
     next = frame;
     goOn();
-    return true;
   }
 
   /** The page has room for the next */
