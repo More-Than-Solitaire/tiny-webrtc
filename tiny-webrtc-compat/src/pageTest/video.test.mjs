@@ -2,7 +2,7 @@
 // `node --test tiny-webrtc-compat/src/pageTest/video.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FakeElement, FakeStream, FakeTrack, fakeDocument, page } from './fakes.mjs';
+import { FakeElement, FakeImage, FakeStream, FakeTrack, fakeDocument, page } from './fakes.mjs';
 
 /** A page with a source, 1, that has a track, 2, on a phone with these cameras. The page only knows their names once it used one, unless it `isKnown`. */
 function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], isKnown = true) {
@@ -193,6 +193,71 @@ test('each track of a camera is a copy of its own, and goes with the camera or b
   assert.deepEqual([first.stopped, second.stopped, it.live().length], [true, false, 1]);
   it.js('stopCamera(1, 4)');
   assert.equal(second.stopped, true);
+});
+
+/** A page whose source 1 with track 2 gets the app's own frames: `draw` gives it one and returns its picture */
+function drawing() {
+  const it = page();
+  it.js('newSource(1); newVideo(2, 1, true)');
+  const draw = (name, rotation = 0) => { it.js(`drawFrame(1, ${rotation}, '${name}')`); return FakeImage.all.at(-1); };
+  return Object.assign(it, { draw, drawn: () => it.posts.filter((post) => post.startsWith('0 drawn')).length, waited: () => new Promise((done) => setTimeout(done, 50)) });
+}
+
+test("the app's own frames are drawn, turned, and the app hears when there is room for the next", async () => {
+  const it = drawing();
+  it.draw('a').ready();
+  await it.settled();
+  assert.equal(it.drawn(), 0);
+  await it.waited();
+  assert.equal(it.drawn(), 1);
+  const canvas = it.js('sources.get(1).pen.canvas');
+  assert.deepEqual([canvas.width, canvas.height, it.js('!!tracks.get(2).live')], [64, 36, true]);
+  it.draw('b', 90).ready();
+  await it.settled();
+  assert.deepEqual([canvas.width, canvas.height], [36, 64]);
+  // it goes on being sent while there's no other
+  const before = canvas.drawn.length;
+  await new Promise((done) => setTimeout(done, 250));
+  assert.ok(canvas.drawn.length > before && canvas.drawn.at(-1) === 'b');
+  it.js('stopDrawing(1)');
+});
+
+test('nothing is seen of a frame that is only ready once the app stopped, and the app can go on after it', async () => {
+  const it = drawing();
+  it.draw('a').ready();
+  await it.settled();
+  const late = it.draw('b'), live = it.js('sources.get(1).live');
+  it.js('stopDrawing(1)');
+  assert.deepEqual([live.stopped, it.js('sources.get(1).pen'), it.js('tracks.get(2).live')], [true, null, null]);
+  late.ready();
+  await it.waited();
+  assert.equal(it.js('sources.get(1).pen'), null);
+  // both are told, or the app would wait for good
+  assert.equal(it.drawn(), 2);
+});
+
+test('a frame that cannot be read is told, and the next one is drawn', async () => {
+  const it = drawing();
+  it.draw('bad').broken(new Error('EncodingError'));
+  await it.waited();
+  assert.match(it.last('drawn'), /EncodingError/);
+  it.draw('good').ready();
+  await it.settled();
+  assert.equal(it.js('!!sources.get(1).live'), true);
+  it.js('stopDrawing(1)');
+});
+
+test("leaving the app closes cameras, but the app's own frames go on", async () => {
+  const it = drawing();
+  it.draw('a').ready();
+  await it.settled();
+  it.js('pauseCamera()');
+  assert.equal(it.js('!!sources.get(1).live'), true);
+  it.js('resumeCamera(); endTrack(2); dropSource(1)');
+  // the app stops them itself before it gives the source up
+  assert.equal(it.js('sources.size'), 1);
+  it.js('stopDrawing(1)');
+  assert.equal(it.js('sources.size'), 0);
 });
 
 test('each frame is told of once, until nobody wants to know any more', async () => {

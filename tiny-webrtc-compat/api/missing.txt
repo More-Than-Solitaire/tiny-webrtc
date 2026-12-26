@@ -27,7 +27,7 @@ public static class org.webrtc.NetworkChangeDetector$NetworkInformation
 public static final enum org.webrtc.NetworkChangeDetector$ConnectionType extends java.lang.Enum<org.webrtc.NetworkChangeDetector$ConnectionType>
 public static final enum org.webrtc.NetworkChangeDetector$NetworkSlice extends java.lang.Enum<org.webrtc.NetworkChangeDetector$NetworkSlice>
 
-# Pixels of a frame and what draws, records or codes them, which stay in the web view; pictures and sound of the app's own; and codecs, DTMF and a screen, which aren't there yet
+# Pixels of a frame and what draws, records or codes them, which stay in the web view; sound of the app's own; and codecs that an app brings along
 protected void org.webrtc.Camera1Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
 protected void org.webrtc.Camera2Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
 public final java.util.List<java.lang.String> org.webrtc.VideoCodecInfo.scalabilityModes
