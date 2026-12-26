@@ -26,6 +26,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // the tests' devices, which those of compare/ have too
+    sourceSets.getByName("androidTest").java.srcDir("src/madeUp/java")
 }
 
 // fails if a class or a method of Google's is missing that api/missing.txt doesn't have, or the other way round
