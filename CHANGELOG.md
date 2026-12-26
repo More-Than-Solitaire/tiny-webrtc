@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **On Android with a web view before Chrome 92**, a call could be silent though the other side was heard by the web view: mostly if your app closed another call right before it, and
-  always if another call that began to play earlier was closed meanwhile. All versions so far have this, `tiny-webrtc-compat` with more than one `PeerConnectionFactory`. Now every call
+- **On Android with a web view before Chrome 92**, a call could stay silent though its sound arrived: often if your app had closed another call right before, and always once
+  another call was closed that had begun to play earlier. All versions so far have this, `tiny-webrtc-compat` with more than one `PeerConnectionFactory`. Now every call
   goes on playing, with a gap of some 0.2 seconds when another one ends.
 
 ## 0.10.0 (2026-12-26)
