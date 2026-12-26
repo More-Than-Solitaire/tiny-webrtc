@@ -33,6 +33,20 @@ test('the app knows the descriptions before it hears that they were set', async 
   assert.ok(order.indexOf('1 signaling 1') < order.indexOf('1 done 1'));
 });
 
+test('the app hears once that an offer is needed until it makes one, however often the web view says so', async () => {
+  const it = page(), told = () => it.posts.filter((post) => post.startsWith('1 needed')).length;
+  it.pc.onnegotiationneeded();
+  it.pc.onnegotiationneeded();
+  assert.equal(told(), 1);
+  await it.steps('offer({})');
+  // for something that this offer doesn't have
+  it.pc.onnegotiationneeded();
+  assert.equal(told(), 2);
+  await it.steps('setLocal(null)', `setRemote(${description('answer')})`);
+  it.pc.onnegotiationneeded();
+  assert.equal(told(), 3);
+});
+
 test('web views without restartIce get it with the next offer', async () => {
   const old = page();
   old.js('at(1).restart()');
@@ -107,7 +121,7 @@ test('the app is told which step changed the signaling state', async () => {
 });
 
 test('no function or variable of the scripts has the name of another one that it would hide', () => {
-  const all = [...names('channels'), ...['page', 'sound', 'media', 'connection'].flatMap((script) =>
+  const all = [...names('channels'), ...['page', 'sound', 'video', 'media', 'connection'].flatMap((script) =>
     Array.from(own(script).matchAll(/^(?:function (\w+)|(?:const|let) (.*))/gm), ([, name, rest]) => name ? [name] : Array.from(rest.matchAll(/(?:^|, )(\w+)(?= =|,|;)/g), ([, it]) => it)).flat())];
   assert.deepEqual(all.filter((it, i) => all.indexOf(it) !== i), []);
 });

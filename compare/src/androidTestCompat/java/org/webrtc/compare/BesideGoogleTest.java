@@ -117,7 +117,7 @@ public class BesideGoogleTest {
       private final Peer peer = new Peer(context, this::onEvent);
 
       {
-        MadeUp.microphone(peer.connection());
+        MadeUp.devices(peer.connection());
       }
 
       @Override
@@ -231,6 +231,20 @@ public class BesideGoogleTest {
     if (answering == ours) hears(googles, "true");
   }
 
+  /** Each side films, in red here and in green there; what's seen here has no color, as only the page could tell it */
+  private void films(Side offering, Side answering) throws Exception {
+    offering.run("film", "first-camera", "first");
+    answering.run("film", "second-camera", "second");
+    offering.run("start");
+    googles.waitFor("sees red 4:3");
+    ours.waitFor("sees something 4:3");
+    // it's black there, and not the last picture
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+    ours.run("uncover");
+    googles.waitFor("sees red 4:3");
+  }
+
   /** Waits until {@code side} hears something, or nothing */
   private static void hears(Side side, String isLoud) throws Exception {
     long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S);
@@ -299,6 +313,16 @@ public class BesideGoogleTest {
   @Test
   public void bothHearWhoSpeaksIfGoogleOffers() throws Exception {
     googleOffers(this::speaks);
+  }
+
+  @Test
+  public void bothSeeEachOtherIfWeOffer() throws Exception {
+    weOffer(this::films);
+  }
+
+  @Test
+  public void bothSeeEachOtherIfGoogleOffers() throws Exception {
+    googleOffers(this::films);
   }
 
   @Test

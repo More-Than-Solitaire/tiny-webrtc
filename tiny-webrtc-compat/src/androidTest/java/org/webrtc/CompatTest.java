@@ -12,13 +12,11 @@ import static org.junit.Assume.assumeTrue;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -316,7 +314,8 @@ public class CompatTest {
     open(ours);
     // half of a character
     assertFalse(ours.send(new DataChannel.Buffer(ByteBuffer.wrap(new byte[] {(byte) 0xc3}), false)));
-    assertFalse(ours.send(new DataChannel.Buffer(ByteBuffer.allocate(17 * 1024 * 1024), true)));
+    // some emulators give an app only 16 MB
+    if (Runtime.getRuntime().maxMemory() > 64 * 1024 * 1024) assertFalse(ours.send(new DataChannel.Buffer(ByteBuffer.allocate(17 * 1024 * 1024), true)));
     assertEquals(DataChannel.State.OPEN, ours.state());
     assertTrue(ours.send(text("this can")));
   }
@@ -372,7 +371,7 @@ public class CompatTest {
   }
 
   @Test
-  public void anOffersAudioIsTakenAndItsVideoTurnedDown() throws Exception {
+  public void anOffersAudioAndVideoAreTaken() throws Exception {
     Side us = side(), them = side();
     us.connection.createDataChannel("data", new DataChannel.Init());
     Waiting offer = new Waiting();
@@ -380,7 +379,7 @@ public class CompatTest {
     String sdp = offer.get().description;
     StringBuilder transport = new StringBuilder(), both = new StringBuilder(sdp);
     for (String it : sdp.split("\r\n")) if (it.matches("a=(ice-|fingerprint|setup).*")) transport.append(it).append("\r\n");
-    // the page can't offer video yet, so this has the lines another library's would
+    // the lines as another library than Chrome's could write them
     for (String[] it : new String[][] {{"audio", "111 opus/48000/2"}, {"video", "96 VP8/90000"}}) {
       both.append("m=").append(it[0]).append(" 9 UDP/TLS/RTP/SAVPF ").append(it[1].split(" ")[0]).append("\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\na=mid:")
           .append(it[0]).append("\r\na=sendrecv\r\na=rtcp-mux\r\na=rtpmap:").append(it[1]).append("\r\na=msid:them ").append(it[0]).append("\r\n").append(transport);
@@ -393,7 +392,7 @@ public class CompatTest {
     String answered = answer.get().description;
     int video = answered.indexOf("m=video");
     assertTrue(answered, answered.substring(answered.indexOf("m=audio"), video).contains("a=recvonly"));
-    assertTrue(answered, answered.substring(video).contains("a=inactive"));
+    assertTrue(answered, answered.substring(video).contains("a=recvonly"));
   }
 
   @Test
@@ -476,8 +475,7 @@ public class CompatTest {
     negotiate(us, them);
     Log log = open(ours);
     us.states.clear();
-    // what the web view does when its process ends, which nothing here can make it do
-    InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> us.connection.page().onGone("The WebView crashed"));
+    LostPage.lose(us.connection.page());
     assertEquals("state CLOSING", log.next());
     assertEquals("state CLOSED", log.next());
     assertEquals(PeerConnection.PeerConnectionState.FAILED, us.states.poll(PATIENCE_S, TimeUnit.SECONDS));
@@ -494,33 +492,6 @@ public class CompatTest {
     open(again);
   }
 
-  /** That Android ended the page's process, as it does to have more memory */
-  private static class Killed extends RenderProcessGoneDetail {
-    @Override
-    public boolean didCrash() {
-      return false;
-    }
-
-    @Override
-    public int rendererPriorityAtExit() {
-      return WebView.RENDERER_PRIORITY_BOUND;
-    }
-  }
-
-  /** The web view of {@code page} right now; only on the main thread */
-  private static WebView webView(HiddenPage page) {
-    try {
-      Field script = HiddenPage.class.getDeclaredField("page");
-      script.setAccessible(true);
-      Object its = script.get(page);
-      Field web = its.getClass().getDeclaredField("web");
-      web.setAccessible(true);
-      return (WebView) web.get(its);
-    } catch (ReflectiveOperationException e) {
-      throw new AssertionError(e);
-    }
-  }
-
   /** The library loads such a page again, and then that one has to get all that was asked for meanwhile, once */
   @Test
   public void aPageThatEndsBeforeItSaidAnythingLoadsAgain() throws Exception {
@@ -532,10 +503,10 @@ public class CompatTest {
       both[0] = side();
       Handler main = new Handler(Looper.getMainLooper());
       main.post(() -> {
-        WebView first = webView(both[0].connection.page());
+        WebView first = LostPage.webView(both[0].connection.page());
         views.add(first);
-        first.getWebViewClient().onRenderProcessGone(first, new Killed());
-        main.post(() -> views.add(webView(both[0].connection.page())));
+        first.getWebViewClient().onRenderProcessGone(first, new LostPage.Killed());
+        main.post(() -> views.add(LostPage.webView(both[0].connection.page())));
       });
     });
     both[1] = side();
@@ -673,7 +644,7 @@ public class CompatTest {
       connection.createOffer(new Waiting(), constraints);
       connection.createDataChannel("usual", new DataChannel.Init());
       assertEquals(Collections.emptyList(), heard);
-      constraints.mandatory.set(0, new MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"));
+      constraints.mandatory.set(0, new MediaConstraints.KeyValuePair("VoiceActivityDetection", "true"));
       DataChannel.Init init = new DataChannel.Init();
       init.id = 5;
       for (int i = 0; i < 2; i++) {

@@ -13,7 +13,7 @@ import org.json.JSONObject;
 import org.webrtc.RtpTransceiver.RtpTransceiverDirection;
 
 /**
- * The lines of a connection, for sound, with who sends and receives in each. What the app has, such as an {@link RtpSender}, only stands for something in here. The app's
+ * The lines of a connection, with who sends and receives in each. What the app has, such as an {@link RtpSender}, only stands for something in here. The app's
  * calls change it at once, as Google's do, and the page tells after each description what the web view made of it.
  */
 final class Lines {
@@ -35,6 +35,12 @@ final class Lines {
 
     /** The ids of the streams that it's in for the other side; guarded by the {@link Lines} */
     List<String> streams;
+
+    /** How it's sent, as the app wants it; guarded by the {@link Lines} */
+    List<RtpParameters.Encoding> encodings = SenderParameters.one();
+
+    /** What matters more if the network is slow, or null if the app left it open; guarded by the {@link Lines} */
+    @Nullable RtpParameters.DegradationPreference preference;
 
     /** One that sends {@code track} in {@code line} */
     private Sender(String id, Line line, @Nullable TrackState track, List<String> streams) {
@@ -77,11 +83,12 @@ final class Lines {
     /** Hears of the first packet, or null */
     @Nullable private RtpReceiver.Observer observer;
 
-    /** The line {@code key}, whose track of the other side has this {@code id} */
-    private Line(Lines lines, int key, String id, RtpTransceiverDirection direction) {
+    /** The line {@code key} for {@code kind}, whose track of the other side has this {@code id} */
+    private Line(Lines lines, int key, String kind, String id, RtpTransceiverDirection direction) {
       this.key = key;
       this.direction = direction;
-      theirs = new TrackState(MediaStreamTrack.AUDIO_TRACK_KIND, id, (isOn, volume) -> lines.connection.run("hear(" + key + ", " + isOn + ", " + volume + ")"));
+      theirs = new TrackState(kind, id, (isOn, volume) -> lines.connection.run("hear(" + key + ", " + isOn + ", " + volume + ")"),
+          kind.equals(MediaStreamTrack.VIDEO_TRACK_KIND) ? lines.connection.number() + "/" + key : null, lines.pictures, lines.page);
     }
   }
 
@@ -93,6 +100,9 @@ final class Lines {
 
   /** The page it's in */
   private final HiddenPage page;
+
+  /** What shows the videos in it */
+  private final Pictures pictures;
 
   /** All lines, in their order; guarded by this */
   private final List<Line> all = new ArrayList<>();
@@ -119,9 +129,10 @@ final class Lines {
   private boolean isOver;
 
   /** The lines of {@code connection}, which is in {@code page} */
-  Lines(PeerConnection connection, HiddenPage page) {
+  Lines(PeerConnection connection, HiddenPage page, Pictures pictures) {
     this.connection = connection;
     this.page = page;
+    this.pictures = pictures;
   }
 
   /** {@code texts} as a list in a script */
@@ -133,17 +144,17 @@ final class Lines {
 
   /** Sends {@code track} in a line that's free or in a new one */
   synchronized RtpSender addTrack(TrackState track, List<String> streamIds) {
-    checkAdding(track);
     for (Line it : all) if (it.sender.track == track) throw new IllegalStateException("C++ addTrack failed.");
+    checkAdding(track);
     Line line = null;
     for (Line it : all) {
-      if (it.sender.track != null || it.stopped || it.wasUsed) continue;
+      if (it.sender.track != null || it.stopped || it.wasUsed || !it.theirs.kind.equals(track.kind)) continue;
       line = it;
       break;
     }
     if (line == null) {
-      line = make(RtpTransceiverDirection.SEND_RECV);
-      line.sender = new Sender(track.id, line, track, streamIds);
+      line = make(track.kind, RtpTransceiverDirection.SEND_RECV);
+      line.sender = new Sender(senderId(track), line, track, streamIds);
     } else {
       line.sender.track = track;
       line.sender.streams = new ArrayList<>(streamIds);
@@ -155,14 +166,22 @@ final class Lines {
     return sender;
   }
 
-  /** Makes a new line, for {@code track} or one that comes later if it's null */
-  synchronized RtpTransceiver addTransceiver(@Nullable TrackState track, RtpTransceiver.RtpTransceiverInit init) {
-    checkAdding(track);
+  /** The id of a new sender: that of its {@code track}, unless there's none or another sender has it, as an offer with the same one twice is refused */
+  private String senderId(@Nullable TrackState track) {
+    boolean isFree = track != null;
+    for (Line it : all) if (isFree && it.sender != null && it.sender.id.equals(track.id)) isFree = false;
+    return isFree ? track.id : UUID.randomUUID().toString();
+  }
+
+  /** Makes a new line for {@code kind}, for {@code track} or one that comes later if it's null */
+  synchronized RtpTransceiver addTransceiver(String kind, @Nullable TrackState track, RtpTransceiver.RtpTransceiverInit init) {
     if (init.direction == RtpTransceiverDirection.STOPPED) throw new IllegalStateException("C++ addTransceiver failed.");
-    Line line = make(init.direction);
-    line.sender = new Sender(track == null ? UUID.randomUUID().toString() : track.id, line, track, init.streamIds);
-    connection.run("addTransceiver(" + line.key + ", " + (track == null ? "null" : track.number) + ", " + HiddenPage.quote(line.sender.id) + ", "
-        + quote(init.streamIds) + ", '" + DIRECTIONS[init.direction.ordinal()] + "')");
+    checkAdding(track);
+    Line line = make(kind, init.direction);
+    line.sender = new Sender(senderId(track), line, track, init.streamIds);
+    if (!init.sendEncodings.isEmpty()) line.sender.encodings = SenderParameters.copy(init.sendEncodings);
+    connection.run("addTransceiver(" + line.key + ", '" + kind + "', " + (track == null ? "null" : track.number) + ", " + HiddenPage.quote(line.sender.id) + ", "
+        + quote(init.streamIds) + ", '" + DIRECTIONS[init.direction.ordinal()] + "', " + SenderParameters.script(init.sendEncodings) + ")");
     RtpTransceiver transceiver = new RtpTransceiver(this, line);
     transceivers.add(transceiver);
     return transceiver;
@@ -174,14 +193,14 @@ final class Lines {
     if (track != null && !known(track)) throw new IllegalStateException("It's over, or it's a track of the other side, which a web view can't send on.");
   }
 
-  /** Has the page know {@code track}; false if it's over, or not the app's own */
+  /** Has {@code track} be held by one more sender, and the page know it; false if it's over, or not the app's own */
   private boolean known(TrackState track) {
-    return track.number > 0 && track.tell(page);
+    return track.number > 0 && track.hold(page);
   }
 
   /** A line that the app makes, still without a sender */
-  private Line make(RtpTransceiverDirection direction) {
-    Line line = new Line(this, ++made, UUID.randomUUID().toString(), direction);
+  private Line make(String kind, RtpTransceiverDirection direction) {
+    Line line = new Line(this, ++made, kind, UUID.randomUUID().toString(), direction);
     all.add(line);
     return line;
   }
@@ -207,10 +226,12 @@ final class Lines {
   /** Stops sending what {@code sender} sends; false if it isn't one of this connection, or that's closed */
   synchronized boolean removeTrack(Sender sender) {
     if (isOver || !all.contains(sender.line)) return false;
-    if (sender.track == null) return true;
+    TrackState before = sender.track;
+    if (before == null) return true;
     sender.track = null;
     sender.line.direction = direction(false, receives(sender.line.direction));
     connection.run("removeTrack(" + sender.line.key + ")");
+    before.letGo();
     return true;
   }
 
@@ -218,8 +239,10 @@ final class Lines {
   synchronized boolean setTrack(Sender sender, @Nullable TrackState track) {
     if (isOver || sender.line.stopped) return false;
     if (track != null && (!track.kind.equals(sender.line.theirs.kind) || !known(track))) return false;
+    TrackState before = sender.track;
     sender.track = track;
     connection.run("setTrack(" + sender.line.key + ", " + (track == null ? "null" : track.number) + ")");
+    if (before != null) before.letGo();
     return true;
   }
 
@@ -260,8 +283,27 @@ final class Lines {
     line.stopped = true;
     line.direction = RtpTransceiverDirection.STOPPED;
     line.now = null;
+    TrackState before = line.sender.track;
     line.sender.track = null;
+    if (before != null) before.letGo();
     line.theirs.end();
+  }
+
+  /** How {@code sender} sends its track */
+  synchronized RtpParameters getParameters(Sender sender) {
+    return SenderParameters.of(sender);
+  }
+
+  /** Has {@code sender} send its track as {@code parameters} say; false if they have other encodings than it, or the connection is closed */
+  synchronized boolean setParameters(Sender sender, RtpParameters parameters) {
+    if (isOver || sender.line.stopped || !SenderParameters.fit(sender.encodings, parameters.encodings)) return false;
+    sender.encodings = SenderParameters.copy(parameters.encodings);
+    // the older name for the same, which Google's library doesn't keep either
+    boolean isOlder = parameters.degradationPreference == RtpParameters.DegradationPreference.DISABLED;
+    sender.preference = isOlder ? RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE_AND_RESOLUTION : parameters.degradationPreference;
+    connection.run("setParameters(" + sender.line.key + ", { encodings: " + SenderParameters.script(sender.encodings) + ", degradationPreference: "
+        + SenderParameters.script(sender.preference) + " }, 25)");
+    return true;
   }
 
   /** What {@code what} reads of {@code line}, right now */
@@ -269,7 +311,7 @@ final class Lines {
     return what.of(line);
   }
 
-  /** Tells {@code observer} once when something arrives in {@code line}, or nobody if it's null */
+  /** Tells {@code observer} when something arrives in {@code line}, or nobody if it's null */
   synchronized void watch(Line line, @Nullable RtpReceiver.Observer observer) {
     line.observer = observer;
     if (observer != null && !isOver) connection.run("watch(" + line.key + ")");
@@ -336,12 +378,16 @@ final class Lines {
    * the factory's thread.
    */
   synchronized void moved(int actual, int expected, boolean stays) {
+    // from here on, scripts say the line's own key
+    connection.run("settled(" + expected + ")");
     Line from = line(expected), to = line(actual);
     if (from == null || isOver) return;
     if (to == null) {
-      to = new Line(this, actual, UUID.randomUUID().toString(), from.direction);
+      to = new Line(this, actual, from.theirs.kind, UUID.randomUUID().toString(), from.direction);
       all.add(to);
     }
+    // it has none, but if it ever had, that one would be sent for good
+    if (to.sender != null && to.sender.track != null) to.sender.track.letGo();
     to.sender = from.sender;
     to.sender.line = to;
     to.direction = direction(true, receives(to.direction));
@@ -382,7 +428,7 @@ final class Lines {
       JSONObject it = list.getJSONObject(i);
       Line line = line(it.getInt("key"));
       if (line == null) {
-        line = new Line(this, it.getInt("key"), it.getString("track"), direction(it.getString("direction")));
+        line = new Line(this, it.getInt("key"), it.getString("kind"), it.getString("track"), direction(it.getString("direction")));
         line.sender = new Sender(UUID.randomUUID().toString(), line, null, Collections.emptyList());
         all.add(line);
       }
@@ -423,17 +469,20 @@ final class Lines {
           streams.put(id, stream);
           added.add(stream);
         }
-        stream.addTrack(new AudioTrack(it.getKey().theirs, false));
+        MediaStreamTrack track = MediaStreamTrack.of(it.getKey().theirs);
+        if (track instanceof AudioTrack) stream.addTrack((AudioTrack) track); else stream.addTrack((VideoTrack) track);
       }
     }
     // a line can go on in another stream, and one that sends nothing is in none
     for (MediaStream stream : new ArrayList<>(streams.values())) {
-      for (AudioTrack track : new ArrayList<>(stream.audioTracks)) {
+      List<MediaStreamTrack> tracks = new ArrayList<>(stream.audioTracks);
+      tracks.addAll(stream.videoTracks);
+      for (MediaStreamTrack track : tracks) {
         boolean stays = false;
         for (Map.Entry<Line, List<String>> it : now.entrySet()) stays |= it.getKey().theirs == track.its && it.getValue().contains(stream.getId());
         if (!stays) stream.lose(track.its);
       }
-      if (!stream.audioTracks.isEmpty()) continue;
+      if (!stream.audioTracks.isEmpty() || !stream.videoTracks.isEmpty()) continue;
       streams.remove(stream.getId());
       removed.add(stream);
     }
@@ -461,20 +510,33 @@ final class Lines {
     }
   }
 
-  /** Something arrived in the line {@code key} for the first time; on the factory's thread */
-  void arrives(int key) {
+  /** What {@code line} is for */
+  static MediaStreamTrack.MediaType typeOf(Line line) {
+    return line.theirs.kind.equals(MediaStreamTrack.AUDIO_TRACK_KIND) ? MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO : MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO;
+  }
+
+  /** Something arrived in the line {@code key}, for the first time or since it receives again; on the factory's thread */
+  void arrives(int key, boolean isFirst) {
     RtpReceiver.Observer observer;
+    Line line;
     synchronized (this) {
-      Line line = line(key);
+      line = line(key);
       observer = line == null ? null : line.observer;
     }
-    if (observer != null) observer.onFirstPacketReceived(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO);
+    if (observer == null) return;
+    if (isFirst) observer.onFirstPacketReceived(typeOf(line));
+    observer.onFirstPacketReceivedAfterReceptiveChange(typeOf(line));
   }
 
   /** The connection is closed or has failed: nothing is sent or received any more */
   synchronized void end() {
+    if (isOver) return;
     isOver = true;
-    for (Line it : all) it.theirs.end();
+    for (Line it : all) {
+      it.theirs.end();
+      // the senders still say which one they had
+      if (it.sender.track != null) it.sender.track.letGo();
+    }
   }
 
   /** Gives up everything the app was given; on the factory's thread */

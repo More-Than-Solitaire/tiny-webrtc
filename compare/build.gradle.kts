@@ -28,6 +28,8 @@ android {
     lint {
         checkReleaseBuilds = false
     }
+    // the tests' devices, which tiny-webrtc-compat's own tests have too
+    sourceSets.getByName("androidTestCompat").java.srcDir("../tiny-webrtc-compat/src/madeUp/java")
 }
 
 // Google's tests as they are in tiny-webrtc-compat, which runs them itself

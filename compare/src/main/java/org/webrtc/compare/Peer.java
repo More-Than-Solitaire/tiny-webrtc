@@ -20,6 +20,12 @@ import org.webrtc.RTCStats;
 import org.webrtc.RTCStatsReport;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
+import org.webrtc.SoftwareVideoDecoderFactory;
+import org.webrtc.SoftwareVideoEncoderFactory;
+import org.webrtc.VideoFrame;
+import org.webrtc.VideoSink;
+import org.webrtc.VideoSource;
+import org.webrtc.VideoTrack;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 /**
@@ -48,16 +54,23 @@ public class Peer implements PeerConnection.Observer {
   /** This side's candidates from before the other side can take them, or null once it can; guarded by this */
   private List<String[]> early = new ArrayList<>();
 
+  /** What this side films, or null; only the last one */
+  private VideoTrack film;
+
+  /** Any app's */
+  private final Context app;
+
   /** A side without a connection yet; any {@code context} does */
   public Peer(Context context, Listener listener) {
     this.listener = listener;
     // Google's library ends the app if this context goes away before it, as a service's does
-    Context app = context.getApplicationContext();
+    app = context.getApplicationContext();
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions());
     // so nothing is heard in the room
     JavaAudioDeviceModule audio = JavaAudioDeviceModule.builder(app).createAudioDeviceModule();
     audio.setSpeakerMute(true);
-    factory = PeerConnectionFactory.builder().setAudioDeviceModule(audio).createPeerConnectionFactory();
+    factory = PeerConnectionFactory.builder().setAudioDeviceModule(audio).setVideoEncoderFactory(new SoftwareVideoEncoderFactory())
+        .setVideoDecoderFactory(new SoftwareVideoDecoderFactory()).createPeerConnectionFactory();
     connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), this);
   }
 
@@ -82,6 +95,20 @@ public class Peer implements PeerConnection.Observer {
         // a track with an id, in the streams that follow
         connection.addTrack(factory.createAudioTrack(order[1], factory.createAudioSource(new MediaConstraints())),
             Arrays.asList(order).subList(2, order.length));
+        break;
+      case "film": {
+        // the same with pictures
+        VideoSource source = factory.createVideoSource(false);
+        film = factory.createVideoTrack(order[1], source);
+        connection.addTrack(film, Arrays.asList(order).subList(2, order.length));
+        Film.start(app, source.getCapturerObserver());
+        break;
+      }
+      case "cover":
+        film.setEnabled(false);
+        break;
+      case "uncover":
+        film.setEnabled(true);
         break;
       case "listen":
         connection.getStats(it -> listener.onEvent("loud", String.valueOf(loudness(it) > 0.1)));
@@ -281,11 +308,26 @@ public class Peer implements PeerConnection.Observer {
     StringBuilder ids = new StringBuilder();
     for (org.webrtc.MediaStream it : mediaStreams) ids.append(' ').append(it.getId());
     listener.onEvent("speaker", receiver.track().id() + ids);
+    if (receiver.track() instanceof VideoTrack) ((VideoTrack) receiver.track()).addSink(new Eye());
   }
 
   @Override
   public void onRemoveTrack(org.webrtc.RtpReceiver receiver) {
     listener.onEvent("quiet");
+  }
+
+  /** Says what's seen of a track, whenever that's another color or shape than before */
+  private final class Eye implements VideoSink {
+    /** What was said last */
+    private String last;
+
+    @Override
+    public void onFrame(VideoFrame frame) {
+      String now = Film.color(frame) + " " + Math.round(frame.getRotatedWidth() * 3.0 / frame.getRotatedHeight()) + ":3";
+      if (now.equals(last)) return;
+      last = now;
+      listener.onEvent("sees", now);
+    }
   }
 
   @Override

@@ -31,9 +31,9 @@ final class Sound implements AudioLink.Factory {
     if (link != null) link.add(this);
   }
 
-  /** A track of the app's with this {@code id}, of the microphone as {@code source} has it */
-  TrackState track(String id, AudioSource source) {
-    return new TrackState(MediaStreamTrack.AUDIO_TRACK_KIND, id, made.incrementAndGet(), source.asks);
+  /** A number for a track of the app's, which no other one of the factory has */
+  int number() {
+    return made.incrementAndGet();
   }
 
   /** The factory has {@code page} from now on */

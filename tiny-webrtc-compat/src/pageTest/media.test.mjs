@@ -166,6 +166,21 @@ test('a track that is added right after one was removed is there, and in the sam
   assert.equal(heard(it), 'silence');
 });
 
+test('a track that went into another line can be stopped before the app hears of that', async () => {
+  for (const stop of ['setTrack(5, null)', 'removeTrack(5)', 'stopLine(5)']) {
+    const it = speaking();
+    await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));
+    it.js("at(1).addTrack(5, 7, 'mic', ['me'])");
+    await it.steps('setLocal(null)');
+    assert.equal(it.js('tracks.get(7).users.size'), 1);
+    it.js(`at(1).${stop}`);
+    assert.equal(it.js('tracks.get(7).users.size'), 0, stop);
+    // by then it's called by its own key, and the other one is free
+    it.js("at(1).settled(5); at(1).setTrack(5, 7)");
+    assert.equal(it.js('tracks.get(7).users.size'), 0);
+  }
+});
+
 test('the app hears of a line it did not expect its track in', async () => {
   const it = speaking();
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));
@@ -217,7 +232,7 @@ test('nothing is played any more once the app closes the connection', async () =
 test("the descriptions the app gets have its ids, and the web view gets its own back", async () => {
   const it = speaking();
   it.js("at(1).addTrack(1, 7, 'mic', ['me', 'all$&'])");
-  it.js("newTrack(8, {}, true); at(1).addTransceiver(2, 8, 'music', [], 'sendonly')");
+  it.js("newTrack(8, {}, true); at(1).addTransceiver(2, 'audio', 8, 'music', [], 'sendonly', [])");
   await it.steps('offer({})');
   const offer = it.last('done');
   assert.deepEqual(offer.match(/^a=(msid|ssrc).*$/gm).map((one) => one.trim()), [

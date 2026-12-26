@@ -7,7 +7,7 @@ import { script } from '../../../tiny-webrtc/src/pageTest/script.mjs';
 export const own = (name) => readFileSync(new URL(`../main/page/${name}.js`, import.meta.url), 'utf8');
 
 /** The page's script, as HiddenPage puts it together */
-export const SCRIPT = `${own('page')}\n${own('sound')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('media')}\n${own('connection')}\n}`;
+export const SCRIPT = `${own('page')}\n${own('sound')}\n${own('video')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('media')}\n${own('connection')}\n}`;
 
 /** An SDP as far as the script reads it */
 export const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=application ${data} X webrtc-datachannel`, 'a=mid:data', ''].join('\r\n');
@@ -50,10 +50,32 @@ let made = 0;
 export class FakeTrack {
   constructor(name) { Object.assign(this, { name, id: `web-track-${++made}`, enabled: true, stopped: false }); }
   stop() { this.stopped = true; }
+  clone() { return new FakeTrack(this.name); }
 }
-class FakeStream {
+/** An element of a page, all of them in `all`; it's one for videos, or a canvas */
+export class FakeElement {
+  static all = [];
+  style = {};
+  paused = true;
+  srcObject = null;
+  webkitDecodedFrameCount = 0;
+  constructor(kind) { Object.assign(this, { kind, isThere: false }); FakeElement.all.push(this); }
+  setAttribute() {}
+  remove() { this.isThere = false; }
+  async play() { this.paused = false; }
+  pause() { this.paused = true; }
+  captureStream() { return new FakeStream([new FakeTrack('black')]); }
+  getContext() { return { fillRect() {} }; }
+}
+/** A page's document, with listeners that never hear anything */
+export const fakeDocument = () => {
+  const put = (it) => { it.isThere = true; };
+  return { addEventListener() {}, removeEventListener() {}, createElement: (kind) => new FakeElement(kind), body: { appendChild: put }, head: { appendChild: put } };
+};
+export class FakeStream {
   constructor(tracks = []) { Object.assign(this, { id: `web-stream-${++made}`, tracks }); }
   getAudioTracks() { return this.tracks; }
+  getVideoTracks() { return this.tracks; }
 }
 class FakeContext {
   async suspend() {}
@@ -131,18 +153,18 @@ export const theirs = (...lines) => ['v=0', ''].join('\r\n') + lines.map(([mid, 
   ['m=audio 9 UDP 111', `a=mid:${mid}`, `a=${direction}`, ...ids.map((it) => `a=msid:${it}`), ''].join('\r\n')).join('');
 
 /** A page with one connection, which is `pc`; `adds` is what this web view has besides */
-export function page({ rollsBack = false, adds = {}, chrome = 124, mediaDevices = {}, connection = FakeConnection } = {}) {
+export function page({ rollsBack = false, adds = {}, chrome = 124, mediaDevices = {}, connection = FakeConnection, window = {} } = {}) {
   const posts = [];
   let pc;
   const context = vm.createContext({
     bridge: { post: (it) => posts.push(it) },
-    window: {}, navigator: { userAgent: `Chrome/${chrome}.0`, mediaDevices }, setTimeout, atob, btoa, document: { addEventListener() {}, removeEventListener() {} },
+    window, navigator: { userAgent: `Chrome/${chrome}.0`, mediaDevices }, setTimeout, atob, btoa, document: fakeDocument(),
     AudioContext: FakeContext, MediaStream: FakeStream, Audio: FakeAudio,
     RTCPeerConnection: function () { pc = Object.assign(new connection(), adds); return pc; },
   });
   vm.runInContext(`${SCRIPT}\nbegin(1, {}, ${rollsBack});`, context);
   return {
-    get pc() { return pc; }, posts,
+    get pc() { return pc; }, posts, context,
     /** The last thing of this kind that was posted, without the first line, or undefined */
     last: (type) => posts.filter((it) => it.split(' ')[1] === type).pop()?.split('\n').slice(1).join('\n'),
     /** Lets everything that waits go on */

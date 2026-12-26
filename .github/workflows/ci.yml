@@ -121,6 +121,8 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          # both cameras, which make up a picture; the others are what the action has by itself
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
             adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
             ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain

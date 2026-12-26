@@ -19,7 +19,7 @@ public class RtpReceiver {
     /** The first packet arrived */
     public void onFirstPacketReceived(MediaStreamTrack.MediaType media_type);
 
-    /** Never called */
+    /** The first packet arrived, or the first one since the line receives again after it didn't */
     public default void onFirstPacketReceivedAfterReceptiveChange(MediaStreamTrack.MediaType media_type) {}
   }
 

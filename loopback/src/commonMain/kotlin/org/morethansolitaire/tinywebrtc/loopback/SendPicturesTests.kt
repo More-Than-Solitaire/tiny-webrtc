@@ -148,7 +148,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
             val before = page.decoded()
             delay(1.seconds)
             check(page.decoded() == before) { "Pictures still come" }
-            within("the messages") { while (page.runSoon("String(got)").toInt() < MESSAGES) delay(100.milliseconds) }
+            page.getsAll(MESSAGES)
         }
     }
 

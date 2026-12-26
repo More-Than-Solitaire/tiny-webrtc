@@ -204,7 +204,22 @@ times in 3,865 tries. Chrome 69 and 74 don't need the asking: without it, they l
 may destroy the page 500 ms after the last channel closed. That made it none in 9,365 tries. Chrome 74 and 124 didn't lock up in some 2,300 tries each.
 In 20 full test runs each, 0.5.0 locked up twice, both times in a test that closes with a lot sent or with many channels, and the change never. That's too
 few to say that there's no other trigger. Apart from that, one or two video tests failed in a run now and then, in 1 of 18 to 20 with each version: then
-a page or its pictures hang for a minute, and all goes on after that. Why isn't known.
+a page or its pictures hang for a minute, and all goes on after that. The next paragraph may be why.
+
+**Chrome 74 makes every call wait if the processor can't keep up with audio and video.** Seen in Android 10's emulator, with 640x480 both ways and a busy
+processor: WebRTC's worker thread runs all the time, its signaling thread waits for that one in the middle of a call, and the page for the signaling thread, and
+with it all pages of the app. So nothing is locked up, but a call can take longer than the 20 to 60 seconds that a test waits. A plain web page without this
+library has it too: a session that takes 1 second took up to 49. In the tests of `tiny-webrtc-compat`, two connections that sent to each other all the time made
+it far worse. They were left over from tests that only played that Android ended a page. On slow machines, with 4 or 8 busy loops:
+
+| Whole runs up to the sessions with video | 4 loops | 8 loops |
+|---|---|---|
+| with those left over | stuck in 4 of 29 | 17 of 19 |
+| with each page closed | 0 of 28 | 0 of 22 |
+
+An app doesn't leave them over, as the page's connections go with its process. So tests have to end what they start, also a page that they play as lost
+(`LostPage`). If tests with video get stuck again on Android 9 or 10, count the threads called `PacerThread` in the web view's process: each live connection with
+audio or video has one.
 
 **iOS often doesn't say goodbye without a data channel.** The one packet that tells the other side that a connection was closed was never sent in the
 simulator in 20 of 68 closings, and with eight at once it didn't arrive in 244 of 286. The other side then notices after 16 seconds. It made no difference whether the page that

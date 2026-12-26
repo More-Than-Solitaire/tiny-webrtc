@@ -93,11 +93,11 @@ public class MediaStreamTrack {
   }
 
   /**
-   * Gives this object up. If it's the one the app made the track with, the track is over too, and nothing of it is sent any more; with Google's library, a sender
-   * goes on with it.
+   * Gives this object up. As with Google's library, a sender that has the track goes on with it, until it gets another one or none, is removed, or its line or connection
+   * ends. A track that the app made is over once no sender has it either.
    */
   public void dispose() {
-    if (handle.dispose() && isOwn) its.end();
+    if (handle.dispose() && isOwn) its.release();
   }
 
   /** Whether {@link #dispose} was called; only Stream's version of Google's library has this */

@@ -1,0 +1,259 @@
+// Tests of page/video.js: which camera is open and when, what's told of it, and what the app's views and sinks have. Cameras, elements and WebRTC are fake. Run with
+// `node --test tiny-webrtc-compat/src/pageTest/video.test.mjs`.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { FakeElement, FakeStream, FakeTrack, fakeDocument, page } from './fakes.mjs';
+
+/** A page with a source, 1, that has a track, 2, on a phone with these cameras. The page only knows their names once it used one, unless it `isKnown`. */
+function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], isKnown = true) {
+  const asked = [], opened = [];
+  let isOpen = isKnown;
+  const devices = {
+    enumerateDevices: async () => names.map((it) => ({ kind: 'videoinput', label: isOpen ? it : '', deviceId: isOpen ? `the ${it}` : '' })),
+    getUserMedia: (asks) => new Promise((give, refuse) => asked.push({ asks, refuse, give: () => {
+      isOpen = true;
+      const label = asks.video.deviceId ? asks.video.deviceId.exact.slice(4) : names[0], it = Object.assign(new FakeTrack('camera'), { label, async applyConstraints(to) { it.limits = to; } });
+      opened.push(it);
+      give(new FakeStream([it]));
+    } })),
+  };
+  const it = page({ mediaDevices: devices });
+  it.context.devices = devices;
+  it.js('newSource(1); newVideo(2, 1, true)');
+  return Object.assign(it, { asked, opened, live: () => opened.filter((one) => !one.stopped), told: () => it.posts.filter((post) => post.startsWith('0 camera')).map((post) => post.split(' ')[1]) });
+}
+const START = "startCamera(1, { start: 4, id: '1', facing: 'user', width: 640, height: 480, frameRate: 30 })";
+
+test('the camera with the id that the app has is opened, also if the page learns the names only then', async () => {
+  const known = filming();
+  known.js(START);
+  await known.settled();
+  known.asked[0].give();
+  await known.settled();
+  assert.equal(known.live()[0].label, 'camera2 1, facing front');
+  const unknown = filming(undefined, false);
+  unknown.js(START);
+  await unknown.settled();
+  assert.equal(unknown.asked[0].asks.video.facingMode, 'user');
+  // it gave another one
+  unknown.asked[0].give();
+  await unknown.settled();
+  unknown.asked[1].give();
+  await unknown.settled();
+  assert.deepEqual(unknown.live().map((it) => it.label), ['camera2 1, facing front']);
+  assert.deepEqual(unknown.told(), ['cameraOpen']);
+  // the app knows by this number which of its starts it was
+  assert.equal(unknown.last('cameraOpen'), '4');
+});
+
+test('a camera that opens after the app turned it off is closed at once, and nobody hears of it', async () => {
+  const it = filming();
+  it.js(START);
+  await it.settled();
+  it.js('stopCamera(1, 4)');
+  it.asked[0].give();
+  await it.settled();
+  assert.equal(it.live().length, 0);
+  assert.deepEqual(it.told(), ['cameraClosed']);
+});
+
+test('of two that are asked for, only the last one stays open', async () => {
+  const it = filming();
+  it.js(START);
+  await it.settled();
+  it.js(START.replace("'1'", "'0'"));
+  await it.settled();
+  it.asked[1].give();
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  assert.deepEqual(it.live().map((one) => one.label), ['camera2 0, facing back']);
+  assert.deepEqual(it.told(), ['cameraOpen']);
+});
+
+test('one that could not be opened is told, and one that the system takes, but not one that the app closes', async () => {
+  const it = filming();
+  it.js(START);
+  await it.settled();
+  it.asked[0].refuse(new Error('NotReadableError'));
+  await it.settled();
+  assert.match(it.last('cameraRefused'), /^4 .*NotReadableError/);
+  it.js(START);
+  await it.settled();
+  it.asked[1].give();
+  await it.settled();
+  it.live()[0].onended();
+  assert.deepEqual(it.told(), ['cameraRefused', 'cameraOpen', 'cameraLost']);
+  assert.equal(it.js('tracks.get(2).live'), null);
+  it.js(START);
+  await it.settled();
+  it.asked[2].give();
+  await it.settled();
+  it.js('stopCamera(1, 4)');
+  assert.equal(it.opened[1].onended, null);
+  assert.deepEqual(it.told().slice(3), ['cameraOpen', 'cameraClosed']);
+});
+
+test('no camera stays on that the app was told is off, wherever it fails', async () => {
+  // the names can't be asked for any more, once one is open
+  const nameless = filming(undefined, false);
+  nameless.js(START);
+  await nameless.settled();
+  nameless.js("devices.enumerateDevices = async () => { throw new Error('gone'); }");
+  nameless.asked[0].give();
+  await nameless.settled();
+  assert.deepEqual([nameless.live().length, nameless.told()], [0, ['cameraRefused']]);
+  // the right one doesn't open after another one did
+  const refused = filming(undefined, false);
+  refused.js(START);
+  await refused.settled();
+  refused.asked[0].give();
+  await refused.settled();
+  refused.asked[1].refuse(new Error('NotReadableError'));
+  await refused.settled();
+  assert.deepEqual([refused.live().length, refused.told()], [0, ['cameraRefused']]);
+  // it's open, and whoever gets it fails
+  const failing = filming();
+  failing.js("tracks.get(2).users.add((live) => { if (live) throw new Error('no'); })");
+  failing.js(START);
+  await failing.settled();
+  failing.asked[0].give();
+  await failing.settled();
+  assert.deepEqual([failing.live().length, failing.told()], [0, ['cameraRefused']]);
+  assert.equal(failing.js('tracks.get(2).live'), null);
+});
+
+test('nothing is left of a source once it is given up, its camera is off and its tracks are over, in any order', async () => {
+  const size = (it) => it.js('[sources, tracks, feeds, counters].map((all) => all.size).join()');
+  const steps = ['dropSource(1)', 'stopCamera(1, 4)', 'endTrack(2)'];
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    const it = filming();
+    it.js(`${START}; countFrames('0/2')`);
+    await it.settled();
+    it.asked[0].give();
+    await it.settled();
+    const look = FakeElement.all.filter((one) => one.isThere && one.srcObject?.tracks[0] === it.live()[0]);
+    assert.equal(look.length, 1);
+    order.forEach((i) => { assert.notEqual(size(it), '0,0,0,0'); it.js(steps[i]); });
+    assert.equal(size(it), '0,0,0,0', order.join());
+    // nor what waited for its first picture
+    assert.deepEqual([look[0].isThere, look[0].srcObject, it.live().length], [false, null, 0]);
+  }
+});
+
+test('a camera that is used after its source was given up works, and is gone again after that', async () => {
+  const it = filming();
+  it.js('endTrack(2); dropSource(1)');
+  assert.equal(it.js('sources.size'), 0);
+  it.js(`${START}; newVideo(3, 1, true)`);
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  assert.equal(it.js('!!tracks.get(3).live'), true);
+  it.js('stopCamera(1, 4); endTrack(3)');
+  assert.equal(it.js('sources.size'), 0);
+  assert.equal(it.last('cameraClosed'), '4');
+});
+
+test('while the app is away the camera is closed, and it opens again only if the app still wants it', async () => {
+  const it = filming();
+  it.js(START);
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  it.js('pauseCamera()');
+  assert.equal(it.live().length, 0);
+  it.js('resumeCamera()');
+  await it.settled();
+  it.asked[1].give();
+  await it.settled();
+  assert.equal(it.live().length, 1);
+  it.js('pauseCamera(); stopCamera(1); resumeCamera()');
+  await it.settled();
+  assert.equal(it.asked.length, 2);
+  // one that's turned on meanwhile waits
+  it.js(`pauseCamera(); ${START}`);
+  await it.settled();
+  assert.equal(it.asked.length, 2);
+  it.js('resumeCamera()');
+  await it.settled();
+  assert.equal(it.asked.length, 3);
+});
+
+test('each track of a camera is a copy of its own, and goes with the camera or by itself', async () => {
+  const it = filming();
+  it.js('newVideo(3, 1, false)');
+  it.js(START);
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  const first = it.js('tracks.get(2).live'), second = it.js('tracks.get(3).live');
+  assert.deepEqual([first.enabled, second.enabled], [true, false]);
+  it.js('endTrack(2)');
+  assert.deepEqual([first.stopped, second.stopped, it.live().length], [true, false, 1]);
+  it.js('stopCamera(1, 4)');
+  assert.equal(second.stopped, true);
+});
+
+test('each frame is told of once, until nobody wants to know any more', async () => {
+  const it = page(), told = () => it.posts.filter((post) => post.startsWith('0 frames')).map((post) => post.split('\n')[1]);
+  it.context.stream = new FakeTrack('theirs');
+  it.js("setFeed('1/1', stream); countFrames('1/1')");
+  const element = FakeElement.all.at(-1);
+  Object.assign(element, { videoWidth: 640, videoHeight: 480, webkitDecodedFrameCount: 3 });
+  await new Promise((done) => setTimeout(done, 250));
+  element.webkitDecodedFrameCount = 5;
+  await new Promise((done) => setTimeout(done, 150));
+  assert.deepEqual(told(), ['1/1 3 640 480', '1/1 2 640 480']);
+  it.js("stopCounting('1/1')");
+  assert.deepEqual([element.srcObject, element.isThere], [null, false]);
+  element.webkitDecodedFrameCount = 9;
+  await new Promise((done) => setTimeout(done, 150));
+  assert.equal(told().length, 2);
+});
+
+test('a view that opens while it is paused stands still from the start', async () => {
+  const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
+  it.context.one = new FakeTrack('one');
+  it.js("setFeed('0/2', one); openView(7, '0/2', false, false); fill()");
+  const element = FakeElement.all.at(-1);
+  await it.settled();
+  assert.deepEqual([element.paused, element.srcObject.tracks[0].name], [true, 'one']);
+});
+
+test("this side's own frames are told before the other side's, in whatever order the app asked for them", async () => {
+  const it = page();
+  it.context.stream = new FakeTrack('any');
+  it.js("setFeed('1/1', stream); countFrames('1/1'); setFeed('0/2', stream); countFrames('0/2')");
+  FakeElement.all.slice(-2).forEach((element) => Object.assign(element, { videoWidth: 4, videoHeight: 3, webkitDecodedFrameCount: 1 }));
+  await new Promise((done) => setTimeout(done, 250));
+  assert.deepEqual(it.posts.filter((post) => post.startsWith('0 frames')).map((post) => post.split('\n')[1]), ['0/2 1 4 3', '1/1 1 4 3']);
+  it.js("stopCounting('1/1'); stopCounting('0/2')");
+});
+
+test('a view shows what its feed has, and keeps the last picture until the app takes it away', async () => {
+  const windows = [], it = page({ window: { open: () => { windows.push({ document: fakeDocument() }); return windows.at(-1); } } });
+  it.context.one = new FakeTrack('one');
+  it.context.two = new FakeTrack('two');
+  assert.equal(it.js("openView(7, '0/2', true, true)"), true);
+  it.js('fill()');
+  const element = FakeElement.all.at(-1);
+  assert.equal(element.style.transform, 'scaleX(-1)');
+  it.js("setFeed('0/2', one)");
+  assert.equal(element.srcObject.tracks[0].name, 'one');
+  Object.assign(element, { videoWidth: 640, videoHeight: 480 });
+  element.onloadeddata();
+  assert.equal(it.last('shown'), '640 480');
+  it.js("setFeed('0/2', null)");
+  assert.equal(element.srcObject.tracks[0].name, 'one');
+  // it stands still, also with another feed
+  it.js("playView(7, false); setFeed('1/1', two); turnView(7, '1/1')");
+  assert.deepEqual([element.paused, element.srcObject.tracks[0].name], [true, 'two']);
+  it.js('clearView(7)');
+  assert.equal(element.srcObject, null);
+  it.js("setFeed('1/1', one)");
+  assert.equal(element.srcObject, null);
+  it.js('closeView(7)');
+  element.onresize();
+  assert.equal(it.posts.filter((post) => post.startsWith('0 shown')).length, 1);
+});
