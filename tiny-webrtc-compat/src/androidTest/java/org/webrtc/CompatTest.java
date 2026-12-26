@@ -12,13 +12,11 @@ import static org.junit.Assume.assumeTrue;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -316,7 +314,8 @@ public class CompatTest {
     open(ours);
     // half of a character
     assertFalse(ours.send(new DataChannel.Buffer(ByteBuffer.wrap(new byte[] {(byte) 0xc3}), false)));
-    assertFalse(ours.send(new DataChannel.Buffer(ByteBuffer.allocate(17 * 1024 * 1024), true)));
+    // some emulators give an app only 16 MB
+    if (Runtime.getRuntime().maxMemory() > 64 * 1024 * 1024) assertFalse(ours.send(new DataChannel.Buffer(ByteBuffer.allocate(17 * 1024 * 1024), true)));
     assertEquals(DataChannel.State.OPEN, ours.state());
     assertTrue(ours.send(text("this can")));
   }

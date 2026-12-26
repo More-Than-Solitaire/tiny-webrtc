@@ -55,6 +55,7 @@ plays them has to be in every app.
 | `RtpTransceiver.stop()` | Before Chrome 88, nothing goes through the line any more, but it stays there for the other side, and isn't used again |
 | `AudioTrack.setVolume` | More than 1 is 1, as a web view doesn't play louder |
 | `DataChannel.send` | Returns false for a message that's too large, for more than 16 MB that wait, for a text that isn't UTF-8, and before Chrome 100 for an empty message, which web views from around 2019 lose. Google's closes the channel for the first two |
+| Video on a slow, busy device | In Chrome 74, and perhaps in others from around 2019, every call waits while the processor can't keep up with audio and video, also those of the app's other connections. It took up to 49 s in an emulator with a busy processor, in a plain web page too. A smaller size or fewer frames a second help |
 | Many messages at once | They slow down all of the app's connections, also those of another factory, as all web views share a process. On a cheap phone, others answered after 1.1 s instead of 0.2 to 0.6 while one kept 1 MB waiting in messages of 16 KB, and after 5 s with 16 MB. Small messages are worse: some 400 a second is the most. So watch `bufferedAmount`, and join small messages |
 | `setConfiguration`, `addIceCandidate` | Return true once the page has them to do. If the web view refuses them later, that's in the log, or goes to the `AddIceObserver` |
 | Old `getStats(StatsObserver, …)` | Has the standard names as the new one does, and none that start with `goog` |
