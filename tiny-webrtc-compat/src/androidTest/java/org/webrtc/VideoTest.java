@@ -615,7 +615,7 @@ public class VideoTest {
     start();
     told.expect("first", "640x480 0");
     HiddenPage before = made;
-    DEVICE.runOnMainSync(() -> before.onGone("The WebView crashed"));
+    LostPage.lose(before);
     assertEquals("disconnected", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
     assertEquals("closed", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
     assertFalse(capturer.isCapturing());

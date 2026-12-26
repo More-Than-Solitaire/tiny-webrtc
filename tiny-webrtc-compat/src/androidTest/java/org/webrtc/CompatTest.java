@@ -476,8 +476,7 @@ public class CompatTest {
     negotiate(us, them);
     Log log = open(ours);
     us.states.clear();
-    // what the web view does when its process ends, which nothing here can make it do
-    InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> us.connection.page().onGone("The WebView crashed"));
+    LostPage.lose(us.connection.page());
     assertEquals("state CLOSING", log.next());
     assertEquals("state CLOSED", log.next());
     assertEquals(PeerConnection.PeerConnectionState.FAILED, us.states.poll(PATIENCE_S, TimeUnit.SECONDS));
@@ -494,33 +493,6 @@ public class CompatTest {
     open(again);
   }
 
-  /** That Android ended the page's process, as it does to have more memory */
-  private static class Killed extends RenderProcessGoneDetail {
-    @Override
-    public boolean didCrash() {
-      return false;
-    }
-
-    @Override
-    public int rendererPriorityAtExit() {
-      return WebView.RENDERER_PRIORITY_BOUND;
-    }
-  }
-
-  /** The web view of {@code page} right now; only on the main thread */
-  private static WebView webView(HiddenPage page) {
-    try {
-      Field script = HiddenPage.class.getDeclaredField("page");
-      script.setAccessible(true);
-      Object its = script.get(page);
-      Field web = its.getClass().getDeclaredField("web");
-      web.setAccessible(true);
-      return (WebView) web.get(its);
-    } catch (ReflectiveOperationException e) {
-      throw new AssertionError(e);
-    }
-  }
-
   /** The library loads such a page again, and then that one has to get all that was asked for meanwhile, once */
   @Test
   public void aPageThatEndsBeforeItSaidAnythingLoadsAgain() throws Exception {
@@ -532,10 +504,10 @@ public class CompatTest {
       both[0] = side();
       Handler main = new Handler(Looper.getMainLooper());
       main.post(() -> {
-        WebView first = webView(both[0].connection.page());
+        WebView first = LostPage.webView(both[0].connection.page());
         views.add(first);
-        first.getWebViewClient().onRenderProcessGone(first, new Killed());
-        main.post(() -> views.add(webView(both[0].connection.page())));
+        first.getWebViewClient().onRenderProcessGone(first, new LostPage.Killed());
+        main.post(() -> views.add(LostPage.webView(both[0].connection.page())));
       });
     });
     both[1] = side();
