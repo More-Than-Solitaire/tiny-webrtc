@@ -27,5 +27,13 @@ class ReceiveAudioTest {
     }
 
     @Test
+    fun goesOnWhenAnotherCallCloses() = inWebPage { one -> inWebPage { two -> tests.goesOnWhenAnotherCallCloses(one, two) } }
+
+    @Test
+    fun playsRightAfterAnotherCall() = inWebPage { one ->
+        inWebPage { two -> inWebPage { three -> tests.playsRightAfterAnotherCall(listOf(one, two, three)) } }
+    }
+
+    @Test
     fun bothSidesCanListen() = runBlocking { tests.bothSidesCanListen() }
 }

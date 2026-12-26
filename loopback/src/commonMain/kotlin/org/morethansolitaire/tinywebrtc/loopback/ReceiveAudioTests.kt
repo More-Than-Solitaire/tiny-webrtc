@@ -73,6 +73,47 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
         check(page.next("pc.getTransceivers()[0].currentDirection") == "inactive") { "The page sends it" }
     }
 
+    /** Goes on playing the page [two] once the call with the page [one], which played first, is closed. Not on iOS, where only one plays at a time. */
+    @Throws(Exception::class)
+    suspend fun goesOnWhenAnotherCallCloses(one: WebPage, two: WebPage) = listening(AudioConfig()) { second ->
+        listening(AudioConfig()) { first ->
+            first.answers(one)
+            first.follows(one)
+            second.answers(two)
+            second.follows(two)
+        }
+        // the page of the first goes a moment after its connection
+        delay(2.seconds)
+        second.follows(two)
+    }
+
+    /** Plays each of several calls with pages, the next one as soon as the one before is closed */
+    @Throws(Exception::class)
+    suspend fun playsRightAfterAnotherCall(pages: List<WebPage>) = pages.forEach { page ->
+        listening(AudioConfig()) { peer ->
+            peer.answers(page)
+            // by then, the page before is gone
+            delay(2.seconds)
+            peer.follows(page)
+        }
+    }
+
+    /** Answers the call of a [page] with a tone */
+    private suspend fun PeerConnection.answers(page: WebPage) {
+        page.runSoon(TALKING_PAGE)
+        page.runSoon("make(); ''")
+        page.runSoon("accept(${inPage(within("the answer") { acceptOffer(page.next("sdp")) })}); ''")
+    }
+
+    /** Fails unless what's played gets silent and loud again with the [page]'s tone. If nothing is played any more, the level stays what it was last. */
+    private suspend fun PeerConnection.follows(page: WebPage) {
+        audio("the tone", canBeSilent = false) { it.level > 0.005 }
+        page.runSoon("quieter.gain.value = 0; ''")
+        audio("silence", canBeSilent = false) { it.level < 0.003 }
+        page.runSoon("quieter.gain.value = 0.01; ''")
+        audio("the tone again", canBeSilent = false) { it.level > 0.005 }
+    }
+
     /** Connects two sides that only listen, though there's nothing to hear */
     @Throws(Exception::class)
     suspend fun bothSidesCanListen() {

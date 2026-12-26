@@ -85,7 +85,7 @@ function mutePlaying(is) {
 }
 // Another page of the app is gone, such as another factory's; the library's page calls this
 function playAgain() {
-  connections.forEach((it) => it.playAgain());
+  connections.forEach((it) => it.goOnPlaying());
 }
 // Android silences the microphone, for example in the background, or doesn't any more; the library's page calls this
 function silence(is) {
