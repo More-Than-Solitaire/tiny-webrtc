@@ -139,6 +139,14 @@ iOS **only in the simulator** (iOS 26.2).
   the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only
   Chrome has that. With `contentHint` set to `detail`, WebRTC keeps the size, at the same rate; without it, a phone sent 1080 by 2400 as 720 by 1600. iOS
   doesn't follow that, but `degradationPreference`.
+- **If WebKit's process for graphics hangs while a connection starts on iOS, its video never works**, and nothing says so: WebKit ends that process after
+  a few seconds and starts another, but the page's WebRTC stays without pictures. With the process stopped on purpose in the simulator, that was so in
+  15 of 16 connections of a plain page, with H.264 and VP8 alike, and in 10 of 12 of this library, where `sendPictures` went on taking pictures without
+  an error. Nothing helped within the page: another track, new offers, VP8, or even another connection. A page that's opened later works, so an app
+  that sees nothing arrive can connect anew. By itself it came up once, in CI, on a very busy Mac. Whether an iPhone ever does it isn't known.
+- **While that process hangs, a canvas exports nothing**, just `data:,`, mostly for 1 to 5 seconds. An empty picture is refused with "Loading error.",
+  which is what failed a test in CI whose page draws its own. Pictures that aren't empty are never refused for it: none of 26,450 was in a plain page,
+  nor any of 4,479 that this library was given, with that process hanging or a busy processor either.
 - **After a rollback, the other side's video stands still** in Chrome 159 for as long as the connection lasts, though pictures arrive and are decoded: in
   all of 30 connections that sent video both ways, and in none that sent it one way. Chrome 156 on a desktop does it too, and 69, 74, 124 and iOS don't.
   So when both sides offer at once, the page answers its own offer with the other side's last description instead.
