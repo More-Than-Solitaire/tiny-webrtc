@@ -1,6 +1,6 @@
 // Lets the tests in an emulator (OtherVersionTest.kt) have pages in this computer's Chrome, so that one side of a connection has today's WebRTC and the
 // other the emulator's. Each connection to PORT is a page: it gets a line of JSON for what to load and for each script to run, and gives one for each text
-// the page posts. Run with `node servers/pages.mjs`.
+// the page posts. A script with a number gets a line with what it ends with, for tests whose other side is a web page of their own. Run with `node servers/pages.mjs`.
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -64,7 +64,10 @@ async function open({ html, address, bridge }, onPosted) {
   await call('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   await call('Page.navigate', { url });
   return {
-    run: (script) => call('Runtime.evaluate', { expression: script }).then((it) => { if (it.exceptionDetails) console.log('SCRIPT', JSON.stringify(it.exceptionDetails).slice(0, 600)); }),
+    run: (script) => call('Runtime.evaluate', { expression: script, returnByValue: true }).then((it) => {
+      if (it.exceptionDetails) console.log('SCRIPT', JSON.stringify(it.exceptionDetails).slice(0, 600));
+      return String(it.result?.value ?? '');
+    }),
     close: () => { browser.on(sessionId, null); return browser.call('Target.closeTarget', { targetId }); },
   };
 }
@@ -81,7 +84,8 @@ createServer((socket) => {
       const it = JSON.parse(line);
       last = last.then(async () => {
         if (it.html !== undefined) page = await open(it, (posted) => send({ posted }));
-        else await page.run(it.run);
+        else if (it.number === undefined) await page.run(it.run);
+        else send({ number: it.number, result: await page.run(it.run) });
       }).catch((e) => { console.log(e.stack); send({ gone: String(e.message ?? e) }); });
     }
   });

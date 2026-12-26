@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.7.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.8.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -24,7 +24,7 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.7.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.8.0")
 }
 ```
 
@@ -366,7 +366,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.7.0`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.8.0`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -581,6 +581,8 @@ peer.stats().audioTracks // how loud each one is
 **Not built, though a browser could do it:**
 
 - Changing the servers or other settings of a connection there already is. Make a new one instead.
+- Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
+  answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
 - Choosing the codec or the most bits a video may take, sending one video in several sizes (simulcast), and dial tones (DTMF).
 - Handing the other side's pictures and sound to your app as data. They're only shown and played.

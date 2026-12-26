@@ -6,9 +6,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,6 +43,7 @@ class OtherVersionTest {
 
     /** Runs [test] with the offering side here and the answering one on the computer, and then the other way round; the tests connect the offering one first */
     private fun bothWays(test: suspend (TinyWebRtc) -> Unit) = runBlocking {
+        assumeTrue("The tests with this web view on both sides cover a recent one", webViewVersion() < 100)
         for (isFirstHere in listOf(true, false)) {
             val number = AtomicInteger()
             val pages: () -> ScriptPage = { if ((number.getAndIncrement() % 2 == 0) == isFirstHere) here.newPage() else ComputerPage() }
@@ -132,6 +135,57 @@ class OtherVersionTest {
         }
     }
 
+    /**
+     * What a page sends right before it closes its channel arrives, all of it. This library waits a little before it closes, and others don't: then web views
+     * from Chrome 115 to 143 say that it closed a few ms before they hand over the last messages. Web views before Chrome 144 may never say that it closed.
+     */
+    @Test
+    fun getsWhatComesWithTheClose() = runBlocking {
+        // without what the library does about it, one round in four lost something in Chrome 124
+        val rounds = closedByThePage(times = 15, afterMs = 0)
+        check(rounds.none { it.isLost }) { "${rounds.count { it.isLost }} of 15 rounds lost something: ${rounds.filter { it.isLost }}" }
+        if (webViewVersion() >= 144) check(rounds.all { it.isOver }) { "${rounds.count { !it.isOver }} of 15 never closed" }
+        println("The channel never closed in ${rounds.count { !it.isOver }} of 15 rounds")
+    }
+
+    /** A page that waits a second after everything is out closes its channel for this side too, in every web view, as the README says */
+    @Test
+    fun hearsOfACloseThatWaits() = runBlocking {
+        val rounds = closedByThePage(times = 4, afterMs = 1_000)
+        check(rounds.none { it.isLost } && rounds.all { it.isOver }) { "Not all is well: $rounds" }
+    }
+
+    /** What came of a connection whose page closed the channel: how many messages, whether this side heard of the close, and what the page sees */
+    private class Round(private val got: Int, val isOver: Boolean, private val there: String) {
+        /** Whether messages are missing */
+        val isLost = got != BLOCKS + 1
+
+        override fun toString() = "$got of ${BLOCKS + 1}, ${if (isOver) "closed" else "open"}, there $there"
+    }
+
+    /** Has a page send a lot and close its channel [afterMs] after all of it is out, [times] times, each on a connection of its own */
+    private suspend fun closedByThePage(times: Int, afterMs: Int): List<Round> = inComputerPage { page ->
+        page.run(CLOSING_PAGE)
+        List(times) {
+            val peer = here.connect()
+            try {
+                page.run("answer(${inPage(within("the offer") { peer.createOffer() })}, $afterMs); ''")
+                peer.acceptAnswer(page.next("sdp"))
+                val got = MutableStateFlow(0)
+                coroutineScope {
+                    val collecting = launch { peer.incoming.collect { got.value++ } }
+                    withTimeoutOrNull(15.seconds) { while (got.value < BLOCKS + 1 && collecting.isActive) delay(20.milliseconds) }
+                    // it says so soon or never
+                    val isOver = withTimeoutOrNull(3.seconds) { collecting.join() } != null
+                    collecting.cancel()
+                    Round(got.value, isOver, page.run("[pc.connectionState, theirs && theirs.readyState, sent].join(' ')"))
+                }
+            } finally {
+                peer.close()
+            }
+        }
+    }
+
     /** A picture of this size, as an app would send it */
     private fun picture(width: Int, height: Int): ByteArray = ByteArrayOutputStream().also {
         Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
@@ -140,6 +194,32 @@ class OtherVersionTest {
     }.toByteArray()
 
     private companion object {
+        /** How many messages the page sends before its last one */
+        const val BLOCKS = 50
+
+        /** A page that answers an offer, and once its channel is open sends some and closes it, at once or a while after they're out */
+        val CLOSING_PAGE =
+            """
+            var pc, theirs, sent = 0, sdp = '', errors = [];
+            function answer(offer, wait) {
+              if (pc) pc.close();
+              sdp = '';
+              theirs = null;
+              sent = 0;
+              const it = pc = new RTCPeerConnection();
+              it.ondatachannel = (e) => {
+                const c = theirs = e.channel;
+                const end = () => { if (!wait) c.close(); else if (c.bufferedAmount > 0) setTimeout(end, 20); else setTimeout(() => c.close(), wait); };
+                const send = () => { for (let i = 0; i < $BLOCKS; i++) c.send(new ArrayBuffer(16000)); c.send('the end'); sent = ${BLOCKS + 1}; end(); };
+                if (c.readyState === 'open') send(); else c.onopen = send;
+              };
+              const ready = () => { if (it.iceGatheringState === 'complete') sdp = it.localDescription.sdp; };
+              it.onicegatheringstatechange = ready;
+              it.setRemoteDescription({ type: 'offer', sdp: offer }).then(() => it.createAnswer()).then((own) => it.setLocalDescription(own)).then(ready).catch((e) => errors.push(String(e)));
+            }
+            ''
+            """.trimIndent()
+
         /** How many samples of sound there are in a second */
         const val SAMPLE_RATE = 48_000
 

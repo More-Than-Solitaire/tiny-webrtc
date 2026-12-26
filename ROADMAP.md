@@ -181,6 +181,12 @@ either (42 of 42 tries). So `deliversEveryChannelOnClose` accepts it before Chro
 message gets through every 8 seconds or so, for a minute or more, though the link is fine. A plain web page did the same without this library, in 2 of
 254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.
 
+**Chrome 69 can end the app when a web view's process ends**, if its web views are destroyed right in `onRenderProcessGone`: its `Chrome_IOThread` still
+needs what goes with the last one ("pthread_mutex_lock called on a destroyed mutex"). It takes neither WebRTC nor this library: with two empty web views, the
+app ended in 125 of 686 cases, and with this library in 51 of 485 when the process crashed and in 73 of 518 when it was killed. Chrome 74 and 124 had none of
+4,371. Waiting helps, but not just for a moment: with a busy processor, it was still 17 of 516 after 20 ms and 2 of 963 after 100, and none of 1,249 after
+300 or more. So `destroyAfterItsProcess` waits a second, with every version; with that, the library had none of 5,134. Don't make it immediate again.
+
 **Chrome 69's WebRTC can lock up for good**, in Android 9's emulator: no connection of the app gets an offer or answer any more, until its last web view
 is gone and Android starts a new process for them. If only Android 9 fails in CI, with "no offer or answer within 62 seconds" or "Waited 1m for the offer"
 in many tests in a row, it's this. **One trigger is known: a connection that ends while its page asks for stats** (`getStats`). A plain web page does the same:
