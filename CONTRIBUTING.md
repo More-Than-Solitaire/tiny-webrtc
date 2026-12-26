@@ -8,7 +8,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 
 - `tiny-webrtc/`: the library. `commonMain` has the API, the connection (`PagePeerConnection`), its channels (`PageDataChannel`) and what runs its script (`PeerPage`); `androidMain` and
   `iosMain` only show how to run a page nobody sees (`ScriptPage`).
-- `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `senders.js` and `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `codecs.js` is in those that like some codecs better, and `support.js` in the one that only tells what the web view can do. `encryption.js` is in those that encrypt, and has
+- `tiny-webrtc/src/commonMain/page/`: the page's scripts: `channels.js` and `peer.js` are in every page, `senders.js` and `media.js` in those with audio or video, and `audio.js` and `video.js` in those with either. `codecs.js` is in those that like some codecs better, and `support.js` in the one that only tells what the web view can do, and `tones.js` in those that can send dial tones. `servers.js` only runs once an app changes the servers. `encryption.js` is in those that encrypt, and has
   `cryptor.js` run in a worker. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
@@ -57,7 +57,8 @@ node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/
 
 If a job of CI fails and its report says `INSTRUMENTATION_ABORTED: System has crashed`, the emulator's Android went down, as it does on Android 10 now and
 then when it runs out of memory. It isn't the fault of any test: repeat the job. With `Process crashed`, it was the app itself. `errors.log`, which is kept
-with the reports, says why.
+with the reports, says why. If Android's log says `Killing … depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc`, that's no crash either:
+Google Play services starts anew once, some minutes after the emulator, and Android ends every app that used its fonts, as web views do. Repeat the job.
 
 On macOS, with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
