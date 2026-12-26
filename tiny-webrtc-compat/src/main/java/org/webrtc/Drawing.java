@@ -41,7 +41,7 @@ final class Drawing {
   /** The page that {@link #ready} is for; guarded by this */
   @Nullable private HiddenPage to;
 
-  /** How often it was stopped; guarded by this */
+  /** How often it was cleared; guarded by this */
   private int turn;
 
   /** The page that has a picture of it, or null for none; guarded by this */
@@ -61,9 +61,14 @@ final class Drawing {
     isOn = true;
   }
 
-  /** Has the page show nothing of it any more, whatever is on its way, until {@link #start} */
+  /** Has the page show nothing of it any more, whatever is on its way, and takes no frames until {@link #start} */
   synchronized void stop() {
     isOn = false;
+    clear();
+  }
+
+  /** Has the page show nothing of it any more, whatever is on its way, until the next frame */
+  synchronized void clear() {
     turn++;
     if (next != null) next.release();
     next = null;
@@ -77,13 +82,14 @@ final class Drawing {
     return isOn && (next != null || isEncoding || ready != null || at != null);
   }
 
-  /** Draws {@code frame}, or a later one */
-  synchronized void draw(VideoFrame frame) {
-    if (!isOn) return;
+  /** Draws {@code frame}, or a later one; false after {@link #stop}, and then it does nothing */
+  synchronized boolean draw(VideoFrame frame) {
+    if (!isOn) return false;
     frame.retain();
     if (next != null) next.release();
     next = frame;
     goOn();
+    return true;
   }
 
   /** The page has room for the next */

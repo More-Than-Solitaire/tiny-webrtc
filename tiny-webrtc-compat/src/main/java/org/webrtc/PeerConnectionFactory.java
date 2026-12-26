@@ -40,7 +40,7 @@ public class PeerConnectionFactory {
   private final Sound sound;
 
   /** Cameras and what's seen */
-  private final Pictures pictures = new Pictures(this::page);
+  private final Pictures pictures = new Pictures(this::page, thread);
 
   /** The page of the connections, or null before the first; guarded by this */
   @Nullable private HiddenPage page;
@@ -333,6 +333,8 @@ public class PeerConnectionFactory {
   public PeerConnection createPeerConnection(PeerConnection.RTCConfiguration rtcConfig, PeerConnection.Observer observer) {
     String settings = ConnectionSettings.script(rtcConfig);
     if (settings == null) return null;
+    // an app that only receives makes no source, and may want to know in its first observer
+    pictures.codecs.ask();
     synchronized (this) {
       if (disposed) throw new IllegalStateException("PeerConnectionFactory has been disposed.");
       PeerConnection it = null;
@@ -410,8 +412,8 @@ public class PeerConnectionFactory {
   }
 
   /**
-   * What the web view can receive of {@code mediaType}. It's asked when the app makes its first source, or by this. Until it has answered, this waits for some seconds, or has
-   * only VP8, VP9 and Opus if it's called on the main thread.
+   * What the web view can receive of {@code mediaType}. It's asked when the app makes its first source or connection, or by this. Until it has answered, this waits for some seconds,
+   * or has only VP8, VP9 and Opus if it's called on the main thread or in an observer.
    */
   public RtpCapabilities getRtpReceiverCapabilities(MediaStreamTrack.MediaType mediaType) {
     checkDisposed();

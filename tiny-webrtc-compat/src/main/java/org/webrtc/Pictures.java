@@ -65,10 +65,10 @@ final class Pictures {
   /** The tracks that have sinks which hear of frames, by the names that pages know them by */
   private final Map<String, TrackState> counted = new ConcurrentHashMap<>();
 
-  /** The pictures of the factory whose pages {@code pages} gives */
-  Pictures(Pages pages) {
+  /** The pictures of the factory whose pages {@code pages} gives, and which calls the app on {@code thread} */
+  Pictures(Pages pages, WebRtcThread thread) {
     this.pages = pages;
-    codecs = new Codecs(pages);
+    codecs = new Codecs(pages, thread);
   }
 
   /** The factory's page */
@@ -158,7 +158,8 @@ final class Pictures {
 
     /** Whether its tracks have the app's own frames, which their sinks get at once and not from the page */
     synchronized boolean isDrawing() {
-      return drawing != null && drawing.isDrawing();
+      // one that's still being made ready isn't drawn once a camera is on
+      return drawing != null && !isFilming() && drawing.isDrawing();
     }
 
     /**
@@ -171,7 +172,7 @@ final class Pictures {
       }
       Drawing it;
       synchronized (this) {
-        if (isFilming()) throw new IllegalStateException("A camera is on for this source, which can't send the app's own frames at the same time.");
+        checkNotFilming();
         if (drawing == null) {
           Handler painter = painter();
           if (painter == null) return;
@@ -184,7 +185,18 @@ final class Pictures {
       // as with Google's library, nobody gets a frame from before there was a track
       if (all.isEmpty()) return;
       drawings.put(number, it);
-      it.draw(frame);
+      boolean isTaken;
+      synchronized (this) {
+        // the sinks had their time with it, and another thread could have opened a camera
+        checkNotFilming();
+        isTaken = it.draw(frame);
+      }
+      if (!isTaken) Unavailable.ignore("Frames after onCapturerStopped", "they aren't sent until onCapturerStarted(true), as a late one would show a screen again");
+    }
+
+    /** Throws an {@link IllegalStateException} if a camera is on; needs the lock */
+    private void checkNotFilming() {
+      if (isFilming()) throw new IllegalStateException("A camera is on for this source, which can't send the app's own frames at the same time.");
     }
 
     /** The factory's page, which knows this and its tracks then, or null if the factory is given up */
@@ -293,8 +305,6 @@ final class Pictures {
     int start(String id, boolean isFront, int width, int height, int frameRate, CameraListener listener) {
       // before the lock, as that takes the factory's
       HiddenPage page = page();
-      // a source has either a camera or the app's own frames
-      draws(false);
       // if this is a new page, as the one before is gone, the app's preview is there again with the camera
       for (TrackState it : tracks()) it.tell(page);
       synchronized (this) {
@@ -304,6 +314,8 @@ final class Pictures {
         if (before != null && !before.isStopping) starts.remove(start);
         starts.put(++start, new Start(listener, page));
         sources.put(number, this);
+        // a source has either a camera or the app's own frames, which may go on once it's off
+        if (drawing != null) drawing.clear();
         page.run("startCamera(" + number + ", { start: " + start + ", id: " + HiddenPage.quote(id) + ", facing: '" + (isFront ? "user" : "environment") + "', width: " + width
             + ", height: " + height + ", frameRate: " + frameRate + " })");
         return start;
@@ -403,6 +415,7 @@ final class Pictures {
 
   /** {@code page} is gone because of {@code reason}, or ends, and with it every camera that was on in it; on the factory's thread */
   void gone(HiddenPage page, String reason) {
+    codecs.gone(page);
     for (Drawing it : drawings.values()) it.gone(page);
     for (Source source : new ArrayList<>(sources.values())) {
       Map<Integer, Source.Start> starts;

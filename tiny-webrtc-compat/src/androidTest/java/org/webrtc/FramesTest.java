@@ -283,6 +283,53 @@ public class FramesTest {
     }
   }
 
+  /** Unlike with Google's library, so an app has to be able to find out why */
+  @Test
+  public void framesAfterACapturerStoppedAreInTheLogOnly() throws Exception {
+    Unavailable.told.clear();
+    Side them = connect();
+    to.onCapturerStarted(true);
+    to.onCapturerStopped();
+    assertFalse(Unavailable.told.toString(), Unavailable.told.toString().contains("onCapturerStopped"));
+    send(corners(640, 360), 0);
+    assertTrue(Unavailable.told.toString(), Unavailable.told.toString().contains("onCapturerStopped"));
+    to.onCapturerStarted(true);
+    send(corners(640, 360), 180);
+    them.sees("white blue green red", "640x360");
+  }
+
+  /** Many apps never say that their own frames start, and a camera in between is no reason to lose them */
+  @Test
+  public void framesGoOnAfterACamera() throws Exception {
+    MadeUp.assumeNothingReal();
+    Camera2Enumerator cameras = new Camera2Enumerator(context);
+    assumeTrue("There's no camera", cameras.getDeviceNames().length > 0);
+    MadeUp.devices(factory);
+    Side them = connect();
+    send(corners(640, 360), 0);
+    them.sees(CORNERS, "640x360");
+    BlockingQueue<String> camera = new LinkedBlockingQueue<>();
+    CameraVideoCapturer capturer = cameras.createCapturer(cameras.getDeviceNames()[0], new CameraVideoCapturer.CameraEventsHandler() {
+      @Override public void onCameraError(String errorDescription) { camera.add(errorDescription); }
+      @Override public void onCameraDisconnected() { camera.add("disconnected"); }
+      @Override public void onCameraFreezed(String errorDescription) { camera.add(errorDescription); }
+      @Override public void onCameraOpening(String cameraName) {}
+      @Override public void onFirstFrameAvailable() { camera.add("first frame"); }
+      @Override public void onCameraClosed() {}
+    });
+    SurfaceTextureHelper helper = SurfaceTextureHelper.create("CaptureThread", null);
+    capturer.initialize(helper, context, to);
+    capturer.startCapture(640, 480, 15);
+    assertEquals("first frame", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
+    assertEquals(0, ((Number) them.says("drawings")).intValue());
+    assertThrows(IllegalStateException.class, () -> send(corners(640, 360), 0));
+    capturer.stopCapture();
+    send(corners(640, 360), 180);
+    them.sees("white blue green red", "640x360");
+    capturer.dispose();
+    helper.dispose();
+  }
+
   /** What wasn't sent has to be given back, or an app with a pool of buffers has none left */
   @Test
   public void everyFrameIsReleased() throws Exception {

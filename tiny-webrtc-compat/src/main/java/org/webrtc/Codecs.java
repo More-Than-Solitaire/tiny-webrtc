@@ -1,68 +1,99 @@
 package org.webrtc;
 
 import android.os.Looper;
+import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** What the web view can encode and decode. The page is asked once, and Google's getters want to know at once. */
+/** What the web view can encode and decode. A page is asked before the app wants to know, as Google's getters have to answer at once. */
 final class Codecs {
-  /** For how long somebody may wait for the page, in s, which has to start first */
-  private static final long PATIENCE_S = 10;
+  /** For how long somebody may wait for a page, in ms, which has to start first */
+  private static final long PATIENCE_MS = 10_000;
 
   /** Gives the factory's page */
   private final Pictures.Pages pages;
 
-  /** Open once the page has said it */
-  private final CountDownLatch told = new CountDownLatch(1);
+  /** Where the answer comes, and where the app's observers are called */
+  private final WebRtcThread thread;
 
-  /** Whether the page was asked; guarded by this */
-  private boolean isAsked;
+  /** The page that was asked, or null if there's none or it's gone; guarded by this */
+  @Nullable private HiddenPage asked;
 
-  /** What the page said: `send` and `receive`, each with what the web has of `audio` and `video`, and whether a line `prefers` codecs, or null before; written once */
-  private volatile JSONObject all;
+  /** What a page said: `send` and `receive`, each with what the web has of `audio` and `video`, and whether a line `prefers` codecs, or null before; written once, holding this */
+  @Nullable private volatile JSONObject all;
 
-  /** Those of the pages that {@code pages} gives */
-  Codecs(Pictures.Pages pages) {
+  /** Those of the pages that {@code pages} gives, whose answers come on {@code thread} */
+  Codecs(Pictures.Pages pages, WebRtcThread thread) {
     this.pages = pages;
+    this.thread = thread;
   }
 
-  /** Asks the page, unless it was asked before */
-  synchronized void ask() {
-    if (isAsked) return;
-    isAsked = true;
-    pages.get().run("tellCodecs()");
+  /** Asks the factory's page, unless it was asked before or another one answered; not while holding the factory's lock */
+  void ask() {
+    if (all != null) return;
+    // before the lock, as that takes the factory's
+    HiddenPage page = pages.get();
+    synchronized (this) {
+      if (asked == page) return;
+      asked = page;
+    }
+    page.run("tellCodecs()");
   }
 
   /** The page said {@code json}; on the factory's thread */
-  void tell(String json) {
+  synchronized void tell(String json) {
     try {
       all = new JSONObject(json);
     } catch (JSONException e) {
       throw new IllegalStateException(e);
     }
-    told.countDown();
+    notifyAll();
   }
 
-  /** What can be sent, or received, of {@code kind}. On the main thread, where the page can't answer meanwhile, it's what all web views have if the page hasn't said it yet. */
-  RtpCapabilities get(boolean sends, MediaStreamTrack.MediaType kind) {
-    ask();
-    if (Looper.myLooper() != Looper.getMainLooper()) {
-      try {
-        told.await(PATIENCE_S, TimeUnit.SECONDS);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
+  /** {@code page} is gone, so whoever waits for its answer asks the next one */
+  synchronized void gone(HiddenPage page) {
+    if (asked != page) return;
+    asked = null;
+    notifyAll();
+  }
+
+  /** Waits until a page has answered, or the last one that was asked had its time */
+  private void await() {
+    while (all == null) {
+      ask();
+      synchronized (this) {
+        HiddenPage page = asked;
+        long end = System.nanoTime() + PATIENCE_MS * 1_000_000;
+        // it may have gone before it was noted as asked, and then nobody tells
+        while (all == null && page != null && asked == page && page.isAlive()) {
+          long left = (end - System.nanoTime()) / 1_000_000;
+          if (left <= 0) return;
+          try {
+            wait(left);
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+          }
+        }
       }
     }
+  }
+
+  /**
+   * What can be sent, or received, of {@code kind}. If the page hasn't said it yet, it's what all web views have on the main thread and on the one that calls the app's observers:
+   * the answer can't come while they wait.
+   */
+  RtpCapabilities get(boolean sends, MediaStreamTrack.MediaType kind) {
+    if (thread.isCurrent() || Looper.myLooper() == Looper.getMainLooper()) ask(); else await();
+    JSONObject all = this.all;
     if (all == null) {
-      Unavailable.ignore("Codecs other than VP8, VP9 and Opus", "the web view hasn't said yet which it has, and the main thread can't wait for it");
+      Unavailable.ignore("Codecs other than VP8, VP9 and Opus", "the web view hasn't said yet which it has, and neither the main thread nor an observer can wait for it");
       return new RtpCapabilities(basic(kind), Collections.emptyList());
     }
     try {

@@ -49,7 +49,7 @@ public class VideoSource extends MediaSource {
       }
     }
 
-    /** Sends a frame of the app's own, through the {@link VideoProcessor} if there's one; an {@link IllegalStateException} if a camera is on */
+    /** Sends a frame of the app's own, through the {@link VideoProcessor} if there's one, but not after {@link #onCapturerStopped}; an {@link IllegalStateException} if a camera is on */
     @Override
     public void onFrameCaptured(VideoFrame frame) {
       if (handle.isDisposed()) return;
