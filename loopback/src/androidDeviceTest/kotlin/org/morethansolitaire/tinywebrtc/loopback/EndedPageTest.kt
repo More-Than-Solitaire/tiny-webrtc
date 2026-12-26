@@ -52,10 +52,11 @@ class EndedPageTest {
         val views = CopyOnWriteArrayList<Any>()
 
         override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
-            // Queued from the main thread, these run right after one another, and the page can't say anything in between. From another thread, which may have to
-            // wait between two of them, it could.
+            // A page needs no thread of the app to run and say something, so nothing the app does is surely faster. This one does nothing at first.
+            val quiet = "<script>\nfor (const start = Date.now(); Date.now() - start < $QUIET_MS;);\n"
+            check("<script>\n" in html) { "The page starts in another way now" }
             main.post {
-                page.load(html, setup, listener)
+                page.load(html.replaceFirst("<script>\n", quiet), setup, listener)
                 first()
                 main.post(::loaded)
             }
@@ -105,6 +106,8 @@ class EndedPageTest {
                 }
                 val there = List(2) { within("a channel") { answering.incomingChannels.first() } }
                 check(there.map { it.nextText() } == listOf("one", "two")) { "Not what was sent" }
+                // WebRTC may take a moment until it counts them
+                within("the channels in the stats") { while (answering.stats().channels.size < 3) delay(50.milliseconds) }
                 val count = answering.stats().channels.size
                 check(count == 3) { "There are $count channels" }
                 check(page.views.distinct().size == 2 && "none" !in page.views) { "It had ${page.views}" }
@@ -156,5 +159,10 @@ class EndedPageTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync { result = block() }
         @Suppress("UNCHECKED_CAST")
         return result as T
+    }
+
+    private companion object {
+        /** For how long a page does nothing when it starts, in ms, which is when the tests end it */
+        const val QUIET_MS = 1000
     }
 }
