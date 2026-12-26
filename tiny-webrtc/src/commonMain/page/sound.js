@@ -83,13 +83,9 @@ function adapt(it, paused, rest) {
 let isRich = false;
 function enrich(is) {
   isRich = is;
+  audioBits = (is ? $SOUND_KBITS : $VOICE_KBITS) * 1000;
   // nothing depends on it, so a web view that can't do it goes on without
-  Promise.resolve(media.audio.sender).then((sender) => {
-    const all = sender.getParameters();
-    // the usual rate has to be named, as iOS takes no notice if this is only left out
-    all.encodings[0].maxBitrate = (is ? $SOUND_KBITS : $VOICE_KBITS) * 1000;
-    return sender.setParameters(all);
-  }).catch(() => {});
+  keepLimit('audio').catch(() => {});
 }
 // has the microphone's [track] sent with the sound, or none if it's null, and gives the track that has both
 function mixVoice(track) {

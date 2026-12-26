@@ -72,7 +72,7 @@ abstract class SizeTask : DefaultTask() {
             if (size < before - MARGIN_KB) logger.lifecycle("That's smaller: `./gradlew :size:updateSize` keeps it that way.")
         }
 
-        val media = listOf("media.js", "audio.js", "video.js").flatMap(::functions)
+        val media = listOf("senders.js", "media.js", "audio.js", "video.js", "codecs.js").flatMap(::functions)
         val inData = media.filter(code(apps.getValue("data"))::contains)
         if (inData.isNotEmpty()) {
             problems +=

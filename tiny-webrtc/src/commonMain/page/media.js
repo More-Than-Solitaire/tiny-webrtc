@@ -1,4 +1,4 @@
-// Goes after peer.js, and before audio.js and video.js, in the pages of connections with either
+// Goes after peer.js and senders.js, and before audio.js and video.js, in the pages of connections with either
 extras.connecting.push((configuration) => {
   // web views from before 2019 only have a line for each kind of media if they're asked to, and newer ones don't know this
   configuration.sdpSemantics = 'unified-plan';
@@ -8,9 +8,11 @@ extras.checking.push(checkIds);
 extras.answering.push(takeMedia);
 extras.answered.push(updateTracks);
 extras.answered.push(watchEnd);
+extras.answered.push(keepLimits);
+extras.stats.push(sentCodecs);
 extras.refused.push(keepLines);
-// what this side does with each kind of media: how many lines it receives in at most, and whether it can send; a kind it does nothing
-// with isn't in here
+// What this side does with each kind of media: how many lines it receives in at most, whether it can send, the codecs it likes best if any, and the most bits a
+// second it sends if there's a limit. A kind it does nothing with isn't in here.
 let wants = {};
 // for each kind the line this side sends in, as a transceiver, and those it receives in; servers often have others for each direction
 const media = {}, incoming = {};
@@ -25,6 +27,12 @@ const reused = new Set();
 const players = {};
 // what each kind's line needs before it's offered or answered, if anything
 const setups = {};
+// Has the line for [kind] only use the codecs that [fits], in the order the app likes them. Web views from before 2020 can't be told.
+let inFavor = (kind, codecs) => codecs;
+function prefer(line, kind, fits) {
+  const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities(kind);
+  if (all && line.setCodecPreferences) line.setCodecPreferences(inFavor(kind, all.codecs.filter((codec) => fits(codec.mimeType))));
+}
 // adds a line for each kind that's wanted, always in this order, after the one of the channels
 function addMedia() {
   ['audio', 'video'].forEach((kind) => {
@@ -123,6 +131,47 @@ function watchEnd() {
 function transmit(kind, track) {
   sent[kind] = track;
   return media[kind] ? media[kind].sender.replaceTrack(track) : Promise.resolve();
+}
+// how many bits a second audio gets at most if the app has no lower limit
+let audioBits = $VOICE_KBITS * 1000;
+// Has the line that sends [kind] keep to the app's limit. Without one it's the usual rate, which has to be named on iOS, as that takes no notice of one that's
+// only left out.
+function keepLimit(kind) {
+  const line = media[kind], wanted = wants[kind].limit;
+  const most = kind === 'audio' ? Math.min(wanted || audioBits, audioBits) : wanted || (window.webkit ? $VIDEO_KBITS * 1000 : 0);
+  if (!line || line.stopped) return Promise.resolve();
+  return tune(line.sender, (all) => {
+    // web views before Chrome 110 have none until there's an answer, after which this is done again
+    (all.encodings || []).forEach((it) => { if (most) it.maxBitrate = most; else delete it.maxBitrate; });
+  }, 3);
+}
+// has all lines keep to the limits there are, as another line may have taken the place of one
+function keepLimits() {
+  Object.keys(wants).forEach((kind) => {
+    if (wants[kind].limit) keepLimit(kind).catch((e) => post('warn', 'limit\nThe limit for ' + kind + ' does not count: ' + e));
+  });
+}
+// lets [kind] have at most [most] bits a second from now on, or as many as there's room for if it's null, as the step [number], or 0 for none
+function limit(number, kind, most) {
+  const before = wants[kind].limit;
+  wants[kind].limit = most;
+  // without a step it's from before the first description, and the answer has it done again
+  keepLimit(kind).then(() => number && post('accepted', '', number), (e) => {
+    if (!number) return;
+    if (wants[kind].limit === most) wants[kind].limit = before;
+    post('rejected', e, number);
+  });
+}
+// what this side sends each kind with, for the app's stats: `codec`, the kind and the name
+function sentCodecs() {
+  return ask(pc).then((all) => {
+    const lines = [];
+    all.forEach((s) => {
+      const type = s.type === 'outbound-rtp' && !s.isRemote && s.bytesSent > 0 && (all.get(s.codecId) || {}).mimeType;
+      if (type) lines.push('codec ' + type.replace('/', ' ').toUpperCase());
+    });
+    return lines;
+  });
 }
 // goes on sending in the lines that are in use now
 function moveTracks() {

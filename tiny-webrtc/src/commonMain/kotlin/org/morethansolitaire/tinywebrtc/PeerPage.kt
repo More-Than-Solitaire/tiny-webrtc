@@ -74,6 +74,9 @@ internal object PeerPage {
     /** How many WebRTC gives audio by itself, in kbit/s, of which 30 or so are used */
     const val VOICE_KBITS = 32
 
+    /** The most WebRTC gives video by itself, in kbit/s; it's less for small pictures */
+    const val VIDEO_KBITS = 2500
+
     /**
      * How many frames a connection encrypts with one key. NIST SP 800-38D allows 2^32 for all that have the key together, as with more, two could get the
      * same random IV, which would give both away; this leaves room for 16 people who send to a server, and is 38 days of sound and pictures.
@@ -101,23 +104,41 @@ internal object PeerPage {
      */
     class Event(val type: String, val channel: Int, val value: String)
 
+    /** The page that only posts `support`, with what [support] reads */
+    val SUPPORT: String get() = page(PageScripts.CHANNELS + "\n" + PageScripts.PEER + "\n" + PageScripts.SUPPORT + "\ntellSupport()")
+
+    /** What the web view can do, from the [value] of a `support` event: the names of the codecs it sends and shows video with, and sends sound with */
+    fun support(value: String): MediaSupport {
+        val (sent, received, audio) = value.split('\n').map { it.split(' ') }
+        return MediaSupport(
+            VideoCodec.entries.filter { it.name in sent }.toSet(),
+            VideoCodec.entries.filter { it.name in received }.toSet(),
+            AudioCodec.entries.filter { it.name in audio }.toSet(),
+        )
+    }
+
+    /** The page that runs [script] and can load nothing, but for what [allowed] adds */
+    private fun page(script: String, allowed: String = "") =
+        "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'$allowed\">\n" +
+            "<script>\n$script\n</script>"
+
     /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
-    fun html(config: PeerConfig, start: String): String = "<!doctype html>\n" +
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'" +
-        // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
-        (if (config.video?.pictures == true) "; img-src data:" else "") +
-        // what encrypts, which is part of the script too
-        (if (config.encryption == null) "" else "; worker-src blob:") + "\">\n" +
-        "<script>\n" +
+    fun html(config: PeerConfig, start: String): String = page(
         PageScripts.CHANNELS + "\n" +
         PageScripts.PEER + "\n" +
-        (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
+        (if (config.audio == null && config.video == null) "" else PageScripts.SENDERS + "\n" + PageScripts.MEDIA + "\n") +
         (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
         (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
         (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
         (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
         (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
-        start + "\n</script>"
+        (if (config.audio?.codecs.isNullOrEmpty() && config.video?.codecs.isNullOrEmpty()) "" else PageScripts.CODECS + "\n") +
+        start,
+        // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
+        (if (config.video?.pictures == true) "; img-src data:" else "") +
+        // what encrypts, which is part of the script too
+        (if (config.encryption == null) "" else "; worker-src blob:"),
+    )
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
     fun offer(config: PeerConfig, agreed: Map<Int, ChannelConfig>): String {
@@ -251,11 +272,19 @@ internal object PeerPage {
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
         val wants =
             listOfNotNull(
-                config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone || it.sound} }" },
-                config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera || it.pictures} }" },
+                config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone || it.sound}${wishes(it.codecs, it.maxBitrate)} }" },
+                config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera || it.pictures}${wishes(it.codecs, it.maxBitrate)} }" },
             )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }
+
+    /** What a kind of media wants besides, as the end of an object in the page's script: its [codecs], and at most [maxBitrate] bits a second */
+    private fun wishes(codecs: List<Enum<*>>, maxBitrate: Int?): String =
+        (if (codecs.isEmpty()) "" else codecs.distinct().joinToString(prefix = ", codecs: [", postfix = "]") { "'${it.name}'" }) +
+            (if (maxBitrate == null) "" else ", limit: $maxBitrate")
+
+    /** The script that has this side send its [kind], `audio` or `video`, with at most [most] bits a second, or null for no limit; as [key] with the step [number] */
+    fun limit(number: Int, kind: String, most: Int?): String = "limit($number, '$kind', $most)"
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them, and its [media] if any */
     fun stats(value: String, channels: Map<Int, DataChannel>, media: PageMedia?): ConnectionStats {
@@ -274,6 +303,8 @@ internal object PeerPage {
             }.toMap(),
             audio = audios.values.firstOrNull(),
             audioTracks = audios,
+            videoCodec = VideoCodec.entries.find { "codec VIDEO ${it.name}" in lines },
+            audioCodec = AudioCodec.entries.find { "codec AUDIO ${it.name}" in lines },
         )
     }
 

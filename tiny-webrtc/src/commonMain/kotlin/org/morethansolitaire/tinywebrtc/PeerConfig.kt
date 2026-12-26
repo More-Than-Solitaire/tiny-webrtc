@@ -35,12 +35,14 @@ public class PeerConfig(
     public val audio: AudioConfig? = null,
     /** The same for video: receives it in [PeerConnection.remoteVideo], and can send the camera */
     public val video: VideoConfig? = null,
-    /** Encrypts [audio] and [video] from this device to the others', if it isn't null */
+    /** Encrypts [audio] and [video] from this device to the others', if it isn't null; that can't be done with [VideoCodec.AV1], nor with sound but for [AudioCodec.OPUS] */
     public val encryption: EncryptionConfig? = null,
 ) {
     init {
         require(channel != null || audio != null || video != null) { "A connection needs a channel, audio or video" }
         require(encryption == null || audio != null || video != null) { "Only audio and video are encrypted, and there's neither" }
+        require(encryption == null || audio?.codecs.orEmpty().all { it == AudioCodec.OPUS }) { "Only OPUS can be encrypted" }
+        require(encryption == null || VideoCodec.AV1 !in video?.codecs.orEmpty()) { "AV1 can't be encrypted" }
         channel?.checkAnnounced()
     }
 }
@@ -59,9 +61,21 @@ public class AudioConfig(
      * side gets the pictures a little later on Android, so that the sound fits.
      */
     public val sound: Boolean = false,
+    /**
+     * The formats this side would like, the best first. It sends with the first one that the other side takes too, and asks the other side to do the same,
+     * which goes by its own list if it has one. That's only a preference, **no way to rule a format out**: the others come after these, so that a call never
+     * fails for it. [ConnectionStats.audioCodec] says what's really sent.
+     */
+    public val codecs: List<AudioCodec> = emptyList(),
+    /**
+     * The most bits a second this side sends at first, from 10,000 on, or null to leave it to WebRTC, which gives a voice some 30,000 and [PeerConnection.sendSound]
+     * up to 128,000. [PeerConnection.limitAudio] changes it. Only [AudioCodec.OPUS] can do with less than its usual rate.
+     */
+    public val maxBitrate: Int? = null,
 ) {
     init {
         checkIncoming(maxIncoming)
+        checkBitrate(maxBitrate)
     }
 }
 
@@ -73,14 +87,30 @@ public class VideoConfig(
     public val maxIncoming: Int = 1,
     /** Whether it can also send the app's own pictures, with [PeerConnection.sendPictures], which takes no permission */
     public val pictures: Boolean = false,
+    /**
+     * The formats this side would like, the best first. It sends with the first one that the other side takes too, and asks the other side to do the same,
+     * which goes by its own list if it has one. That's only a preference, **no way to rule a format out**: the others come after these, so that a call never
+     * fails for it, and if no picture comes out of the device's encoder for one, this side goes on with the next after some seconds.
+     * [ConnectionStats.videoCodec] says what's really sent.
+     */
+    public val codecs: List<VideoCodec> = emptyList(),
+    /** The most bits a second this side sends at first, from 10,000 on, or null for as many as WebRTC finds room for; [PeerConnection.limitVideo] changes it */
+    public val maxBitrate: Int? = null,
 ) {
     init {
         checkIncoming(maxIncoming)
+        checkBitrate(maxBitrate)
     }
 }
 
 /** Throws an [IllegalArgumentException] if a connection can't receive that [many] tracks of a kind */
 private fun checkIncoming(many: Int) = require(many in 1..32) { "maxIncoming must be from 1 to 32, and it's $many" }
+
+/** Throws an [IllegalArgumentException] if WebRTC can't keep to [most] bits a second; null is for no limit */
+internal fun checkBitrate(most: Int?) = require(most == null || most >= LEAST_BITRATE) { "A limit must be at least $LEAST_BITRATE bits a second, and it's $most" }
+
+/** The least bits a second there can be for a limit, as WebRTC can't make anything of use with less */
+private const val LEAST_BITRATE = 10_000
 
 /** Which ways to the other side a [PeerConnection] may use */
 public enum class IceTransportPolicy {

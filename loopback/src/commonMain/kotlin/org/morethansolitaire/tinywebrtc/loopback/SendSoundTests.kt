@@ -241,9 +241,6 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
         }
 
-    /** A block of [size] samples, [rate] a second, with a tone at [hertz], which goes on in the next one if [size] is a whole number of waves */
-    private fun tone(rate: Int, size: Int, hertz: Int) = ShortArray(size) { (sin(2 * PI * hertz * it / rate) * 9_830).toInt().toShort() }
-
     /** Runs [block] while [peer] sends what [next] gives, [samples] again and again by default */
     private suspend fun sending(
         peer: PeerConnection,
@@ -356,3 +353,6 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             """.trimIndent()
     }
 }
+
+/** A block of [size] samples, [rate] a second, with a tone at [hertz], which goes on in the next one if [size] is a whole number of waves */
+internal fun tone(rate: Int, size: Int, hertz: Int) = ShortArray(size) { (sin(2 * PI * hertz * it / rate) * 9_830).toInt().toShort() }

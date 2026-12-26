@@ -18,6 +18,10 @@ public class ConnectionStats(
     public val audio: AudioStats? = null,
     /** Each of [PeerConnection.remoteAudios], in that order */
     public val audioTracks: Map<AudioTrack, AudioStats> = emptyMap(),
+    /** What this side's video is sent with, or null if none went out yet or it's one that isn't in [VideoCodec] */
+    public val videoCodec: VideoCodec? = null,
+    /** What this side's audio is sent with, or null if none went out yet or it's one that isn't in [AudioCodec] */
+    public val audioCodec: AudioCodec? = null,
 )
 
 /** The other side's audio at one moment */
