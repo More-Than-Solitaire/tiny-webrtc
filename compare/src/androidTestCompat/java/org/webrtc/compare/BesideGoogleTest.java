@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.webrtc.MadeUp;
 
 /** Connects tiny-webrtc-compat in this app to Google's own library in the app of the other flavor, which has to be installed */
 public class BesideGoogleTest {
@@ -114,6 +115,10 @@ public class BesideGoogleTest {
     };
     ours = new Side() {
       private final Peer peer = new Peer(context, this::onEvent);
+
+      {
+        MadeUp.microphone(peer.connection());
+      }
 
       @Override
       void run(String... order) {
@@ -210,6 +215,33 @@ public class BesideGoogleTest {
     answering.waitFor("text short bye", answering == ours && IS_OLD ? "connection DISCONNECTED" : "state short CLOSED");
   }
 
+  /** Each side's track in streams of its own, with ids that both libraries can say; ours is a tone, and Google's its real microphone if it may */
+  private void speaks(Side offering, Side answering) throws Exception {
+    offering.run("speak", "first-track", "first", "all");
+    offering.run("start");
+    assertEquals("speaker first-track first all", answering.next());
+    // it's told in the middle of the answer, and there can't be a new offer before that's done
+    answering.waitFor("connection CONNECTED");
+    if (offering == ours) hears(googles, "true");
+    // the line has a sender on that side too, so its id is the one that was made here, with both libraries
+    answering.run("speak", "second-track", "second");
+    answering.run("start");
+    String speaker = offering.next();
+    assertTrue(speaker, speaker.startsWith("speaker ") && speaker.endsWith(" second"));
+    if (answering == ours) hears(googles, "true");
+  }
+
+  /** Waits until {@code side} hears something, or nothing */
+  private static void hears(Side side, String isLoud) throws Exception {
+    long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S);
+    do {
+      side.run("listen");
+      if (side.next().equals("loud " + isLoud)) return;
+      Thread.sleep(200);
+    } while (System.nanoTime() < end);
+    throw new AssertionError("It wasn't loud " + isLoud + " for " + PATIENCE_S + " s");
+  }
+
   private void weOffer(Trial it) throws Exception {
     it.run(ours, googles);
   }
@@ -257,6 +289,16 @@ public class BesideGoogleTest {
   @Test
   public void agreesOnAnIdIfGoogleOffers() throws Exception {
     googleOffers(BesideGoogleTest::agreesOnAnId);
+  }
+
+  @Test
+  public void bothHearWhoSpeaksIfWeOffer() throws Exception {
+    weOffer(this::speaks);
+  }
+
+  @Test
+  public void bothHearWhoSpeaksIfGoogleOffers() throws Exception {
+    googleOffers(this::speaks);
   }
 
   @Test

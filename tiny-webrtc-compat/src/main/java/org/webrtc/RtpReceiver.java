@@ -1,7 +1,78 @@
+/*
+ *  Copyright 2013 The WebRTC project authors. All Rights Reserved.
+ *
+ *  Use of this source code is governed by a BSD-style license
+ *  that can be found in the LICENSE file in the root of the source
+ *  tree. An additional intellectual property rights grant can be found
+ *  in the file PATENTS.  All contributing project authors may
+ *  be found in the AUTHORS file in the root of the source tree.
+ */
+
 package org.webrtc;
 
-/** What receives audio or video. This version has channels only, so there's never one; it's here as {@link PeerConnection.Observer} and others name it. */
+import androidx.annotation.Nullable;
+
+/** What receives in a line of a {@link PeerConnection}. Several objects can stand for the same one. */
 public class RtpReceiver {
-  /** Not for apps */
-  RtpReceiver() {}
+  /** Hears when something arrives; called on the factory's thread */
+  public static interface Observer {
+    /** The first packet arrived */
+    public void onFirstPacketReceived(MediaStreamTrack.MediaType media_type);
+
+    /** Never called */
+    public default void onFirstPacketReceivedAfterReceptiveChange(MediaStreamTrack.MediaType media_type) {}
+  }
+
+  /** The lines it's among */
+  private final Lines lines;
+
+  /** The line whose receiver this stands for */
+  final Lines.Line its;
+
+  /** Whether the app still may use this */
+  final Handle handle = new Handle("RtpReceiver");
+
+  /** What {@link #track} says */
+  private final MediaStreamTrack track;
+
+  /** Throws an {@link UnsupportedOperationException}; {@link PeerConnection} makes them */
+  public RtpReceiver(long nativeRtpReceiver) {
+    throw Unavailable.refuse("native RtpReceiver", "there's no native code");
+  }
+
+  /** Stands for the receiver of {@code its} */
+  RtpReceiver(Lines lines, Lines.Line its) {
+    this.lines = lines;
+    this.its = its;
+    track = MediaStreamTrack.of(its.theirs);
+  }
+
+  /** What the other side sends, which is played by itself; it's also there if that sends nothing */
+  @Nullable
+  public MediaStreamTrack track() {
+    return track;
+  }
+
+  /** The id, which is that of its track */
+  public String id() {
+    handle.check();
+    return its.theirs.id;
+  }
+
+  /** Gives this object up; what arrives is played all the same */
+  public void dispose() {
+    if (handle.dispose()) track.dispose();
+  }
+
+  /** Tells {@code observer} when something arrives, or nobody any more if it's null */
+  public void SetObserver(Observer observer) {
+    if (observer == null && handle.isDisposed()) return;
+    handle.check();
+    lines.watch(its, observer);
+  }
+
+  /** Throws an {@link UnsupportedOperationException} */
+  public void setFrameDecryptor(FrameDecryptor frameDecryptor) {
+    throw Unavailable.refuse("FrameDecryptor", "it's native code");
+  }
 }

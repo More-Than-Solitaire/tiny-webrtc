@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `tiny-webrtc-compat` has audio: senders, receivers and transceivers, the microphone, and what the other side sends. An app needs the permission for the microphone, as with
+  Google's library.
+
 ## 0.8.0 (2026-12-25)
 
 - **On Android 9 without updates of its web view** (Chrome 69), the whole app could end when Android ended the web view's process while a connection was
