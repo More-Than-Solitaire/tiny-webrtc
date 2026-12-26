@@ -74,6 +74,9 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
   come in the script, as its pictures do. With 0.1 s in hand and 0.3 s under way, nothing broke off on a phone, in the background either, nor beside
   pictures; if the page was blocked for 150 ms again and again, one short break was usual. The `AudioContext` has to have the device's own rate:
   with one of 48,000 on a device of 44,100, Chrome 74 played a stream in it 9% too high, as it would the microphone.
+- **The sound as samples** comes from an `AudioWorklet`, which has a thread of its own. It lost nothing in Chrome 69, 74, 124 and 159 and in iOS's simulator, with the
+  page blocked for 300 ms of each second too. It needs a page with an address, and `blob:` among the scripts its content security policy allows, so only a connection
+  that asks for samples has both. A `ScriptProcessorNode`, which older web views have as well, lost sound whenever the page was busy, so there's none for them.
 - **WebRTC gives audio 30 kbit/s**, with which 60 tones at once arrived at 0.4 to 0.7 of their strength; with 128 it was 0.84 to 0.9 (measured, not listened to).
   But it doesn't adapt that to the network: over one of 100 kbit/s, a third of the sound got lost, and nothing with 30. So the page only takes more once
   the other side reports no loss, and goes back at 5%. Beside pictures of 720 by 1280, that worked from 600 kbit/s on; with 300, it stays at 30.

@@ -322,6 +322,28 @@ launch { peer.sendSound { nextSamples() } } // 16-bit ones of one channel, 48,00
 - `sendSound` throws if the other side takes no audio. When the connection closes, it returns.
 - On Android, it goes on in the background.
 
+### Sound as samples
+
+An app can have what's heard as samples, such as to record it, show how loud it is, or turn it into text:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true, samples = true)))
+launch {
+    peer.remoteAudios.value.first().samples.collect { block ->
+        // block.samples: 20 ms of one channel, 16 bits each; block.sampleRate: mostly 48,000 a second; block.number: 0, 1, 2 …
+    }
+}
+launch { peer.microphoneSamples.collect { … } } // while the microphone is on, as the other side gets it
+```
+
+- **Nothing is left out silently.** If your app is more than 5 seconds behind, the oldest blocks go, and the next `number` tells how many. The page collects them on
+  a thread of its own, so a busy page loses none.
+- **It costs little**: on a phone with Android 16, a tenth of one processor core for one voice and a third to a half for nine, and nothing while nobody collects.
+- `volume` changes nothing about them, so an app can mute a voice and still record it. While nothing arrives, there's silence, and the blocks go on.
+- **It takes Chrome 66 or iOS 14.5.** In an older web view, collecting throws a `PeerConnectionException` that says so, and the call goes on. The oldest it was tried in is
+  Chrome 69, which Android 9 came with.
+- Tell people before you record them. The law asks for it in many places.
+
 ### Stats
 
 `peer.stats()` tells how the connection is doing at that moment:

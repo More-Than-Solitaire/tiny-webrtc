@@ -59,6 +59,11 @@ public class AudioConfig(
      * side gets the pictures a little later on Android, so that the sound fits.
      */
     public val sound: Boolean = false,
+    /**
+     * Whether the app can have the sound as samples, with [AudioTrack.samples] and [PeerConnection.microphoneSamples], such as to record or analyze it. That
+     * takes Chrome 66 or iOS 14.5; without this, the connection is the same.
+     */
+    public val samples: Boolean = false,
 ) {
     init {
         checkIncoming(maxIncoming)

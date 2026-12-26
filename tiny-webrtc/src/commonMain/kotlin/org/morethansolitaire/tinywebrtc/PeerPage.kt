@@ -104,6 +104,8 @@ internal object PeerPage {
     /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
     fun html(config: PeerConfig, start: String): String = "<!doctype html>\n" +
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'" +
+        // what collects the samples, which is part of the script
+        (if (config.audio?.samples == true) " blob:" else "") +
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
         (if (config.video?.pictures == true) "; img-src data:" else "") +
         // what encrypts, which is part of the script too
@@ -114,6 +116,7 @@ internal object PeerPage {
         (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
         (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
         (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
+        (if (config.audio?.samples == true) PageScripts.SAMPLES + "\n" else "") +
         (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
         (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
         (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
@@ -200,6 +203,12 @@ internal object PeerPage {
 
     /** The script that ends a [series] of sound, unless other sound is sent by now */
     fun stopSound(series: Int): String = "stopSound($series)"
+
+    /** The script that posts the sound of the track [name], or of the microphone if that's null, as `heard` events of [listener], and `unheard` when it's over */
+    fun listen(listener: Int, name: String?): String = "listen($listener, $name)"
+
+    /** The script that ends that */
+    fun stopListening(listener: Int): String = "stopListening($listener)"
 
     /** The script that gives the page [key] as step [number], or 0 for none, and has it encrypt with it if it [isUsed]; it posts `accepted` once that's so */
     fun key(number: Int, key: EncryptionKey, isUsed: Boolean): String =

@@ -110,7 +110,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     ) {
         null
     } else {
-        PageMedia(page, config.encryption != null) { end.value != null }
+        PageMedia(page, config.encryption != null, if (config.audio?.samples == true) PageSamples(::run) else null) { end.value != null }
     }
     override val remoteVideo: StateFlow<VideoTrack?> get() = media?.remoteVideo ?: MutableStateFlow(null)
     override val remoteVideos: StateFlow<List<VideoTrack>> get() = media?.remoteVideos ?: MutableStateFlow(emptyList())
@@ -118,6 +118,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     override val localVideo: StateFlow<VideoTrack?> get() = media?.localVideo ?: MutableStateFlow(null)
     override val camera: StateFlow<CameraState> get() = media?.camera ?: MutableStateFlow(CameraState.OFF)
     override val microphone: StateFlow<MicrophoneState> get() = media?.microphone ?: MutableStateFlow(MicrophoneState.OFF)
+    override val microphoneSamples: Flow<AudioBlock>
+        get() {
+            check(config.audio?.microphone == true) { "The microphone needs PeerConfig(audio = AudioConfig(microphone = true))" }
+            return checkNotNull(media?.samples) { PageSamples.MISSING }.of(name = null)
+        }
 
     /** The index of the key this side encrypts with, or null if there's none yet */
     @Volatile private var usedKey = config.encryption?.key?.index
@@ -179,6 +184,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels(), media))
 
                     "tracks", "video", "camera", "microphone", "decrypted" -> media?.onPosted(event)
+
+                    "heard", "unheard" -> media?.samples?.onPosted(event)
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
@@ -430,6 +437,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         camera = config.video?.camera == true,
         opens = config.video != null,
         encrypts = config.encryption != null,
+        listens = config.audio?.samples == true,
     )
 
     /** Returns once this offer or answer can go to the other side, or is [Step.undone] */

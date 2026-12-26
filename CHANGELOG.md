@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **An app can have the sound of a connection as samples**, such as to record or analyze it: `track.samples` of each remote audio, and `peer.microphoneSamples`, with
+  `AudioConfig(samples = true)`. They come in numbered blocks of 20 ms, so an app that was too slow can tell that it missed one. It takes Chrome 66 or iOS 14.5.
+
 ## 0.10.0 (2026-12-26)
 
 - **With a web view from Chrome 146 on**, a channel that your app closed right after sending could stay `CLOSING` for good, and the other side never heard of it, though every message
