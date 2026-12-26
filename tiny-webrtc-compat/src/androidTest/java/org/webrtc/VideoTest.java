@@ -495,27 +495,62 @@ public class VideoTest {
     void run(Side us, RtpSender sender) throws Exception;
   }
 
+  /** How many frames the other side got in {@link #hides} */
+  private final int[] seen = new int[1];
+
   /** Fails unless the other side gets pictures, and none any more some moments after {@code stop} */
   private void hides(Stopping stop) throws Exception {
     Side us = new Side(), them = new Side();
     RtpSender sender = us.connection.addTrack(track, Collections.singletonList("me"));
     negotiate(us, them);
     start();
-    int[] count = new int[1];
-    them.theirs.poll(PATIENCE_S, TimeUnit.SECONDS).addSink(frame -> count[0]++);
-    for (int i = 0; i < 600 && count[0] < 5; i++) Thread.sleep(100);
-    assertTrue(count[0] >= 5);
+    them.theirs.poll(PATIENCE_S, TimeUnit.SECONDS).addSink(frame -> seen[0]++);
+    for (int i = 0; i < 600 && seen[0] < 5; i++) Thread.sleep(100);
+    assertTrue(seen[0] >= 5);
     stop.run(us, sender);
     // for what's on its way
     Thread.sleep(1500);
-    int before = count[0];
+    int before = seen[0];
     Thread.sleep(1000);
-    assertEquals(before, count[0]);
+    assertEquals(before, seen[0]);
+  }
+
+  /** As with Google's library, a sender goes on with a track that the app gave up; {@link CameraVideoCapturer#stopCapture} is what closes the camera, also then */
+  private void hidesWhatIsDisposed(Stopping stop) throws Exception {
+    hides((us, sender) -> {
+      TrackState its = track.its;
+      track.dispose();
+      source.dispose();
+      Thread.sleep(500);
+      int before = seen[0];
+      for (int i = 0; i < 600 && seen[0] < before + 5; i++) Thread.sleep(100);
+      assertTrue(seen[0] >= before + 5);
+      assertFalse(its.isEnded());
+      stop.run(us, sender);
+      waitForCameras(us, 1);
+      capturer.stopCapture();
+      waitForCameras(us, 0);
+    });
   }
 
   @Test
-  public void aTrackThatIsDisposedIsNotSeen() throws Exception {
-    hides((us, sender) -> track.dispose());
+  public void aDisposedTrackIsSeenUntilItIsRemoved() throws Exception {
+    hidesWhatIsDisposed((us, sender) -> assertTrue(us.connection.removeTrack(sender)));
+  }
+
+  @Test
+  public void aDisposedTrackIsSeenUntilItsSenderGetsNone() throws Exception {
+    hidesWhatIsDisposed((us, sender) -> assertTrue(sender.setTrack(null, false)));
+  }
+
+  @Test
+  public void aDisposedTrackIsSeenUntilTheCameraStops() throws Exception {
+    hides((us, sender) -> {
+      track.dispose();
+      source.dispose();
+      capturer.dispose();
+      waitForCameras(us, 0);
+    });
   }
 
   @Test

@@ -143,7 +143,7 @@ function look() {
 }
 // Posts the stats of a line's sender or receiver as the answer to [question]; none if the line is gone or the connection closed
 function tellLineStats(question, key, isSender) {
-  const it = !ending && lines.get(key);
+  const it = !ending && anyLine(key);
   const all = it ? ask(isSender ? it.t.sender : it.t.receiver).then(listed) : Promise.reject();
   all.catch(() => '[]').then((list) => tell('stats', list, question));
 }
@@ -170,6 +170,6 @@ const sendBytes = (key, base64, size) => send(key, decode(base64), size);
 const configure = (it) => pc.setConfiguration(it);
 return {
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
-  addTrack, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording, setParameters,
+  addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording, setParameters,
   senderOf, receiverOf,
 };

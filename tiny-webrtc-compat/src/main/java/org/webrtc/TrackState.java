@@ -55,6 +55,12 @@ final class TrackState {
   /** How loud the app wants it, from 0 to 1; guarded by this */
   private double volume = 1;
 
+  /** How many senders have it; guarded by this */
+  private int senders;
+
+  /** Whether the app disposed the object that it made; guarded by this */
+  private boolean released;
+
   /** Whether it's over; written while holding this */
   private volatile boolean ended;
 
@@ -153,6 +159,24 @@ final class TrackState {
     if (!sinks.isEmpty()) pictures.count(this, page);
     for (SurfaceViewRenderer it : renderers) it.show(this, page, true);
     return true;
+  }
+
+  /** One more sender has it, which tells {@code page} of it; false if it's over. Each needs a {@link #letGo}. */
+  synchronized boolean hold(HiddenPage page) {
+    if (!tell(page)) return false;
+    senders++;
+    return true;
+  }
+
+  /** One of its senders hasn't got it any more; if that was the last one and the app gave it up before, it's over */
+  synchronized void letGo() {
+    if (--senders == 0 && released) end();
+  }
+
+  /** The app gives it up. As with Google's library, its senders go on with it, and it's only over once none has it. */
+  synchronized void release() {
+    released = true;
+    if (senders == 0) end();
   }
 
   /** Whether the app has it turned on */

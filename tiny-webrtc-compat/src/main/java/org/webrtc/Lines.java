@@ -144,8 +144,8 @@ final class Lines {
 
   /** Sends {@code track} in a line that's free or in a new one */
   synchronized RtpSender addTrack(TrackState track, List<String> streamIds) {
-    checkAdding(track);
     for (Line it : all) if (it.sender.track == track) throw new IllegalStateException("C++ addTrack failed.");
+    checkAdding(track);
     Line line = null;
     for (Line it : all) {
       if (it.sender.track != null || it.stopped || it.wasUsed || !it.theirs.kind.equals(track.kind)) continue;
@@ -175,8 +175,8 @@ final class Lines {
 
   /** Makes a new line for {@code kind}, for {@code track} or one that comes later if it's null */
   synchronized RtpTransceiver addTransceiver(String kind, @Nullable TrackState track, RtpTransceiver.RtpTransceiverInit init) {
-    checkAdding(track);
     if (init.direction == RtpTransceiverDirection.STOPPED) throw new IllegalStateException("C++ addTransceiver failed.");
+    checkAdding(track);
     Line line = make(kind, init.direction);
     line.sender = new Sender(senderId(track), line, track, init.streamIds);
     if (!init.sendEncodings.isEmpty()) line.sender.encodings = SenderParameters.copy(init.sendEncodings);
@@ -193,9 +193,9 @@ final class Lines {
     if (track != null && !known(track)) throw new IllegalStateException("It's over, or it's a track of the other side, which a web view can't send on.");
   }
 
-  /** Has the page know {@code track}; false if it's over, or not the app's own */
+  /** Has {@code track} be held by one more sender, and the page know it; false if it's over, or not the app's own */
   private boolean known(TrackState track) {
-    return track.number > 0 && track.tell(page);
+    return track.number > 0 && track.hold(page);
   }
 
   /** A line that the app makes, still without a sender */
@@ -226,10 +226,12 @@ final class Lines {
   /** Stops sending what {@code sender} sends; false if it isn't one of this connection, or that's closed */
   synchronized boolean removeTrack(Sender sender) {
     if (isOver || !all.contains(sender.line)) return false;
-    if (sender.track == null) return true;
+    TrackState before = sender.track;
+    if (before == null) return true;
     sender.track = null;
     sender.line.direction = direction(false, receives(sender.line.direction));
     connection.run("removeTrack(" + sender.line.key + ")");
+    before.letGo();
     return true;
   }
 
@@ -237,8 +239,10 @@ final class Lines {
   synchronized boolean setTrack(Sender sender, @Nullable TrackState track) {
     if (isOver || sender.line.stopped) return false;
     if (track != null && (!track.kind.equals(sender.line.theirs.kind) || !known(track))) return false;
+    TrackState before = sender.track;
     sender.track = track;
     connection.run("setTrack(" + sender.line.key + ", " + (track == null ? "null" : track.number) + ")");
+    if (before != null) before.letGo();
     return true;
   }
 
@@ -279,7 +283,9 @@ final class Lines {
     line.stopped = true;
     line.direction = RtpTransceiverDirection.STOPPED;
     line.now = null;
+    TrackState before = line.sender.track;
     line.sender.track = null;
+    if (before != null) before.letGo();
     line.theirs.end();
   }
 
@@ -372,6 +378,8 @@ final class Lines {
    * the factory's thread.
    */
   synchronized void moved(int actual, int expected, boolean stays) {
+    // from here on, scripts say the line's own key
+    connection.run("settled(" + expected + ")");
     Line from = line(expected), to = line(actual);
     if (from == null || isOver) return;
     if (to == null) {
@@ -520,8 +528,13 @@ final class Lines {
 
   /** The connection is closed or has failed: nothing is sent or received any more */
   synchronized void end() {
+    if (isOver) return;
     isOver = true;
-    for (Line it : all) it.theirs.end();
+    for (Line it : all) {
+      it.theirs.end();
+      // the senders still say which one they had
+      if (it.sender.track != null) it.sender.track.letGo();
+    }
   }
 
   /** Gives up everything the app was given; on the factory's thread */

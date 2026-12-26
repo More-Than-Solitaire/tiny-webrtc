@@ -6,6 +6,13 @@ const lines = new Map();
 let theirLines = 0, isOver = false, linesTold = '';
 // whether this connection may send the microphone and play, which an app can turn off for all of its lines
 let mayRecord = true, mayPlay = true;
+// Lines whose sender the app still calls by another key, by that: it hears a moment later that its track went into another line than it expected. What it does with the
+// track until then has to reach it all the same, above all what stops it.
+const moved = new Map();
+const senderLine = (key) => moved.get(key) || lines.get(key);
+const anyLine = (key) => lines.get(key) || moved.get(key);
+// the app knows by now
+const settled = (key) => { moved.delete(key); };
 const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
 const isStopped = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
@@ -34,7 +41,10 @@ function addTrack(key, number, id, streams) {
   it.silent = silent;
   it.ids = { track: id, streams: streams };
   it.track = tracks.get(number);
-  if (it.key !== key) post('sender', it.key + ' ' + lines.has(key), key);
+  if (it.key !== key && moved.get(key) !== it) {
+    moved.set(key, it);
+    post('sender', it.key + ' ' + lines.has(key), key);
+  }
   settleLine(it);
   // also if one that was taken out of it a moment ago is only gone now
   if (!it.uses || !it.uses.live) it.give(null);
@@ -54,7 +64,7 @@ function addTransceiver(key, kind, number, id, streams, direction, encodings) {
 }
 // puts the app's track [number] into a line in place of the one before, or none if it's null
 function setTrack(key, number) {
-  const it = lines.get(key);
+  const it = senderLine(key);
   if (!it) return;
   leave(it);
   it.track = number === null ? null : tracks.get(number);
@@ -62,7 +72,7 @@ function setTrack(key, number) {
   if (!it.uses) it.give(null);
 }
 function removeTrack(key) {
-  const it = lines.get(key);
+  const it = senderLine(key);
   if (!it) return;
   // first, as WebRTC does nothing about a sender that has no track any more, and the other side would never hear of it
   pc.removeTrack(it.t.sender);
@@ -70,19 +80,19 @@ function removeTrack(key) {
   leave(it);
 }
 function setStreams(key, streams) {
-  const it = lines.get(key);
+  const it = senderLine(key);
   if (!it || !it.ids) return;
   it.ids.streams = streams;
   // the web view knows nothing of it
   if (pc.signalingState === 'stable') post('needed');
 }
 function setDirection(key, direction) {
-  const it = lines.get(key);
+  const it = anyLine(key);
   if (it && !isStopped(it.t)) it.t.direction = direction;
 }
 // Ends a line. Before Chrome 88 it can only stop what goes through it.
 function stopLine(key) {
-  const it = lines.get(key);
+  const it = anyLine(key);
   if (!it) return;
   it.track = null;
   leave(it);
@@ -158,7 +168,7 @@ function setRecording(is) {
 }
 // turns what a line receives on or off, and makes it as loud as [volume], from 0 to 1
 function hear(key, isOn, volume) {
-  const it = lines.get(key);
+  const it = anyLine(key);
   if (!it) return;
   it.isOn = isOn;
   it.volume = volume;
@@ -166,7 +176,7 @@ function hear(key, isOn, volume) {
 }
 // tells when something arrives in a line, the first time and whenever it receives again after it didn't
 function watch(key) {
-  const it = lines.get(key);
+  const it = anyLine(key);
   if (!it || it.watched) return;
   it.watched = true;
   awaitPackets(it, 'first', 0);
@@ -281,7 +291,7 @@ function endLines() {
 }
 // Sets how a line's track is sent, as the app wants it. WebRTC refuses it while there's a new description, so it's tried again then.
 function setParameters(key, wants, tries) {
-  const it = lines.get(key);
+  const it = senderLine(key);
   if (!it || isOver || isStopped(it.t)) return;
   const sender = it.t.sender, now = sender.getParameters();
   // Chrome 69 and 74 have none before there's an answer
@@ -297,5 +307,5 @@ function setParameters(key, wants, tries) {
   });
 }
 // the sender or the receiver of a line, for whatever has to work on it
-const senderOf = (key) => lines.get(key).t.sender;
-const receiverOf = (key) => lines.get(key).t.receiver;
+const senderOf = (key) => senderLine(key).t.sender;
+const receiverOf = (key) => anyLine(key).t.receiver;

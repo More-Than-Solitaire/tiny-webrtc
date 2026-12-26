@@ -166,6 +166,21 @@ test('a track that is added right after one was removed is there, and in the sam
   assert.equal(heard(it), 'silence');
 });
 
+test('a track that went into another line can be stopped before the app hears of that', async () => {
+  for (const stop of ['setTrack(5, null)', 'removeTrack(5)', 'stopLine(5)']) {
+    const it = speaking();
+    await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));
+    it.js("at(1).addTrack(5, 7, 'mic', ['me'])");
+    await it.steps('setLocal(null)');
+    assert.equal(it.js('tracks.get(7).users.size'), 1);
+    it.js(`at(1).${stop}`);
+    assert.equal(it.js('tracks.get(7).users.size'), 0, stop);
+    // by then it's called by its own key, and the other one is free
+    it.js("at(1).settled(5); at(1).setTrack(5, 7)");
+    assert.equal(it.js('tracks.get(7).users.size'), 0);
+  }
+});
+
 test('the app hears of a line it did not expect its track in', async () => {
   const it = speaking();
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));

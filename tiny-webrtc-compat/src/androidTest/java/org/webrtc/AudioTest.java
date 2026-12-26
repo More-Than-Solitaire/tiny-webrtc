@@ -232,7 +232,50 @@ public class AudioTest {
   }
   @Test public void aTrackThatIsTakenOutOfItsSenderIsSilent() throws Exception { silences(0, (us, them, sender) -> assertTrue(sender.setTrack(null, false))); }
   @Test public void aTrackThatIsRemovedIsSilent() throws Exception { silences(0, (us, them, sender) -> assertTrue(us.connection.removeTrack(sender))); }
-  @Test public void aTrackThatIsDisposedIsSilent() throws Exception { silences(0, (us, them, sender) -> track.dispose()); }
+
+  /** As with Google's library: a sender goes on with a track that the app gave up, and some apps do that right after adding it. What stops it then closes the microphone too. */
+  private void silencesWhatIsDisposed(Stop stop) throws Exception {
+    silences(0, (us, them, sender) -> {
+      track.dispose();
+      source.dispose();
+      Thread.sleep(500);
+      them.waitFor(true);
+      assertEquals(1, them.openMicrophones());
+      assertThrows(IllegalStateException.class, () -> track.setEnabled(false));
+      stop.run(us, them, sender);
+    });
+  }
+  @Test public void aDisposedTrackIsHeardUntilItIsRemoved() throws Exception { silencesWhatIsDisposed((us, them, sender) -> assertTrue(us.connection.removeTrack(sender))); }
+  @Test public void aDisposedTrackIsHeardUntilItsSenderGetsNone() throws Exception { silencesWhatIsDisposed((us, them, sender) -> assertTrue(sender.setTrack(null, false))); }
+  @Test public void aDisposedTrackIsHeardUntilItsLineEnds() throws Exception {
+    silencesWhatIsDisposed((us, them, sender) -> us.connection.getTransceivers().get(0).stop());
+  }
+  @Test public void aDisposedTrackIsHeardUntilTheConnectionCloses() throws Exception { silencesWhatIsDisposed((us, them, sender) -> us.connection.close()); }
+
+  /** In two connections, the last one that stops counts */
+  @Test
+  public void aDisposedTrackIsOverWithItsLastSender() throws Exception {
+    Side us = new Side(), them = new Side(), others = new Side();
+    RtpSender sender = us.connection.addTrack(track);
+    others.connection.addTrack(track);
+    TrackState its = track.its;
+    track.dispose();
+    negotiate(us, them);
+    them.waitFor(true);
+    others.connection.dispose();
+    Thread.sleep(500);
+    them.waitFor(true);
+    assertFalse(its.isEnded());
+    assertTrue(us.connection.removeTrack(sender));
+    them.waitFor(false);
+    assertTrue(its.isEnded());
+    assertEquals(0, them.openMicrophones());
+    // one that nobody sends is over at once
+    AudioTrack unused = factory.createAudioTrack("unused", source);
+    unused.dispose();
+    assertTrue(unused.its.isEnded());
+  }
+
   @Test public void aMutedMicrophoneIsSilent() throws Exception { silences(1, (us, them, sender) -> module.setMicrophoneMute(true)); }
   @Test public void aConnectionThatMayNotRecordIsSilent() throws Exception { silences(0, (us, them, sender) -> us.connection.setAudioRecording(false)); }
   @Test public void aLineThatEndsIsSilent() throws Exception { silences(0, (us, them, sender) -> us.connection.getTransceivers().get(0).stop()); }
@@ -260,6 +303,7 @@ public class AudioTest {
     AudioTrack second = factory.createAudioTrack("second", source);
     assertTrue(sender.setTrack(second, false));
     second.dispose();
+    assertTrue(us.connection.removeTrack(sender));
     Thread.sleep(2500);
     them.waitFor(false);
     assertEquals(0, them.openMicrophones());
@@ -451,6 +495,8 @@ public class AudioTest {
     track.dispose();
     assertThrows(IllegalStateException.class, track::id);
     assertThrows(IllegalStateException.class, () -> us.connection.addTransceiver(track));
+    // the sender goes on with it
+    assertEquals("mic", us.connection.getSenders().get(0).track().id());
     assertThrows(UnsupportedOperationException.class, () -> us.connection.getSenders().get(0).setFrameEncryptor(() -> 1));
     assertThrows(UnsupportedOperationException.class, () -> JavaAudioDeviceModule.builder(null).setSamplesReadyCallback(samples -> {}));
     us.connection.close();

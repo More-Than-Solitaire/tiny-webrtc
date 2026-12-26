@@ -40,7 +40,6 @@ plays them has to be in every app.
 | If the web view goes | Android can end it, to update it or for want of memory, and a few devices have none. Every connection of the factory then reports `FAILED`, its channels `CLOSED`, and what hasn't arrived is lost. Close them and make new ones, also with the same factory |
 | A channel that closes before this side is ready | It's `CLOSED`, and what the other side sent in it may be lost. Only the log says so, as Google's API has no word for it |
 | The microphone | It opens once both sides agreed that a track of it is sent, and closes when none is. The app needs the permissions `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS`. If the microphone can't be opened, the `AudioRecordErrorCallback` hears it; `setEnabled(true)` on the track tries again |
-| `AudioTrack.dispose()` | For a track that the app made, it's over then: nothing is sent of it any more, and the microphone closes. With Google's library, a sender goes on with it |
 | `SurfaceViewRenderer` | It's a `FrameLayout` with a web view in it, not a `SurfaceView`, but has the methods of one that apps call. `getHolder()` tells its callbacks when the renderer is there and how large it is; asking it for the surface throws, and so does `setSecure(true)` (`FLAG_SECURE` keeps a whole window out of screenshots) |
 | `onFirstFrameRendered` | Comes when the renderer's own web view shows a picture, once for each `init`. `onFrameResolutionChanged` has the size as it's seen, so the rotation is always 0 |
 | When a video ends | The last picture stays until `clearImage()`, `release()` or the renderer leaves its window, as with Google's library, also if the app only stops handing on the frames |
@@ -98,7 +97,6 @@ Android 9, 10 and 15. What's changed in them:
 | | One candidate of each side is enough, not two | A web view gives out one address |
 | | `testSurfaceIceCandidatesWhenIceTransportTypeChanged` is left out | It needs `IceTransportsType.NONE`, which throws (`CompatTest`) |
 | | Frames may be smaller than what's filmed, if they have the same shape | Chrome 124 starts at half the size on an emulator |
-| | `testCompleteSession` doesn't dispose its `AudioTrack` right after adding it | It would be over then, see above |
 | | It leaves out DTMF and the histograms of `Metrics` | DTMF isn't there yet; histograms are native code |
 | | `testTrackRemovalAndAddition`, `testRemoteStreamUpdatedWhenTracksAddedOrRemoved` use `UNIFIED_PLAN`, and the second one sets its first offer | `PLAN_B` throws. In `UNIFIED_PLAN`, lines only keep their names in the next offer if one was set |
 | | On a phone, and on the emulator of Android 9, the page makes up the camera and the microphone | Nothing real should be recorded for a test, and that emulator ends itself when its camera is used. The others use their own |

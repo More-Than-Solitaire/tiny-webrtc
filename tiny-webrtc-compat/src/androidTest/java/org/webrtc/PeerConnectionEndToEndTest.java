@@ -668,6 +668,7 @@ public class PeerConnectionEndToEndTest {
     AudioTrack audioTrack = factory.createAudioTrack(audioTrackId, audioSource);
     pc.addTrack(audioTrack, Collections.singletonList(streamLabel));
     pc.addTrack(videoTrack, Collections.singletonList(streamLabel));
+    audioTrack.dispose();
     audioSource.dispose();
     return videoTrack;
   }
