@@ -7,17 +7,22 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.AudioBlock
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.AudioTrack
+import org.morethansolitaire.tinywebrtc.EncryptionConfig
+import org.morethansolitaire.tinywebrtc.EncryptionKey
 import org.morethansolitaire.tinywebrtc.MicrophoneState
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -121,6 +126,20 @@ class SamplesTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /** Gives an encrypted voice as it is with its key, and only silence as long as there's another */
+    @OptIn(UnreviewedEncryption::class)
+    @Throws(Exception::class)
+    suspend fun givesOnlyWhatItCanDecrypt() {
+        val (right, wrong) = listOf("a", "b").map { EncryptionKey(it.repeat(16).encodeToByteArray()) }
+        sending(AudioConfig(samples = true), right to wrong) { peer, _ ->
+            val samples = peer.remoteAudios.value.single().samples
+            val loudest = within("5 seconds") { samples.take(250).toList() }.maxOf { block -> block.samples.maxOf { abs(it.toInt()) } }
+            check(loudest == 0) { "It hears something of $loudest" }
+            peer.setEncryptionKey(right)
+            samples.tone()
+        }
+    }
+
     /** Refuses it for a connection that wasn't asked to, which has no address for it */
     @Throws(Exception::class)
     suspend fun hasToBeAskedFor() = sending(AudioConfig(microphone = true)) { peer, _ ->
@@ -131,12 +150,19 @@ class SamplesTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** Runs [block] with a connection that has [audio], and the one that sends it a tone of 1000 Hz */
-    private suspend fun sending(audio: AudioConfig = AudioConfig(samples = true), block: suspend (PeerConnection, PeerConnection) -> Unit) =
-        webRtc.connected(offeringConfig = PeerConfig(audio = AudioConfig(sound = true)), answeringConfig = PeerConfig(audio = audio)) {
-                other,
-                peer,
-            ->
+    /**
+     * Runs [block] with a connection that has [audio], and the one that sends it a tone of 1000 Hz; they encrypt it if there are [keys], the first
+     * of which is that of the one that sends
+     */
+    @OptIn(UnreviewedEncryption::class)
+    private suspend fun sending(
+        audio: AudioConfig = AudioConfig(samples = true),
+        keys: Pair<EncryptionKey, EncryptionKey>? = null,
+        block: suspend (PeerConnection, PeerConnection) -> Unit,
+    ) {
+        val sends = PeerConfig(audio = AudioConfig(sound = true), encryption = keys?.let { EncryptionConfig(it.first) })
+        val listens = PeerConfig(audio = audio, encryption = keys?.let { EncryptionConfig(it.second) })
+        webRtc.connected(offeringConfig = sends, answeringConfig = listens) { other, peer ->
             coroutineScope {
                 val tone = ShortArray(4_800) { (sin(2 * PI * 1000 * it / 48_000) * 9_830).toInt().toShort() }
                 val sending = launch { other.sendSound { tone } }
@@ -144,6 +170,7 @@ class SamplesTests(private val webRtc: TinyWebRtc) {
                 sending.cancelAndJoin()
             }
         }
+    }
 
     /** The blocks of a second that has the tone of 1000 Hz all the time, once that arrives */
     private suspend fun Flow<AudioBlock>.tone(): List<AudioBlock> {

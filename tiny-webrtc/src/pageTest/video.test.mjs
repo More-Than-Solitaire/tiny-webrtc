@@ -561,7 +561,11 @@ test('a camera the app is changing to when it leaves is the one that opens when 
 });
 
 test('no two scripts, which can be in one page, have a function or variable of the same name', () => {
-  const all = ['channels', 'peer', 'media', 'audio', 'sound', 'samples', 'video', 'pictures'].flatMap(names);
+  const all = ['channels', 'peer', 'media', 'audio', 'sound', 'taps', 'samples', 'video', 'pictures', 'cryptor', 'encryption'].flatMap(names);
   assert.ok(all.length > 80);
   assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
+  // that only knows the first name of a line; this throws for the others, unless both are functions
+  const owner = (name) => (['video', 'pictures'].includes(name) ? 'VideoScript' : 'PeerPage');
+  const page = ['channels', 'peer', 'media', 'audio', 'sound', 'taps', 'samples', 'video', 'pictures', 'cryptor', 'encryption'];
+  assert.doesNotThrow(() => new vm.Script(page.map((name) => script(name, owner(name))).join('\n')));
 });

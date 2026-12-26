@@ -31,6 +31,12 @@ class SamplesTest {
     fun endsWithTheConnection() = runBlocking { tests.endsWithTheConnection() }
 
     @Test
+    fun givesOnlyWhatItCanDecrypt() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.givesOnlyWhatItCanDecrypt() }
+    }
+
+    @Test
     fun hasToBeAskedFor() = runBlocking { tests.hasToBeAskedFor() }
 
     @Test

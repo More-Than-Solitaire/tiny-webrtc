@@ -1,4 +1,4 @@
-// Tests of page/samples.js, which gives the app the sound as samples, with a fake Web Audio. A real one is tried in SamplesTests.kt. Run with
+// Tests of page/samples.js and page/taps.js, which give the app the sound as samples, with a fake Web Audio. A real one is tried in SamplesTests.kt. Run with
 // `node --test tiny-webrtc/src/pageTest/samples.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -39,7 +39,7 @@ class Page {
     this.context.window = this.context;
     vm.createContext(this.context);
     vm.runInContext(`let microphone = null, onMicrophone = () => {}; const voices = new Map([[1, { line: { receiver: { track: 'one' } } }], [2, { line: { receiver: { track: 'two' } } }]]);
-      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('samples', 'PeerPage')}`, this.context);
+      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('taps', 'PeerPage')}\n${script('samples', 'PeerPage')}`, this.context);
   }
 
   js(code) { return vm.runInContext(code, this.context); }
@@ -145,7 +145,7 @@ test('the worklet makes blocks of 20 ms of whatever comes, silence too, until it
   for (const [rate, size] of [[48000, 960], [44100, 882]]) {
     let Tap;
     class AudioWorkletProcessor { port = { sent: [], postMessage(it) { this.sent.push(new Int16Array(it)); }, onmessage: null }; }
-    vm.runInNewContext(`(${functionOf('samples', 'tapper')})()`, { sampleRate: rate, AudioWorkletProcessor, Math, Int16Array, Float32Array, registerProcessor: (name, it) => { Tap = it; } });
+    vm.runInNewContext(`(${functionOf('taps', 'tapper')})()`, { sampleRate: rate, AudioWorkletProcessor, Math, Int16Array, Float32Array, registerProcessor: (name, it) => { Tap = it; } });
     const tap = new Tap();
     const given = [];
     for (let i = 0; i < 40; i++) {
