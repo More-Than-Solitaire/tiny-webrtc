@@ -24,6 +24,16 @@ function resume() {
   if (!ending) voices.forEach((it) => { if (it.audio.paused) it.audio.play().catch(() => {}); });
 }
 document.addEventListener('visibilitychange', resume);
+// Another page of the app is gone. Before Chrome 92, all of them play through one output, which goes with the page that played first, and the others would be silent for
+// good. It's only given up, and a new one made, once none of them has anything to play, so each stops at the same time and goes on a moment later.
+function playAgain() {
+  if (!(chromium < 92) || ending) return;
+  voices.forEach((it) => { it.audio.srcObject = null; });
+  later(200).then(() => {
+    voices.forEach((it) => { it.audio.srcObject = it.audio.srcObject || new MediaStream([it.line.receiver.track]); });
+    resume();
+  });
+}
 // iOS leaves the volume to the user and forgets what it's set to, but can mute
 function adjust(it) {
   it.audio.volume = volume * it.volume;
