@@ -676,6 +676,7 @@ public class PeerConnectionEndToEndTest {
   @Test
   @MediumTest
   public void testCompleteSession() throws Exception {
+    MadeUp.assumeEmulator();
     // Allow loopback interfaces too since our Android devices often don't
     // have those.
     PeerConnectionFactory.Options options = new PeerConnectionFactory.Options();
@@ -1268,6 +1269,7 @@ public class PeerConnectionEndToEndTest {
   @Test
   @MediumTest
   public void testTrackRemovalAndAddition() throws Exception {
+    MadeUp.assumeEmulator();
     // Allow loopback interfaces too since our Android devices often don't
     // have those.
     PeerConnectionFactory.Options options = new PeerConnectionFactory.Options();
@@ -1492,6 +1494,7 @@ public class PeerConnectionEndToEndTest {
   @Test
   @MediumTest
   public void testRemoteStreamUpdatedWhenTracksAddedOrRemoved() throws Exception {
+    MadeUp.assumeEmulator();
     PeerConnectionFactory factory = PeerConnectionFactory.builder()
                                         .setVideoEncoderFactory(new SoftwareVideoEncoderFactory())
                                         .setVideoDecoderFactory(new SoftwareVideoDecoderFactory())

@@ -50,7 +50,7 @@ node --test tiny-webrtc/src/pageTest/*.test.mjs tiny-webrtc-compat/src/pageTest/
 ./gradlew :tiny-webrtc:checkKotlinAbi            # fails if the public API changed; updateKotlinAbi accepts the change
 ./gradlew :tiny-webrtc:lint                      # Android lint
 ./gradlew :tiny-webrtc-compat:checkSignatures     # fails if a class or method of Google's is missing without a reason
-./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest # Google's tests and others on a connected Android device
+./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest # Google's tests and others; on a real phone, those with a camera or microphone are skipped
 ./gradlew :compare:installGoogleDebug && ./gradlew :compare:connectedCompatDebugAndroidTest # tiny-webrtc-compat connected to Google's library
 ./gradlew :size:checkSize                        # fails if the library got larger; updateSize accepts it
 ```

@@ -89,6 +89,7 @@ public class VideoTest {
 
   @Before
   public void setUp() {
+    MadeUp.assumeNothingReal();
     assumeTrue("There's no camera", names.length > 0);
     activity = (ViewActivity) DEVICE.startActivitySync(new Intent(CONTEXT, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(CONTEXT).createInitializationOptions());

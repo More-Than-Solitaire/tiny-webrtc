@@ -112,6 +112,7 @@ public class SampleTest {
 
   @Before
   public void setUp() {
+    MadeUp.assumeNothingReal();
     assumeTrue("There's no camera", new Camera2Enumerator(context).getDeviceNames().length > 0);
   }
 

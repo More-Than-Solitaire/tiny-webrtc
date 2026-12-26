@@ -131,8 +131,9 @@ Android 9, 10 and 15. What's changed in them:
 | | Frames may be smaller than what's filmed, if they have the same shape | Chrome 124 starts at half the size on an emulator |
 | | It leaves out the histograms of `Metrics` | They're native code |
 | | `testTrackRemovalAndAddition`, `testRemoteStreamUpdatedWhenTracksAddedOrRemoved` use `UNIFIED_PLAN`, and the second one sets its first offer | `PLAN_B` throws. In `UNIFIED_PLAN`, lines only keep their names in the next offer if one was set |
-| | On a phone, and on the emulator of Android 9, the page makes up the camera and the microphone | Nothing real should be recorded for a test, and that emulator ends itself when its camera is used. The others use their own |
-| `PeerConnectionTest` | `testCreationWithCryptoOptions` doesn't require frame encryption | That throws (`CompatTest`), as a `FrameEncryptor` is native code |
+| | The three of them that film and record are skipped on real phones, and on the emulator of Android 9 the page makes up the camera and the microphone | Nothing real may be recorded for a test, and that emulator ends itself when its camera is used. The others use their own |
+| `PeerConnectionTest` | Those with an audio track are skipped on a real phone if the app may use its microphone, as after Gradle's own installation | It would stay closed there, but nothing may depend on that |
+| | `testCreationWithCryptoOptions` doesn't require frame encryption | That throws (`CompatTest`), as a `FrameEncryptor` is native code |
 | | `testCreationWithCertificate` is left out | It needs a certificate of the app's own, which throws (`CompatTest`) |
 | | `testDisposeInCertificateVerifierCallback` is left out | It needs `SSLCertificateVerifier`, which throws (`CompatTest`) |
 | `RtpSenderTest`, `RtpTransceiverTest`, `VideoTrackTest`, `RendererCommonTest` | None | |

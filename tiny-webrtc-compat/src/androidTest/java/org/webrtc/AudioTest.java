@@ -72,6 +72,7 @@ public class AudioTest {
 
   @Before
   public void setUp() {
+    MadeUp.assumeNothingReal();
     Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions());
     module = JavaAudioDeviceModule.builder(context)

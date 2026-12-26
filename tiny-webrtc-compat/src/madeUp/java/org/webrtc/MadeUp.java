@@ -1,5 +1,7 @@
 package org.webrtc;
 
+import static org.junit.Assume.assumeTrue;
+
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -28,14 +30,35 @@ public final class MadeUp {
   /** Not for objects */
   private MadeUp() {}
 
-  /** Has {@code factory} use them, without a sound, unless the app may use the real ones, as it may in an emulator, where those are made up as well */
+  /** Whether this is an emulator, whose camera, microphone and screen are nobody's */
+  private static final boolean IS_EMULATOR = Build.HARDWARE.equals("ranchu");
+
+  /** Skips a test that uses the real devices, unless this is an emulator, where those are made up as well */
+  public static void assumeEmulator() {
+    assumeTrue("No real camera or microphone may record", IS_EMULATOR);
+  }
+
+  /**
+   * Skips a test with made-up devices on a real phone where one of the apps {@code packages}, or this one if there are none, may use the real ones, as Gradle grants that when it
+   * installs. If Android ended the page in the middle of a test, the next one would have them. After `adb install` without -g, Android refuses them, whatever a test does.
+   */
+  public static void assumeNothingReal(String... packages) {
+    if (IS_EMULATOR) return;
+    Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    for (String app : packages.length > 0 ? packages : new String[] {context.getPackageName()}) {
+      for (String it : new String[] {Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}) {
+        assumeTrue(app + " has " + it + " on a real phone", context.getPackageManager().checkPermission(it, app) != PackageManager.PERMISSION_GRANTED);
+      }
+    }
+  }
+
+  /** Has {@code factory} use them, without a sound, unless this is an emulator that can use its own */
   public static void devices(PeerConnectionFactory factory) {
     Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     boolean isAllowed = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     // the emulator of Android 9 ends itself when an app uses its camera like this
-    boolean isBroken = Build.VERSION.SDK_INT == Build.VERSION_CODES.P && Build.HARDWARE.equals("ranchu");
-    if (!isAllowed || isBroken) factory.page().run("window.loud = 0; " + DEVICES);
+    if (!IS_EMULATOR || !isAllowed || Build.VERSION.SDK_INT == Build.VERSION_CODES.P) factory.page().run("window.loud = 0; " + DEVICES);
   }
 
   /** Has the page of {@code connection} use them in any case, with a tone that can be heard */

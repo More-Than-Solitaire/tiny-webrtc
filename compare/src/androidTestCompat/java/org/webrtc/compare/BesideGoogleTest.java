@@ -28,6 +28,9 @@ import org.webrtc.MadeUp;
 
 /** Connects tiny-webrtc-compat in this app to Google's own library in the app of the other flavor, which has to be installed */
 public class BesideGoogleTest {
+  /** The app with Google's library */
+  private static final String GOOGLES = "org.webrtc.compare.google";
+
   /** How long the slowest emulator may take for one thing, in s */
   private static final long PATIENCE_S = 60;
 
@@ -89,6 +92,8 @@ public class BesideGoogleTest {
   @Before
   public void setUp() throws Exception {
     context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    // Google's library can't make a microphone up
+    MadeUp.assumeNothingReal(context.getPackageName(), GOOGLES);
     CompletableFuture<Messenger> service = new CompletableFuture<>();
     binding = new ServiceConnection() {
       @Override
@@ -99,7 +104,7 @@ public class BesideGoogleTest {
       @Override
       public void onServiceDisconnected(ComponentName name) {}
     };
-    Intent intent = new Intent().setComponent(new ComponentName("org.webrtc.compare.google", PeerService.class.getName()));
+    Intent intent = new Intent().setComponent(new ComponentName(GOOGLES, PeerService.class.getName()));
     assertTrue("The app with Google's library isn't installed", context.bindService(intent, binding, Context.BIND_AUTO_CREATE));
     Messenger to = service.get(PATIENCE_S, TimeUnit.SECONDS);
     googles = new Side() {
