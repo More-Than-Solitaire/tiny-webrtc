@@ -9,7 +9,7 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 class ReceiveAudioTest {
     /** The tests, with the library under test */
     private val tests =
-        ReceiveAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), canBeSilent = webViewVersion() < 80)
+        ReceiveAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
 
     @Test
     fun playsWhatAPageAnswersWith() = inWebPage { tests.playsWhatAPageAnswersWith(it) }
@@ -24,6 +24,14 @@ class ReceiveAudioTest {
     fun turnsDownAudioNobodyWants() {
         assumeWebView(72, "takes audio nobody asked for, though it doesn't play it")
         inWebPage { tests.turnsDownAudioNobodyWants(it) }
+    }
+
+    @Test
+    fun goesOnWhenAnotherCallCloses() = inWebPage { one -> inWebPage { two -> tests.goesOnWhenAnotherCallCloses(one, two) } }
+
+    @Test
+    fun playsRightAfterAnotherCall() = inWebPage { one ->
+        inWebPage { two -> inWebPage { three -> tests.playsRightAfterAnotherCall(listOf(one, two, three)) } }
     }
 
     @Test

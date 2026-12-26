@@ -4,6 +4,9 @@
 
 - **An app can have the sound of a connection as samples**, such as to record or analyze it: `track.samples` of each remote audio, and `peer.microphoneSamples`, with
   `AudioConfig(samples = true)`. They come in numbered blocks of 20 ms, so an app that was too slow can tell that it missed one. It takes Chrome 66 or iOS 14.5.
+- **On Android with a web view before Chrome 92**, a call could stay silent though its sound arrived: often if your app had closed another call right before, and always once
+  another call was closed that had begun to play earlier. All versions so far have this, `tiny-webrtc-compat` with more than one `PeerConnectionFactory`. Now every call
+  goes on playing, with a gap of some 0.2 seconds when another one ends.
 
 ## 0.10.0 (2026-12-26)
 

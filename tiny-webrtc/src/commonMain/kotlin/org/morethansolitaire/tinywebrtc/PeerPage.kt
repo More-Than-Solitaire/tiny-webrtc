@@ -220,6 +220,9 @@ internal object PeerPage {
     /** The script that says whether the system gives the page silence instead of the microphone */
     fun silence(isSilenced: Boolean): String = "silence($isSilenced)"
 
+    /** The script that has a page go on playing after another page of the app is gone, if it plays anything; see audio.js */
+    const val PLAY_AGAIN = "if (window.playAgain) playAgain()"
+
     /** The script that posts a `stats` event as the answer to [question], a number from 1 */
     fun stats(question: Int): String = "stats($question)"
 
