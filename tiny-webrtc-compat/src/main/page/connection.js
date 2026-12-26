@@ -35,7 +35,7 @@ function start(configuration, rollsBack) {
   // Chrome 69 has the old kind of SDP otherwise; newer ones don't know this any more
   configuration.sdpSemantics = 'unified-plan';
   try { pc = new RTCPeerConnection(configuration); } catch (e) { return fail(e); }
-  pc.onsignalingstatechange = () => { describe(); post('signaling', pc.signalingState, running); followLines(); };
+  pc.onsignalingstatechange = () => { describe(); post('signaling', pc.signalingState, running); };
   pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));
   onLink(follow);
   pc.onicegatheringstatechange = () => { describe(); post('gathering', pc.iceGatheringState); };

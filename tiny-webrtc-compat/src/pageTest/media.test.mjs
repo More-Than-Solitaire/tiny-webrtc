@@ -238,6 +238,23 @@ test("the descriptions the app gets have its ids, and the web view gets its own 
   assert.match(it.last('done'), /a=msid:me-2 mic\r\n/);
 });
 
+test('a line that goes on is not gone for a moment in Chrome 69, where it knows its direction only after the signaling state', async () => {
+  const it = speaking({ chrome: 69 });
+  const early = it.pc.agree.bind(it.pc);
+  it.pc.agree = () => {
+    const before = it.pc.lines.map((line) => line.currentDirection);
+    early();
+    const now = it.pc.lines.map((line) => line.currentDirection);
+    it.pc.lines.forEach((line, i) => { line.currentDirection = before[i]; });
+    it.pc.catchUp = () => it.pc.lines.forEach((line, i) => { line.currentDirection = now[i]; });
+  };
+  const setLocal = it.pc.setLocalDescription.bind(it.pc);
+  it.pc.setLocalDescription = async (one) => { await setLocal(one); it.pc.catchUp?.(); };
+  await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])), 'setLocal(null)');
+  const told = it.posts.filter((one) => one.startsWith('1 lines')).map((one) => JSON.parse(one.split('\n')[1])[0].receives);
+  assert.ok(told.length > 0 && told.every((one) => one), told.join());
+});
+
 test('the app is told once that something arrives', async () => {
   const it = await talking();
   it.js('at(1).watch(1); at(1).watch(1)');

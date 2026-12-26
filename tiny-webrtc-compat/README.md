@@ -24,6 +24,9 @@ library, that works.
 
 What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
 
+It adds some 67 KB to an app, also to one that only uses data channels: with Google's library, an app hears the other side without ever asking for audio, so what
+plays it has to be in every app.
+
 ## What's different
 
 | | |

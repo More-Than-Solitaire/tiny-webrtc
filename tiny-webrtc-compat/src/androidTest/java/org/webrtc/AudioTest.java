@@ -454,6 +454,84 @@ public class AudioTest {
     assertEquals(1, us.connection.getTransceivers().size());
   }
 
+  /** Every order of `items`, one after another */
+  private static <T> List<List<T>> orders(List<T> items) {
+    if (items.isEmpty()) return Collections.singletonList(Collections.emptyList());
+    List<List<T>> all = new ArrayList<>();
+    for (T first : items) {
+      List<T> rest = new ArrayList<>(items);
+      rest.remove(first);
+      for (List<T> it : orders(rest)) {
+        List<T> order = new ArrayList<>(Collections.singletonList(first));
+        order.addAll(it);
+        all.add(order);
+      }
+    }
+    return all;
+  }
+
+  /** Google's sample gives up the connection, the source and the factory, and never the track; other apps have other orders */
+  @Test(timeout = 180_000)
+  public void everythingCanBeDisposedInAnyOrderAndTwice() throws Exception {
+    Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    for (List<String> order : orders(Arrays.asList("track", "source", "connection", "factory", "module"))) {
+      JavaAudioDeviceModule module = JavaAudioDeviceModule.builder(context).createAudioDeviceModule();
+      module.setSpeakerMute(true);
+      PeerConnectionFactory factory = PeerConnectionFactory.builder().setAudioDeviceModule(module).createPeerConnectionFactory();
+      AudioSource source = factory.createAudioSource(new MediaConstraints());
+      AudioTrack track = factory.createAudioTrack("mic", source);
+      MediaStream stream = factory.createLocalMediaStream("stream");
+      assertTrue(stream.addTrack(track));
+      PeerConnection connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), new Silent());
+      RtpSender sender = connection.addTrack(track, Collections.singletonList(stream.getId()));
+      SessionDescription offer = wait(it -> connection.createOffer(it, new MediaConstraints()));
+      wait(it -> connection.setLocalDescription(it, offer));
+      for (int i = 0; i < 2; i++) {
+        for (String it : order) {
+          switch (it) {
+            case "track": track.dispose(); break;
+            case "source": source.dispose(); break;
+            case "connection": connection.dispose(); break;
+            case "factory": factory.dispose(); break;
+            default: module.release();
+          }
+        }
+      }
+      // these are in what was disposed already, and some apps do it again
+      stream.dispose();
+      sender.dispose();
+    }
+  }
+
+  /** Hears nothing */
+  private static class Silent implements PeerConnection.Observer {
+    @Override public void onSignalingChange(PeerConnection.SignalingState newState) {}
+    @Override public void onIceConnectionChange(PeerConnection.IceConnectionState newState) {}
+    @Override public void onIceConnectionReceivingChange(boolean receiving) {}
+    @Override public void onIceGatheringChange(PeerConnection.IceGatheringState newState) {}
+    @Override public void onIceCandidate(IceCandidate candidate) {}
+    @Override public void onIceCandidatesRemoved(IceCandidate[] candidates) {}
+    @Override public void onDataChannel(DataChannel dataChannel) {}
+    @Override public void onRenegotiationNeeded() {}
+  }
+
+  /** While both sides talk, too: the other side hears nothing any more, whichever is given up first */
+  @Test
+  public void aSourceThatIsDisposedFirstLetsTheTrackGoOn() throws Exception {
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track);
+    negotiate(us, them);
+    them.waitFor(true);
+    source.dispose();
+    Thread.sleep(500);
+    them.waitFor(true);
+    us.connection.dispose();
+    them.waitFor(false);
+    track.dispose();
+    source.dispose();
+    assertEquals(0, them.openMicrophones());
+  }
+
   /** The real one, which only emulators may open; without the permission, nothing opens it */
   @Test
   public void theRealMicrophoneNeedsThePermission() throws Exception {

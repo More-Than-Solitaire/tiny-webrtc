@@ -161,7 +161,8 @@ function watch(key) {
   };
   look();
 }
-// Follows the lines after each description, and tells the app what they are now if anything changed.
+// Follows the lines once a description is set, and tells the app what they are now if anything changed. Not as soon as the signaling state changes: in Chrome 69, the lines
+// only know after that what goes through them.
 function followLines() {
   if (isOver) return;
   const all = pc.getTransceivers(), offered = /^have-remote/.test(pc.signalingState);
