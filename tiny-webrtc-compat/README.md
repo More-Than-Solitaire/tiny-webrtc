@@ -135,8 +135,10 @@ Android 9, 10 and 15. What's changed in them:
 | `PeerConnectionTest` | `testCreationWithCryptoOptions` doesn't require frame encryption | That throws (`CompatTest`), as a `FrameEncryptor` is native code |
 | | `testCreationWithCertificate` is left out | It needs a certificate of the app's own, which throws (`CompatTest`) |
 | | `testDisposeInCertificateVerifierCallback` is left out | It needs `SSLCertificateVerifier`, which throws (`CompatTest`) |
-| `RtpSenderTest`, `RtpTransceiverTest`, `VideoTrackTest`, `SurfaceTextureHelperTest`, `GlRectDrawerTest`, `RendererCommonTest` | None | |
+| `RtpSenderTest`, `RtpTransceiverTest`, `VideoTrackTest`, `RendererCommonTest` | None | |
+| `SurfaceTextureHelperTest`, `GlRectDrawerTest` | Three are skipped on the emulator of Android 15 | They fail there with Google's own library too, as the emulator gives black instead of a texture |
 | `RtpCapabilitiesTest` | It has Google's codec factories instead of its own, and looks for VP9 instead of H.264 | An app's own throw, and not every web view has H.264 |
+| | `testSetCodecPreferences` is skipped before Chrome 76 | The web view chooses the codecs there |
 | `VideoFrameBufferTest` | It loads no native library | There's none; what it asks of it is Java in `NativeStandIns` |
 
 **Google's library passes the same tests,** with the same changes: `compare/` in this repository runs those of `PeerConnectionTest`, `PeerConnectionEndToEndTest` and

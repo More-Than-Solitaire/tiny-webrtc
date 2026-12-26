@@ -13,22 +13,32 @@ final class Planes {
    */
   static void scale(ByteBuffer from, int stride, int step, int x, int y, int width, int height, ByteBuffer to, int toStride, int toWidth, int toHeight) {
     byte[] row = new byte[(width - 1) * step + 1], out = new byte[toWidth];
-    int[] sums = new int[toWidth], starts = new int[toWidth + 1];
-    for (int i = 0; i <= toWidth; i++) starts[i] = (int) ((long) i * width / toWidth);
+    int[] sums = new int[toWidth];
     for (int line = 0; line < toHeight; line++) {
-      int first = (int) ((long) line * height / toHeight), last = Math.max(first + 1, (int) ((long) (line + 1) * height / toHeight));
       java.util.Arrays.fill(sums, 0);
-      // the mean of all that go into one, as leaving some out makes writing on a screen hard to read
-      for (int source = first; source < last; source++) {
+      // The mean of all that go into one, each as much as it's in there, as leaving some out makes writing on a screen hard to read. Lengths are in parts of a value, of which
+      // it has toHeight here, and a line of the result has height; the same across with the widths.
+      for (int source = (int) ((long) line * height / toHeight); source * (long) toHeight < (line + 1L) * height; source++) {
+        int share = (int) (Math.min((source + 1L) * toHeight, (line + 1L) * height) - Math.max((long) source * toHeight, (long) line * height));
         from.position((y + source) * stride + x * step);
         from.get(row);
-        for (int i = 0; i < toWidth; i++) {
-          int end = Math.max(starts[i] + 1, starts[i + 1]), sum = 0;
-          for (int k = starts[i]; k < end; k++) sum += row[k * step] & 255;
-          sums[i] += sum / (end - starts[i]);
+        for (int i = 0, k = 0, left = toWidth; i < toWidth; i++) {
+          int sum = 0;
+          for (int missing = width; missing > 0; ) {
+            int part = Math.min(missing, left);
+            sum += (row[k * step] & 255) * part;
+            missing -= part;
+            left -= part;
+            if (left == 0) {
+              k++;
+              left = toWidth;
+            }
+          }
+          // with some bits more, so that nothing gets darker by rounding twice
+          sums[i] += (int) (((long) sum << 4) / width) * share;
         }
       }
-      for (int i = 0; i < toWidth; i++) out[i] = (byte) (sums[i] / (last - first));
+      for (int i = 0; i < toWidth; i++) out[i] = (byte) ((sums[i] / height + 8) >> 4);
       to.position(line * toStride);
       to.put(out);
     }

@@ -138,6 +138,7 @@ public class RtpCapabilitiesTest {
   @Test
   @SmallTest
   public void testSetCodecPreferences() {
+    org.junit.Assume.assumeTrue("Codecs can be chosen from Chrome 76 on", WebViewVersion.get() >= 76);
     List<Encoding> encodings = new ArrayList<>();
     encodings.add(new Encoding("1", true, null));
 

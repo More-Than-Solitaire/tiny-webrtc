@@ -106,6 +106,7 @@ public class SurfaceTextureHelperTest {
   @Test
   @MediumTest
   public void testThreeConstantColorFrames() throws InterruptedException {
+    org.junit.Assume.assumeFalse("The emulator of Android 15 gives black", android.os.Build.VERSION.SDK_INT == 35 && android.os.Build.HARDWARE.equals("ranchu"));
     final int width = 16;
     final int height = 16;
     // Create EGL base with a pixel buffer as display output.
@@ -176,6 +177,7 @@ public class SurfaceTextureHelperTest {
   @Test
   @MediumTest
   public void testLateReturnFrame() throws InterruptedException {
+    org.junit.Assume.assumeFalse("The emulator of Android 15 gives black", android.os.Build.VERSION.SDK_INT == 35 && android.os.Build.HARDWARE.equals("ranchu"));
     final int width = 16;
     final int height = 16;
     // Create EGL base with a pixel buffer as display output.
