@@ -101,7 +101,7 @@ internal class VideoWindow @JvmOverloads constructor(host: FrameLayout, val cont
         val context: Context
 
         /** What tells the app's developer about what's slow */
-        val slow: Slow
+        val warnings: Warnings
 
         /** Runs [script], which opens a page, in [window] */
         fun open(window: VideoWindow, script: String)

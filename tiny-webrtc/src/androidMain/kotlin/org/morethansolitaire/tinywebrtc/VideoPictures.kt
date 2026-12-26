@@ -117,10 +117,10 @@ private fun VideoTrack.display(surface: Surface, width: Int, height: Int, reader
     )
 
 /** Says that [feature] is slow */
-private fun VideoTrack.warn(feature: String) = (page as VideoWindow.Opener).slow.warn(
-    "VideoTrack.$feature",
-    "Each picture is drawn once more for the app, which takes about half a processor core on a phone, as much as another VideoView.",
-    "If it's only to be shown, use a VideoView.",
+private fun VideoTrack.warn(feature: String) = (page as VideoWindow.Opener).warnings.once(
+    feature,
+    "VideoTrack.$feature: Each picture is drawn once more for the app, which takes about half a processor core on a phone, " +
+        "as much as another VideoView. If it's only to be shown, use a VideoView.",
 )
 
 /** What [block] returns on the main thread; it isn't cancelled, so that nothing stays open */

@@ -52,7 +52,7 @@ private class WebViewScriptPage(private val app: Context) :
     ScriptPage,
     VideoWindow.Opener {
     override val context: Context get() = app
-    override val slow = Slow()
+    override val warnings = Warnings()
 
     /** The main thread, which keeps the calls in order */
     private val main = Handler(Looper.getMainLooper())
