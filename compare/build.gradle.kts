@@ -44,6 +44,8 @@ androidComponents {
 
 dependencies {
     "compatImplementation"(project(":tiny-webrtc-compat"))
+    // for the page of tiny-webrtc-compat, which has what's internal there
+    "androidTestCompatImplementation"(project(":tiny-webrtc"))
     "googleImplementation"(libs.stream.webrtc)
     implementation(libs.androidx.annotation)
     androidTestImplementation(libs.androidx.test.runner)

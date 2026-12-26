@@ -1,74 +1,9 @@
 // Tests of the page's script (page/page.js and page/connection.js) for what only some web views do. The connection is fake. Run with
 // `node --test tiny-webrtc-compat/src/pageTest/connection.test.mjs`.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import vm from 'node:vm';
 import { names, script } from '../../../tiny-webrtc/src/pageTest/script.mjs';
-
-/** The script `page/${name}.js` of this artifact */
-const own = (name) => readFileSync(new URL(`../main/page/${name}.js`, import.meta.url), 'utf8');
-
-/** The page's script, as HiddenPage puts it together */
-const SCRIPT = `${own('page')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('connection')}\n}`;
-
-/** An SDP as far as the script reads it */
-const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=application ${data} X webrtc-datachannel`, 'a=mid:data', ''].join('\r\n');
-
-/** What WebRTC does with offers and answers */
-class FakeConnection {
-  localDescription = null;
-  remoteDescription = null;
-  signalingState = 'stable';
-  connectionState = 'new';
-  iceConnectionState = 'new';
-  iceGatheringState = 'new';
-  sctp = null;
-  asked = [];
-
-  addEventListener() {}
-  getTransceivers() { return []; }
-  createDataChannel(label) { return { label, id: null, readyState: 'connecting', bufferedAmount: 0, addEventListener() {}, close() { this.readyState = 'closed'; } }; }
-  async createOffer(options) { this.asked.push(options); return { type: 'offer', sdp: sdp('us') }; }
-  async createAnswer() { return { type: 'answer', sdp: sdp('us') }; }
-  change(state) { this.signalingState = state; this.onsignalingstatechange?.(); }
-  async setLocalDescription(it) {
-    if (!it) throw new Error('Old web views want one');
-    this.localDescription = it;
-    this.change(it.type === 'offer' ? 'have-local-offer' : 'stable');
-  }
-  async setRemoteDescription(it) {
-    if (it.sdp === 'bad') throw new Error('Not an SDP');
-    this.remoteDescription = it;
-    this.change(it.type === 'offer' ? 'have-remote-offer' : 'stable');
-  }
-  async addIceCandidate(it) { this.candidate = it; if (!it.candidate) throw new Error('Chrome 74 wants one'); }
-  async getStats() { return new Map(); }
-  setConfiguration() {}
-  close() { this.connectionState = 'closed'; }
-}
-
-/** A page with one connection, which is `pc`; `adds` is what this web view has besides */
-function page({ rollsBack = false, adds = {}, chrome = 124 } = {}) {
-  const posts = [];
-  let pc;
-  const context = vm.createContext({
-    bridge: { post: (it) => posts.push(it) },
-    window: {}, navigator: { userAgent: `Chrome/${chrome}.0` }, setTimeout, atob, btoa,
-    RTCPeerConnection: function () { pc = Object.assign(new FakeConnection(), adds); return pc; },
-  });
-  vm.runInContext(`${SCRIPT}\nbegin(1, {}, ${rollsBack});`, context);
-  return {
-    pc, posts,
-    js: (it) => vm.runInContext(it, context),
-    /** Runs steps, and returns what the app is told of how they went */
-    async steps(...all) {
-      all.forEach((it, i) => vm.runInContext(`at(1).step(${i + 1}, () => at(1).${it})`, context));
-      await new Promise((done) => setTimeout(done, 20));
-      return posts.filter((it) => /^1 (un)?done /.test(it)).map((it) => it.split('\n')[0].slice(2));
-    },
-  };
-}
+import { own, page, sdp } from './fakes.mjs';
 
 const description = (type, text = sdp('them')) => JSON.stringify({ type, sdp: text });
 
@@ -94,8 +29,8 @@ test('the app knows the descriptions before it hears that they were set', async 
   const it = page();
   await it.steps('setLocal(null)');
   const order = it.posts.map((post) => post.split('\n')[0]);
-  assert.ok(order.indexOf('1 local 0') < order.indexOf('1 signaling 0'));
-  assert.ok(order.indexOf('1 signaling 0') < order.indexOf('1 done 1'));
+  assert.ok(order.indexOf('1 local 0') < order.indexOf('1 signaling 1'));
+  assert.ok(order.indexOf('1 signaling 1') < order.indexOf('1 done 1'));
 });
 
 test('web views without restartIce get it with the next offer', async () => {
@@ -165,8 +100,14 @@ test('stats after closing are the last ones, and Chrome 69 is not asked then', a
   }
 });
 
-test('the connection has no function or variable by the name of one of channels.js', () => {
-  const mine = Array.from(own('connection').matchAll(/^(?:function|const|let) (\w+)/gm), ([, it]) => it);
-  const all = [...names('channels'), ...mine];
+test('the app is told which step changed the signaling state', async () => {
+  const it = page();
+  await it.steps('offer({})', 'setLocal(null)');
+  assert.deepEqual(it.posts.filter((one) => one.startsWith('1 signaling')), ['1 signaling 2\nhave-local-offer']);
+});
+
+test('no function or variable of the scripts has the name of another one that it would hide', () => {
+  const all = [...names('channels'), ...['page', 'sound', 'media', 'connection'].flatMap((script) =>
+    Array.from(own(script).matchAll(/^(?:function (\w+)|(?:const|let) (.*))/gm), ([, name, rest]) => name ? [name] : Array.from(rest.matchAll(/(?:^|, )(\w+)(?= =|,|;)/g), ([, it]) => it)).flat())];
   assert.deepEqual(all.filter((it, i) => all.indexOf(it) !== i), []);
 });

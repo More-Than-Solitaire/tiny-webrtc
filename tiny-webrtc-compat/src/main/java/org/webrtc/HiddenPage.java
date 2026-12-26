@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.morethansolitaire.tinywebrtc.Device;
 import org.morethansolitaire.tinywebrtc.PageSetup;
 import org.morethansolitaire.tinywebrtc.PeerPage;
 import org.morethansolitaire.tinywebrtc.ScriptPage;
@@ -46,23 +47,33 @@ final class HiddenPage implements ScriptPageListener {
   /** Why the page is gone, or null if it isn't; guarded by this */
   private String gone;
 
-  /** Opens the page; {@code thread} is where the listeners are called */
-  HiddenPage(Context context, WebRtcThread thread) {
+  /** Hears what the page posts that isn't about a connection */
+  private final Sound sound;
+
+  /** Opens the page; {@code thread} is where the listeners are called, and {@code sound} hears of the microphone */
+  HiddenPage(Context context, WebRtcThread thread, Sound sound) {
     this.thread = thread;
+    this.sound = sound;
     page = WebViewScriptPageKt.newScriptPage(context);
-    page.load(html(), new PageSetup(false, false, false, false, false), this);
+    // the microphone is only opened once the app sends a track of it, and only if the app may
+    page.load(html(), new PageSetup(true, true, false, false, false), this);
   }
 
   /** The page: it can load nothing, and the only scripts are this library's own */
   private static String html() {
     return "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">\n"
-        + "<script>\nconst bridge = " + PeerPage.BRIDGE_NAME + ";\n" + PageScripts.PAGE + "\nfunction make(number) {\n"
-        + org.morethansolitaire.tinywebrtc.PageScripts.CHANNELS + "\n" + PageScripts.CONNECTION + "\n}\nbridge.post('" + READY + "');\n</script>";
+        + "<script>\nconst bridge = " + PeerPage.BRIDGE_NAME + ";\n" + PageScripts.PAGE + "\n" + PageScripts.SOUND + "\nfunction make(number) {\n"
+        + org.morethansolitaire.tinywebrtc.PageScripts.CHANNELS + "\n" + PageScripts.MEDIA + "\n" + PageScripts.CONNECTION + "\n}\nbridge.post('" + READY + "');\n</script>";
   }
 
   /** {@code text} as a part of a script that can't be anything but a text */
   static String quote(String text) {
     return PeerPage.INSTANCE.quote(text);
+  }
+
+  /** Why the app can't let the page have the microphone, or null if it can */
+  String refusesMicrophone() {
+    return page.refusal(Device.MICROPHONE);
   }
 
   /** Whether the page is still there */
@@ -122,8 +133,12 @@ final class HiddenPage implements ScriptPageListener {
     }
     thread.post(() -> {
       int line = text.indexOf('\n');
-      // the connection's number, what happened, and what it's about
+      // the connection's number, or 0 for the microphone, what happened, and what it's about
       String[] head = text.substring(0, line).split(" ");
+      if (head[0].equals("0")) {
+        sound.onPosted(this, head[1], text.substring(line + 1));
+        return;
+      }
       Listener listener;
       synchronized (this) {
         listener = listeners.get(Integer.parseInt(head[0]));

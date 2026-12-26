@@ -1,7 +1,156 @@
+/*
+ *  Copyright 2018 The WebRTC project authors. All Rights Reserved.
+ *
+ *  Use of this source code is governed by a BSD-style license
+ *  that can be found in the LICENSE file in the root of the source
+ *  tree. An additional intellectual property rights grant can be found
+ *  in the file PATENTS.  All contributing project authors may
+ *  be found in the AUTHORS file in the root of the source tree.
+ */
+
 package org.webrtc;
 
-/** What sends and receives audio or video. This version has channels only, so there's never one; it's here as {@link PeerConnection.Observer} and others name it. */
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** A line of a {@link PeerConnection}, with what sends and what receives in it. Several objects can stand for the same one. */
 public class RtpTransceiver {
-  /** Not for apps */
-  RtpTransceiver() {}
+  /** Java version of webrtc::RtpTransceiverDirection - the ordering must be kept in sync. */
+  public enum RtpTransceiverDirection {
+    SEND_RECV(0),
+    SEND_ONLY(1),
+    RECV_ONLY(2),
+    INACTIVE(3),
+    STOPPED(4);
+
+    private final int nativeIndex;
+
+    private RtpTransceiverDirection(int nativeIndex) {
+      this.nativeIndex = nativeIndex;
+    }
+  }
+
+  /** What {@link PeerConnection#addTransceiver} makes a line with */
+  public static final class RtpTransceiverInit {
+    /** What the line is for */
+    final RtpTransceiverDirection direction;
+
+    /** The ids of the streams that the track is in for the other side */
+    final List<String> streamIds;
+
+    /** For sending and receiving, in no stream */
+    public RtpTransceiverInit() {
+      this(RtpTransceiverDirection.SEND_RECV);
+    }
+
+    /** For {@code direction}, in no stream */
+    public RtpTransceiverInit(RtpTransceiverDirection direction) {
+      this(direction, Collections.emptyList());
+    }
+
+    /** For {@code direction}, in the streams with these ids */
+    public RtpTransceiverInit(RtpTransceiverDirection direction, List<String> streamIds) {
+      this.direction = direction;
+      this.streamIds = new ArrayList<>(streamIds);
+    }
+  }
+
+  /** The lines it's among */
+  private final Lines lines;
+
+  /** The line this stands for */
+  private final Lines.Line its;
+
+  /** Whether the app still may use this */
+  private final Handle handle = new Handle("RtpTransceiver");
+
+  /** What {@link #getSender} says */
+  private final RtpSender sender;
+
+  /** What {@link #getReceiver} says */
+  private final RtpReceiver receiver;
+
+  /** Throws an {@link UnsupportedOperationException}; {@link PeerConnection#addTransceiver} makes one */
+  protected RtpTransceiver(long nativeRtpTransceiver) {
+    throw Unavailable.refuse("native RtpTransceiver", "there's no native code");
+  }
+
+  /** Stands for {@code its} */
+  RtpTransceiver(Lines lines, Lines.Line its) {
+    this.lines = lines;
+    this.its = its;
+    sender = new RtpSender(lines, lines.read(its, it -> it.sender));
+    receiver = new RtpReceiver(lines, its);
+  }
+
+  /** What the line is for */
+  public MediaStreamTrack.MediaType getMediaType() {
+    handle.check();
+    return MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO;
+  }
+
+  /** What both sides call the line, or null before a description with it is set */
+  public String getMid() {
+    handle.check();
+    return lines.read(its, it -> it.mid);
+  }
+
+  /** What sends in the line, which is always there */
+  public RtpSender getSender() {
+    return sender;
+  }
+
+  /** What receives in the line, which is always there */
+  public RtpReceiver getReceiver() {
+    return receiver;
+  }
+
+  /** Whether the line has ended */
+  public boolean isStopped() {
+    handle.check();
+    return lines.read(its, it -> it.stopped);
+  }
+
+  /** What this side wants to do in the line with the next offer or answer */
+  public RtpTransceiverDirection getDirection() {
+    handle.check();
+    return lines.read(its, it -> it.direction);
+  }
+
+  /** What both sides agreed on, or null before they did and once the line has ended */
+  public RtpTransceiverDirection getCurrentDirection() {
+    handle.check();
+    return lines.read(its, it -> it.now);
+  }
+
+  /** Has the next offer or answer use the line this way; false if it has ended */
+  public boolean setDirection(RtpTransceiverDirection rtpTransceiverDirection) {
+    handle.check();
+    return lines.setDirection(its, rtpTransceiverDirection);
+  }
+
+  /** Same as {@link #stopInternal} */
+  public void stop() {
+    stopInternal();
+  }
+
+  /** Ends the line at once for this side, and for the other one with the next offer. Web views from before Chrome 88 only stop using it. */
+  public void stopInternal() {
+    handle.check();
+    lines.stop(its, true);
+  }
+
+  /** Stops sending and receiving, and ends the line with the next offer. Web views from before Chrome 88 only stop using it. */
+  public void stopStandard() {
+    handle.check();
+    lines.stop(its, false);
+  }
+
+  /** Gives this object up with its sender and receiver; the line goes on */
+  public void dispose() {
+    if (!handle.dispose()) return;
+    sender.dispose();
+    receiver.dispose();
+  }
 }

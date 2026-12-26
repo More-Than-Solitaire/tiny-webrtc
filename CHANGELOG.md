@@ -6,6 +6,8 @@
 - New artifact `tiny-webrtc-compat`, for Android: the API of Google's WebRTC library (`org.webrtc`) on the system's web view, so that an app can swap the
   dependency and keep its code. So far it has offers and answers, ICE, data channels and stats, and no audio or video; its
   [README](tiny-webrtc-compat/README.md) says what's different. Nothing changes for apps that use `tiny-webrtc` alone.
+- `tiny-webrtc-compat` has audio: senders, receivers and transceivers, the microphone, and what the other side sends. An app needs the permission for the microphone, as with
+  Google's library.
 
 ## 0.7.0 (2026-12-25)
 

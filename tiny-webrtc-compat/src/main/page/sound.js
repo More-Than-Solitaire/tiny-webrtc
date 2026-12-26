@@ -1,0 +1,85 @@
+// The app's own audio tracks, after page.js, as each can be sent in any of the page's connections. The microphone is only open while one is sent.
+// Each by the app's number: what it asks of the microphone, whether it's on, what gives it to each sender that sends it now, how often it was opened
+// or closed, whether it's being opened, and the microphone's track, or null. What's in here is seen by the connections too, whose scripts have other names.
+const tracks = new Map();
+let mutes = false, noOutput = false, recording = false, context = null;
+const tellFactory = (type, value, number) => bridge.post('0 ' + type + ' ' + (number || 0) + '\n' + (value === undefined ? '' : value));
+function newTrack(number, asks, isOn) {
+  tracks.set(number, { number: number, asks: asks, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null });
+}
+// What a sender has while the microphone isn't open, as a line needs a track for its ids. It makes no sound, and the context plays none.
+function placeholder() {
+  if (!context) {
+    context = new AudioContext();
+    context.suspend().catch(() => {});
+  }
+  return context.createMediaStreamDestination().stream.getAudioTracks()[0];
+}
+// opens or closes the microphone for [it], whichever its senders need
+function settle(it) {
+  if (it.users.size === 0) return closeMicrophone(it);
+  if (it.live || it.opening) return;
+  const turn = ++it.turns;
+  it.opening = true;
+  new Promise((done) => done(navigator.mediaDevices.getUserMedia({ audio: it.asks }))).then((stream) => {
+    const live = stream.getAudioTracks()[0];
+    // whatever the app did meanwhile, nothing may go on recording that it doesn't know of
+    if (turn !== it.turns) return live.stop();
+    it.opening = false;
+    it.live = live;
+    adjust(it);
+    // the system took it, which stop() doesn't tell
+    live.onended = () => {
+      if (it.live !== live) return;
+      closeMicrophone(it);
+      tellFactory('lost', 'The system ended it', it.number);
+    };
+    it.users.forEach((give) => give(live));
+    tellRecording();
+  }).catch((e) => {
+    if (turn !== it.turns) return;
+    it.opening = false;
+    tellFactory('refused', e, it.number);
+  });
+}
+function closeMicrophone(it) {
+  it.turns++;
+  it.opening = false;
+  if (!it.live) return;
+  it.live.stop();
+  it.live = null;
+  it.users.forEach((give) => give(null));
+  tellRecording();
+}
+function tellRecording() {
+  const now = Array.from(tracks.values()).some((it) => it.live);
+  if (now !== recording) tellFactory('recording', recording = now);
+}
+const adjust = (it) => { if (it.live) it.live.enabled = it.isOn && !mutes; };
+// turns the app's track on or off; turning it on is also another try if the microphone couldn't be opened
+function turnTrack(number, isOn) {
+  const it = tracks.get(number);
+  it.isOn = isOn;
+  adjust(it);
+  if (isOn) settle(it);
+}
+// ends the app's track, which nothing sends any more
+function endTrack(number) {
+  const it = tracks.get(number);
+  tracks.delete(number);
+  it.users.clear();
+  closeMicrophone(it);
+}
+function muteMicrophone(is) {
+  mutes = is;
+  tracks.forEach(adjust);
+}
+// mutes what all connections play
+function mutePlaying(is) {
+  noOutput = is;
+  connections.forEach((it) => it.tune());
+}
+// Android silences the microphone, for example in the background, or doesn't any more; the library's page calls this
+function silence(is) {
+  if (is) tellFactory('silenced');
+}

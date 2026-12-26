@@ -4,6 +4,7 @@ import android.content.Context;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +16,11 @@ import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RTCStats;
+import org.webrtc.RTCStatsReport;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
+import org.webrtc.audio.JavaAudioDeviceModule;
 
 /**
  * One side of a connection, with whichever library this flavor has. It does what {@link #run} is told, and says what happens to it, so that a test can
@@ -50,8 +54,16 @@ public class Peer implements PeerConnection.Observer {
     // Google's library ends the app if this context goes away before it, as a service's does
     Context app = context.getApplicationContext();
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions());
-    factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
+    // so nothing is heard in the room
+    JavaAudioDeviceModule audio = JavaAudioDeviceModule.builder(app).createAudioDeviceModule();
+    audio.setSpeakerMute(true);
+    factory = PeerConnectionFactory.builder().setAudioDeviceModule(audio).createPeerConnectionFactory();
     connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), this);
+  }
+
+  /** The connection, for tests that need more than {@link #run} */
+  public PeerConnection connection() {
+    return connection;
   }
 
   /** Does what the first word of {@code order} says, with what follows it */
@@ -66,6 +78,14 @@ public class Peer implements PeerConnection.Observer {
         follow(connection.createDataChannel(order[1], init));
         break;
       }
+      case "speak":
+        // a track with an id, in the streams that follow
+        connection.addTrack(factory.createAudioTrack(order[1], factory.createAudioSource(new MediaConstraints())),
+            Arrays.asList(order).subList(2, order.length));
+        break;
+      case "listen":
+        connection.getStats(it -> listener.onEvent("loud", String.valueOf(loudness(it) > 0.1)));
+        break;
       case "start":
         describe("tooffer", order.length > 1);
         break;
@@ -109,6 +129,18 @@ public class Peer implements PeerConnection.Observer {
       default:
         throw new IllegalArgumentException(order[0]);
     }
+  }
+
+  /** How loud what arrives is, from 0 to 1 */
+  private static double loudness(RTCStatsReport report) {
+    double most = 0;
+    for (RTCStats it : report.getStatsMap().values()) {
+      Object level = it.getMembers().get("audioLevel");
+      // Chrome 74 has the level with the track
+      boolean isTheirs = it.getType().equals("inbound-rtp") || (it.getType().equals("track") && Boolean.TRUE.equals(it.getMembers().get("remoteSource")));
+      if (isTheirs && level instanceof Number) most = Math.max(most, ((Number) level).doubleValue());
+    }
+    return most;
   }
 
   /** The bytes of the message {@code number} with this {@code size} */
@@ -245,7 +277,16 @@ public class Peer implements PeerConnection.Observer {
   public void onRemoveStream(org.webrtc.MediaStream stream) {}
 
   @Override
-  public void onAddTrack(org.webrtc.RtpReceiver receiver, org.webrtc.MediaStream[] mediaStreams) {}
+  public void onAddTrack(org.webrtc.RtpReceiver receiver, org.webrtc.MediaStream[] mediaStreams) {
+    StringBuilder ids = new StringBuilder();
+    for (org.webrtc.MediaStream it : mediaStreams) ids.append(' ').append(it.getId());
+    listener.onEvent("speaker", receiver.track().id() + ids);
+  }
+
+  @Override
+  public void onRemoveTrack(org.webrtc.RtpReceiver receiver) {
+    listener.onEvent("quiet");
+  }
 
   @Override
   public void onRenegotiationNeeded() {}

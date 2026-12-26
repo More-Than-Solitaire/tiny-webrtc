@@ -1,0 +1,100 @@
+/*
+ *  Copyright 2013 The WebRTC project authors. All Rights Reserved.
+ *
+ *  Use of this source code is governed by a BSD-style license
+ *  that can be found in the LICENSE file in the root of the source
+ *  tree. An additional intellectual property rights grant can be found
+ *  in the file PATENTS.  All contributing project authors may
+ *  be found in the AUTHORS file in the root of the source tree.
+ */
+
+package org.webrtc;
+
+import androidx.annotation.Nullable;
+import java.util.List;
+
+/** What sends a track in a line of a {@link PeerConnection}. Several objects can stand for the same one. */
+public class RtpSender {
+  /** The lines it's among */
+  private final Lines lines;
+
+  /** The sender this stands for */
+  final Lines.Sender its;
+
+  /** Whether the app still may use this */
+  final Handle handle = new Handle("RtpSender");
+
+  /** What {@link #track} says; guarded by this */
+  @Nullable private MediaStreamTrack track;
+
+  /** Whether {@link #track} is given up with this; guarded by this */
+  private boolean ownsTrack = true;
+
+  /** Throws an {@link UnsupportedOperationException}; {@link PeerConnection#addTrack} makes one */
+  public RtpSender(long nativeRtpSender) {
+    throw Unavailable.refuse("native RtpSender", "there's no native code");
+  }
+
+  /** Stands for {@code its} */
+  RtpSender(Lines lines, Lines.Sender its) {
+    this.lines = lines;
+    this.its = its;
+    track = MediaStreamTrack.of(lines.track(its));
+  }
+
+  /**
+   * Sends {@code track} from now on, without a new offer, or nothing if it's null; false if the line has ended or is for something else. If this
+   * {@code takeOwnership}, the track is given up with this.
+   */
+  public boolean setTrack(@Nullable MediaStreamTrack track, boolean takeOwnership) {
+    if (handle.isDisposed() || (track != null && track.handle.isDisposed())) return false;
+    if (!lines.setTrack(its, track == null ? null : track.its)) return false;
+    MediaStreamTrack before;
+    synchronized (this) {
+      before = ownsTrack ? this.track : null;
+      this.track = track;
+      ownsTrack = takeOwnership;
+    }
+    if (before != null && before != track) before.dispose();
+    return true;
+  }
+
+  /** What it sends, or null */
+  @Nullable
+  public synchronized MediaStreamTrack track() {
+    return track;
+  }
+
+  /** Has the other side see the track in the streams with these ids, once there's a new offer */
+  public void setStreams(List<String> streamIds) {
+    handle.check();
+    lines.setStreams(its, streamIds);
+  }
+
+  /** The ids of the streams that the track is in for the other side */
+  public List<String> getStreams() {
+    handle.check();
+    return lines.streams(its);
+  }
+
+  /** The id, which is that of its first track */
+  public String id() {
+    handle.check();
+    return its.id;
+  }
+
+  /** Throws an {@link UnsupportedOperationException}: an app would go on as if it were encrypted */
+  public void setFrameEncryptor(FrameEncryptor frameEncryptor) {
+    throw Unavailable.refuse("FrameEncryptor", "it's native code");
+  }
+
+  /** Gives this object up; the line goes on sending */
+  public void dispose() {
+    if (!handle.dispose()) return;
+    MediaStreamTrack last;
+    synchronized (this) {
+      last = ownsTrack ? track : null;
+    }
+    if (last != null) last.dispose();
+  }
+}
