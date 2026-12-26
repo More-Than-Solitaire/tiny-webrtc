@@ -17,8 +17,11 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
-/** Checks of the codecs and the limits for bits with [webRtc]: two of its connections that send each other pictures a web page draws, and noise. Neither uses a device. */
-class CodecTests(private val webRtc: TinyWebRtc) {
+/**
+ * Checks of the codecs and the limits for bits with [webRtc]: two of its connections that send each other pictures a web page draws, and a tone if [bothPlay]. That can't be
+ * on iOS, which pauses one of two connections that play. Neither uses a device.
+ */
+class CodecTests(private val webRtc: TinyWebRtc, private val bothPlay: Boolean = true) {
     /** Each side sends with what it likes, whatever the other one likes; a side that doesn't care goes by the other's wish */
     @Throws(Exception::class)
     suspend fun sendsWithWhatEachSideLikes(page: WebPage) {
@@ -104,8 +107,10 @@ class CodecTests(private val webRtc: TinyWebRtc) {
     }
 
     /** What a side sends with all that this test can, and likes the codecs [video] and [audio] */
-    private fun sending(video: List<VideoCodec> = emptyList(), audio: List<AudioCodec> = emptyList()) =
-        PeerConfig(audio = AudioConfig(sound = true, codecs = audio), video = VideoConfig(pictures = true, codecs = video))
+    private fun sending(video: List<VideoCodec> = emptyList(), audio: List<AudioCodec> = emptyList()) = PeerConfig(
+        audio = if (bothPlay) AudioConfig(sound = true, codecs = audio) else null,
+        video = VideoConfig(pictures = true, codecs = video),
+    )
 
     /** Runs [block] with a connection of [one] to [other], which offers, while both send [pictures] in turn, and noise if they can */
     private suspend fun exchange(
@@ -142,12 +147,12 @@ class CodecTests(private val webRtc: TinyWebRtc) {
         if (sound) launch { peer.sendSound(8_000) { tone(8_000, 800, 1000) } }
     }
 
-    /** Fails unless this side gets to send with these */
+    /** Fails unless this side gets to send with these, as far as it sends sound */
     private suspend fun PeerConnection.sendsWith(video: VideoCodec, audio: AudioCodec) {
         var stats = ConnectionStats()
         try {
             within("$video and $audio", limit = 30.seconds) {
-                while (stats.videoCodec != video || stats.audioCodec != audio) {
+                while (stats.videoCodec != video || (bothPlay && stats.audioCodec != audio)) {
                     delay(200.milliseconds)
                     stats = stats()
                 }

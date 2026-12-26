@@ -329,6 +329,17 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             }
         } catch (ex: IllegalStateException) {
             throw IllegalStateException("${ex.message} at $low and $high Hz; it hears $last. ${pages()}", ex)
+    /** Sends it with the codec the app likes best, which the page takes too, and which the stats tell */
+    @Throws(Exception::class)
+    suspend fun sendsWithTheCodecItLikes(page: WebPage) {
+        for (codecs in listOf(listOf(AudioCodec.PCMU), listOf(AudioCodec.G722, AudioCodec.PCMA), emptyList())) {
+            listening(page, AudioConfig(sound = true, codecs = codecs)) { peer ->
+                sending(peer, 48_000, tone(48_000, 960, 1000)) {
+                    page.hears(1000)
+                    val used = peer.stats().audioCodec
+                    check(used == (codecs.firstOrNull() ?: AudioCodec.OPUS)) { "With $codecs, it sends with $used" }
+                }
+            }
         }
     }
 
