@@ -19,6 +19,9 @@ final class Sound implements AudioLink.Factory {
   /** The factory's page, or null before the first connection; guarded by this */
   private HiddenPage page;
 
+  /** The page that has the microphone open, or null; only used on the factory's thread */
+  private HiddenPage recording;
+
   /** Whether the app muted the microphone, and what's played; guarded by this */
   private boolean microphone, speaker;
 
@@ -51,11 +54,30 @@ final class Sound implements AudioLink.Factory {
     if (page != null) page.run("muteMicrophone(" + microphone + "); mutePlaying(" + speaker + ")");
   }
 
+  /** Tells the app that the microphone is closed, if {@code page} had it open; on the factory's thread */
+  void stopped(HiddenPage page) {
+    if (recording != page) return;
+    recording = null;
+    if (link != null) link.recording(false);
+  }
+
+  /** {@code page} is gone because of {@code reason}, which it can't say itself, and with it the microphone if that was open; on the factory's thread */
+  void gone(HiddenPage page, String reason) {
+    if (recording != page) return;
+    if (link != null) link.lost(reason);
+    stopped(page);
+  }
+
   /** Follows what {@code from} says of the microphone; on the factory's thread */
   void onPosted(HiddenPage from, String type, String value) {
     switch (type) {
       case "recording":
-        if (link != null) link.recording(Boolean.parseBoolean(value));
+        if (Boolean.parseBoolean(value)) {
+          recording = from;
+          if (link != null) link.recording(true);
+        } else {
+          stopped(from);
+        }
         break;
       case "refused": {
         String why = from.refusesMicrophone();

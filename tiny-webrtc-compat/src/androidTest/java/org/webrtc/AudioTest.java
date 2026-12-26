@@ -66,6 +66,10 @@ public class AudioTest {
   private AudioTrack track;
   private final List<Side> sides = new ArrayList<>();
 
+  /** The page that has made-up microphones, and whether there are to be none */
+  private HiddenPage made;
+  private boolean isReal;
+
   @Before
   public void setUp() {
     Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -105,7 +109,8 @@ public class AudioTest {
     Side() {
       connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), this);
       sides.add(this);
-      if (sides.size() == 1) connection.page().run(MADE_UP);
+      if (made != connection.page() && !isReal) connection.page().run(MADE_UP);
+      made = connection.page();
     }
 
     synchronized void trickle(Side other) {
@@ -538,21 +543,45 @@ public class AudioTest {
     Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     boolean isAllowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     assumeTrue("The microphone of a real device isn't for tests", !isAllowed || android.os.Build.HARDWARE.contains("ranchu"));
-    sides.clear();
-    PeerConnectionFactory second = PeerConnectionFactory.builder().setAudioDeviceModule(module).createPeerConnectionFactory();
-    PeerConnectionFactory before = factory;
-    factory = second;
-    try {
-      // the third and fourth, so that nothing is made up
-      sides.add(null);
+    isReal = true;
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track);
+    negotiate(us, them);
+    String told = microphone.poll(PATIENCE_S, TimeUnit.SECONDS);
+    assertTrue(told, isAllowed ? told.equals("start") : told.contains("android.permission.RECORD_AUDIO"));
+  }
+
+  /** Otherwise an app would go on showing that it records */
+  @Test
+  public void aPageThatGoesTellsThatTheMicrophoneIsClosed() throws Exception {
+    for (int i = 0; i < 2; i++) {
       Side us = new Side(), them = new Side();
-      sides.remove(null);
       us.connection.addTrack(track);
       negotiate(us, them);
-      String told = microphone.poll(PATIENCE_S, TimeUnit.SECONDS);
-      assertTrue(told, isAllowed ? told.equals("start") : told.contains("android.permission.RECORD_AUDIO"));
-    } finally {
-      before.dispose();
+      them.waitFor(true);
+      assertEquals("start", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
+      HiddenPage page = us.connection.page();
+      InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> page.onGone("The WebView crashed"));
+      assertEquals("lost: The WebView crashed", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
+      assertEquals("stop", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
     }
+    // one that had it closed has nothing to tell
+    Side last = new Side();
+    InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> last.connection.page().onGone("The WebView crashed"));
+    assertNull(microphone.poll(1, TimeUnit.SECONDS));
+  }
+
+  @Test
+  public void aFactoryThatIsDisposedAtOnceHasToldThatTheMicrophoneIsClosed() throws Exception {
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track);
+    negotiate(us, them);
+    them.waitFor(true);
+    assertEquals("start", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
+    us.connection.dispose();
+    them.connection.dispose();
+    factory.dispose();
+    assertEquals("stop", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
+    assertNull(microphone.poll(1, TimeUnit.SECONDS));
   }
 }

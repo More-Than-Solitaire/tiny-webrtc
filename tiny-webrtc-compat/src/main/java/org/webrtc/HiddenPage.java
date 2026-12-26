@@ -119,6 +119,8 @@ final class HiddenPage implements ScriptPageListener {
   /** Ends the page and the thread */
   private void end() {
     page.close(0);
+    // after all that the page said, in case it couldn't say that the microphone is closed
+    thread.post(() -> sound.stopped(this));
     thread.end();
   }
 
@@ -155,6 +157,7 @@ final class HiddenPage implements ScriptPageListener {
         gone = reason;
         all = new ArrayList<>(listeners.values());
       }
+      sound.gone(this, reason);
       for (Listener it : all) it.onGone(reason);
     });
   }
