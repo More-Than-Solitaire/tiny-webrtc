@@ -405,6 +405,30 @@ peer.stopCamera()
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
 - **Video hasn't been tried on a real iPhone**, only in the simulator, whose camera is made up.
 
+### A video's pictures
+
+On Android, an app can have the pictures of a video too, such as to record it, run a filter over it or look for a face:
+
+```kotlin
+peer.remoteVideo.value?.frames?.collect { image ->
+    // an android.media.Image with RGBA pixels, only until this block is over
+}
+```
+
+Or it has them drawn on a surface of its own, such as that of a `MediaCodec` or a `SurfaceTexture`, without having any pixels in memory:
+
+```kotlin
+launch { track.drawOn(encoder.createInputSurface(), 1280, 720) } // cancel it to stop
+```
+
+- **It costs as much as showing the video once more**: about half a processor core for 30 pictures a second on a phone, for 640x480 a little less and for 1920x1080 a little more. The log says so
+  once. To only show a video, a `VideoView` is enough, and nothing runs while nobody asks for pictures.
+- **Nothing waits.** If your app is slower than the video, it gets the newest picture and never those between.
+- **Each picture is as large as the video is then.** After another size, the first one took up to 0.3 seconds on a phone; until then they come in the size before. `drawOn` keeps the size you
+  give it, and fits the video into that.
+- The colors are those a `VideoView` shows. `localVideo` has pictures as well.
+- Both end when the video does. No activity is needed, and the screen can go off; [in the background](#good-to-know), it takes a foreground service.
+
 ### The app's own pictures
 
 Instead of the camera, an app can send pictures of its own, such as a drawing, the camera with a filter, or the screen. It takes no permission:
@@ -591,7 +615,10 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 
 ## Good to know
 
-- **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
+- **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`. On emulators of Android 9, 10, 12
+  and 13, an app that was left went on with its messages, sound and pictures for the 5 minutes it was watched, with the screen off too. Android 15 froze it 10 seconds after
+  another app took its place, and when it was back after 4 minutes, its connections had closed. With a
+  [foreground service](https://developer.android.com/develop/background-work/services/fgs), it went on there as well. Makers of phones can be stricter.
 - **On iOS**, the web view has to be in a window, or iOS pauses its script. tiny-webrtc puts it, one point in size, behind everything in your app's
   window, the first one if there are several, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.

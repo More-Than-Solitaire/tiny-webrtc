@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **On Android, an app can have the pictures of a video**, such as to record or filter it: `track.frames`, or drawn on a surface of its own with `track.drawOn(surface, width, height)`. It costs as
+  much as another `VideoView`, which the log says once.
+
 ## 0.10.0 (2026-12-26)
 
 - **With a web view from Chrome 146 on**, a channel that your app closed right after sending could stay `CLOSING` for good, and the other side never heard of it, though every message

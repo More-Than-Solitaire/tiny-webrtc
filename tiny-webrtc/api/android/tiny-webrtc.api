@@ -261,6 +261,11 @@ public final class org/morethansolitaire/tinywebrtc/VideoConfig {
 	public final fun getPictures ()Z
 }
 
+public final class org/morethansolitaire/tinywebrtc/VideoPictures {
+	public static final fun drawOn (Lorg/morethansolitaire/tinywebrtc/VideoTrack;Landroid/view/Surface;IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun getFrames (Lorg/morethansolitaire/tinywebrtc/VideoTrack;)Lkotlinx/coroutines/flow/Flow;
+}
+
 public final class org/morethansolitaire/tinywebrtc/VideoScale : java/lang/Enum {
 	public static final field FILL Lorg/morethansolitaire/tinywebrtc/VideoScale;
 	public static final field FIT Lorg/morethansolitaire/tinywebrtc/VideoScale;

@@ -96,7 +96,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     private fun video(now: List<VideoTrack>) {
         val before = remoteVideos.getAndUpdate { now }
         remoteVideo.value = now.firstOrNull()
-        before.forEach { if (it !in now) it.resized(null) }
+        before.forEach { if (it !in now) it.end() }
     }
 
     /** Follows the size of either side's video, from the [value] of a `video` event */
@@ -109,7 +109,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     /** Follows the camera, which is [state] now */
     private fun camera(state: CameraState) {
         if (state == CameraState.OFF) {
-            localVideo.getAndUpdate { null }?.resized(null)
+            localVideo.getAndUpdate { null }?.end()
         } else if (localVideo.value == null) {
             localVideo.value = VideoTrack(page, VideoScript.LOCAL)
         }

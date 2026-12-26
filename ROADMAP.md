@@ -134,6 +134,16 @@ iOS **only in the simulator** (iOS 26.2).
   ([WebKit bug 238492](https://bugs.webkit.org/show_bug.cgi?id=238492)), and on Android, two at once are [up to who makes the
   phone](https://source.android.com/docs/core/camera/concurrent-streaming): one of 2026 from Samsung can't. A screen beside the camera can go over a
   second connection.
+- **The pictures of a video for the app** come from a display that nobody sees: a `VirtualDisplay` that draws on the app's surface, with a web view on it as `VideoView` has one. On a phone, that gave
+  all 30 a second, also at 1080p, 90 to 200 ms after they were drawn on the other side of a call in the same page. It cost 43 % of a core at 2 GHz at 640x480, 55 % at 720p and 63 % at 1080p,
+  and a view on the screen 41 to 47 %. All pixels as JPEG or as they are, through the page's bridge, were 10 to 27 a second at 720p and cost more. The display only gives
+  a picture when there's a new one, so a slower one saves nothing, and with `setRequestedRefreshRate(30)` on Android 16 none came at all.
+- **Android stops telling an `ImageReader` of the display's pictures once it missed one**: the next takes the place of the one that waits, without a word. So the listener has to be there before the
+  display. With one that came right after, no picture ever arrived in 17 of 187 cases on Android 9, 10 and 12.
+- **That display is never resized.** On Android 9 and 10, `Presentation` closes itself when its display changes, 207 times in 6 seconds on a display that had. So another size gets a new
+  display, and the one before goes on until that has its first picture. The web view draws a video black before that, so a mark in the middle tells when the display counts.
+- **Chrome 91 shows a page in white where it should be transparent**, if the page was opened by another. So beside a video of another shape, a `VideoView` is white there. The display's page paints that
+  black itself.
 - **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. So the app captures it
   and hands over pictures, as JPEGs in the script's text that an `<img>` decodes. That was faster than decoding them in the script, or fetching them from
   the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only
