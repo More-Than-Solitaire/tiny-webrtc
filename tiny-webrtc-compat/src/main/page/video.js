@@ -230,6 +230,8 @@ function fill() {
     viewport.content = 'width=device-width, initial-scale=1';
     page.head.appendChild(viewport);
     it.element = play(page, null);
+    // it would play as soon as there's a stream
+    if (!it.isOn) it.element.pause();
     // Google's renderer cuts off what doesn't fit, and the view has the picture's shape if it may choose
     Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'cover' });
     const tell = () => { if (views.get(it.number) === it && it.element.videoWidth) tellFactory('shown', it.element.videoWidth + ' ' + it.element.videoHeight, it.number); };

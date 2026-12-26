@@ -203,6 +203,8 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   private void open() {
     TrackState track = shown;
     if (track == null || !isReady || !isAttached || (window != null && !window.isClosed())) return;
+    // in another window, there'd be a new picture of a track that this isn't to show any more
+    if (!isSink && SystemClock.uptimeMillis() - lastFrame > STILL_MS) return;
     isOn = !isPaused;
     window = new VideoWindow(this);
     page.show(window, "openView(" + number + ", " + HiddenPage.quote(track.feed) + ", " + isOn + ", " + isMirrored + ")");

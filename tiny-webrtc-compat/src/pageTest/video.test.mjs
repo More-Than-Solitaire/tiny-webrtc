@@ -150,6 +150,15 @@ test('each frame is told of once, until nobody wants to know any more', async ()
   assert.equal(told().length, 2);
 });
 
+test('a view that opens while it is paused stands still from the start', async () => {
+  const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
+  it.context.one = new FakeTrack('one');
+  it.js("setFeed('0/2', one); openView(7, '0/2', false, false); fill()");
+  const element = FakeElement.all.at(-1);
+  await it.settled();
+  assert.deepEqual([element.paused, element.srcObject.tracks[0].name], [true, 'one']);
+});
+
 test("this side's own frames are told before the other side's, in whatever order the app asked for them", async () => {
   const it = page();
   it.context.stream = new FakeTrack('any');

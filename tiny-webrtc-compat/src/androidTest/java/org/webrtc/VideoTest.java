@@ -367,6 +367,36 @@ public class VideoTest {
     told.expect("first", "640x480 0");
   }
 
+  /** As when an app moves its views around */
+  @Test
+  public void aRendererThatComesBackShowsNothingLiveUnlessItIsToGoOn() throws Exception {
+    Side us = new Side();
+    Told told = new Told();
+    SurfaceViewRenderer renderer = renderer(told, 0, 150, 110);
+    String name = "0/" + track.its.number;
+    track.addSink(renderer);
+    start();
+    told.expect("first", "640x480 0");
+    again(renderer);
+    us.waitForViews(name + " has a picture and goes on");
+    renderer.pauseVideo();
+    again(renderer);
+    us.waitForViews(name + " has a picture and stands still");
+    renderer.disableFpsReduction();
+    us.waitForViews(name + " has a picture and goes on");
+    track.removeSink(renderer);
+    again(renderer);
+    us.waitForViews();
+  }
+
+  /** Takes {@code renderer} out of the window and puts it back */
+  private void again(SurfaceViewRenderer renderer) {
+    DEVICE.runOnMainSync(() -> {
+      activity.root.removeView(renderer);
+      activity.root.addView(renderer);
+    });
+  }
+
   /** Google's drops the frames until then */
   @Test
   public void aRendererCanBeASinkBeforeItIsReady() throws Exception {
