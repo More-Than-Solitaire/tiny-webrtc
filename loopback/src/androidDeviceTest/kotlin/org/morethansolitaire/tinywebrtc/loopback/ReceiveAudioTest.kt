@@ -9,7 +9,7 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 class ReceiveAudioTest {
     /** The tests, with the library under test */
     private val tests =
-        ReceiveAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext), canBeSilent = webViewVersion() < 80)
+        ReceiveAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
 
     @Test
     fun playsWhatAPageAnswersWith() = inWebPage { tests.playsWhatAPageAnswersWith(it) }

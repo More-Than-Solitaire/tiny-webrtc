@@ -28,7 +28,7 @@ import kotlin.time.TimeSource
  *
  * The other side is a web page, or a second connection of this library. What they send is made up: a tone and pictures, of which the page's are of
  * another size each time, so that what arrives is new. Neither plays anything the tests make, but for the page's quiet tone, which this library
- * plays. One that [isOld], from 2019 or before, can be silent though audio arrives, and looks for new candidates for each new line, for
+ * plays. One that [isOld], from 2019 or before, looks for new candidates for each new line, for
  * which its link can be gone for a moment. One whose page [leavesQuietly], as on iOS, doesn't always tell that it closed once a line has ended.
  */
 class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Boolean = false, private val leavesQuietly: Boolean = false) {
@@ -607,7 +607,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
         check(remoteAudios.value.isNotEmpty() == audio && (remoteVideo.value != null) == video) {
             "It has ${remoteAudios.value} and ${remoteVideo.value}"
         }
-        if (audio) audio("the tone", isOld) { it.isPlaying && it.level > 0.005 }
+        if (audio) audio("the tone") { it.isPlaying && it.level > 0.005 }
         if (video) {
             val track = checkNotNull(remoteVideo.value)
             within("pictures") { track.size.first { it != null } }
@@ -683,7 +683,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
         suspend fun libraryGets(audio: Boolean, video: Boolean, size: VideoSize? = null) {
             check(peer.remoteAudios.value.isNotEmpty() == audio) { "The audio is ${peer.remoteAudios.value}" }
             check((peer.remoteVideo.value != null) == video) { "The video is ${peer.remoteVideo.value}" }
-            if (audio) peer.audio("the page's tone", isOld) { it.isPlaying && it.level > 0.005 }
+            if (audio) peer.audio("the page's tone") { it.isPlaying && it.level > 0.005 }
             if (video) {
                 width += 32
                 val next = size ?: VideoSize(width, 120)

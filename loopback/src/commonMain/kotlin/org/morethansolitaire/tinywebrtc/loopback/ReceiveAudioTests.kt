@@ -11,11 +11,8 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Checks of audio with [webRtc], from a web page that sends a quiet tone. A page has to be allowed to make one without a tap. In web views from
- * 2019, audio [canBeSilent] though it arrives and plays, in a plain web page too, so there that's enough.
- */
-class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolean = false) {
+/** Checks of audio with [webRtc], from a web page that sends a quiet tone. A page has to be allowed to make one without a tap. */
+class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
     /** Plays the audio of a page that answers, also after an ICE restart, and closes a channel while it goes on */
     @Throws(Exception::class)
     suspend fun playsWhatAPageAnswersWith(page: WebPage) = listening(AudioConfig()) { peer ->
@@ -53,9 +50,9 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
         page.runSoon("make(); ''")
         page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
         checkEcho(peer)
-        peer.audio("silence", canBeSilent) { it.isPlaying && it.level == 0.0 }
+        peer.audio("silence") { it.isPlaying && it.level == 0.0 }
         peer.volume = 0.5
-        peer.audio("half the tone", canBeSilent) { it.level in if (onlyMutes) 0.008..0.012 else 0.004..0.006 }
+        peer.audio("half the tone") { it.level in if (onlyMutes) 0.008..0.012 else 0.004..0.006 }
         peer.volume = 1.0
         checkPlays(peer, page)
     }
@@ -107,11 +104,11 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
 
     /** Fails unless what's played gets silent and loud again with the [page]'s tone. If nothing is played any more, the level stays what it was last. */
     private suspend fun PeerConnection.follows(page: WebPage) {
-        audio("the tone", canBeSilent = false) { it.level > 0.005 }
+        audio("the tone") { it.level > 0.005 }
         page.runSoon("quieter.gain.value = 0; ''")
-        audio("silence", canBeSilent = false) { it.level < 0.003 }
+        audio("silence") { it.level < 0.003 }
         page.runSoon("quieter.gain.value = 0.01; ''")
-        audio("the tone again", canBeSilent = false) { it.level > 0.005 }
+        audio("the tone again") { it.level > 0.005 }
     }
 
     /** Connects two sides that only listen, though there's nothing to hear */
@@ -138,7 +135,7 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
     private suspend fun checkPlays(peer: PeerConnection, page: WebPage) {
         checkEcho(peer)
         check(page.next("context.state") == "running") { "The page may not make a tone" }
-        peer.audio("the tone", canBeSilent) { it.isPlaying && it.level in 0.008..0.012 }
+        peer.audio("the tone") { it.isPlaying && it.level in 0.008..0.012 }
     }
 
     /** Fails unless the page answers a message */
@@ -148,14 +145,11 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc, private val canBeSilent:
     }
 }
 
-/**
- * Returns once there's audio that [fits], which [what] describes, or if it [canBeSilent], as in web views from 2019, once it plays and arrives
- * without a sound
- */
-internal suspend fun PeerConnection.audio(what: String, canBeSilent: Boolean, fits: (AudioStats) -> Boolean) {
+/** Returns once there's audio that [fits], which [what] describes */
+internal suspend fun PeerConnection.audio(what: String, fits: (AudioStats) -> Boolean) {
     var last: AudioStats? = null
     try {
-        within(what, limit = if (canBeSilent) 10.seconds else 60.seconds) {
+        within(what) {
             while (true) {
                 last = stats().audio
                 if (last?.let(fits) == true) break
@@ -163,7 +157,6 @@ internal suspend fun PeerConnection.audio(what: String, canBeSilent: Boolean, fi
             }
         }
     } catch (ex: IllegalStateException) {
-        if (canBeSilent && last?.let { it.isPlaying && it.level < 0.001 } == true && arrives()) return
         throw IllegalStateException("${ex.message}; it was ${last?.let { "at ${it.level}, playing: ${it.isPlaying}" }}", ex)
     }
 }
