@@ -17,6 +17,7 @@ import org.morethansolitaire.tinywebrtc.engine.RtcCryptor
 import org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules
 import org.morethansolitaire.tinywebrtc.engine.RtcDescription
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
+import org.morethansolitaire.tinywebrtc.engine.RtcEncoding
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
@@ -79,14 +80,17 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             this.state.value = state
         }
 
+        /** Makes a candidate one for the other side, if that calls its lines something else */
+        var rename: (RtcCandidate) -> RtcCandidate = { it }
+
         override fun onCandidate(candidate: RtcCandidate) {
-            if (isReady) other.connection.addCandidate(candidate, null) else early += candidate
+            if (isReady) other.connection.addCandidate(rename(candidate), null) else early += candidate
         }
 
         /** The other side knows this one's description now; on the engine's thread, like [onCandidate] */
         fun ready() {
             isReady = true
-            for (it in early) other.connection.addCandidate(it, null)
+            for (it in early) other.connection.addCandidate(rename(it), null)
         }
 
         override fun onChannel(channel: RtcChannel) {
@@ -470,11 +474,11 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             side.connection.page.run("seals = true")
         }
 
-        /** Begins, once the other side sends in a line here */
-        fun begin() = side.connection.page.run(
+        /** Begins, once the other side sends in a line here, the one with this [key] */
+        fun begin(key: Int = -1) = side.connection.page.run(
             """
             (() => {
-              const it = at(1).receiverOf(-1), streams = it.createEncodedStreams();
+              const it = at(1).receiverOf($key), streams = it.createEncodedStreams();
               let plain = 0, sealed = 0;
               window.plains = [];
               streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
@@ -514,6 +518,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 ?: error("The page doesn't say what it got")
             numbers.forEach(engine::stopHearing)
             return Triple(between, after, last.value ?: 0)
+        }
+
+        /** Fails unless some more encrypted frames come, which can take a slow device a while */
+        suspend fun checkMore(what: String) {
+            val before = counts.value.second
+            withTimeoutOrNull(60.seconds) { counts.first { it.second > before + 5 } }
+                ?: error("It got ${counts.value.second - before} encrypted frames $what")
         }
 
         /** Fails if any frame ever came as it was, or none that's encrypted did */
@@ -663,7 +674,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val done = List(2) { MutableStateFlow(0) }
         try {
             val tap = Tap(strangers, stranger)
-            stranger.onLines = tap::begin
+            stranger.onLines = { tap.begin() }
             for (it in sides) it.connection.start(RtcConfig(), rollsBack = false, it)
             val page = toStranger.connection.page
             page.run(PICTURES)
@@ -796,6 +807,103 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 soon("pictures again") { pink.first { it.second > count + 5 && it.first < 5 } }
             }
             check(seen.all { it < 30 }) { "Somebody without the key sees some of the picture: $seen % of it" }
+        } finally {
+            for (it in listOf(sender, stranger)) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
+     * What a web view answers to [offer] of a video in several sizes, which it takes only in lines of their own: so it's told that what names the size of each packet names its line. The
+     * lines have the names of the sizes.
+     */
+    private suspend fun RtcConnection.answerSizes(offer: RtcDescription, sizes: List<String>): RtcDescription {
+        val about = "urn:ietf:params:rtp-hdrext:sdes:"
+        val start = offer.sdp.indexOf("m=video")
+        val head = offer.sdp.substring(0, start)
+        val video = offer.sdp.substring(start).split("\r\n").filter { it.isNotEmpty() }
+        val mid = video.single { it.startsWith("a=mid:") }.substringAfter(':')
+        val named = video.single { it.endsWith(about + "rtp-stream-id") }
+        val line = video.single { it.endsWith(about + "mid") }
+        val gone = listOf("a=rid:", "a=simulcast:", "a=msid:", "a=ssrc")
+        val own =
+            sizes.joinToString("") { size ->
+                video.filter { it != line && !it.endsWith("repaired-rtp-stream-id") && gone.none(it::startsWith) }.joinToString("") {
+                    when {
+                        it == named -> named.replace("rtp-stream-id", "mid")
+                        it.startsWith("a=mid:") -> "a=mid:$size"
+                        else -> it
+                    } + "\r\n"
+                }
+            }
+        setRemoteDescription(RtcDescription("offer", head.replace("BUNDLE $mid", "BUNDLE ${sizes.joinToString(" ")}") + own))
+        val answer = createAnswer()
+        setLocalDescription(answer)
+        val parts = answer.sdp.split("m=video")
+        val first =
+            parts[1].replace("a=mid:${sizes[0]}\r\n", "a=mid:$mid\r\n").split("\r\n").filter { it.isNotEmpty() }.joinToString("") {
+                (if (it.endsWith(about + "mid")) "$named\r\n$line" else it) + "\r\n"
+            }
+        return RtcDescription(
+            "answer",
+            parts[0].replace("BUNDLE ${sizes.joinToString(" ")}", "BUNDLE $mid") + "m=video" + first +
+                sizes.joinToString("") { "a=rid:$it recv\r\n" } + "a=simulcast:recv ${sizes.joinToString(";")}\r\n",
+        )
+    }
+
+    /** Every size of a video is encrypted, from the first frame on, with another key, and when the larger ones are switched off and on again */
+    @Throws(Exception::class)
+    suspend fun encryptsEverySize() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        engine.encrypts()
+        val sender = Side(engine)
+        val stranger = Side(strangers)
+        sender.other = stranger
+        stranger.other = sender
+        try {
+            val sizes = listOf("f", "h", "q")
+            val taps = sizes.map { Tap(strangers, stranger) }
+            stranger.onLines = { for ((i, it) in taps.withIndex()) it.begin(-1 - i) }
+            // all go one way, whose line has another name there
+            stranger.rename = { RtcCandidate(it.sdp, sender.connection.transceivers().single().mid, 0) }
+            sender.rename = { RtcCandidate(it.sdp, sizes[0], 0) }
+            for (it in listOf(sender, stranger)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = sender.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(960, 540, 0)")
+            fun encodings(all: Boolean) = sizes.mapIndexed { i, it ->
+                RtcEncoding(
+                    rid = it,
+                    isActive = all || i == 2,
+                    scaleDownBy = listOf(1.0, 2.0, 4.0)[i],
+                    maxBitrate = listOf(900_000, 300_000, 100_000)[i],
+                )
+            }
+            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), encodings(true))
+            page.run("connections.forEach((it, n) => gives(it.senderOf(1), drawn.track, n))")
+            val offer = sender.connection.createOffer()
+            sender.connection.setLocalDescription(offer)
+            sender.connection.setRemoteDescription(stranger.connection.answerSizes(offer, sizes))
+            sender.connection.askStats(RtcConnection.Report { sender.ready() })
+            stranger.connection.askStats(RtcConnection.Report { stranger.ready() })
+            soon("connection") { stranger.state.first { it == "connected" } }
+            taps[0].check("before there's a cryptor", plain = false, sealed = false)
+            val crypt = Crypt(line.sender::encrypt)
+            crypt.it.turn(true)
+            crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+            for ((i, it) in taps.withIndex()) it.checkMore("of size ${sizes[i]}")
+            crypt.it.setKey(1, "another one".encodeToByteArray())
+            crypt.it.use(1)
+            for ((i, it) in taps.withIndex()) it.checkMore("of size ${sizes[i]} with another key")
+            check(line.sender.setParameters(encodings(false), null)) { "It can't switch sizes off" }
+            taps[0].check("of a size that's switched off", plain = false, sealed = false)
+            taps[2].checkMore("of the size that's left")
+            check(line.sender.setParameters(encodings(true), null)) { "It can't switch sizes on" }
+            for ((i, it) in taps.withIndex()) it.checkMore("of size ${sizes[i]} once it's on again")
+            for (it in taps) it.checkAll()
         } finally {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()
