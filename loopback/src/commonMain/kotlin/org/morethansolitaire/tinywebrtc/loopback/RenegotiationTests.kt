@@ -113,7 +113,7 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
         } catch (ex: IllegalStateException) {
             // on Android, that's one too
             if (ex is CancellationException) throw ex
-            // It happened once in some 1,500 meetings of Chrome 74 with 159, and nobody knows whether the messages were lost, late or never left. See ROADMAP.md.
+            // It happened once in 1,730 meetings of Chrome 74 with 159, and nobody knows whether the messages were lost, late or never left. See ROADMAP.md.
             val all =
                 sides.zip(counts).map { (pair, both) ->
                     val (from, to) = pair

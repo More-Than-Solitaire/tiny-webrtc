@@ -256,8 +256,9 @@ message gets through every 8 seconds or so, for a minute or more, though the lin
 254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.
 
 **Once, messages between Chrome 74 and 159 didn't all arrive within a minute,** in Android 10's emulator, with both sides connected and all offers answered: in `bothSidesOfferAtOnce`, where both
-sides offer and restart ICE at the same time while they talk, once in some 1,500 meetings. Nobody knows yet whether they were late, lost or never left, or whether it's Chrome's fault, as with 124
-above. The test says how many left and came if it happens again.
+sides offer and restart ICE at the same time while they talk, once in 1,730 meetings. Nobody knows whether they were late, lost or never left, or whether it's Chrome's fault, as with 124
+above. It isn't just the ICE restarts: one connection that talked all the time lost and stalled nothing in 20,949 rounds of them, nor did a plain web page in 19,947. The test says how many left and
+came if it happens again.
 
 **Chrome 69 can end the app when a web view's process ends**, if its web views are destroyed right in `onRenderProcessGone`: its `Chrome_IOThread` still
 needs what goes with the last one ("pthread_mutex_lock called on a destroyed mutex"). It takes neither WebRTC nor this library: with two empty web views, the
