@@ -2,9 +2,9 @@ package org.morethansolitaire.tinywebrtc.engine
 
 /** The scripts for what shows a track in a page of its own, which the app calls by a number that no other one of its views has */
 internal object Views {
-    /** Adds a view of [feed], which goes on if it [isOn], and mirrored if it [isMirrored]; what doesn't fit is cut off, unless it's to be there [as a whole][isWhole] */
-    fun add(number: Int, feed: String, isOn: Boolean, isMirrored: Boolean, isWhole: Boolean) =
-        "newView($number, ${FactoryPage.quote(feed)}, $isOn, $isMirrored, $isWhole)"
+    /** Adds a view of [feed], which goes on if it [isOn], and mirrored if it [isMirrored]; what doesn't fit is cut off, unless it's to be there [as a whole][isWhole]. The [rest] has that color. */
+    fun add(number: Int, feed: String, isOn: Boolean, isMirrored: Boolean, isWhole: Boolean, rest: String = "") =
+        "newView($number, ${FactoryPage.quote(feed)}, $isOn, $isMirrored, $isWhole, '$rest')"
 
     /** Opens the page of a view that was [added][add] at once, as this has to wait for others and the view would miss what it's told meanwhile */
     fun open(number: Int) = "openView($number)"
