@@ -5,7 +5,7 @@ only makes ordinary calls swaps the dependency and keeps its code.
 
 ```kotlin
 // instead of io.getstream:stream-webrtc-android or Google's own build, never beside it
-implementation("org.morethansolitaire:tiny-webrtc-compat:0.10.0")
+implementation("org.morethansolitaire:tiny-webrtc-compat:0.11.0")
 ```
 
 An app that also uses `tiny-webrtc` itself needs both in the same version. Gradle raises an older `tiny-webrtc` to it, and fails with "Cannot find a version …
@@ -61,7 +61,7 @@ library, that works.
 
 What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
 
-It adds some 91 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
+It adds some 95 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
 plays them has to be in every app.
 
 ### What takes more work

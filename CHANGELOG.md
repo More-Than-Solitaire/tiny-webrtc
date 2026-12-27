@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-27)
 
 - **`sendSound` could wait for good and silence the microphone**, if the app had some ten sound outputs open already, such as in other connections that send sound or in web pages of its own. Web views give
   an app no more, and don't say so. Now it goes on by itself once one is free, the microphone is heard meanwhile, and the device's log says why it waits. All versions with `sendSound` so far have this.
@@ -57,7 +57,7 @@ What an app that moves from 0.10.0 will notice. It has to change nothing.
 - `createDataChannel` returns null for a label and a protocol of over 65,524 bytes together, which an old web view on the other side never heard of.
 - `setFrameEncryptor(null)` and `setFrameDecryptor(null)` do nothing. They threw.
 - The log names each setting of a `JavaAudioDeviceModule` that does nothing, once, and not only the first.
-- It's 3 KB larger, also for an app with only data channels: 91 KB.
+- It's 7 KB larger, also for an app with only data channels: 95 KB.
 
 **Fixed:**
 
