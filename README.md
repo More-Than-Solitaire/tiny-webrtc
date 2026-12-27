@@ -12,13 +12,37 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
 ¹ The APK of an app that only opens a data channel, less the same app without one; shrunk by R8, minSdk 28, December 2026. Audio, video, the
-microphone and the camera add 0.03 MB, and only to apps that use them.
+microphone and the camera add 0.04 MB, and only to apps that use them.
 
 **It hasn't been tried on a real iPhone yet**, only in the simulator. That matters most for audio and video: calls, the silent switch, the background
-and the real camera may behave differently there. On Android, it's tested on a phone too.
+and the real camera may behave differently there. On Android, it's tested on a phone too, but for its camera and microphone. [Everything that's still untried](#not-tried-yet)
+is in one place.
 
 **Some things are impossible with a web view**, such as connections that surely go on in the background, codecs or certificates of your own, and platforms
 without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). DitchOoM/webrtc is a good choice for data channels there.
+
+## Three ways to use it
+
+| | It's for you if | Where | Adds² |
+|---|---|---|---|
+| **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 109 KB, 144 KB with audio and video |
+| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | some 80 KB with the microphone, 90 with a view |
+| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 91 KB |
+
+The first two are in the same artifact, and an app only gets the code of what it uses.
+
+² To an Android release app, measured as above.
+
+**Contents**
+
+- [Install](#install), [Use](#use)
+- Connecting: [Trickle ICE](#trickle-ice), [When the network changes](#when-the-network-changes), [Other servers during a call](#other-servers-during-a-call), [Only TURN servers](#only-turn-servers), [Stats](#stats)
+- Messages: [More channels](#more-channels), [Channels with an agreed id](#channels-with-an-agreed-id)
+- Sound: [Audio](#audio), [The app's own sound](#the-apps-own-sound), [Dial tones](#dial-tones), [Sound as samples](#sound-as-samples)
+- Pictures: [Video](#video), [A video's pictures](#a-videos-pictures), [The app's own pictures](#the-apps-own-pictures), [Sharing the screen](docs/sharing-the-screen.md)
+- Calls: [Codecs and limits](#codecs-and-limits), [One video in several sizes](#one-video-in-several-sizes), [Group calls](#group-calls), [Encrypted from device to device](#encrypted-from-device-to-device)
+- The engine: [WebRTC as the web has it](#webrtc-as-the-web-has-it)
+- Limits: [What it can't do](#what-it-cant-do), [Not tried yet](#not-tried-yet), [Good to know](#good-to-know)
 
 ## Install
 
@@ -32,12 +56,10 @@ In a multiplatform project, add it to `commonMain` if you only build for Android
 dependency is kotlinx-coroutines. Android apps need Kotlin 2.2 or later, and iOS apps the Kotlin version it's built with
 ([gradle/libs.versions.toml](gradle/libs.versions.toml)) or later.
 
-**Coming from Google's library?** [tiny-webrtc-compat](tiny-webrtc-compat/README.md) has its API (`org.webrtc`) on Android, for data channels, audio and video.
-
 ## Use
 
 One side makes an offer, the other answers it, and your app carries the two texts between them however it likes: a server, a QR code, a
-Bluetooth message.
+Bluetooth message. In the examples, `sendToOtherSide` and `receiveFromOtherSide` are your app's own functions for that.
 
 ```kotlin
 val webRtc = TinyWebRtc(context) // on Android
@@ -146,7 +168,6 @@ for (message in receivedFromOtherSide) {
   again if that didn't help. If your app sees the network change before WebRTC does, call `peer.restartIce()` to have one at once.
 - WebRTC gives up a link after 15 to 30 seconds. An ICE restart can still get it back within the `restartTimeout`, and then the
   connection closes with a `failure`. It's 0 by default, for apps that don't restart ICE. Set it on both sides.
-- The tests only simulate a network change. It hasn't been tried yet on a phone that really switches between Wi-Fi and mobile data.
 - **Both sides can make an offer at once.** The one from the side that made the connection's first offer counts. That side refuses the other's,
   and the other takes its own back and makes a new one if it still needs to. Your app does nothing for it but catch the exception. A web page
   on the other side has to do the same: with "perfect negotiation", it's the polite one unless it made the first offer.
@@ -242,62 +263,6 @@ peer.stopMicrophone()
 - `peer.stats().audio` tells how loud the other side is, and whether it's playing.
 - On Android with a web view before Chrome 92, a call has a gap of some 0.2 seconds when another call of your app ends, and it can go silent for good if your app also
   plays calls in web views of its own and closes one of those. Phones update their web view, but an old emulator or a device without Google Play may not.
-- **It hasn't been tried on a real iPhone**, only in the simulator. Calls, the silent switch and the background may do something else there.
-
-### Encrypted from device to device
-
-WebRTC always encrypts what goes over the network, but a server that passes a call on, as in most [group calls](#group-calls), can hear and see all of
-it. With a secret that only the people in the call have, it can't:
-
-```kotlin
-@OptIn(UnreviewedEncryption::class)
-val encryption = EncryptionConfig(EncryptionKey(secret)) // at least 16 random bytes, which everybody has
-val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true), video = VideoConfig(camera = true), encryption = encryption))
-peer.remoteVideos.value.first().isDecrypted!!.collect { println(it) } // false: not encrypted, or with another secret, and not shown
-```
-
-It encrypts audio and video so that a server in between can't hear or see them. It's only as good as the way the app hands out its keys. The key has to
-be random, not a password someone made up, and has to change when somebody leaves. **Nobody independent has reviewed this**, which is why it takes an
-`@OptIn` in Kotlin; Java shows no such warning.
-
-What it doesn't do:
-
-- **It doesn't say who somebody is.** Without the key, a server can still leave frames out or repeat them, pass one person's off as another's, send you your
-  own, and play those of an earlier call that had the same secret, and `isDecrypted` is true for all of them. Everyone with the key can decrypt all of it, and
-  could pass as someone else in the call. So take a new secret for each call. If everybody also sends with a secret of their own (see below),
-  `track.keyIndex` tells whose it was, as far as you trust those who have the secrets.
-- **It doesn't hide the call**: who is in it, when, for how long, and how much is sent. How large the packets of a voice are can hint at what's said.
-- **Some of it stays readable**, as WebRTC and servers need it: the codec, the size of the pictures, which of them are whole ones, which way up they are,
-  whether it's a screen or a camera, and the first bytes of most frames; in H.264 everything before the picture itself, such as its settings. So does how
-  loud a voice is, which WebRTC writes next to it 50 times a second, as servers use that to tell who's speaking.
-- **Messages in data channels aren't covered**: a server they go through can read them, unless the app encrypts them itself.
-
-How it works:
-
-- **Nothing goes out or is played as it is**, whatever goes wrong: without a key nothing is sent, and if the encryption fails, the connection closes with a
-  `failure`, half a minute later if the web view lost what encrypts without a word. In web views that can't encrypt, which are those before Chrome 109,
-  `createOffer()` and `acceptOffer()` throw.
-- **Not on iOS yet**: connections with an `EncryptionConfig` close with a `failure` there, until it was tried on a real iPhone.
-- **To change the key during a call**, give everyone the next one with `peer.setEncryptionKey(EncryptionKey(next, index = 1), isUsed = false)`, which only
-  decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. Each returns once it's true: when
-  `setEncryptionKey` does, nothing is encrypted with the old key any more.
-- There can be 16 keys at once, so everybody can also send with one of their own. Each `index` needs its own secret: with the same one under two, a server
-  could change which it was, and nobody would notice.
-- With `EncryptionConfig()`, the key can come later; what the app starts to send waits for it. An `EncryptionKey` keeps its secret in memory for as long as your
-  app holds it, or the `PeerConfig` it's in; what encrypts overwrites its own copy once the key is made, but the web view can keep the text it came in until it cleans
-  up.
-- **One secret is good for some 4 billion frames** in all, on all devices together. That's a month of 16 people talking and filming through a server, but only two
-  and a half days if they all connect to each other, as each frame is encrypted for every one of them. A connection fails once it encrypted a sixteenth of
-  that with one.
-- An encrypted frame is 30 bytes longer, which is 12 kbit/s for a voice. On a phone, a video of 1280 x 720 each way took 8% more processor time, and no longer
-  to arrive.
-- **It has the format of [LiveKit](https://livekit.io)**, so people in a call with LiveKit's own apps understand each other, if those have the same secret as a text and
-  the server is told that the tracks are encrypted (`encryption: GCM`). CI tries that with LiveKit's client for browsers. These are different here:
-  - A secret needs 16 bytes. LiveKit takes shorter ones.
-  - The key is made with PBKDF2, as LiveKit does it with a text. The HKDF its JavaScript client uses for binary secrets isn't there.
-  - Keys only change when the app says so. LiveKit's can also be derived from the one before ("ratcheting"), which this doesn't follow.
-  - AV1 and H.265 aren't used, as LiveKit's client for browsers can't encrypt the first either. For sound it's only Opus, as one byte of any other would be heard.
-  - Frames that LiveKit's server adds unencrypted, which are silent or black, are left out. LiveKit's clients play them.
 
 ### The app's own sound
 
@@ -458,7 +423,6 @@ peer.stopCamera()
   `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
-- **Video hasn't been tried on a real iPhone**, only in the simulator, whose camera is made up.
 
 ### A video's pictures
 
@@ -505,108 +469,8 @@ launch { peer.sendPictures { nextPictureAsJpegOrPng() } } // cancel it to stop
   an Android phone 0.2.
 - `sendPictures` throws if something isn't a picture. When the connection closes, it returns.
 
-**To share the screen on Android**, the app asks the user and runs a foreground service, as
-[Android's guide](https://developer.android.com/media/grow/media-projection) says. What it then gets goes to `sendPictures`, also while another app is on
-the screen:
-
-```kotlin
-fun CoroutineScope.shareScreen(peer: PeerConnection, projection: MediaProjection, width: Int, height: Int, densityDpi: Int): Job {
-    val main = Handler(Looper.getMainLooper())
-    val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-    val changes = Channel<Unit>(Channel.CONFLATED)
-    reader.setOnImageAvailableListener({ changes.trySend(Unit) }, main)
-    lateinit var sharing: Job
-    val callback =
-        object : MediaProjection.Callback() {
-            // the user can end it at any time
-            override fun onStop() = sharing.cancel()
-        }
-    // from Android 14 on, the next line throws without this
-    projection.registerCallback(callback, main)
-    val display = projection.createVirtualDisplay("call", width, height, densityDpi, 0, reader.surface, null, null)
-    sharing =
-        launch(Dispatchers.Default) {
-            try {
-                peer.sendPictures {
-                    var jpeg: ByteArray? = null
-                    while (jpeg == null) {
-                        changes.receive() // nothing comes while nothing on the screen moves
-                        jpeg = reader.acquireLatestImage()?.use(::toJpeg)
-                    }
-                    jpeg
-                }
-            } finally {
-                display?.release()
-                reader.close()
-                projection.stop()
-            }
-        }
-    return sharing
-}
-
-fun toJpeg(image: Image): ByteArray {
-    val plane = image.planes[0]
-    val row = plane.rowStride / plane.pixelStride // can be longer than the picture is wide
-    val all = Bitmap.createBitmap(row, image.height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(plane.buffer) }
-    val bytes = ByteArrayOutputStream()
-    Bitmap.createBitmap(all, 0, 0, image.width, image.height).compress(Bitmap.CompressFormat.JPEG, 80, bytes)
-    return bytes.toByteArray()
-}
-```
-
-Call it on the main thread. When the phone is turned, the display keeps its size, and what's on it gets smaller, with bars, unless the app resizes the display and
-gives it a reader of the new size.
-
-**Its sound** goes beside it, from Android 10 on, with the permission `RECORD_AUDIO` and `AudioConfig(sound = true)`. Android only gives what apps play as media, games or
-nothing special, not calls, and an app can forbid it:
-
-```kotlin
-fun CoroutineScope.shareSound(peer: PeerConnection, projection: MediaProjection, notOf: Int = Process.myUid()): Job = launch {
-    val sounds =
-        AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-            .excludeUid(notOf) // your own app, which plays the others' voices, and they would hear them again
-            .build()
-    val format =
-        AudioFormat.Builder()
-            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(48_000)
-            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-            .build()
-    val recorder = AudioRecord.Builder().setAudioPlaybackCaptureConfig(sounds).setAudioFormat(format).build()
-    val blocks = Channel<ShortArray>(5, BufferOverflow.DROP_OLDEST) // what waits longer would make all the rest late
-    val reading =
-        launch(Dispatchers.IO) {
-            recorder.startRecording()
-            while (isActive) {
-                val block = ShortArray(960) // 20 ms
-                if (recorder.read(block, 0, block.size) < 0) break
-                blocks.trySend(block)
-            }
-        }
-    // also if the recorder fails; without blocks, sendSound ends too
-    reading.invokeOnCompletion {
-        recorder.release()
-        blocks.cancel()
-    }
-    val callback =
-        object : MediaProjection.Callback() {
-            // the user can end it at any time, and there would be silence from then on
-            override fun onStop() = reading.cancel()
-        }
-    projection.registerCallback(callback, Handler(Looper.getMainLooper()))
-    try {
-        peer.sendSound { blocks.receive() }
-    } finally {
-        reading.cancel()
-    }
-}
-```
-
-If this phone also plays that sound aloud, a microphone that's on may pick it up, and the others would hear it twice. The web view's echo cancellation probably
-doesn't know it, as it's another app's, which hasn't been tried. So use headphones, or stop the microphone meanwhile.
+**To share the screen on Android**, the app asks the user, runs a foreground service, and gives what it gets to `sendPictures`, and its sound to `sendSound`.
+[Sharing the screen](docs/sharing-the-screen.md) has the code for both.
 
 On iOS an app can only send its own screen and sound, as the system stops the web view while another app is in front. To send the screen and the camera at once, use a
 connection for each.
@@ -688,6 +552,61 @@ peer.stats().audioTracks // how loud each one is
 - **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
 - An offer with over 100 lines is refused, whatever is in it, as it would keep the device busy for seconds.
 
+### Encrypted from device to device
+
+WebRTC always encrypts what goes over the network, but a server that passes a call on, as in most [group calls](#group-calls), can hear and see all of
+it. With a secret that only the people in the call have, it can't:
+
+```kotlin
+@OptIn(UnreviewedEncryption::class)
+val encryption = EncryptionConfig(EncryptionKey(secret)) // at least 16 random bytes, which everybody has
+val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true), video = VideoConfig(camera = true), encryption = encryption))
+peer.remoteVideos.value.first().isDecrypted!!.collect { println(it) } // false: not encrypted, or with another secret, and not shown
+```
+
+It encrypts audio and video so that a server in between can't hear or see them. It's only as good as the way the app hands out its keys. The key has to
+be random, not a password someone made up, and has to change when somebody leaves. **Nobody independent has reviewed this**, which is why it takes an
+`@OptIn` in Kotlin; Java shows no such warning.
+
+What it doesn't do:
+
+- **It doesn't say who somebody is.** Without the key, a server can still leave frames out or repeat them, pass one person's off as another's, send you your
+  own, and play those of an earlier call that had the same secret, and `isDecrypted` is true for all of them. Everyone with the key can decrypt all of it, and
+  could pass as someone else in the call. So take a new secret for each call. If everybody also sends with a secret of their own (see below),
+  `track.keyIndex` tells whose it was, as far as you trust those who have the secrets.
+- **It doesn't hide the call**: who is in it, when, for how long, and how much is sent. How large the packets of a voice are can hint at what's said.
+- **Some of it stays readable**, as WebRTC and servers need it: the codec, the size of the pictures, which of them are whole ones, which way up they are,
+  whether it's a screen or a camera, and the first bytes of most frames; in H.264 everything before the picture itself, such as its settings. So does how
+  loud a voice is, which WebRTC writes next to it 50 times a second, as servers use that to tell who's speaking.
+- **Messages in data channels aren't covered**: a server they go through can read them, unless the app encrypts them itself.
+
+How it works:
+
+- **Nothing goes out or is played as it is**, whatever goes wrong: without a key nothing is sent, and if the encryption fails, the connection closes with a
+  `failure`, half a minute later if the web view lost what encrypts without a word. In web views that can't encrypt, which are those before Chrome 109,
+  `createOffer()` and `acceptOffer()` throw.
+- **Not on iOS yet**: connections with an `EncryptionConfig` close with a `failure` there, until it was tried on a real iPhone.
+- **To change the key during a call**, give everyone the next one with `peer.setEncryptionKey(EncryptionKey(next, index = 1), isUsed = false)`, which only
+  decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. Each returns once it's true: when
+  `setEncryptionKey` does, nothing is encrypted with the old key any more.
+- There can be 16 keys at once, so everybody can also send with one of their own. Each `index` needs its own secret: with the same one under two, a server
+  could change which it was, and nobody would notice.
+- With `EncryptionConfig()`, the key can come later; what the app starts to send waits for it. An `EncryptionKey` keeps its secret in memory for as long as your
+  app holds it, or the `PeerConfig` it's in; what encrypts overwrites its own copy once the key is made, but the web view can keep the text it came in until it cleans
+  up.
+- **One secret is good for some 4 billion frames** in all, on all devices together. That's a month of 16 people talking and filming through a server, but only two
+  and a half days if they all connect to each other, as each frame is encrypted for every one of them. A connection fails once it encrypted a sixteenth of
+  that with one.
+- An encrypted frame is 30 bytes longer, which is 12 kbit/s for a voice. On a phone, a video of 1280 x 720 each way took 8% more processor time, and no longer
+  to arrive.
+- **It has the format of [LiveKit](https://livekit.io)**, so people in a call with LiveKit's own apps understand each other, if those have the same secret as a text and
+  the server is told that the tracks are encrypted (`encryption: GCM`). CI tries that with LiveKit's client for browsers. These are different here:
+  - A secret needs 16 bytes. LiveKit takes shorter ones.
+  - The key is made with PBKDF2, as LiveKit does it with a text. The HKDF its JavaScript client uses for binary secrets isn't there.
+  - Keys only change when the app says so. LiveKit's can also be derived from the one before ("ratcheting"), which this doesn't follow.
+  - AV1 and H.265 aren't used, as LiveKit's client for browsers can't encrypt the first either. For sound it's only Opus, as one byte of any other would be heard.
+  - Frames that LiveKit's server adds unencrypted, which are silent or black, are left out. LiveKit's clients play them.
+
 ### WebRTC as the web has it
 
 `TinyWebRtc` does the negotiating for you, with one line for audio and one for video. If your app has to do that itself, because it speaks a server's protocol, has several lines of audio
@@ -745,16 +664,31 @@ On Android, `track.frames` and `track.drawOn(surface, width, height)` give an ap
 - **Go on for sure in the background.** The system may pause or end the web view. On iOS that also rules out app extensions, and so sharing more of the
   screen than your own app.
 - **Run without a web view**: tvOS, watchOS, a server, and the few Android devices that have none.
-- **Use several cameras at once.**
+- **Use several cameras at once on iOS**: it ends the first when a second one opens. Android hasn't been tried; there it may be up to who made the phone.
 
-**Not built, though a browser could do it:**
+**Not built into `TinyWebRtc`, though a browser could do it:**
 
 - Changing the settings of a connection there already is, other than its servers and limits. Make a new one instead.
 - Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
   answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
-- Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
+- Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself. [The engine](#webrtc-as-the-web-has-it) has both, as it leaves all that to
+  your app.
 
 If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.
+
+## Not tried yet
+
+Tests can't tell how these go, so try them yourself before you rely on them, and please [say how it went](https://github.com/More-Than-Solitaire/tiny-webrtc/issues):
+
+- **A real iPhone**, with anything. Everything about iOS here comes from the simulator, whose camera and microphone are made up. What it can't show: calls, the silent switch, the background, a second
+  camera, and how much a phone has to work.
+- **A call with a real Android phone's camera and microphone.** The tests use those of emulators, as nothing real may be recorded for a test. On a phone, they were only opened and closed again. That goes
+  for `TinyWebRtc`, the engine and `tiny-webrtc-compat`, and most of all for phones with several lenses.
+- **Sharing a real phone's screen**, with any of them.
+- **A phone that changes between Wi-Fi and mobile data.** The tests only simulate that.
+- **Two cameras at once** on Android.
+
+Messages, sound and pictures that an app makes itself, showing a video, reading its pictures, and encryption are tested on a phone with Android 16 as well.
 
 ## Good to know
 
@@ -787,13 +721,13 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 - Android's WebView sends Google anonymous usage statistics. To turn that off for your app, add this to the `<application>` of your manifest:
   `<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />`
 
-The page has no address (one that encrypts or can use the microphone or the camera has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
-and what the other side sends, is never run as a script.
+The page has no address (one that encrypts, gives samples, or can use the microphone or the camera has `https://tiny-webrtc.invalid`, which leads nowhere), a content security policy that blocks everything but its own script, and can't load or go to anything else. What you send,
+and what the other side sends, is never run as a script. All of this holds for the engine and `tiny-webrtc-compat` too.
 
 ## Tested on
 
-CI runs every test on Android emulators and an iPhone simulator, in their real web views. Android is also tested on a phone. **It hasn't been tried
-on a real iPhone yet**; if you do, please [say how it went](https://github.com/More-Than-Solitaire/tiny-webrtc/issues).
+CI runs the tests on emulators of Android 9, 10 and 15 and on an iPhone simulator, in their real web views, and names those that an old web view leaves out. Android is also tested on a phone.
+[What nobody has tried yet](#not-tried-yet) has a list of its own.
 
 It was made for [Tabs Lite](https://github.com/More-Than-Solitaire/Tabs-Lite), to show guitar tabs in a TV's web browser.
 
