@@ -53,6 +53,9 @@ class Line {
     /** Whether every packet is lost */
     @Volatile var isDown = false
 
+    /** How many of 100 packets are lost, whichever they are */
+    @Volatile var lost = 0
+
     /** The most bytes a packet gets through with, without the headers of UDP and IP */
     @Volatile var largestPacket = Int.MAX_VALUE
 
@@ -69,7 +72,7 @@ class Line {
     fun take(length: Int): Int? {
         count.update { it + 1 }
         longest.update { maxOf(it, length) }
-        return if (isDown || length > largestPacket) null else delayMs.random()
+        return if (isDown || length > largestPacket || (0..99).random() < lost) null else delayMs.random()
     }
 }
 

@@ -119,6 +119,47 @@ function fill() {
 let camera = null, wanted = null, takes = 0, busy = null, away = false;
 // the track with the app's own pictures while they're sent instead (pictures.js), or null
 let drawing = null;
+// the black track while it's sent, or null
+let shade = null;
+// Sends black in place of what's sent, for some 3 seconds, and nothing after that. Without it, the other side keeps the last picture on its screen for good, whatever it is: a
+// line that sends nothing more doesn't say so. It's as large as [like], or as the camera, as the larger ones of several sizes aren't sent of a small one.
+function darken(like) {
+  const before = sent.video;
+  if (!before || before === shade) return Promise.resolve();
+  if (!isReceived('video')) return transmit('video', null);
+  const size = like || (before.getSettings ? before.getSettings() : {}), pen = document.createElement('canvas').getContext('2d');
+  pen.canvas.width = size.width || 1280;
+  pen.canvas.height = size.height || 720;
+  const track = shade = pen.canvas.captureStream(30).getVideoTracks()[0], from = performance.now();
+  // when the other side's last report on it came, as of a second after the start, and when a later one did, which says that the network works
+  let last, heardAt = 0;
+  const end = () => {
+    track.stop();
+    if (shade === track) shade = null;
+  };
+  const draw = () => {
+    // the camera or the app's pictures are sent again, or the connection is over
+    if (sent.video !== track || pc.signalingState === 'closed') return end();
+    const time = performance.now() - from;
+    if ((heardAt && time > heardAt + 500) || time > 60000 || !isReceived('video')) {
+      transmit('video', null).catch(() => {});
+      return end();
+    }
+    pen.fillRect(0, 0, pen.canvas.width, pen.canvas.height);
+    // quickly at first, as iOS's encoder keeps up to 8 pictures back until more come
+    if (time < 1000) return void later(50).then(draw);
+    ask(media.video.sender).then((stats) => {
+      let report = 0;
+      stats.forEach((s) => { if (s.type === 'remote-inbound-rtp') report = Math.max(report, s.timestamp); });
+      if (last === undefined) last = report;
+      // web views from before 2020 don't have the reports
+      if (!heardAt && (report ? report > last : time > 2500 && linkState() === 'connected')) heardAt = time;
+    }).catch(() => {}).then(() => later(time < 10000 ? 200 : 1000)).then(draw);
+  };
+  const sending = transmit('video', track);
+  draw();
+  return sending;
+}
 const tellCamera = () => post('camera', !wanted ? 'OFF' : camera && !camera.muted ? 'ON' : 'PAUSED');
 // lets go of the camera, which leaves what the app wants as it is
 function closeCamera() {
@@ -157,6 +198,7 @@ function openCamera(constraints) {
       track.onended = () => {
         if (camera !== track) return;
         if (!away) return stopCamera();
+        darken().catch(() => {});
         closeCamera();
         tellCamera();
       };
@@ -176,7 +218,8 @@ function startCamera(number, constraints) {
 function stopCamera() {
   takes++;
   busy = wanted = null;
-  transmit('video', drawing).catch(() => {});
+  // while a camera opens, the app's pictures are still sent, and go on if it can't
+  (drawing ? transmit('video', drawing) : darken()).catch(() => {});
   closeCamera();
   tellCamera();
 }
@@ -189,6 +232,7 @@ function checkCamera() {
 function pauseCamera() {
   away = true;
   if (!wanted || busy) return;
+  darken().catch(() => {});
   closeCamera();
   post('video', '$LOCAL\n');
   tellCamera();

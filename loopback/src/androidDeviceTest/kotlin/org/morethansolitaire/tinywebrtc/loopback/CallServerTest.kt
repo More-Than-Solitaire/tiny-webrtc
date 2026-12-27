@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -29,7 +30,9 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoLayer
+import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.devices.allow
+import org.morethansolitaire.tinywebrtc.frames
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
@@ -108,6 +111,15 @@ class CallServerTest {
                 hasEverySize({ peer.remoteVideo.value?.size?.value?.width }) { bridge.ask("size", "number" to it) }
                 sending.cancel()
             }
+            // of each size, whoever gets which
+            for (number in 0..2) {
+                coroutineScope {
+                    val sending = launch { peer.sendPictures(::busyPicture) }
+                    hasEverySize({ peer.remoteVideo.value?.size?.value?.width }, listOf(number)) { bridge.ask("size", "number" to it) }
+                    sending.cancel()
+                }
+                peer.remoteVideo.value!!.goesBlack("size $number")
+            }
         } finally {
             peer.close()
         }
@@ -128,15 +140,25 @@ class CallServerTest {
                     hasEverySize({ listener.remoteVideo.value?.size?.value?.width }) { bridge.ask("size", "name" to "me", "number" to it) }
                     sending.cancel()
                 }
+                listener.remoteVideo.value!!.goesBlack("the largest size")
             }
         } finally {
             sender.close()
         }
     }
 
-    /** Fails unless [width] gets to be that of each of [LAYERS] once the server was [asked][ask] for it, by its number from the smallest on */
-    private suspend fun hasEverySize(width: () -> Int?, ask: suspend (Int) -> Unit) {
-        for (number in listOf(2, 0, 1, 2)) {
+    /** Waits until this video is black, which its sender ended in [what] */
+    private suspend fun VideoTrack.goesBlack(what: String) {
+        val start = TimeSource.Monotonic.markNow()
+        within("black in $what", limit = 5.seconds) {
+            while (!frames.map { Picture(it).toString() }.first().endsWith("----")) delay(20.milliseconds)
+        }
+        println("Black ${start.elapsedNow().inWholeMilliseconds} ms after the end of $what")
+    }
+
+    /** Fails unless [width] gets to be that of each of [LAYERS] once the server was [asked][ask] for it, by its [numbers] from the smallest on */
+    private suspend fun hasEverySize(width: () -> Int?, numbers: List<Int> = listOf(2, 0, 1, 2), ask: suspend (Int) -> Unit) {
+        for (number in numbers) {
             val wanted = 960 / LAYERS[2 - number].scaleDownBy.toInt()
             val start = TimeSource.Monotonic.markNow()
             var asked = 0

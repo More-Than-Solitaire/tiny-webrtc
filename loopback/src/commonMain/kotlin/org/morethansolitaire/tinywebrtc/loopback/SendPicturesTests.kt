@@ -18,8 +18,10 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** Checks of the app's own pictures with [webRtc], which a web page draws and gets back. Only [givesWayToTheCameraAndTakesItBack] uses a camera, which has to be made up. */
 class SendPicturesTests(private val webRtc: TinyWebRtc) {
@@ -188,6 +190,96 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /**
+     * Has the other side see black, and nobody's last picture, whenever the pictures end: right after the first one, while they go on, and with each codec that the web view has. New ones can start while
+     * black is still sent, and after it nothing is.
+     */
+    @Throws(Exception::class)
+    suspend fun leavesNoPictureBehind(page: WebPage) {
+        val codecs = webRtc.mediaSupport().sentVideo.ifEmpty { listOf(null) }
+        for (codec in codecs) {
+            showing(page, VideoConfig(pictures = true, codecs = listOfNotNull(codec).ifEmpty { null })) { peer ->
+                val picture = page.picture(320, 240, 0, "jpeg")
+                repeat(2) {
+                    sending(peer, picture) { page.shows("320x240 rgbw") }
+                    page.goesBlack("pictures with $codec, at once")
+                }
+                sending(peer, picture) { delay(3.seconds) }
+                page.goesBlack("pictures with $codec")
+                if (codec != codecs.first()) return@showing
+                delay(6.seconds)
+                val before = page.decoded()
+                delay(2.seconds)
+                check(page.decoded() == before) { "Pictures still come" }
+                check(page.seen().endsWith("black")) { "It shows ${page.seen()}" }
+            }
+        }
+    }
+
+    /** Does the same with a made-up camera, which is off at once, also if the app stops it twice; and once [leave] took the app off the screen, until [comeBack] */
+    @Throws(Exception::class)
+    suspend fun leavesNobodyBehind(page: WebPage, leave: suspend () -> Unit, comeBack: suspend () -> Unit) =
+        showing(page, VideoConfig(camera = true)) { peer ->
+            for (time in listOf(0.seconds, 3.seconds)) {
+                within("the camera") { peer.startCamera(CameraConfig(width = 640, height = 480)) }
+                page.showsSomebody()
+                delay(time)
+                peer.stopCamera()
+                peer.stopCamera()
+                page.goesBlack("the camera after $time")
+            }
+            within("the camera") { peer.startCamera(CameraConfig(width = 640, height = 480)) }
+            page.showsSomebody()
+            leave()
+            page.goesBlack("the camera of an app that left")
+            delay(6.seconds)
+            check(page.seen().endsWith("black")) { "It shows ${page.seen()}" }
+            comeBack()
+            page.showsSomebody()
+        }
+
+    /** Has the other side see black after a network that loses everything when the pictures end, and on one that loses a lot */
+    @Throws(Exception::class)
+    suspend fun leavesNoPictureBehindOnABadNetwork(page: WebPage, newNetwork: () -> Network) {
+        for (isDown in listOf(true, false)) {
+            val network = newNetwork()
+            try {
+                showing(page, through = network) { peer ->
+                    sending(peer, page.picture(320, 240, 0, "jpeg")) {
+                        page.shows("320x240 rgbw")
+                        network.line.isDown = isDown
+                        if (!isDown) network.line.lost = 25
+                    }
+                    if (isDown) {
+                        // the picture stays meanwhile, as nothing gets there
+                        delay(4.seconds)
+                        network.line.isDown = false
+                    }
+                    page.goesBlack(if (isDown) "pictures after an outage" else "pictures on a bad network", limit = 20.seconds)
+                }
+            } finally {
+                network.close()
+            }
+        }
+    }
+
+    /** Waits until all of what the page shows is black, and says how long that took */
+    private suspend fun WebPage.goesBlack(what: String, limit: Duration = 5.seconds) {
+        val start = TimeSource.Monotonic.markNow()
+        var last = ""
+        while (!last.endsWith("black")) {
+            check(start.elapsedNow() < limit) { "It still shows $last $limit after the end of $what" }
+            last = seen()
+            delay(30.milliseconds)
+        }
+        println("Black ${start.elapsedNow().inWholeMilliseconds} ms after the end of $what")
+    }
+
+    /** Waits until the page shows a picture that isn't black */
+    private suspend fun WebPage.showsSomebody() = within("somebody") {
+        while (seen().let { it == "nothing" || it.endsWith("black") }) delay(50.milliseconds)
+    }
+
     /** Runs [block] while [peer] sends [picture] again and again */
     private suspend fun sending(peer: PeerConnection, picture: ByteArray, block: suspend CoroutineScope.() -> Unit) = coroutineScope {
         val sending = launch { peer.sendPictures { picture.also { delay(50.milliseconds) } } }
@@ -195,14 +287,21 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         sending.cancelAndJoin()
     }
 
-    /** Runs [block] with a connection that can send this [video], which [page] shows */
-    private suspend fun showing(page: WebPage, video: VideoConfig = VideoConfig(pictures = true), block: suspend (PeerConnection) -> Unit) {
+    /** Runs [block] with a connection that can send this [video], which [page] shows, and which only goes [through] this network if there's one */
+    private suspend fun showing(
+        page: WebPage,
+        video: VideoConfig = VideoConfig(pictures = true),
+        through: Network? = null,
+        block: suspend (PeerConnection) -> Unit,
+    ) {
         page.runSoon(TALKING_PAGE)
         page.runSoon(SCREEN_PAGE)
         val peer = webRtc.connect(PeerConfig(video = video))
         try {
-            page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
-            peer.acceptAnswer(page.next("sdp"))
+            val offering = Side(peer).apply { route = through?.let { it.address to it.offeringPort } }
+            page.runSoon("take(${inPage(offering.arriving(within("the offer") { peer.createOffer() }))}); ''")
+            val answering = Side(peer).apply { route = through?.let { it.address to it.answeringPort } }
+            peer.acceptAnswer(answering.arriving(page.next("sdp")))
             within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
             block(peer)
         } finally {
@@ -214,7 +313,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
     private suspend fun WebPage.picture(width: Int, height: Int, turn: Int, type: String): ByteArray =
         drawnPicture { runSoon("drawn($width, $height, $turn, '$type')") }
 
-    /** What the page shows: the size, and the colors of the corners */
+    /** What the page shows: the size, and the colors of the corners, or `black` if all of it is */
     private suspend fun WebPage.seen(): String = runSoon("seen()")
 
     /** Fails unless the page gets to show [what] */
@@ -268,6 +367,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
               var canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
               canvas.width = canvas.height = 40;
               pen.drawImage(shownVideo, 0, 0, 40, 40);
+              if (pen.getImageData(0, 0, 40, 40).data.every((it, i) => i % 4 === 3 || it < 60)) return shownVideo.videoWidth + 'x' + shownVideo.videoHeight + ' black';
               return shownVideo.videoWidth + 'x' + shownVideo.videoHeight + ' ' + [[8, 10], [32, 10], [8, 30], [32, 30]].map((at) => {
                 var p = pen.getImageData(at[0], at[1], 1, 1).data, r = p[0] > 150, g = p[1] > 150, b = p[2] > 150;
                 return r && g && b ? 'w' : r && !g && !b ? 'r' : g && !r && !b ? 'g' : b && !r && !g ? 'b' : '?';
