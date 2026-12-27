@@ -89,21 +89,23 @@ class SamplesTests(private val webRtc: TinyWebRtc) {
         track.samples.tone()
         page.runSoon("var errors = []; ''")
         page.runSoon(SendSoundTests.OUTPUTS_PAGE)
-        var running = ""
-        var used: String
-        // more than once, as a slow device only frees the one of just now after a while
-        do {
-            val before = running
-            page.runSoon("filled = ''; fill(); ''")
-            used = page.next("filled")
-            running = page.runSoon("outputs = outputs.filter((it) => it.currentTime > 0 || (it.close(), false)); '' + outputs.length")
-        } while (used.startsWith("all") && running != before)
+        // Connections of the tests before can still have some, for as long as their pages are kept. So whenever one gets free, it's taken as well, until none is left.
+        val began = TimeSource.Monotonic.markNow()
+        var rounds = 0
+        val used = within("every output to be taken", 90.seconds) {
+            var before: String
+            do {
+                rounds++
+                page.runSoon("filled = ''; outputs = outputs.filter((it) => it.currentTime > 0 || (it.close(), false)); fill(); ''")
+                before = page.next("filled")
+            } while (before.startsWith("all") && withTimeoutOrNull(3.seconds) { track.samples.first() } != null)
+            before
+        }
+        println("Sound outputs in use beside the sender's: $used, after $rounds rounds and ${began.elapsedNow()}")
         coroutineScope {
             val heard = async { track.samples.tone() }
-            if (used.startsWith("all")) {
-                val early = withTimeoutOrNull(3.seconds) { track.samples.first() }
-                check(early == null) { "There was one more than $running" }
-            }
+            // so that it looks for one before there is one
+            delay(1.seconds)
             page.runSoon("outputs.forEach((it) => it.close()); ''")
             heard.await()
         }
