@@ -17,6 +17,9 @@ import android.media.AudioFormat;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.NoiseSuppressor;
 import java.util.Arrays;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Collections;
 import java.util.concurrent.ScheduledExecutorService;
 import org.webrtc.Logging;
 
@@ -24,6 +27,14 @@ import org.webrtc.Logging;
 public class JavaAudioDeviceModule implements AudioDeviceModule {
   /** What the log says for it */
   private static final String TAG = "tiny-webrtc";
+
+  /** What was logged already; tests start anew */
+  static final Set<String> told = Collections.synchronizedSet(new HashSet<>());
+
+  /** Logs, the first time only, that {@code what} isn't as in Google's library; {@code instead} says what happens */
+  private static void tell(String what, String instead) {
+    if (told.add(what)) Logging.w(TAG, "Not as in Google's library: " + what + ": " + instead);
+  }
 
   /** See {@link AudioLink} */
   final AudioLink link;
@@ -41,24 +52,18 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
     /** See {@link #setAudioRecordStateCallback} */
     private AudioRecordStateCallback states;
 
-    /** Whether the log says that changing the microphone's sound is slow, which is once enough */
-    private static volatile boolean hasWarned;
-
     /** See {@link #setAudioRecordDataCallback} */
     private AudioLink.Listener changer;
 
     /** See {@link #setSamplesReadyCallback} */
     private AudioLink.Listener samples;
 
-    /** The first thing the app set that does nothing here, or null */
-    private String ignored;
-
     /** See {@link JavaAudioDeviceModule#builder} */
     private Builder() {}
 
-    /** Takes note that {@code what} does nothing */
+    /** Logs that {@code what} does nothing */
     private Builder ignore(String what) {
-      if (ignored == null) ignored = what;
+      tell("JavaAudioDeviceModule.Builder." + what, "the web view records and plays as it wants to");
       return this;
     }
 
@@ -126,11 +131,7 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
      */
     public Builder setAudioRecordDataCallback(AudioRecordDataCallback audioRecordDataCallback) {
       changer = audioRecordDataCallback == null ? null : engine -> {
-        if (!hasWarned) {
-            Logging.w(TAG, "Slower than in Stream's library: with an AudioRecordDataCallback, the sound goes from the web view to the app and back, so it arrives some 60 to 200 ms later. The app "
-                + "gets it after echo and noise were taken out.");
-        }
-        hasWarned = true;
+        tell("AudioRecordDataCallback", "the sound goes from the web view to the app and back, so it arrives later, by 110 ms on a mid-range phone; the app gets it after echo and noise were taken out");
         VoiceChanger it = new VoiceChanger(audioRecordDataCallback);
         engine.changeMicrophone(it, it);
       };
@@ -185,7 +186,6 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
 
     /** The module */
     public JavaAudioDeviceModule createAudioDeviceModule() {
-      if (ignored != null) Logging.w(TAG, "Not as in Google's library: JavaAudioDeviceModule.Builder." + ignored + ": the web view records and plays as it wants to");
       return new JavaAudioDeviceModule(new AudioLink(errors, states, samples, changer));
     }
   }
@@ -332,6 +332,6 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
 
   /** Does nothing: the web view records from what Android says */
   public void setPreferredInputDevice(AudioDeviceInfo preferredInputDevice) {
-    if (preferredInputDevice != null) Logging.w(TAG, "Not as in Google's library: setPreferredInputDevice: the web view records from what Android says");
+    if (preferredInputDevice != null) tell("setPreferredInputDevice", "the web view records from what Android says");
   }
 }
