@@ -39,7 +39,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.BlockingQueue;
@@ -171,6 +173,14 @@ public class FramesTest {
       }
       assertEquals(wanted, now);
     }
+
+    /** Fails unless these colors stay for 5 seconds, in whatever size */
+    void keepsSeeing(String corners) throws Exception {
+      for (int i = 0; i < 25; i++) {
+        assertEquals("After " + i * 200 + " ms, in " + says("size"), corners, says("corners"));
+        sleep(200);
+      }
+    }
   }
 
   /**
@@ -220,26 +230,50 @@ public class FramesTest {
     return them;
   }
 
-  /** What an app has to know to hide somebody: only a track that's turned off is black at the other side, which keeps the last picture of one that's taken out */
+  /** What hides somebody at the other side: black goes out whether there are new frames or not, and the picture comes back */
   @Test
-  public void aTrackThatIsTurnedOffIsBlackAndOneThatIsTakenOutStays() throws Exception {
-    Side us = new Side(), them = connect(us);
-    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
-    try {
+  public void aTrackThatIsTurnedOffIsBlackAtTheOtherSide() throws Exception {
+    Side them = connect();
+    for (boolean goesOn : new boolean[] {true, false}) {
+      Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
       them.sees(CORNERS, "640x360");
+      if (!goesOn) stop.run();
       track.setEnabled(false);
       them.sees("black black black black", "640x360");
+      them.keepsSeeing("black black black black");
       track.setEnabled(true);
       them.sees(CORNERS, "640x360");
-      assertTrue(us.connection.getSenders().get(0).setTrack(null, false));
-      sleep(5000);
-      int before = ((Number) them.says("count")).intValue();
-      sleep(1000);
-      assertEquals(before, ((Number) them.says("count")).intValue());
-      them.sees(CORNERS, "640x360");
-    } finally {
-      stop.run();
+      if (goesOn) stop.run();
     }
+  }
+
+  /** What doesn't hide anybody, as with Google's library: nothing more is sent, so the last picture stays at the other side */
+  @Test
+  public void theLastPictureStaysAtTheOtherSideOnceNothingIsSent() throws Exception {
+    Map<String, Stopping> ways = new LinkedHashMap<>();
+    ways.put("setTrack", us -> assertTrue(us.connection.getSenders().get(0).setTrack(null, false)));
+    ways.put("removeTrack", us -> assertTrue(us.connection.removeTrack(us.connection.getSenders().get(0))));
+    ways.put("onCapturerStopped", us -> to.onCapturerStopped());
+    for (Map.Entry<String, Stopping> way : ways.entrySet()) {
+      Side us = new Side(), them = connect(us);
+      to.onCapturerStarted(true);
+      Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+      them.sees(CORNERS, "640x360");
+      sleep(1000);
+      way.getValue().run(us);
+      try {
+        them.keepsSeeing(CORNERS);
+      } catch (AssertionError e) {
+        throw new AssertionError("After " + way.getKey() + ": " + e.getMessage(), e);
+      } finally {
+        stop.run();
+      }
+    }
+  }
+
+  /** A way to have nothing sent any more */
+  private interface Stopping {
+    void run(Side us) throws Exception;
   }
 
   /** One frame is enough, as with a screen that stands still, also for whoever comes later */
