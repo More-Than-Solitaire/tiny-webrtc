@@ -249,6 +249,11 @@ public class Peer implements PeerConnection.Observer {
           it.unregisterObserver();
           it.dispose();
         }
+        // before what they use, or a thread of Google's library can still read that when it's gone, which ends the app
+        for (FrameCryptor it : cryptors) {
+          it.setObserver(null);
+          it.dispose();
+        }
         connection.dispose();
         if (keys != null) keys.dispose();
         factory.dispose();

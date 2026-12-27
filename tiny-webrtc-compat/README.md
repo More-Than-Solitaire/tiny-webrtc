@@ -123,7 +123,7 @@ What goes out in each case; the middle column is what we measured with `stream-w
 | `setEnabled(true)` | Encrypted | Encrypted |
 | It gets another track | Encrypted | Encrypted |
 | There's no key with its index | Nothing, and `MISSINGKEY` | Nothing, and `MISSINGKEY` |
-| After `setEnabled(false)` | As it is on a phone and with Android 15; the others weren't tried | As it is, which the log says once; nothing with `discardFrameWhenCryptorNotReady` |
+| After `setEnabled(false)` | Depends on the device too: the same | As it is, which the log says once; nothing with `discardFrameWhenCryptorNotReady` |
 | After `dispose()` | Encrypted, as before | Encrypted, as before |
 
 - **Switching on again after `setEnabled(false)` takes a moment:** pictures and sound that were already on their way still go out as they are, until the observer hears `OK`. What left before
