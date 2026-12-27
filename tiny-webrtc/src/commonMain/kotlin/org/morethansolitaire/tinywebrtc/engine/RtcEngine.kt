@@ -21,7 +21,8 @@ public class RtcEngine internal constructor(
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
     // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
-    // Nothing calls the app while it holds one, not even to release a picture, but for RtcTrack.Viewer, which mustn't wait.
+    // Nothing calls the app while it holds one, not even to release a picture, but for RtcTrack.Viewer, which mustn't wait. In tiny-webrtc-compat, a capturer's lock and that of
+    // TrackPixels.all come before all of these.
 
     /** Makes pages */
     internal fun interface Pages {
