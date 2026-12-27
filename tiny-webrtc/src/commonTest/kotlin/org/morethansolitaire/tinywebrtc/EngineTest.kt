@@ -245,6 +245,21 @@ class EngineTest {
     }
 
     @Test
+    fun whoeverIsRemovedWhileOthersHearABlockDoesntGetIt() {
+        open()
+        val track = engine.microphone("mic")
+        val late = ear("late")
+        track.addSampleListener { _, _, number ->
+            events += "first $number"
+            track.removeSampleListener(late)
+        }
+        track.addSampleListener(late)
+        run()
+        pages[0].posts("samples 0\n0/1 0 48000 AQID")
+        assertEquals(listOf("first 0"), run())
+    }
+
+    @Test
     fun soundGoesOnInTheNextPageAndEndsWithItsTrack() {
         open()
         val track = engine.microphone("mic")

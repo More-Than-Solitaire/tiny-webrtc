@@ -128,7 +128,7 @@ public class RtcTrack private constructor(
      */
     public fun addSampleListener(listener: SampleListener): Unit = lock.hold { if (!isEnded) engine.sounds().add(feed, page(), listener) }
 
-    /** Has [listener] get nothing more */
+    /** Has [listener] get nothing more. A call that has already begun on the engine's thread goes on to its end, unless this is called there. */
     public fun removeSampleListener(listener: SampleListener) {
         engine.soundsOrNull()?.remove(feed, listener)
     }

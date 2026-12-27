@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -189,6 +190,26 @@ public class SamplesTest {
     assertEquals(before, theirs.count());
     assertEquals(ourBefore, ours.count());
     assertTrue("The microphone goes on", microphone.count() > microphones);
+  }
+
+  /** Not even with the second half of the same 20 ms, as it may have closed its file */
+  @Test
+  public void aSinkThatRemovesItselfIsNeverCalledAgain() throws Exception {
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track);
+    Ear other = new Ear();
+    AtomicInteger count = new AtomicInteger();
+    track.addSink(new AudioTrackSink() {
+      @Override
+      public void onData(ByteBuffer audioData, int bitsPerSample, int sampleRate, int numberOfChannels, int numberOfFrames, long absoluteCaptureTimestampMs) {
+        count.incrementAndGet();
+        track.removeSink(this);
+      }
+    });
+    track.addSink(other);
+    negotiate(us, them);
+    other.waitFor(true);
+    assertEquals(1, count.get());
   }
 
   @Test

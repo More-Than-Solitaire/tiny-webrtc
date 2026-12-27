@@ -140,7 +140,7 @@ public class RtcEngine internal constructor(
         sounds().add(Sounds.MICROPHONE, page?.takeIf { it.isAlive }, listener)
     }
 
-    /** Has [listener] get nothing more */
+    /** Has [listener] get nothing more. A call that has already begun on the engine's thread goes on to its end, unless this is called there. */
     public fun removeMicrophoneListener(listener: RtcTrack.SampleListener) {
         sounds?.remove(Sounds.MICROPHONE, listener)
     }

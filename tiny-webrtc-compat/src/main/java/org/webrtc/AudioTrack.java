@@ -47,13 +47,21 @@ public class AudioTrack extends MediaStreamTrack {
     handle.check();
     synchronized (sinks) {
       if (sinks.containsKey(sink)) return;
-      RtcTrack.SampleListener it = (data, rate, number) -> hand(sink, data, rate);
+      RtcTrack.SampleListener it = new RtcTrack.SampleListener() {
+        @Override
+        public void onSamples(byte[] data, int rate, long number) {
+          hand(this, sink, data, rate);
+        }
+      };
       sinks.put(sink, it);
       its.addSampleListener(it);
     }
   }
 
-  /** Has {@code sink} hear nothing more */
+  /**
+   * Has {@code sink} hear nothing more. Unlike with Google's library, this doesn't wait: a call that has already begun goes on to its end, unless this is called on the factory's thread. A sink
+   * that writes to a file needs a lock of its own for writing and closing.
+   */
   public void removeSink(AudioTrackSink sink) {
     if (handle.isDisposed()) return;
     synchronized (sinks) {
@@ -62,12 +70,15 @@ public class AudioTrack extends MediaStreamTrack {
     }
   }
 
-  /** Hands {@code sink} the sound in {@code data}, {@code rate} samples a second, in pieces of 10 ms */
-  private static void hand(AudioTrackSink sink, byte[] data, int rate) {
+  /** Hands {@code sink} the sound in {@code data}, {@code rate} samples a second, in pieces of 10 ms, as long as it's there with {@code it} */
+  private void hand(RtcTrack.SampleListener it, AudioTrackSink sink, byte[] data, int rate) {
     int count = rate / 100, size = 2 * count;
     // native code gives one outside of Java's memory, and an app may count on that
     ByteBuffer piece = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
     for (int from = 0; from + size <= data.length; from += size) {
+      synchronized (sinks) {
+        if (sinks.get(sink) != it) return;
+      }
       piece.clear();
       piece.put(data, from, size).flip();
       sink.onData(piece, 16, rate, 1, count, 0);
