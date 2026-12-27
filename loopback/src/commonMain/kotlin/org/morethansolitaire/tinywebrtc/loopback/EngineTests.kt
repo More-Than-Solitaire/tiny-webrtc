@@ -520,13 +520,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             return Triple(between, after, last.value ?: 0)
         }
 
-        override fun toString(): String = "${counts.value.first} plain and ${counts.value.second} encrypted"
+        /** How many encrypted frames there were */
+        val sealed: Int get() = counts.value.second
 
-        /** Fails unless some more encrypted frames come, which can take a slow device a while */
-        suspend fun checkMore(what: String) {
-            val before = counts.value.second
-            withTimeoutOrNull(60.seconds) { counts.first { it.second > before + 5 } }
-                ?: error("It got ${counts.value.second - before} encrypted frames $what")
+        /** Waits until there were more than [count] encrypted frames */
+        suspend fun waitFor(count: Int) {
+            counts.first { it.second > count }
         }
 
         /** Fails if any frame ever came as it was, or none that's encrypted did */
@@ -898,6 +897,35 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             val page = sender.connection.page
             page.run(PICTURES)
             page.run("drawn.size(960, 540, 0)")
+            /** How many frames of each size the web view sent */
+            suspend fun sent(): Map<String, Int> =
+                sender.connection.stats().split("},{").filter { "\"rid\"" in it && "\"framesSent\"" in it }.associate { size ->
+                    size.substringAfter("\"rid\":\"").substringBefore('"') to
+                        size.substringAfter("\"framesSent\":").takeWhile { it.isDigit() }.toInt()
+                }
+
+            /**
+             * Fails unless every size that the web view sends arrives encrypted now. A slow device leaves out the largest first, also without encryption, but never the smallest.
+             */
+            suspend fun arrive(what: String) {
+                val before = sent()
+                val had = taps.map { it.sealed }
+                withTimeoutOrNull(30.seconds) { for ((i, it) in taps.withIndex()) it.waitFor(had[i] + 5) }
+                val came = taps.mapIndexed { i, it -> it.sealed - had[i] }
+                val now = sent()
+                val left = sizes.filterIndexed { i, it -> came[i] <= 5 }
+                check("q" !in left) { "Not even the smallest size came $what: $came, sent $before and then $now" }
+                for (it in left) {
+                    // some can be on their way
+                    check((now[it] ?: 0) - (before[it] ?: 0) - came[sizes.indexOf(it)] <= 5) {
+                        "Size $it was sent $what, and didn't arrive: $came, sent $before and then $now"
+                    }
+                }
+                println(
+                    "Sizes $what: ${if (left.isEmpty()) "all encrypted" else "the web view left out $left"}; $came came, $now sent in all",
+                )
+            }
+
             fun encodings(all: Boolean) = sizes.mapIndexed { i, it ->
                 RtcEncoding(
                     rid = it,
@@ -918,32 +946,16 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             val crypt = Crypt(line.sender::encrypt)
             crypt.it.turn(true)
             crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
-            for ((i, it) in taps.withIndex()) it.checkMore("of size ${sizes[i]}")
+            arrive("with a key")
             crypt.it.setKey(1, "another one".encodeToByteArray())
             crypt.it.use(1)
-            for ((i, it) in taps.withIndex()) it.checkMore("of size ${sizes[i]} with another key")
+            arrive("with another key")
             check(line.sender.setParameters(encodings(false), null)) { "It can't switch sizes off" }
             taps[0].check("of a size that's switched off", plain = false, sealed = false)
-            taps[2].checkMore("of the size that's left")
+            soon("frames of the size that's left") { taps[2].waitFor(taps[2].sealed + 5) }
             check(line.sender.setParameters(encodings(true), null)) { "It can't switch sizes on" }
-            for ((i, it) in taps.withIndex()) it.checkMore("of size ${sizes[i]} once it's on again")
+            arrive("once all are on again")
             for (it in taps) it.checkAll()
-        } catch (ex: IllegalStateException) {
-            // whether it's the encryption, or the web view doesn't send that size
-            val sent = sender.connection.stats().split("},{").filter { "\"rid\"" in it && "\"framesEncoded\"" in it }.map { size ->
-                listOf(
-                    "rid",
-                    "framesEncoded",
-                    "framesSent",
-                    "packetsSent",
-                    "frameWidth",
-                    "qualityLimitationReason",
-                    "targetBitrate",
-                ).joinToString {
-                    "$it ${size.substringAfter("\"$it\":", "none").substringBefore(',')}"
-                }
-            }
-            throw IllegalStateException("${ex.message}; arrived ${taps.map { it.toString() }}; sent $sent", ex)
         } finally {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()
