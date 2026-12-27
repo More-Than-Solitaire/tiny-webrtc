@@ -1,4 +1,4 @@
-// Has the app change the microphone's sound before it's sent. An engine's page gets this after tracks.js and before any microphone is opened. What's sent hangs on a node that gives
+// Has the app change the microphone's sound before it's sent. An engine's page gets this after tracks.js and before any microphone is opened, with outputs.js. What's sent hangs on a node that gives
 // nothing but what came back from the app. The microphone leads into that node, and nowhere else. So whatever is late, missing or went wrong is silence, and never the sound as it was.
 // Runs in an AudioWorklet, on a thread of its own. It hands out 20 ms at a time by their numbers, and gives each back some time after it came, always the same time, so that nothing
 // is faster or slower. If one comes too late for that, it waits longer from then on, up to 200 ms. If all come early for 2 seconds, as the app was only slow to start, it leaves out
@@ -72,41 +72,44 @@ function changer() {
     }
   });
 }
+function later(ms) { return new Promise((done) => setTimeout(done, ms)); }
+// what the next microphone goes through, once it can: a sound output with the worklet. It's there before the microphone is opened, so nothing records that can't be sent.
+let output = null;
+beforeMicrophone = (isOver) => {
+  if (voice || output) return null;
+  if (!window.AudioWorkletNode) throw 'Its sound can\'t be changed by the app: that takes Chrome 66 or iOS 14.5';
+  return openOutput(isOver, () => tellFactory('voiceless', 'The web view gives no sound output yet to change the microphone\'s sound with, so silence is sent. All web views of an app have '
+    + 'some 10 together, and the system may also keep sound for itself. It goes on by itself once there is one')).then((context) => context
+    && context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + changer + ')()'], { type: 'text/javascript' }))).then(() => {
+      // another track was faster
+      if (voice || output) return context.close();
+      output = context;
+    }, (e) => {
+      context.close().catch(() => {});
+      throw e;
+    }));
+};
 // The microphone that's open, or null: what it goes through, the tracks that are sent of it, each with where it comes from, and its number. There's one for all tracks, as Google's
 // library has one, and an app's filter would be confused by two.
 let voice = null, voices = 0;
 function openVoice(microphone) {
-  const context = new (window.AudioContext || window.webkitAudioContext)(), it = voice = { number: ++voices, context: context, node: null, sent: new Map() };
-  context.resume().catch(() => {});
-  const fail = (why) => {
-    if (voice === it) tellFactory('voiceless', why);
-  };
-  // without an output, it never starts, and there's no error; see taps.js
-  setTimeout(() => {
-    if (!context.currentTime) fail('The web view has no sound output left, and all web views of an app have some ten together');
-  }, $OUTPUT_MS);
+  const context = output, node = new AudioWorkletNode(context, 'change', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1] });
+  const it = voice = { number: ++voices, context: context, node: node, sent: new Map() };
+  output = null;
   // in pieces, as a function can't take all of a block's bytes at once in every web view
   const encode = (block) => btoa(Array.from(new Uint8Array(block), (byte) => String.fromCharCode(byte)).join(''));
-  new Promise((done) => {
-    if (!context.audioWorklet) throw 'That takes Chrome 66 or iOS 14.5';
-    done(context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + changer + ')()'], { type: 'text/javascript' }))));
-  }).then(() => {
-    if (voice !== it) return;
-    it.node = new AudioWorkletNode(context, 'change', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1] });
-    it.node.port.onmessage = (e) => {
-      // the app hears silence, too, while all tracks are off
-      const isOn = Array.from(it.sent.keys()).some((track) => track.enabled);
-      tellFactory('voice', [it.number, e.data.number, context.sampleRate, isOn ? encode(e.data.sound) : ''].join(' '));
-    };
-    it.sent.forEach((to) => it.node.connect(to));
-    context.createMediaStreamSource(new MediaStream([microphone])).connect(it.node);
-  }).catch(fail);
+  node.port.onmessage = (e) => {
+    // the app hears silence, too, while all tracks are off
+    const isOn = Array.from(it.sent.keys()).some((track) => track.enabled);
+    tellFactory('voice', [it.number, e.data.number, context.sampleRate, isOn ? encode(e.data.sound) : ''].join(' '));
+  };
+  context.createMediaStreamSource(new MediaStream([microphone])).connect(node);
   // the system took it
   microphone.onended = () => it.sent.forEach((to, track) => { if (track.onended) track.onended(); });
   it.close = () => {
     voice = null;
     microphone.stop();
-    if (it.node) it.node.port.postMessage(null);
+    node.port.postMessage(null);
     context.close().catch(() => {});
   };
 }
@@ -115,18 +118,18 @@ sentOf = (microphone) => {
   if (voice) microphone.stop(); else openVoice(microphone);
   const it = voice, to = it.context.createMediaStreamDestination(), track = to.stream.getAudioTracks()[0], stop = track.stop;
   it.sent.set(track, to);
-  if (it.node) it.node.connect(to);
+  it.node.connect(to);
   track.stop = () => {
     stop.call(track);
     if (!it.sent.delete(track)) return;
-    if (it.node) it.node.disconnect(to);
+    it.node.disconnect(to);
     if (!it.sent.size) it.close();
   };
   return track;
 };
 // The app gives back the block [number] of the microphone [its], 16-bit samples in base64, or nothing for silence.
 function giveVoice(its, number, data) {
-  if (!voice || voice.number !== its || !voice.node) return;
+  if (!voice || voice.number !== its) return;
   const bytes = Uint8Array.from(atob(data), (it) => it.charCodeAt(0));
   voice.node.port.postMessage({ number: number, sound: new Int16Array(bytes.buffer) });
 }

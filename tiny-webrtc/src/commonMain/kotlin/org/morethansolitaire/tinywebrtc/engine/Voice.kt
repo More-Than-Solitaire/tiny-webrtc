@@ -9,16 +9,16 @@ internal class Voice(private val engine: RtcEngine, private val changer: RtcEngi
 
     /** Has [page] send nothing of a microphone but what comes back from here; before it opens one */
     fun start(page: FactoryPage) {
-        // by itself, so that no microphone is sent at all if the web view can't run the script
-        page.run("sentOf = null")
-        page.run(PageScripts.VOICE)
+        // by itself, so that no microphone is opened at all if the web view can't run the script
+        page.run("beforeMicrophone = sentOf = null")
+        page.run("${PageScripts.OUTPUTS}\n${PageScripts.VOICE}")
     }
 
     /** Follows [page], which posted [value] of the kind [type]; false if it's about something else. On the engine's thread. */
     fun onPosted(page: FactoryPage, type: String, value: String): Boolean {
         when (type) {
             "voice" -> worker.post { change(page, Reader(value)) }
-            "voiceless" -> engine.tellProblem("The microphone's sound can't be changed, so silence is sent: $value", isError = true)
+            "voiceless" -> engine.tellProblem(value, isError = false)
             else -> return false
         }
         return true

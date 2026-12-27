@@ -8,6 +8,8 @@ let mutes = false, noOutput = false, recording = false, context = null;
 let soundChanged = () => {};
 // what's sent of a microphone's track, which is another one if the app changes its sound; see voice.js
 let sentOf = (microphone) => microphone;
+// gets ready what that takes, before the microphone is opened, unless the function it gets says that nobody waits any more
+let beforeMicrophone = () => {};
 const tellFactory = (type, value, number) => bridge.post('0 ' + type + ' ' + (number || 0) + '\n' + (value === undefined ? '' : value));
 function newTrack(number, asks, isOn) {
   tracks.set(number, { number: number, asks: asks, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null });
@@ -29,10 +31,14 @@ function settle(it) {
   const turn = ++it.turns;
   it.opening = true;
   let microphone = null;
-  new Promise((done) => done(navigator.mediaDevices.getUserMedia({ audio: it.asks }))).then((stream) => {
+  const isOver = () => turn !== it.turns;
+  new Promise((done) => done(beforeMicrophone(isOver))).then(() => {
+    if (isOver()) throw null;
+    return navigator.mediaDevices.getUserMedia({ audio: it.asks });
+  }).then((stream) => {
     microphone = stream.getAudioTracks()[0];
     // whatever the app did meanwhile, nothing may go on recording that it doesn't know of
-    if (turn !== it.turns) return microphone.stop();
+    if (isOver()) return microphone.stop();
     const live = sentOf(microphone);
     it.opening = false;
     it.live = live;
@@ -49,7 +55,7 @@ function settle(it) {
   }).catch((e) => {
     // it's open, but its sound can't be sent
     if (microphone && !it.live) microphone.stop();
-    if (turn !== it.turns) return;
+    if (isOver()) return;
     it.opening = false;
     tellFactory('refused', e, it.number);
   });

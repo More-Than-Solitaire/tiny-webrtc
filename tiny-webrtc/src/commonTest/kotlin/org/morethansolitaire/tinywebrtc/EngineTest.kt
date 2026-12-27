@@ -302,7 +302,11 @@ class EngineTest {
         engine.page()
         // before anything that could open one
         assertEquals(
-            listOf("1: muteMicrophone(false); mutePlaying(false)", "1: sentOf = null", "1: ${PageScripts.VOICE}"),
+            listOf(
+                "1: muteMicrophone(false); mutePlaying(false)",
+                "1: beforeMicrophone = sentOf = null",
+                "1: ${PageScripts.OUTPUTS}\n${PageScripts.VOICE}",
+            ),
             run().filter {
                 "HTML" !in
                     it
@@ -327,13 +331,13 @@ class EngineTest {
             ),
             run(),
         )
-        pages[0].posts("voiceless 0\nNo worklet")
-        assertEquals(listOf("problem: The microphone's sound can't be changed, so silence is sent: No worklet"), run())
+        pages[0].posts("voiceless 0\nNo output")
+        assertEquals(listOf("problem: No output"), run())
         // the next page has it as well
         pages[0].dies()
         run()
         engine.page()
-        assertEquals("2: sentOf = null", run()[1])
+        assertEquals("2: beforeMicrophone = sentOf = null", run()[1])
         pages[1].dies()
         engine.close()
         assertTrue("painter ended" in run())

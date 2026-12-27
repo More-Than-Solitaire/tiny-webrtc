@@ -115,11 +115,11 @@ test('one that comes when its time is long over is left out', () => {
 });
 
 /** A page with tracks 7 and 8 of the microphone and the script; `microphones` are those that were opened, and `nodes` what the last one goes through */
-function changing({ hasWorklet = true, hasScript = true } = {}) {
+function changing({ hasWorklet = true, hasScript = true, hasOutput = true } = {}) {
   const microphones = [], nodes = [], contexts = [];
   const it = page({ connection: FakeMedia, mediaDevices: { async getUserMedia() { const one = new FakeTrack('microphone'); microphones.push(one); return { getAudioTracks: () => [one] }; } } });
   class Context {
-    sampleRate = 48000; currentTime = 1; state = 'running';
+    sampleRate = 48000; currentTime = hasOutput ? 1 : 0; state = 'running';
     audioWorklet = hasWorklet ? { async addModule() {} } : undefined;
     constructor() { contexts.push(this); }
     async resume() {}
@@ -136,8 +136,9 @@ function changing({ hasWorklet = true, hasScript = true } = {}) {
     disconnect(to) { this.to.delete(to.track); }
   }
   Object.assign(it.context, { AudioContext: Context, AudioWorkletNode: Node, Blob: class {}, URL: { createObjectURL: () => 'blob:' } });
-  it.js("window.AudioContext = AudioContext; newTrack(7, {}, true); newTrack(8, {}, true); sentOf = null");
-  if (hasScript) it.js(script('voice', 'PeerPage'));
+  it.js("window.AudioContext = AudioContext; newTrack(7, {}, true); newTrack(8, {}, true); beforeMicrophone = sentOf = null");
+  if (!hasWorklet) it.js('window.AudioWorkletNode = undefined'); else it.js('window.AudioWorkletNode = AudioWorkletNode');
+  if (hasScript) it.js(`${script('outputs', 'PeerPage')}\n${script('voice', 'PeerPage')}`);
   return Object.assign(it, { microphones, nodes, contexts, told: (type) => it.posts.filter((one) => one.startsWith(`0 ${type} `)).map((one) => one.split('\n')[1]) });
 }
 const set = (type, sdp) => `setRemote(${JSON.stringify({ type, sdp })})`;
@@ -165,24 +166,36 @@ test('a sender gets the changed track, the microphone goes nowhere else, and clo
   it.js("giveVoice(1, 4, 'AwQ=')");
 });
 
-test('without a worklet, silence is sent, and the app hears why', async () => {
+test('without a worklet, no microphone is opened, and the app hears why', async () => {
   const it = changing({ hasWorklet: false });
   it.js("at(1).addTrack(1, 7, 'mic', [])");
   await it.steps('setLocal(null)', set('answer', theirs(['0', 'recvonly'])));
   await it.settled();
-  assert.equal(it.js('tracks.get(7).live.name'), 'changed');
-  assert.equal(it.nodes.length, 0);
-  assert.deepEqual(it.told('voiceless'), ['That takes Chrome 66 or iOS 14.5']);
+  assert.equal(it.js('tracks.get(7).live'), null);
+  assert.equal(it.microphones.length, 0);
+  assert.match(it.told('refused')[0], /takes Chrome 66 or iOS 14.5/);
 });
 
-test('if the script never came, no microphone is sent, and it is closed again', async () => {
+test('if the script never came, no microphone is opened', async () => {
   const it = changing({ hasScript: false });
   it.js("at(1).addTrack(1, 7, 'mic', [])");
   await it.steps('setLocal(null)', set('answer', theirs(['0', 'recvonly'])));
   await it.settled();
   assert.equal(it.js('tracks.get(7).live'), null);
-  assert.ok(it.microphones[0].stopped);
+  assert.equal(it.microphones.length, 0);
   assert.equal(it.told('refused').length, 1);
+});
+
+test('while there is no sound output, no microphone is opened, also not once the app closed it again', async () => {
+  const it = changing({ hasOutput: false });
+  it.js("tracks.get(7).users.add(() => {}); settle(tracks.get(7))");
+  await it.settled();
+  assert.equal(it.microphones.length, 0);
+  it.js('tracks.get(7).users.clear(); settle(tracks.get(7))');
+  it.contexts.forEach((one) => { one.currentTime = 1; });
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(it.microphones.length, 0);
+  assert.ok(it.contexts.every((one) => one.state === 'closed'));
 });
 
 test('the system taking the microphone ends all tracks of it, and two tracks share one', async () => {

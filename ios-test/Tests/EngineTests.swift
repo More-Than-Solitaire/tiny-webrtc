@@ -21,6 +21,9 @@ final class EngineWebRtcTests: XCTestCase {
     func testSoundIsGivenAsSamples() async throws { try await tests.soundIsGivenAsSamples() }
 
     @MainActor
+    func testTheMicrophonesSoundCanBeChanged() async throws { try await tests.theMicrophonesSoundCanBeChanged() }
+
+    @MainActor
     func testRefusesPictures() async throws {
         let refuses = try await tests.refusesPictures()
         XCTAssertTrue(refuses.boolValue)
