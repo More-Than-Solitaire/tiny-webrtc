@@ -26,7 +26,7 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 | | It's for you if | Where | Adds² |
 |---|---|---|---|
 | **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 109 KB, 144 KB with audio and video |
-| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | some 80 KB with the microphone, 90 with a view |
+| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | 89 KB with the microphone and a view |
 | [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 91 KB |
 
 The first two are in the same artifact, and an app only gets the code of what it uses.

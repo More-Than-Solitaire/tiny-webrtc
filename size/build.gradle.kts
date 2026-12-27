@@ -31,6 +31,8 @@ android {
         create("chosen")
         // the same, encrypted
         create("encrypted")
+        // the engine, with the microphone and the other side's video
+        create("engine")
         // data channels, with the API of Google's library
         create("compat")
     }
@@ -48,6 +50,7 @@ dependencies {
     "chosenImplementation"(project(":tiny-webrtc"))
     "compatImplementation"(project(":tiny-webrtc-compat"))
     "encryptedImplementation"(project(":tiny-webrtc"))
+    "engineImplementation"(project(":tiny-webrtc"))
 }
 
 // writes today's sizes to sizes.properties
@@ -75,6 +78,7 @@ androidComponents {
                 "chosen" -> chosen = apk
                 "compat" -> compat = apk
                 "encrypted" -> encrypted = apk
+                "engine" -> engine = apk
             }
         }
     }

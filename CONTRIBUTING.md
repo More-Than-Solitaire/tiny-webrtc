@@ -39,7 +39,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 - `ios-test/`: the app those tests run in on iOS.
 - `published/`: a release app that gets `tiny-webrtc-compat` from Maven local, as any other app gets it from Maven Central; a build of its own. Run `publishToMavenLocal` for both
   artifacts first, then `./gradlew -p published assembleRelease`. The app logs `published: hello` if it works.
-- `size/`: an app without the library, one that uses data channels only, one with audio and video, one with what few calls need too, one that encrypts and one with `tiny-webrtc-compat`, to measure what the library adds. Not
+- `size/`: an app without the library, one that uses data channels only, one with audio and video, one with what few calls need too, one that encrypts, one with the engine and one with `tiny-webrtc-compat`, to measure what the library adds. Not
   published. CI fails if that's 2 KB more than `sizes.properties` says, or if one has code of a script in it that it can't use. If
   a change is worth its size, run `updateSize`, commit the file, and say in the pull request what it's for.
 

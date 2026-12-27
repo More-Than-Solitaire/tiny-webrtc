@@ -41,6 +41,10 @@ abstract class SizeTask : DefaultTask() {
     @get:InputDirectory
     abstract val encrypted: DirectoryProperty
 
+    /** The folder with the APK of the app that uses the engine, with the microphone and the other side's video */
+    @get:InputDirectory
+    abstract val engine: DirectoryProperty
+
     /** The folder with the page's scripts */
     @get:InputDirectory
     abstract val scripts: DirectoryProperty
@@ -61,6 +65,7 @@ abstract class SizeTask : DefaultTask() {
             "everything" to apk(everything),
             "chosen" to apk(chosen),
             "encrypted" to apk(encrypted),
+            "engine" to apk(engine),
             "compat" to apk(compat),
         )
         val now = apps.mapValues { (_, app) -> (app.length() - apk(without).length()) / 1000.0 }
@@ -130,6 +135,7 @@ abstract class SizeTask : DefaultTask() {
             "everything" to "audio and video",
             "chosen" to "what few calls need too",
             "encrypted" to "audio and video, encrypted",
+            "engine" to "the engine, with the microphone and a view",
             "compat" to "data channels only, through tiny-webrtc-compat",
         )
 
@@ -137,6 +143,8 @@ abstract class SizeTask : DefaultTask() {
         val SCRIPTS = run {
             val data = setOf("channels.js", "peer.js")
             val media = data + setOf("media.js", "audio.js", "video.js")
+            val engine =
+                setOf("channels.js", "clocks.js", "senders.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js")
             mapOf(
                 "data" to data,
                 "everything" to media,
@@ -157,8 +165,8 @@ abstract class SizeTask : DefaultTask() {
                         "servers.js",
                     ),
                 "encrypted" to media + setOf("cryptor.js", "encryption.js"),
-                "compat" to
-                    setOf("channels.js", "clocks.js", "senders.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js"),
+                "engine" to engine,
+                "compat" to engine,
             )
         }
     }
