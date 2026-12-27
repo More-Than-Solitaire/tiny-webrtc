@@ -157,13 +157,9 @@ public class VideoSource extends MediaSource {
   }
 
   /**
-   * Sends {@code frame}, and hands it to the sinks of its tracks; throws an {@link IllegalStateException} if a camera is on, and an
-   * {@link UnsupportedOperationException} for a frame without pixels
+   * Sends {@code frame}, and hands it to the sinks of its tracks; throws an {@link IllegalStateException} if a camera is on
    */
   private void draw(VideoFrame frame) {
-    if (frame.getBuffer() instanceof PageBuffer && !((PageBuffer) frame.getBuffer()).hasPixels()) {
-      throw Unavailable.refuse("frames of another track sent on", "their pixels stay in the web view; send the track itself");
-    }
     its.checkNotFilming();
     if (painter.isEnded()) return;
     List<RtcTrack> all = its.tracks();

@@ -4,6 +4,7 @@ import org.morethansolitaire.tinywebrtc.Device
 import org.morethansolitaire.tinywebrtc.ScriptPage
 import org.morethansolitaire.tinywebrtc.logWarning
 import kotlin.concurrent.Volatile
+import kotlin.jvm.JvmField
 import kotlin.jvm.JvmName
 
 /**
@@ -13,7 +14,7 @@ import kotlin.jvm.JvmName
 @EngineApi
 public class RtcEngine internal constructor(
     private val pages: Pages,
-    private val thread: EngineThread,
+    @JvmField internal val thread: EngineThread,
     private val events: Events,
     /** Why there are no cameras and pictures of the app's own on this platform, or null if there are */
     private val noPictures: String? = null,
