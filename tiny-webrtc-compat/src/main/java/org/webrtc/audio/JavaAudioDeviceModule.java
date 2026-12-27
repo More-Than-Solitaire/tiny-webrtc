@@ -13,8 +13,10 @@ package org.webrtc.audio;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.NoiseSuppressor;
+import java.util.Arrays;
 import java.util.concurrent.ScheduledExecutorService;
 import org.webrtc.Logging;
 
@@ -38,6 +40,9 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
 
     /** See {@link #setAudioRecordStateCallback} */
     private AudioRecordStateCallback states;
+
+    /** See {@link #setSamplesReadyCallback} */
+    private AudioLink.Listener samples;
 
     /** The first thing the app set that does nothing here, or null */
     private String ignored;
@@ -92,11 +97,19 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
       return this;
     }
 
-    /** Throws an {@link UnsupportedOperationException} unless it's null: the sound stays in the web view, and an app would wait for it, or record nothing */
+    /**
+     * Has {@code samplesReadyCallback} hear the microphone while it's open, on the factory's thread. That's after the web view took out echo and noise, and not before as with Google's
+     * library, and it's silence while the microphone is muted or its track is off.
+     */
     public Builder setSamplesReadyCallback(SamplesReadyCallback samplesReadyCallback) {
-      if (samplesReadyCallback != null) {
-        throw new UnsupportedOperationException("tiny-webrtc-compat has no SamplesReadyCallback: the sound stays in the web view");
-      }
+      samples = samplesReadyCallback == null ? null : engine -> engine.addMicrophoneListener((data, rate, number) -> {
+        // 10 ms at a time, as Google's library has it
+        int size = rate / 100 * 2;
+        for (int from = 0; from + size <= data.length; from += size) {
+          byte[] piece = Arrays.copyOfRange(data, from, from + size);
+          samplesReadyCallback.onWebRtcAudioRecordSamplesReady(new AudioSamples(AudioFormat.ENCODING_PCM_16BIT, 1, rate, piece));
+        }
+      });
       return this;
     }
 
@@ -149,7 +162,7 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
     /** The module */
     public JavaAudioDeviceModule createAudioDeviceModule() {
       if (ignored != null) Logging.w(TAG, "Not as in Google's library: JavaAudioDeviceModule.Builder." + ignored + ": the web view records and plays as it wants to");
-      return new JavaAudioDeviceModule(new AudioLink(errors, states));
+      return new JavaAudioDeviceModule(new AudioLink(errors, states, samples));
     }
   }
 
@@ -216,7 +229,7 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
     }
   }
 
-  /** Would hear what's recorded; see {@link Builder#setSamplesReadyCallback} */
+  /** Hears what's recorded; see {@link Builder#setSamplesReadyCallback} */
   public static interface SamplesReadyCallback {
     /** {@code samples} were recorded */
     void onWebRtcAudioRecordSamplesReady(AudioSamples samples);

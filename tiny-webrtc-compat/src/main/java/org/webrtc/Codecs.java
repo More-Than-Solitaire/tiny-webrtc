@@ -119,7 +119,7 @@ final class Codecs {
   }
 
   /** The parameters in {@code line}, such as `profile-id=0;x=1`; one without a name has an empty one, as with Google's library */
-  private static Map<String, String> split(String line) {
+  static Map<String, String> split(String line) {
     Map<String, String> all = new HashMap<>();
     if (line.isEmpty()) return all;
     for (String it : line.split(";")) {
@@ -140,7 +140,7 @@ final class Codecs {
         parameters.append(one.getValue());
       }
       String kind = it.kind == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO ? "audio/" : "video/";
-      all.add(new RtcCodec(kind + it.name, it.clockRate == null ? 0 : it.clockRate, it.numChannels == null ? 0 : it.numChannels, parameters.toString()));
+      all.add(new RtcCodec(kind + it.name, it.clockRate == null ? 0 : it.clockRate, it.numChannels == null ? 0 : it.numChannels, parameters.toString(), -1));
     }
     return all;
   }

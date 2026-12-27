@@ -158,7 +158,7 @@ class FactoryPageTest {
 
     @Test
     fun loadsNothingButItsOwnScript() {
-        assertContains(fake.html, "default-src 'none'; script-src 'unsafe-inline'; img-src data:")
+        assertContains(fake.html, "default-src 'none'; script-src 'unsafe-inline' blob:; img-src data:")
         assertContains(fake.html, "bridge.post('ready')")
         // Android's object, which iOS doesn't have, so the name alone would be an error there
         assertContains(

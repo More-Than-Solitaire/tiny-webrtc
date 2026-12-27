@@ -3,6 +3,7 @@ package org.webrtc.audio;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine;
 import org.webrtc.audio.JavaAudioDeviceModule.AudioRecordErrorCallback;
 import org.webrtc.audio.JavaAudioDeviceModule.AudioRecordStateCallback;
 
@@ -13,6 +14,15 @@ public final class AudioLink {
     /** Has all connections send silence and play nothing, or not */
     void mute(boolean microphone, boolean speaker);
   }
+
+  /** Hears what the microphone does */
+  interface Listener {
+    /** Listens to that of {@code engine} from now on */
+    void listenTo(RtcEngine engine);
+  }
+
+  /** Hears what's recorded, or null; an interface, so that an app without it gets no code for that */
+  private final Listener listener;
 
   /** Hears of problems with the microphone, or null */
   private final AudioRecordErrorCallback errors;
@@ -27,9 +37,10 @@ public final class AudioLink {
   private boolean microphone, speaker;
 
   /** For a module with these callbacks */
-  AudioLink(AudioRecordErrorCallback errors, AudioRecordStateCallback states) {
+  AudioLink(AudioRecordErrorCallback errors, AudioRecordStateCallback states, Listener listener) {
     this.errors = errors;
     this.states = states;
+    this.listener = listener;
   }
 
   /** That of {@code module} */
@@ -37,8 +48,9 @@ public final class AudioLink {
     return module.link;
   }
 
-  /** Has {@code factory} follow what the app mutes, from now on */
-  public synchronized void add(Factory factory) {
+  /** Has {@code factory} follow what the app mutes, and the app hear what the microphone of its {@code engine} does, from now on */
+  public synchronized void add(Factory factory, RtcEngine engine) {
+    if (listener != null) listener.listenTo(engine);
     factories.add(factory);
     factory.mute(microphone, speaker);
   }

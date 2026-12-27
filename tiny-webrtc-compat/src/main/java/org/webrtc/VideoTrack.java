@@ -20,6 +20,9 @@ public class VideoTrack extends MediaStreamTrack {
   /** The sinks that were added to this object, and what hands them the frames, or null for a renderer; guarded by itself */
   private final Map<VideoSink, Sink> sinks = new IdentityHashMap<>();
 
+  /** See {@link #shouldReceive} */
+  private volatile boolean shouldReceive = true;
+
   /** Throws an {@link UnsupportedOperationException} */
   public VideoTrack(long nativeTrack) {
     super(nativeTrack);
@@ -56,6 +59,17 @@ public class VideoTrack extends MediaStreamTrack {
   /** Has {@code sink}, which gets its frames from {@code it} unless that's null, hear and show nothing more */
   private void lose(VideoSink sink, @Nullable Sink it) {
     if (it == null) its.removeViewer(((SurfaceViewRenderer) sink).viewer); else its.removeFrameListener(it);
+  }
+
+  /** Would have the other side's pictures not decoded any more; a web view goes on, and only the log says so */
+  public void setShouldReceive(boolean shouldReceive) {
+    if (!shouldReceive) Unavailable.ignore("VideoTrack.setShouldReceive", "the web view decodes what arrives; use RtpTransceiver.setDirection, or setEnabled for a black picture");
+    this.shouldReceive = shouldReceive;
+  }
+
+  /** What {@link #setShouldReceive} said last, or true */
+  public boolean shouldReceive() {
+    return shouldReceive;
   }
 
   /** Gives this object up with the sinks that were added to it; see {@link MediaStreamTrack#dispose} */

@@ -1,7 +1,7 @@
 package org.webrtc;
 
 /** Stands for the encoders of the web view, which chooses by itself */
-public class DefaultVideoEncoderFactory implements VideoEncoderFactory {
+public class DefaultVideoEncoderFactory implements VideoEncoderFactory, WebCodecs.Own {
   /** None of this counts: the web view knows best what the device can do */
   public DefaultVideoEncoderFactory(EglBase.Context eglContext, boolean enableIntelVp8Encoder, boolean enableH264HighProfile) {}
 
@@ -15,5 +15,10 @@ public class DefaultVideoEncoderFactory implements VideoEncoderFactory {
   @Override
   public VideoEncoder createEncoder(VideoCodecInfo info) {
     throw WebCodecs.refusal();
+  }
+
+  @Override
+  public Class<?> itself() {
+    return DefaultVideoEncoderFactory.class;
   }
 }

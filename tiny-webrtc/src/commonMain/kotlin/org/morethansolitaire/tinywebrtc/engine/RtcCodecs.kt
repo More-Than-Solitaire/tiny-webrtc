@@ -14,6 +14,8 @@ public class RtcCodec(
     @JvmField public val channels: Int = 0,
     /** Its parameters, such as `profile-id=0;x=1`; empty for none */
     @JvmField public val parameters: String = "",
+    /** Its number in the packets, or -1 if that isn't agreed on */
+    @JvmField public val payloadType: Int = -1,
 )
 
 /** What the web view can send, or receive, of audio or video */

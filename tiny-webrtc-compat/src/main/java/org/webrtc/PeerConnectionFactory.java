@@ -219,6 +219,22 @@ public class PeerConnectionFactory {
       return refuse("VideoDecoderFactory of the app's own", isKnown ? null : videoDecoderFactory, "the web view decodes by itself");
     }
 
+    /** Takes Google's own, which stands for the web view's encoders; one of the app's is native code, and throws */
+    public Builder setAudioEncoderFactoryFactory(AudioEncoderFactoryFactory audioEncoderFactoryFactory) {
+      if (audioEncoderFactoryFactory == null) {
+        throw new NullPointerException("PeerConnectionFactory.Builder does not accept a null AudioEncoderFactoryFactory.");
+      }
+      return refuse("AudioEncoderFactoryFactory of the app's own", WebCodecs.isKnown(audioEncoderFactoryFactory) ? null : audioEncoderFactoryFactory);
+    }
+
+    /** The same for decoders */
+    public Builder setAudioDecoderFactoryFactory(AudioDecoderFactoryFactory audioDecoderFactoryFactory) {
+      if (audioDecoderFactoryFactory == null) {
+        throw new NullPointerException("PeerConnectionFactory.Builder does not accept a null AudioDecoderFactoryFactory.");
+      }
+      return refuse("AudioDecoderFactoryFactory of the app's own", WebCodecs.isKnown(audioDecoderFactoryFactory) ? null : audioDecoderFactoryFactory);
+    }
+
     /** Has {@link #createPeerConnectionFactory} throw an {@link UnsupportedOperationException} */
     public Builder setAudioProcessingFactory(AudioProcessingFactory audioProcessingFactory) {
       if (audioProcessingFactory == null) {
@@ -268,7 +284,7 @@ public class PeerConnectionFactory {
     engine = Engines.RtcEngine(context, events, thread);
     codecs = events.codecs = new Codecs(engine.getCodecs(), thread);
     muting = engine::mute;
-    if (events.link != null) events.link.add(muting);
+    if (events.link != null) events.link.add(muting, engine);
   }
 
   /** A builder with nothing set */
@@ -278,8 +294,19 @@ public class PeerConnectionFactory {
 
   /** Has to be called once before a factory can be made */
   public static void initialize(InitializationOptions options) {
-    context = options.applicationContext.getApplicationContext();
+    setContext(options.applicationContext);
     Logging.inject(options.logger, options.severity);
+  }
+
+  /** Keeps the app's context, which {@code any} of its contexts has */
+  static void setContext(Context any) {
+    context = any.getApplicationContext();
+  }
+
+  /** The app's context, or null before it's set */
+  @Nullable
+  static Context getContext() {
+    return context;
   }
 
   /** Logs that {@code trials} do nothing, if there are any */

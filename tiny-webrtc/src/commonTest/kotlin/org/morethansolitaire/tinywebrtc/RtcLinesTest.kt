@@ -4,6 +4,7 @@ import kotlinx.coroutines.Runnable
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.RtcCodec
+import org.morethansolitaire.tinywebrtc.engine.RtcDescription
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
 import org.morethansolitaire.tinywebrtc.engine.RtcEncoding
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
@@ -82,9 +83,12 @@ class RtcLinesTest {
     /** Where the connection is */
     private val page: FactoryPage = engine.page().also { scripts.clear() }
 
+    /** The last answer */
+    private var answer: RtcDescription? = null
+
     /** The lines of the connection 3 */
     private val lines =
-        RtcLines(engine, page, 3) { added, removed ->
+        RtcLines(engine, page, 3, { answer }) { added, removed ->
             news += "+${added.map { it.remoteTrack.id }} -${removed.map { it.remoteTrack.id }}"
         }
 
@@ -206,7 +210,7 @@ class RtcLinesTest {
         assertTrue(lines.removeTrack(sender))
         assertEquals(emptyList(), ran())
         assertEquals(listOf(sender), lines.all().map { it.sender })
-        val others = RtcLines(engine, page, 4) { _, _ -> }
+        val others = RtcLines(engine, page, 4, { null }) { _, _ -> }
         assertFalse(others.removeTrack(sender))
     }
 
@@ -418,8 +422,7 @@ class RtcLinesTest {
         val (audio, video) = lines.all()
         audio.remoteTrack.setVolume(0.5)
         assertEquals(listOf("at(3).hear(-1, true, 0.5)"), ran())
-        assertNull(audio.remoteTrack.feed)
-        assertEquals("3/-2", video.remoteTrack.feed)
+        assertEquals(listOf("3/-1", "3/-2"), listOf(audio.remoteTrack.feed, video.remoteTrack.feed))
     }
 
     @Test
@@ -445,4 +448,61 @@ class RtcLinesTest {
         assertFailsWith<IllegalStateException> { lines.add(RtcTrack.AUDIO, null, RtcDirection.SEND_RECV, emptyList(), emptyList()) }
         assertEquals(emptyList(), ran())
     }
+
+    @Test
+    fun parametersAreWhatTheAnswerHasForTheLine() {
+        posts(
+            "-1 audio a recvonly 0 recvonly false false true",
+            "-2 video v recvonly 1 recvonly false false true",
+            "-3 video w recvonly 7 recvonly false false true",
+        )
+        val (audio, video, other) = lines.all()
+        assertEquals(emptyList(), audio.parameters().codecs)
+        answer =
+            RtcDescription(
+                "answer",
+                listOf(
+                    "v=0",
+                    "a=extmap-allow-mixed",
+                    "m=audio 9 UDP/TLS/RTP/SAVPF 111 0 9",
+                    "a=mid:0",
+                    "a=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+                    "a=rtpmap:0 PCMU/8000",
+                    "a=rtpmap:111 opus/48000/2",
+                    "a=fmtp:111 minptime=10;useinbandfec=1",
+                    "m=video 9 UDP/TLS/RTP/SAVPF 97 96",
+                    "a=mid:1",
+                    "a=rtcp-rsize",
+                    "a=extmap:14/sendonly urn:ietf:params:rtp-hdrext:toffset",
+                    "a=extmap:3 urn:ietf:params:rtp-hdrext:encrypt urn:x 5",
+                    "a=rtpmap:96 VP8/90000",
+                    "a=rtpmap:97 rtx/90000",
+                    "a=fmtp:97 apt=96",
+                    "",
+                ).joinToString("\r\n"),
+            )
+        val of = audio.parameters()
+        // one that has no description by itself is left out
+        assertEquals(listOf("audio/opus 48000 2 111 minptime=10;useinbandfec=1", "audio/PCMU 8000 1 0 "), of.codecs.map(::told))
+        assertEquals(
+            listOf("urn:ietf:params:rtp-hdrext:ssrc-audio-level 1 false"),
+            of.extensions.map {
+                "${it.uri} ${it.id} ${it.isEncrypted}"
+            },
+        )
+        assertFalse(of.hasShortReports)
+        val pictures = video.parameters()
+        assertEquals(listOf("video/rtx 90000 0 97 apt=96", "video/VP8 90000 0 96 "), pictures.codecs.map(::told))
+        assertEquals(
+            listOf("urn:ietf:params:rtp-hdrext:toffset 14 false", "urn:x 3 true"),
+            pictures.extensions.map {
+                "${it.uri} ${it.id} ${it.isEncrypted}"
+            },
+        )
+        assertTrue(pictures.hasShortReports)
+        assertEquals(emptyList(), other.parameters().codecs)
+    }
+
+    /** What [it] says */
+    private fun told(it: RtcCodec) = "${it.mimeType} ${it.clockRate} ${it.channels} ${it.payloadType} ${it.parameters}"
 }
