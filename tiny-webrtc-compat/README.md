@@ -21,6 +21,7 @@ would rely on it. What makes no such difference is ignored, and [the log says so
 - **The camera with a `VideoProcessor` or a `CapturerObserver` of the app's own,** for which [the app films by itself](#what-takes-more-work). That was tried on Android 10 and 15, but never with a web view as old as
   Android 9's (Chrome 69), as that emulator ends when its camera is used.
 - **Sharing the screen,** which was tried on Android 9, 10 and 15.
+- **The microphone,** for which the tests on a phone have a tone.
 
 ## Moving an app over
 
@@ -67,7 +68,7 @@ These cost nothing, and aren't even in the app, unless it uses them. The log say
 | If the app | then | which takes | and adds |
 |---|---|---|---|
 | calls `toI420()` on a track's frames | the web view draws the track a second time, and from then on each frame has its own pixels, until nobody has read any for 5 seconds | 0.8 of a processor core for each track at 640 by 360, 0.5 at 1280 by 720; no pictures are lost by it, in Chrome 69 and 74 neither | 25 KB |
-| has an `EglRenderer`, a `SurfaceEglRenderer` or a `VideoFileRenderer` | they read those pixels | the same, and what they do with them | 35 KB |
+| has an `EglRenderer`, a `SurfaceEglRenderer` or a `VideoFileRenderer` | they read those pixels | the same, and what they do with them | 35 KB for an `EglRenderer` |
 | calls `SurfaceViewRenderer.addFrameListener` | the same, until the listener has its picture | the same for that long | 41 KB |
 | has a `VideoProcessor`, or a `CapturerObserver` of its own, for a camera | Google's own capturer films, in the app's process, and what the app sends of it goes into the web view as JPEG | so long for each picture that 30 a second are the most at 720 by 1280, and 12 at 1080 by 2400, so ask for a smaller one | 47 KB |
 | has an `AudioRecordDataCallback` of Stream's version | the microphone's sound goes from the web view to the app and back | 110 ms of delay; by its design it's never below 60 or above 200 | 8 KB |
