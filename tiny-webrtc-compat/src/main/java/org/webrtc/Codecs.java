@@ -1,7 +1,6 @@
 package org.webrtc;
 
 import android.os.Looper;
-import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -11,68 +10,44 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcCapabilities;
+import org.morethansolitaire.tinywebrtc.engine.RtcCodec;
+import org.morethansolitaire.tinywebrtc.engine.RtcCodecs;
 
-/** What the web view can encode and decode. A page is asked before the app wants to know, as Google's getters have to answer at once. */
+/** What the web view can encode and decode, in Google's words. Google's getters have to answer at once, so whoever asks may have to wait for the page here. */
 final class Codecs {
   /** For how long somebody may wait for a page, in ms, which has to start first */
   private static final long PATIENCE_MS = 10_000;
 
-  /** Gives the factory's page */
-  private final Pictures.Pages pages;
+  /** What a page said */
+  private final RtcCodecs its;
 
   /** Where the answer comes, and where the app's observers are called */
   private final WebRtcThread thread;
 
-  /** The page that was asked, or null if there's none or it's gone; guarded by this */
-  @Nullable private FactoryPage asked;
-
-  /** What a page said: `send` and `receive`, each with what the web has of `audio` and `video`, and whether a line `prefers` codecs, or null before; written once, holding this */
-  @Nullable private volatile JSONObject all;
-
-  /** Those of the pages that {@code pages} gives, whose answers come on {@code thread} */
-  Codecs(Pictures.Pages pages, WebRtcThread thread) {
-    this.pages = pages;
+  /** What {@code its} knows, which it's told on {@code thread} */
+  Codecs(RtcCodecs its, WebRtcThread thread) {
+    this.its = its;
     this.thread = thread;
   }
 
-  /** Asks the factory's page, unless it was asked before or another one answered; not while holding the factory's lock */
+  /** Asks a page, unless one was asked before; not while holding the factory's lock */
   void ask() {
-    if (all != null) return;
-    // before the lock, as that takes the factory's
-    FactoryPage page = pages.get();
-    synchronized (this) {
-      if (asked == page) return;
-      asked = page;
-    }
-    page.run("tellCodecs()");
+    its.ask();
   }
 
-  /** The page said {@code json}; on the factory's thread */
-  synchronized void tell(String json) {
-    try {
-      all = new JSONObject(json);
-    } catch (JSONException e) {
-      throw new IllegalStateException(e);
-    }
-    notifyAll();
-  }
-
-  /** {@code page} is gone, so whoever waits for its answer asks the next one */
-  synchronized void gone(FactoryPage page) {
-    if (asked != page) return;
-    asked = null;
+  /** A page has answered, or the one that was asked is gone */
+  synchronized void changed() {
     notifyAll();
   }
 
   /** Waits until a page has answered, or the last one that was asked had its time */
   private void await() {
-    while (all == null) {
-      ask();
+    while (!its.isKnown()) {
+      its.ask();
       synchronized (this) {
-        FactoryPage page = asked;
         long end = System.nanoTime() + PATIENCE_MS * 1_000_000;
-        // it may have gone before it was noted as asked, and then nobody tells
-        while (all == null && page != null && asked == page && page.isAlive()) {
+        while (!its.isKnown() && its.isAsked()) {
           long left = (end - System.nanoTime()) / 1_000_000;
           if (left <= 0) return;
           try {
@@ -92,24 +67,17 @@ final class Codecs {
    */
   RtpCapabilities get(boolean sends, MediaStreamTrack.MediaType kind) {
     if (thread.isCurrent() || Looper.myLooper() == Looper.getMainLooper()) ask(); else await();
-    JSONObject all = this.all;
+    RtcCapabilities all = its.of(sends, kind == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO);
     if (all == null) {
       Unavailable.ignore("Codecs other than VP8, VP9 and Opus", "the web view hasn't said yet which it has, and neither the main thread nor an observer can wait for it");
       return new RtpCapabilities(basic(kind), Collections.emptyList());
     }
-    try {
-      JSONObject it = all.getJSONObject(sends ? "send" : "receive").getJSONObject(kind == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO ? "audio" : "video");
-      List<RtpCapabilities.CodecCapability> codecs = new ArrayList<>();
-      JSONArray list = it.getJSONArray("codecs");
-      for (int i = 0; i < list.length(); i++) codecs.add(read(list.getJSONObject(i), kind));
-      List<RtpCapabilities.HeaderExtensionCapability> extensions = new ArrayList<>();
-      list = it.getJSONArray("headerExtensions");
-      // the web doesn't say its numbers
-      for (int i = 0; i < list.length(); i++) extensions.add(new RtpCapabilities.HeaderExtensionCapability(list.getJSONObject(i).getString("uri"), i + 1, false));
-      return new RtpCapabilities(codecs, extensions);
-    } catch (JSONException e) {
-      throw new IllegalStateException(e);
-    }
+    List<RtpCapabilities.CodecCapability> codecs = new ArrayList<>();
+    for (RtcCodec it : all.codecs) codecs.add(read(it, kind));
+    List<RtpCapabilities.HeaderExtensionCapability> extensions = new ArrayList<>();
+    // the web doesn't say its numbers
+    for (String it : all.extensions) extensions.add(new RtpCapabilities.HeaderExtensionCapability(it, extensions.size() + 1, false));
+    return new RtpCapabilities(codecs, extensions);
   }
 
   /** Why a line of {@code kind} can't prefer {@code codecs}, or null if it can as far as is known */
@@ -117,9 +85,8 @@ final class Codecs {
     for (RtpCapabilities.CodecCapability it : codecs) {
       if (it.kind != kind || it.name == null) return "Invalid codec preferences: " + it.name + " isn't for this line";
     }
-    JSONObject known = all;
-    if (known == null) return null;
-    if (!known.optBoolean("prefers")) return "The web view chooses the codecs before Chrome 76";
+    if (!its.isKnown()) return null;
+    if (!its.getCanPrefer()) return "The web view chooses the codecs before Chrome 76";
     for (RtpCapabilities.CodecCapability it : codecs) {
       if (!has(get(true, kind), it) && !has(get(false, kind), it)) return "Invalid codec preferences: there's no " + it.name + " with " + it.parameters;
     }
@@ -149,11 +116,10 @@ final class Codecs {
     return all;
   }
 
-  /** One codec, as the web has it. Payload types are always 0, as only a description gives them. */
-  private static RtpCapabilities.CodecCapability read(JSONObject it, MediaStreamTrack.MediaType kind) throws JSONException {
-    String type = it.getString("mimeType");
-    return new RtpCapabilities.CodecCapability(0, type.substring(type.indexOf('/') + 1), kind, it.getInt("clockRate"), it.has("channels") ? it.getInt("channels") : null, type,
-        split(it.optString("sdpFmtpLine")));
+  /** {@code it} as Google's library has it. Payload types are always 0, as only a description gives them. */
+  private static RtpCapabilities.CodecCapability read(RtcCodec it, MediaStreamTrack.MediaType kind) {
+    String type = it.mimeType;
+    return new RtpCapabilities.CodecCapability(0, type.substring(type.indexOf('/') + 1), kind, it.clockRate, it.channels == 0 ? null : it.channels, type, split(it.parameters));
   }
 
   /** The parameters in {@code line}, such as `profile-id=0;x=1`; one without a name has an empty one, as with Google's library */

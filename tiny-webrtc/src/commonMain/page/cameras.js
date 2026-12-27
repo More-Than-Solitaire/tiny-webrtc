@@ -1,8 +1,15 @@
 // What the web view can send or receive of a kind; before Chrome 69 or so it doesn't say.
 const codecsOf = (type, kind) => (type.getCapabilities && type.getCapabilities(kind)) || { codecs: [], headerExtensions: [] };
+// Tells what the web view can send and receive of each kind: whether a line can prefer codecs, and then a line for each codec and each extension of a packet's header, with what
+// it's of first.
 function tellCodecs() {
-  const of = (type) => ({ audio: codecsOf(type, 'audio'), video: codecsOf(type, 'video') });
-  tellFactory('codecs', JSON.stringify({ prefers: 'setCodecPreferences' in RTCRtpTransceiver.prototype, send: of(RTCRtpSender), receive: of(RTCRtpReceiver) }));
+  const said = ['setCodecPreferences' in RTCRtpTransceiver.prototype];
+  [['send', RTCRtpSender], ['receive', RTCRtpReceiver]].forEach(([way, type]) => ['audio', 'video'].forEach((kind) => {
+    const all = codecsOf(type, kind), of = way + '-' + kind + ' ';
+    all.codecs.forEach((it) => said.push(of + ['codec', it.clockRate, it.channels || 0, it.mimeType, it.sdpFmtpLine || ''].join(' ')));
+    all.headerExtensions.forEach((it) => said.push(of + 'extension ' + it.uri));
+  }));
+  tellFactory('codecs', said.join('\n'));
 }
 // Pictures, for all connections of the page, after tracks.js: the app's cameras, what's shown in its views, and how many frames there are.
 // The app's sources by its numbers: what each wants of a camera, or null while it's off, how often it was turned on or off, the camera's track while it's open, and the app's

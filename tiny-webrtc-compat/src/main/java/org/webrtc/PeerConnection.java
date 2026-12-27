@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.morethansolitaire.tinywebrtc.engine.Engine;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /**
@@ -668,7 +669,7 @@ public class PeerConnection {
   }
 
   /** A connection that {@code page} knows of, but hasn't made yet */
-  private PeerConnection(FactoryPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, Observer observer) {
+  private PeerConnection(FactoryPage page, WebRtcThread thread, Engine engine, Codecs codecs, RTCConfiguration config, Observer observer) {
     this.page = page;
     this.thread = thread;
     this.observer = observer;
@@ -686,13 +687,13 @@ public class PeerConnection {
         answerAll();
       }
     });
-    lines = new Lines(this, page, pictures);
+    lines = new Lines(this, page, engine, codecs);
   }
 
   /** A new connection in {@code page}, with {@code settings} from {@link ConnectionSettings#script}, or null if the page is gone */
   @Nullable
-  static PeerConnection create(FactoryPage page, WebRtcThread thread, Pictures pictures, RTCConfiguration config, String settings, Observer observer) {
-    PeerConnection it = new PeerConnection(page, thread, pictures, config, observer);
+  static PeerConnection create(FactoryPage page, WebRtcThread thread, Engine engine, Codecs codecs, RTCConfiguration config, String settings, Observer observer) {
+    PeerConnection it = new PeerConnection(page, thread, engine, codecs, config, observer);
     if (it.number == 0) return null;
     page.run("begin(" + it.number + ", " + settings + ", " + config.enableImplicitRollback + ")");
     return it;

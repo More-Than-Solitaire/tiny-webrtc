@@ -310,3 +310,19 @@ test('the app is told once that something arrives', async () => {
   await it.settled();
   assert.equal(it.posts.filter((one) => one.startsWith('1 arrives 1')).length, 1);
 });
+
+test('a line prefers the codecs that the app chose, as the web view has them, and the app hears if there is no such one', async () => {
+  const it = speaking(), opus = { mimeType: 'audio/opus', clockRate: 48000, channels: 2, sdpFmtpLine: 'minptime=10;useinbandfec=1' }, g722 = { mimeType: 'audio/G722', clockRate: 8000, channels: 1 };
+  it.context.RTCRtpSender = { getCapabilities: () => ({ codecs: [opus, g722], headerExtensions: [] }) };
+  it.context.RTCRtpReceiver = { getCapabilities: () => null };
+  it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'sendrecv', [])");
+  const chosen = [];
+  it.pc.lines[0].setCodecPreferences = (all) => chosen.push([...all]);
+  it.js("at(1).preferCodecs(1, [{ name: 'g722', parameters: {} }, { name: 'OPUS', parameters: { useinbandfec: '1', minptime: '10' } }])");
+  await it.settled();
+  assert.deepEqual(chosen, [[g722, opus]]);
+  it.js("at(1).preferCodecs(1, [{ name: 'opus', parameters: { minptime: '20' } }])");
+  await it.settled();
+  assert.equal(chosen.length, 1);
+  assert.match(it.last('preferences'), /There is no such codec/);
+});

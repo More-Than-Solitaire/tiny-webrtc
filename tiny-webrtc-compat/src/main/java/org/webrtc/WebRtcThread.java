@@ -8,7 +8,7 @@ import org.morethansolitaire.tinywebrtc.engine.EngineThread;
 /** The thread of a factory that calls every observer, one call at a time, as Google's signaling thread does. It never waits for the main thread. */
 final class WebRtcThread implements EngineThread {
   /** What runs it all */
-  private final HandlerThread thread = new HandlerThread("signaling_thread");
+  private final HandlerThread thread;
 
   /** Puts something on {@link #thread} */
   private final Handler handler;
@@ -16,8 +16,9 @@ final class WebRtcThread implements EngineThread {
   /** Whether {@link #end} was called; after that, Android would log an error for whatever comes */
   private volatile boolean ended;
 
-  /** Starts the thread */
-  WebRtcThread() {
+  /** Starts the thread, which Android calls {@code name} */
+  WebRtcThread(String name) {
+    thread = new HandlerThread(name);
     thread.start();
     handler = new Handler(thread.getLooper());
   }

@@ -11,6 +11,9 @@
 package org.webrtc;
 
 import androidx.annotation.Nullable;
+import java.util.List;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
+import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource;
 
 /** What gives tracks the pictures of a camera, once a {@link CameraVideoCapturer} has its {@link #getCapturerObserver} */
 public class VideoSource extends MediaSource {
@@ -63,7 +66,7 @@ public class VideoSource extends MediaSource {
       VideoFrame adapted = VideoProcessor.applyFrameAdaptationParameters(frame, parameters);
       if (adapted == null) return;
       try {
-        its.draw(adapted);
+        draw(adapted);
       } finally {
         adapted.release();
       }
@@ -76,7 +79,13 @@ public class VideoSource extends MediaSource {
   }
 
   /** What pages know of the source */
-  final Pictures.Source its;
+  final RtcVideoSource its;
+
+  /** Where the app's own frames are made ready */
+  private final Painter painter;
+
+  /** Whether the app has a {@link VideoProcessor}, which can't have a camera's pictures */
+  private volatile boolean isProcessed;
 
   /** What the app wants of its own frames */
   private final OutputFormat format = new OutputFormat();
@@ -97,11 +106,40 @@ public class VideoSource extends MediaSource {
   public VideoSource(long nativeSource) {
     super(nativeSource);
     its = null;
+    painter = null;
   }
 
-  /** Stands for {@code its} */
-  VideoSource(Pictures.Source its) {
+  /** Stands for {@code its}, for which {@code painter} makes the app's own frames ready */
+  VideoSource(RtcVideoSource its, Painter painter) {
     this.its = its;
+    this.painter = painter;
+  }
+
+  /** Throws an {@link UnsupportedOperationException} if a camera mustn't be opened, as the app wants to change its pictures first */
+  void checkCamera() {
+    if (isProcessed) throw refusal();
+  }
+
+  /** What to throw for a {@link VideoProcessor} with a camera: the app would send what it wanted to hide */
+  private static UnsupportedOperationException refusal() {
+    return Unavailable.refuse("VideoProcessor for a camera of this library", "the camera's pictures stay in the web view");
+  }
+
+  /**
+   * Sends {@code frame}, and hands it to the sinks of its tracks; throws an {@link IllegalStateException} if a camera is on, and an
+   * {@link UnsupportedOperationException} for a frame without pixels
+   */
+  private void draw(VideoFrame frame) {
+    if (frame.getBuffer() instanceof PageBuffer && !((PageBuffer) frame.getBuffer()).hasPixels()) {
+      throw Unavailable.refuse("frames of another track sent on", "their pixels stay in the web view; send the track itself");
+    }
+    its.checkNotFilming();
+    if (painter.isEnded()) return;
+    List<RtcTrack> all = its.tracks();
+    for (RtcTrack it : all) Sink.tell(it, frame);
+    // as with Google's library, nobody gets a frame from before there was a track
+    if (all.isEmpty() || its.draw(new Jpeg(frame), painter)) return;
+    Unavailable.ignore("Frames after onCapturerStopped", "they aren't sent until onCapturerStarted(true), as a late one would show a screen again");
   }
 
   /** Has the pictures be of at most this size, whichever way they're turned, and at most so many a second. The app's own are also cut to this shape, and a camera's aren't. */
@@ -135,7 +173,8 @@ public class VideoSource extends MediaSource {
    * throws an {@link UnsupportedOperationException}, whichever comes last: its pictures stay in the web view, and an app would send what it wanted to hide.
    */
   public void setVideoProcessor(@Nullable VideoProcessor newVideoProcessor) {
-    its.process(newVideoProcessor != null);
+    if (newVideoProcessor != null && its.isFilming()) throw refusal();
+    isProcessed = newVideoProcessor != null;
     synchronized (processing) {
       if (processor != null) {
         processor.setSink(null);
@@ -144,7 +183,7 @@ public class VideoSource extends MediaSource {
       processor = newVideoProcessor;
       if (newVideoProcessor == null) return;
       newVideoProcessor.setSink(frame -> {
-        if (!handle.isDisposed()) its.draw(frame);
+        if (!handle.isDisposed()) draw(frame);
       });
       if (isCapturing) newVideoProcessor.onCapturerStarted(true);
     }

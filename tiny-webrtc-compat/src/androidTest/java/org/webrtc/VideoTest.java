@@ -35,6 +35,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 
 /**
  * Pictures, with cameras that are made up in the page: the first one is red, and the second one green. What a renderer tells has to be so, and whatever turns a camera off
@@ -521,7 +522,7 @@ public class VideoTest {
   /** As with Google's library, a sender goes on with a track that the app gave up; {@link CameraVideoCapturer#stopCapture} is what closes the camera, also then */
   private void hidesWhatIsDisposed(Stopping stop) throws Exception {
     hides((us, sender) -> {
-      TrackState its = track.its;
+      RtcTrack its = track.its;
       track.dispose();
       source.dispose();
       Thread.sleep(500);

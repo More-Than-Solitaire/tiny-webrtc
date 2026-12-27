@@ -131,15 +131,13 @@ internal class FactoryPage(
 
     /** Hands [text] to whom it's for: its first line has the number of the connection, or 0 for what's shared, what happened, and what it's about */
     private fun hand(text: String) {
-        val type = text.indexOf(' ') + 1
-        val key = text.indexOf(' ', type) + 1
-        val value = text.indexOf('\n') + 1
-        val number = text.substring(0, type - 1).toInt()
-        val what = text.substring(type, key - 1)
-        val about = text.substring(key, value - 1).toInt()
-        if (number == 0) return shared.onPosted(this, what, about, text.substring(value))
+        val it = Reader(text)
+        val number = it.number()
+        val type = it.word()
+        val key = it.number()
+        if (number == 0) return shared.onPosted(this, type, key, it.rest())
         val connection = lock.hold { connections[number] }
-        connection?.onPosted(what, about, text.substring(value))
+        connection?.onPosted(type, key, it.rest())
     }
 
     override fun onGone(reason: String) {

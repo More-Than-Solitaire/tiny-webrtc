@@ -1,6 +1,7 @@
 package org.webrtc;
 
 import androidx.annotation.Nullable;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 
 /**
  * What a frame of a track has: whose frame it is, and its size. Only the app's own frames have pixels too, as all others stay in the web view, the right way up. A
@@ -8,7 +9,7 @@ import androidx.annotation.Nullable;
  */
 final class PageBuffer implements VideoFrame.Buffer {
   /** The track that the frame is of */
-  final TrackState track;
+  final RtcTrack track;
 
   /** The pixels, or null if they stay in the web view; this gives them back */
   @Nullable private final VideoFrame.Buffer pixels;
@@ -23,7 +24,7 @@ final class PageBuffer implements VideoFrame.Buffer {
   private final RefCountDelegate count;
 
   /** A frame of {@code track} with this size, whose pixels stay in the web view */
-  PageBuffer(TrackState track, int width, int height) {
+  PageBuffer(RtcTrack track, int width, int height) {
     this.track = track;
     this.width = width;
     this.height = height;
@@ -32,7 +33,7 @@ final class PageBuffer implements VideoFrame.Buffer {
   }
 
   /** A frame of {@code track} that the app made of {@code pixels}, which are released with this */
-  PageBuffer(TrackState track, VideoFrame.Buffer pixels) {
+  PageBuffer(RtcTrack track, VideoFrame.Buffer pixels) {
     this.track = track;
     this.pixels = pixels;
     width = pixels.getWidth();
