@@ -139,7 +139,9 @@ public class Peer implements PeerConnection.Observer {
         keys.ratchetSharedKey(Integer.parseInt(order[1]));
         break;
       case "export":
-        listener.onEvent("key", sum(keys.exportSharedKey(Integer.parseInt(order[1]))));
+        // that of everybody, or of one of the cryptors
+        int index = Integer.parseInt(order[1]);
+        listener.onEvent("key", sum(order.length > 2 ? keys.exportKey(order[2], index) : keys.exportSharedKey(index)));
         break;
       case "seal":
         // all that's sent, and tells how it goes

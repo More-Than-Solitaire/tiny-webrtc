@@ -1,6 +1,7 @@
 package org.webrtc.compare;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -339,13 +340,20 @@ public class BesideGoogleTest {
     googles.waitFor("cryptor receives video KEYRATCHETED", "cryptor receives video OK");
     ours.run("cover");
     googles.waitFor("sees black 4:3");
-    googles.run("ratchet", "1");
+    // and the other way round, with a key that nobody went on from yet
+    for (Side it : new Side[] {ours, googles}) it.run("key", "2", "a third one");
+    for (Side it : new Side[] {ours, googles}) it.run("use", "2");
+    googles.run("export", "2");
+    String before = keyOf(googles);
+    googles.run("ratchet", "2");
     ours.waitFor("cryptor receives video KEYRATCHETED", "cryptor receives video OK");
     // ours works out the same key by itself, which takes a moment
     Thread.sleep(2_000);
-    for (Side it : new Side[] {ours, googles}) it.run("export", "1");
-    String key = keyOf(googles);
-    assertEquals(key, keyOf(ours));
+    googles.run("export", "2");
+    ours.run("export", "2", "receives video");
+    String after = keyOf(googles);
+    assertNotEquals(before, after);
+    assertEquals(after, keyOf(ours));
     // a key that nobody has
     ours.run("use", "7");
     ours.waitFor("cryptor sends video MISSINGKEY");
