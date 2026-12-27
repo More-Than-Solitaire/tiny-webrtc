@@ -26,9 +26,11 @@ public static class org.webrtc.NetworkChangeDetector$NetworkInformation
 public static final enum org.webrtc.NetworkChangeDetector$ConnectionType extends java.lang.Enum<org.webrtc.NetworkChangeDetector$ConnectionType>
 public static final enum org.webrtc.NetworkChangeDetector$NetworkSlice extends java.lang.Enum<org.webrtc.NetworkChangeDetector$NetworkSlice>
 
-# Pixels of a frame and what draws, records or codes them, which stay in the web view; and codecs that an app brings along
+# Google's own way of opening a camera, which its base class for both kinds calls; an app would have to be in the package org.webrtc to do anything with it
 protected void org.webrtc.Camera1Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
 protected void org.webrtc.Camera2Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
+
+# Pixels of a frame and what draws, records or codes them, which stay in the web view; and codecs that an app brings along
 public org.webrtc.EglRenderer(java.lang.String,org.webrtc.VideoFrameDrawer)
 public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float)
 public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer)

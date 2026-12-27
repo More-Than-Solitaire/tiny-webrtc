@@ -23,4 +23,9 @@ public class Camera2Capturer extends CameraCapturer {
   String idOf(String name) {
     return name;
   }
+
+  @Override
+  boolean isTexture() {
+    return true;
+  }
 }

@@ -33,6 +33,8 @@ android {
         create("encrypted")
         // data channels, with the API of Google's library
         create("compat")
+        // the same with a camera and a view, but nothing that wants pixels
+        create("filmed")
     }
     lint {
         // the library's own lint looks at what matters
@@ -47,6 +49,7 @@ dependencies {
     "everythingImplementation"(project(":tiny-webrtc"))
     "chosenImplementation"(project(":tiny-webrtc"))
     "compatImplementation"(project(":tiny-webrtc-compat"))
+    "filmedImplementation"(project(":tiny-webrtc-compat"))
     "encryptedImplementation"(project(":tiny-webrtc"))
 }
 
@@ -74,6 +77,7 @@ androidComponents {
                 "everything" -> everything = apk
                 "chosen" -> chosen = apk
                 "compat" -> compat = apk
+                "filmed" -> filmed = apk
                 "encrypted" -> encrypted = apk
             }
         }

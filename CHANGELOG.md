@@ -27,6 +27,8 @@
 - `tiny-webrtc-compat` gives an app the sound: `AudioTrack.addSink(AudioTrackSink)` for any track, and `SamplesReadyCallback` for the microphone. Before, the first was missing and the second
   threw. Also new: `RtpReceiver.getParameters()`, the codecs and header extensions in `RtpSender.getParameters()`, `numTemporalLayers`, `ContextUtils`, and Google's and Stream's
   factories for codecs, which stand for the web view's own. The [README](tiny-webrtc-compat/README.md#what-stays-impossible) names what will never come.
+- **`tiny-webrtc-compat` takes a `VideoProcessor` for the camera,** such as one that blurs what's behind somebody, and a `CapturerObserver` of the app's own. Both threw before. Google's own
+  capturer films then instead of the web view, which takes far more work, as the log says once. Apps without them neither pay for it nor have the code.
 - `RtcTrack.addSampleListener` and `RtcEngine.addMicrophoneListener` do the same with the engine, on iOS too, and `RtcTransceiver.parameters()` has what both sides agreed on.
 - Dial tones of `tiny-webrtc-compat` last as long as the app asked. Beside Opus, web views sent them for a sixth of that, and so does Google's library: 100 ms became some 17, which many
   gateways miss.

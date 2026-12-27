@@ -20,8 +20,12 @@ however the device is held. Real phones have more lenses and other sensors, so t
 **Nor has sharing the screen,** only on the emulators of Android 9, 10 and 15. An app's own frames, the choice of codecs and DTMF have been tried on a phone too, with made-up pictures
 and tones.
 
-**What the camera sees, and what arrives, stays in the web view.** An app can show it, send it and count its frames, but not read, draw or change it: that's what would take native
-code, which a web view can't run. Frames that the app makes itself, or gets of the screen, are its own until it sends them.
+**What arrives stays in the web view,** and so does what the camera sees unless the app asks for it. An app can show it, send it and count its frames, but not read, draw or change it.
+Frames that the app makes itself, or gets of the screen, are its own until it sends them.
+
+**With a `VideoProcessor`, or a `CapturerObserver` of the app's own, the camera's pictures are the app's:** Google's own capturer films then, in the app's process, and what the app
+sends of it goes into the web view as JPEG. That's much slower: a mid-range phone can do it 30 times a second at 720 by 1280, and 12 times at 1080 by 2400, so ask for a smaller picture. The
+log says so once. Without them, the web view films and nothing is copied, and the app doesn't even have the code for it: with them it's some 35 KB larger.
 
 ## Moving an app over
 
@@ -33,7 +37,7 @@ code, which a web view can't run. Frames that the app makes itself, or gets of t
    |---|---|
    | waits on the main thread for an observer | move the waiting elsewhere, as nothing would ever come |
    | calls `toI420()` on frames of the camera or the other side, to record, filter or analyze them | keep Google's library: they have no pixels here |
-   | has a `VideoProcessor` between the camera and WebRTC | the same, or open the camera yourself and hand its frames to `onFrameCaptured` |
+   | has a `VideoProcessor` or a `CapturerObserver` of its own between the camera and WebRTC | try it on a slow phone, as this takes far more work here, and film smaller if it's too much |
    | has a `VideoEncoderFactory` or `VideoDecoderFactory` of its own | leave it out, and choose among the web view's codecs with `setCodecPreferences` |
    | has a `FrameEncryptor` | keep Google's library: it's native code |
    | uses `PLAN_B` or certificates of its own | move to `UNIFIED_PLAN`, and to certificates that WebRTC makes |
@@ -56,7 +60,7 @@ library, that works.
 
 What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
 
-It adds some 88 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
+It adds some 90 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
 plays them has to be in every app.
 
 ## What's different
@@ -115,7 +119,7 @@ plays them has to be in every app.
 keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertificateVerifier`; and everything that's a pointer to native code, which a web view can't
 run. That includes a `FrameEncryptor`, and so `CryptoOptions.SFrame.requireFrameEncryption`, and an `AudioDeviceModule` of the app's own.
 
-For video, that's what has to do with pixels that stay in the web view: with a camera, a `VideoProcessor` or a `CapturerObserver` of the app's own; a `GlDrawer`,
+For video, that's what has to do with pixels that stay in the web view: a `GlDrawer`,
 `VideoEncoderFactory` or `VideoDecoderFactory` of the app's own; a `FrameListener`, an `EglRenderer`, frames of the app's own that it hands to a renderer, and frames of another track
 that it sends on. `EglBase` works, as apps make one for the renderers, but nothing needs it.
 
@@ -159,6 +163,7 @@ Android 9, 10 and 15. What's changed in them:
 | | `testCreationWithCertificate` is left out | It needs a certificate of the app's own, which throws (`CompatTest`) |
 | | `testDisposeInCertificateVerifierCallback` is left out | It needs `SSLCertificateVerifier`, which throws (`CompatTest`) |
 | `RtpSenderTest`, `RtpTransceiverTest`, `VideoTrackTest`, `RendererCommonTest` | None | |
+| `Camera1CapturerUsingByteBufferTest`, `Camera1CapturerUsingTextureTest`, `Camera2CapturerTest` | They only run on the emulators of Android 10 and 15, and may take two minutes each | Nothing real may be filmed for a test, and the emulator of Android 9 ends itself when its camera is used |
 | `SurfaceTextureHelperTest`, `GlRectDrawerTest` | Three are skipped on the emulator of Android 15 | They fail there with Google's own library too, as the emulator gives black instead of a texture |
 | `RtpCapabilitiesTest` | It has Google's codec factories instead of its own, and looks for VP9 instead of H.264 | An app's own throw, and not every web view has H.264 |
 | | `testSetCodecPreferences` is skipped before Chrome 76 | The web view chooses the codecs there |

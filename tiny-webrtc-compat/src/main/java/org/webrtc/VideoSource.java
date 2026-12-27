@@ -72,6 +72,12 @@ public class VideoSource extends MediaSource {
       }
     }
 
+    /** The web view films, unless there's a {@link VideoProcessor} */
+    @Override
+    public OwnCapturer.Maker ownCapturer() {
+      return ownCapturer;
+    }
+
     /** The source */
     VideoSource source() {
       return VideoSource.this;
@@ -84,8 +90,11 @@ public class VideoSource extends MediaSource {
   /** Where the app's own frames are made ready */
   private final Painter painter;
 
-  /** Whether the app has a {@link VideoProcessor}, which can't have a camera's pictures */
-  private volatile boolean isProcessed;
+  /** Who films instead of the web view, as there's a {@link VideoProcessor}, or null if there's none */
+  @Nullable private volatile OwnCapturer.Maker ownCapturer;
+
+  /** What may have the web view film for this, or null */
+  @Nullable private volatile CameraCapturer filming;
 
   /** What the app wants of its own frames */
   private final OutputFormat format = new OutputFormat();
@@ -93,8 +102,8 @@ public class VideoSource extends MediaSource {
   /** Guards what's about the {@link VideoProcessor} */
   private final Object processing = new Object();
 
-  /** Changes the app's own frames before they're sent, or null; guarded by {@link #processing} */
-  @Nullable private VideoProcessor processor;
+  /** Changes the frames before they're sent, or null; written with {@link #processing} only */
+  @Nullable private volatile VideoProcessor processor;
 
   /** Whether a capturer of the app's own is on; guarded by {@link #processing} */
   private boolean isCapturing;
@@ -115,14 +124,14 @@ public class VideoSource extends MediaSource {
     this.painter = painter;
   }
 
-  /** Throws an {@link UnsupportedOperationException} if a camera mustn't be opened, as the app wants to change its pictures first */
-  void checkCamera() {
-    if (isProcessed) throw refusal();
+  /** {@code capturer} films for this from now on */
+  void films(CameraCapturer capturer) {
+    filming = capturer;
   }
 
-  /** What to throw for a {@link VideoProcessor} with a camera: the app would send what it wanted to hide */
-  private static UnsupportedOperationException refusal() {
-    return Unavailable.refuse("VideoProcessor for a camera of this library", "the camera's pictures stay in the web view");
+  /** {@code capturer} doesn't have the web view film for this any more */
+  void filmed(CameraCapturer capturer) {
+    if (filming == capturer) filming = null;
   }
 
   /**
@@ -169,12 +178,13 @@ public class VideoSource extends MediaSource {
   }
 
   /**
-   * Has {@code newVideoProcessor} change the app's own frames before they're sent, or nobody any more if it's null. With a camera of this library, this or {@code startCapture}
-   * throws an {@link UnsupportedOperationException}, whichever comes last: its pictures stay in the web view, and an app would send what it wanted to hide.
+   * Has {@code newVideoProcessor} change the frames before they're sent, or nobody any more if it's null: those of the app's own, and those of a camera, which the app's process films then,
+   * and not the web view. If the web view films right now, it closes the camera first, and nothing is sent until the processor has frames.
    */
   public void setVideoProcessor(@Nullable VideoProcessor newVideoProcessor) {
-    if (newVideoProcessor != null && its.isFilming()) throw refusal();
-    isProcessed = newVideoProcessor != null;
+    ownCapturer = newVideoProcessor == null ? null : OwnCapturer.MAKER;
+    CameraCapturer films = filming;
+    if (newVideoProcessor != null && films != null) films.goOwn(OwnCapturer.MAKER);
     synchronized (processing) {
       if (processor != null) {
         processor.setSink(null);
@@ -183,7 +193,8 @@ public class VideoSource extends MediaSource {
       processor = newVideoProcessor;
       if (newVideoProcessor == null) return;
       newVideoProcessor.setSink(frame -> {
-        if (!handle.isDisposed()) draw(frame);
+        // one that works on a thread of its own can be late, when the web view may film again
+        if (!handle.isDisposed() && processor == newVideoProcessor) draw(frame);
       });
       if (isCapturing) newVideoProcessor.onCapturerStarted(true);
     }
