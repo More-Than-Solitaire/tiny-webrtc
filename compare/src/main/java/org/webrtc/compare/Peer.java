@@ -26,6 +26,7 @@ import org.webrtc.MediaStreamTrack;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RTCStats;
+import org.webrtc.RTCStats;
 import org.webrtc.RTCStatsReport;
 import org.webrtc.RtpCapabilities;
 import org.webrtc.RtpReceiver;
@@ -153,6 +154,15 @@ public class Peer implements PeerConnection.Observer {
         for (RtpReceiver it : connection.getReceivers()) {
           seal(FrameCryptorFactory.createFrameCryptorForRtpReceiver(factory, it, "receives " + it.track().kind(), FrameCryptorAlgorithm.AES_GCM, keys));
         }
+        break;
+      case "codecs":
+        // of the pictures that arrive, by their packets so far
+        connection.getStats(report -> {
+          for (RTCStats it : report.getStatsMap().values()) {
+            RTCStats codec = report.getStatsMap().get(String.valueOf(it.getMembers().get("codecId")));
+            if (it.getType().equals("inbound-rtp") && "video".equals(it.getMembers().get("kind")) && codec != null) listener.onEvent("gets", (String) codec.getMembers().get("mimeType"));
+          }
+        });
         break;
       case "prefer":
         // a codec for the pictures it sends; says whether there is one

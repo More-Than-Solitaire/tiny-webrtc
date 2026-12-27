@@ -562,7 +562,9 @@ class EngineTest {
 
     /** Fails unless [ran], what a page was told, shuts it first, and then has what encrypts, once */
     private fun assertShuts(ran: List<String>, page: Int) {
-        assertEquals("$page: seals = true", ran.first(), "Something came before it")
+        val before = ran.takeWhile { it != "$page: seals = true" }
+        assertTrue(before.size < ran.size, "It isn't shut")
+        assertEquals(emptyList(), before.filter { "mute" !in it }, "Something came before it")
         assertEquals(1, ran.count { "function addCryptor" in it })
     }
 

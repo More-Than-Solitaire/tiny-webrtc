@@ -387,6 +387,10 @@ public class BesideGoogleTest {
     for (Side it : new Side[] {ours, googles}) it.run("unseal");
     googles.waitFor("cryptor receives video OK", "sees green 4:3");
     ours.waitFor("cryptor receives video OK", "sees something 4:3");
+    for (Side it : new Side[] {ours, googles}) {
+      it.run("codecs");
+      it.waitFor("gets video/" + codec);
+    }
     ours.run("cover");
     googles.waitFor("sees black 4:3");
     ours.run("uncover");
