@@ -324,8 +324,8 @@ const opening = [];
 let opened = 0;
 // Opens a page for a view, for which the web view asks the app for another web view. That page is this one's, so it can be given a stream, which no other page can. Returns
 // whether the web view lets it.
-function newView(number, name, isOn, isMirrored, isWhole) {
-  views.set(number, { number: number, view: null, element: null, name: name, isOn: isOn, isMirrored: isMirrored, isWhole: isWhole });
+function newView(number, name, isOn, isMirrored, isWhole, rest) {
+  views.set(number, { number: number, view: null, element: null, name: name, isOn: isOn, isMirrored: isMirrored, isWhole: isWhole, rest: rest });
 }
 // Opens the page of a view, which can be long after newView, as Android opens one after the other. One that's closed by now takes its turn all the same.
 function openView(number) {
@@ -350,9 +350,10 @@ function fill() {
     // it would play as soon as there's a stream
     if (!it.isOn) it.element.pause();
     // Google's renderer cuts off what doesn't fit, and has the picture's shape if it may choose
-    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: it.isWhole ? 'contain' : 'cover' });
+    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', background: it.rest || '' });
     tellSize(it);
     dressView(it.number, it.isMirrored);
+    fitView(it.number, it.isWhole);
     fillView(it);
   };
   put();
@@ -396,6 +397,12 @@ function dressView(number, isMirrored) {
   if (!it) return;
   it.isMirrored = isMirrored;
   if (it.element) it.element.style.transform = isMirrored ? 'scaleX(-1)' : '';
+}
+function fitView(number, isWhole) {
+  const it = views.get(number);
+  if (!it) return;
+  it.isWhole = isWhole;
+  if (it.element) it.element.style.objectFit = isWhole ? 'contain' : 'cover';
 }
 // takes the picture away until there's another one
 function clearView(number) {

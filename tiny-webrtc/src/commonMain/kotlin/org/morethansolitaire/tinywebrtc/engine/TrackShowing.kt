@@ -21,6 +21,13 @@ internal class TrackShowing(private val track: RtcTrack, scale: VideoScale, onSi
     private val shown =
         TrackWindow(scale == VideoScale.FIT, { width, height -> main.post { if (!isOver) onSize(VideoSize(width, height)) } }, newWindow)
 
+    /** How a picture of another shape than the window is shown */
+    var scale: VideoScale = scale
+        set(value) {
+            field = value
+            shown.isWhole = value == VideoScale.FIT
+        }
+
     /** The window, or null while there's none */
     val window: VideoWindow? get() = shown.window
 
