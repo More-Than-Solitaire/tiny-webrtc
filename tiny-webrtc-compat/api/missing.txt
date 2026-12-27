@@ -26,9 +26,11 @@ public static class org.webrtc.NetworkChangeDetector$NetworkInformation
 public static final enum org.webrtc.NetworkChangeDetector$ConnectionType extends java.lang.Enum<org.webrtc.NetworkChangeDetector$ConnectionType>
 public static final enum org.webrtc.NetworkChangeDetector$NetworkSlice extends java.lang.Enum<org.webrtc.NetworkChangeDetector$NetworkSlice>
 
-# Pixels of a frame and what draws, records or codes them, which stay in the web view; and codecs that an app brings along
+# Google's own way of opening a camera, which its base class for both kinds calls; an app would have to be in the package org.webrtc to do anything with it
 protected void org.webrtc.Camera1Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
 protected void org.webrtc.Camera2Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
+
+# Pixels of a frame and what draws, records or codes them, which stay in the web view; and codecs that an app brings along
 public org.webrtc.EglRenderer(java.lang.String,org.webrtc.VideoFrameDrawer)
 public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float)
 public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer)
@@ -107,11 +109,9 @@ public class org.webrtc.NativeExternalAudioProcessingFactory implements org.webr
 public final class org.webrtc.WebRTCException extends java.lang.RuntimeException
 public final class org.webrtc.voiceengine.BuildInfo
 
-# What changes the microphone's sound, and Google's old classes for sound, only in Stream's version
+# Google's old classes for sound, and what the module is made of, only in Stream's version
 public final org.webrtc.audio.WebRtcAudioRecord org.webrtc.audio.JavaAudioDeviceModule.audioInput
 public final org.webrtc.audio.WebRtcAudioTrack org.webrtc.audio.JavaAudioDeviceModule.audioOutput
-public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioRecordDataCallback(org.webrtc.audio.AudioRecordDataCallback)
-public abstract interface org.webrtc.audio.AudioRecordDataCallback
 public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback
 public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordSamplesReadyCallback
 public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback

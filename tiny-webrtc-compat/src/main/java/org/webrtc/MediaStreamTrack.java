@@ -88,10 +88,10 @@ public class MediaStreamTrack {
     return its.enable(enable);
   }
 
-  /** Whether it's over */
+  /** Whether it's over. That of the app's own video also is once its source's capturer stopped, and is {@link State#LIVE} again with the next. */
   public State state() {
     handle.check();
-    return its.isEnded() ? State.ENDED : State.LIVE;
+    return its.isEnded() || its.isStopped() ? State.ENDED : State.LIVE;
   }
 
   /**

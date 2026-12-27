@@ -12,9 +12,18 @@ package org.webrtc;
 
 /** A camera of {@link Camera1Enumerator} */
 public class Camera1Capturer extends CameraCapturer {
-  /** The camera {@code cameraName}; {@code eventsHandler} hears of it, and can be null. {@code captureToTexture} does nothing. */
+  /** See {@link #isTexture} */
+  private final boolean isTexture;
+
+  /** The camera {@code cameraName}; {@code eventsHandler} hears of it, and can be null. {@code captureToTexture} only counts if the app films by itself, see {@link OwnCapturer}. */
   public Camera1Capturer(String cameraName, CameraEventsHandler eventsHandler, boolean captureToTexture) {
     super(cameraName, eventsHandler, new Camera1Enumerator(captureToTexture));
+    isTexture = captureToTexture;
+  }
+
+  @Override
+  boolean isTexture() {
+    return isTexture;
   }
 
   @Override
