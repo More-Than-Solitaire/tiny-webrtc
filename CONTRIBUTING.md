@@ -79,6 +79,9 @@ then when it runs out of memory. It isn't the fault of any test: repeat the job.
 with the reports, says why. If Android's log says `Killing … depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc`, that's no crash either:
 Google Play services starts anew once, some minutes after the emulator, and Android ends every app that used its fonts, as web views do. Repeat the job.
 
+A job on devices also fails if fewer tests passed than `.github/tests.properties` says, as Gradle calls it a success if the app ends before its first test. If tests are gone, or have a reason to be skipped there,
+lower the number with them. If there are new ones, the job's log says what it could be.
+
 On macOS, with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```
