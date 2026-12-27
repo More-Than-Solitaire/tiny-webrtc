@@ -335,6 +335,8 @@ peer.sendTones("1,4321#") // returns once they're over; a comma waits for 2 seco
 The other side hears nothing else of this one meanwhile. They need no microphone, and `sendTones` throws if the other side takes none. **They can't be encrypted**, so a connection with
 [encryption](#encrypted-from-device-to-device) refuses them.
 
+Once such a connection has sent any sound, it sends silence whenever there's nothing else, as a receiver may cut dial tones after a pause. That takes one of the app's sound outputs.
+
 If the other side is a gateway that offers Opus but tones only as `telephone-event/8000`, web views send them a sixth as long as asked. Then prefer the codec of telephones, with
 `AudioConfig(codecs = listOf(AudioCodec.PCMU), tones = true)`.
 

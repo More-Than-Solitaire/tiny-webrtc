@@ -95,7 +95,9 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
   for 124 to 139 since `tones.js` takes those by the other clock out of what the web view gets to see. With PCMU it was right before. WebRTC's tracker has it as
   [42225680](https://issues.webrtc.org/issues/42225680), where taking them out of the answer alone didn't help the side that answers. A side that has only 8000 beside Opus still gets them short.
 - **A dial tone that has begun can't be taken back**, and it's only counted down while sound goes out. Without any, its rest came before the next ones: "08" after a "5" that was cut was heard as "50".
-  So the silence goes on until that tone is over, and the next ones wait for that.
+- **After a pause in the sound, a WebRTC that receives dial tones cuts them.** The sender's clock stands still while nothing goes out, and the receiver's goes on. After 1 to 1.5 seconds without sound, 51 of 62
+  pairs of tones had the wrong length, even with 4 seconds of silence right before them; after 2 seconds or more it starts afresh, and all 51 were right (a plain page, Chrome 159; through this library, 74 and
+  124 lost some too). So a connection that can send dial tones sends silence whenever there's nothing else, from its first sound on. That's an `AudioContext` more, and some 14 kbit/s.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
   with gaps of seconds, but a test can keep an app awake that iOS would pause.
 
