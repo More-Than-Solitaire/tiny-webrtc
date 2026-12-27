@@ -268,6 +268,11 @@ public class FramesTest {
       } finally {
         stop.run();
       }
+      // the page only looks at one that receives
+      for (Side it : new Side[] {us, them}) {
+        it.connection.dispose();
+        sides.remove(it);
+      }
     }
   }
 
