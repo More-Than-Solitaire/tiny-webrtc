@@ -156,6 +156,14 @@ test('one that never says how it is, or is gone while the others are asked, does
   assert.equal(page.looking, 1);
 });
 
+test('one whose stats always fail does not keep it from looking at the others', async () => {
+  const page = new Page(), broken = page.voice();
+  page.voice();
+  broken.getStats = async () => { throw new Error('InvalidStateError'); };
+  // it finds the other one, which isn't played
+  assert.ok(await page.looks([100, 0], [100, 0], [100, 0], [100, 0]) > 0);
+});
+
 test('it stops with the last voice, and begins again once with the next', async () => {
   const page = new Page();
   page.voice();

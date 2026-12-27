@@ -55,7 +55,8 @@ function watchOutput(heard, silent) {
         // another one tells more
         if (is) turn++; else silent();
       });
-    }).catch(() => {}).then(() => setTimeout(look, 2000));
+      // another one may answer
+    }).catch(() => { turn++; }).then(() => setTimeout(look, 2000));
   };
   it.begin = () => {
     if (isLooking) return;
