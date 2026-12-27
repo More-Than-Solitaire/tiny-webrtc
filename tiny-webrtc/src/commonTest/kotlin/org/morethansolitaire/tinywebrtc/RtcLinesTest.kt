@@ -543,6 +543,32 @@ class RtcLinesTest {
         lines.end()
         assertEquals(listOf("dropCryptor(3)"), dropped())
         assertTrue(all.all { it.isOver })
-        assertFailsWith<IllegalStateException> { other.sender.encrypt(rules) }
+    }
+
+    @Test
+    fun aCryptorForWhatIsOverIsOverTooAndThePageGetsNoKey() {
+        val line = sealed()
+        val other = lines.add(RtcTrack.VIDEO, null, RtcDirection.SEND_RECV, emptyList(), emptyList())
+        line.stop(now = true)
+        val ended = listOf(line.sender.encrypt(rules), line.decrypt(rules))
+        lines.end()
+        scripts.clear()
+        for (it in ended + other.sender.encrypt(rules) + other.decrypt(rules)) {
+            it.setKey(0, "a secret".encodeToByteArray())
+            it.use(0)
+            it.turn(true)
+            it.setTrailer(byteArrayOf(1))
+            assertTrue(it.isOver)
+        }
+        assertEquals(emptyList(), ran())
+    }
+
+    @Test
+    fun aConnectionWithoutEncryptionTakesNoCryptor() {
+        val line = lines.add(RtcTrack.VIDEO, null, RtcDirection.SEND_RECV, emptyList(), emptyList())
+        assertFailsWith<IllegalStateException> { line.sender.encrypt(rules) }
+        // also beside one that has it
+        engine.connect(encrypts = true)
+        assertFailsWith<IllegalStateException> { line.sender.encrypt(rules) }
     }
 }

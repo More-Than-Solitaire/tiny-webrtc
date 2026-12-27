@@ -50,19 +50,29 @@ public class RtcCryptor internal constructor(private val page: FactoryPage, inte
      * Encrypts or decrypts from now on if it [isOn], and otherwise sends and plays everything as it is, unless its rules say to drop that. Switched on after it was off, what's on its way to the web
      * view still goes out as it is, for some ms, until [Listener.onState] says `OK`.
      */
-    public fun turn(isOn: Boolean): Unit = page.run("turnCryptor($number, $isOn)")
+    public fun turn(isOn: Boolean): Unit = run("turnCryptor($number, $isOn)")
 
     /** Takes [material] as the key [index], from 0 to 255, in place of the one before */
-    public fun setKey(index: Int, material: ByteArray): Unit = page.run("setCryptorKey($number, $index, '${encodeBase64(material)}')")
+    public fun setKey(index: Int, material: ByteArray): Unit = run("setCryptorKey($number, $index, '${encodeBase64(material)}')")
 
     /** Encrypts with the key [index] from now on; what's received says itself which one it needs */
-    public fun use(index: Int): Unit = page.run("setCryptorIndex($number, $index)")
+    public fun use(index: Int): Unit = run("setCryptorIndex($number, $index)")
 
     /** Has the page forget it */
     internal fun drop(): Unit = page.run("dropCryptor($number)")
 
     /** Takes [trailer] as that of its rules */
-    public fun setTrailer(trailer: ByteArray): Unit = page.run("setCryptorTrailer($number, '${encodeBase64(trailer)}')")
+    public fun setTrailer(trailer: ByteArray): Unit = run("setCryptorTrailer($number, '${encodeBase64(trailer)}')")
+
+    /** Has the page do [script], unless this is over, as nobody needs a key any more then */
+    private fun run(script: String) {
+        if (!isOver) page.run(script)
+    }
+
+    internal companion object {
+        /** One for a line of [page] that's over already */
+        fun over(page: FactoryPage): RtcCryptor = RtcCryptor(page, 0).also { it.isOver = true }
+    }
 }
 
 /** The cryptors of [engine]; an engine only has these once its app asked for encryption, so that others don't get the code */

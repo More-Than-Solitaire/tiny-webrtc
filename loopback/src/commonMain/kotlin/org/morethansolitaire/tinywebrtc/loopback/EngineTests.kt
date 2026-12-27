@@ -684,6 +684,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
      */
     @Throws(Exception::class)
     suspend fun sendsNothingWhereItCantEncrypt() {
+        // before anybody can know that it failed, in the same step as the start, and after that
+        for (atOnce in listOf(true, false)) sendsNothing(atOnce)
+    }
+
+    /** The same for an app that makes its cryptors at once if [atOnce], and otherwise once it tried to agree with the other side */
+    private suspend fun sendsNothing(atOnce: Boolean) {
         val problems = Channel<String>(Channel.UNLIMITED)
         val events =
             object : RtcEngine.Events {
@@ -698,11 +704,21 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         sender.other = stranger
         stranger.other = sender
         try {
-            for (it in listOf(sender, stranger)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            stranger.connection.start(RtcConfig(), rollsBack = false, stranger)
+            sender.connection.start(RtcConfig(), rollsBack = false, sender)
             val page = sender.connection.page
+            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            val crypts = ArrayList<Crypt>()
+
+            fun encrypt() {
+                val crypt = Crypt(line.sender::encrypt)
+                crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+                crypt.it.turn(true)
+                crypts += crypt
+            }
+            if (atOnce) encrypt()
             page.run(PICTURES)
             page.run("drawn.size(320, 240, 0)")
-            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
             val give = "connections.forEach((it, n) => { try { gives(it.senderOf(1), drawn.track, n); } catch (e) { } })"
             page.run(give)
             // it can't agree on anything, which is what should happen
@@ -720,21 +736,22 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
             // two in a row, as the second one could take the line for one that's in order
             for (i in 1..2) {
-                val crypt =
-                    try {
-                        Crypt(line.sender::encrypt)
-                    } catch (ex: IllegalStateException) {
-                        // the connection is over, which its state says a moment later
-                        break
-                    }
-                crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
-                crypt.it.turn(true)
+                encrypt()
                 page.run(give)
-                delay(4.seconds)
+                if (seen != null) delay(4.seconds)
             }
             check(seen == null || seen.seen.value == 0) { "Somebody without the key sees ${seen?.seen?.value} frames" }
             soon("failure") { sender.state.first { it == "failed" } }
-            println("It can't encrypt, and says: $why; ${generateSequence { problems.tryReceive().getOrNull() }.toList()}")
+            // nor did it get far enough for anything to arrive later
+            check(why != null && stranger.received.value.isEmpty() && stranger.state.value == "new") {
+                "The other side knows of it: ${stranger.state.value}"
+            }
+            check(crypts.all { it.it.isOver }) { "There's a cryptor for a connection that's over" }
+            println(
+                "It can't encrypt${if (atOnce) ", asked at once" else ""}, and says: $why; ${generateSequence {
+                    problems.tryReceive().getOrNull()
+                }.toList()}",
+            )
         } finally {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()

@@ -138,6 +138,32 @@ public class FrameCryptorTest {
     }).start();
   }
 
+  /** The system can end the page at any time, also right before the app makes its cryptors. Google's library has nothing like that, so an app doesn't expect an exception there. */
+  @Test
+  public void aCryptorForALostConnectionDoesNothing() throws Exception {
+    assumeTrue(WebViewVersion.get() >= 109);
+    FrameCryptorKeyProvider keys = keys();
+    keys.setSharedKey(0, new byte[] {1});
+    Side side = new Side();
+    RtpTransceiver line = side.connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO);
+    LostPage.lose(side.connection.page());
+    for (long end = System.nanoTime() + 20_000_000_000L; side.connection.connectionState() != PeerConnection.PeerConnectionState.FAILED && System.nanoTime() < end;) Thread.sleep(50);
+    assertEquals(PeerConnection.PeerConnectionState.FAILED, side.connection.connectionState());
+    FrameCryptor sends = FrameCryptorFactory.createFrameCryptorForRtpSender(factory, line.getSender(), "me", FrameCryptorAlgorithm.AES_GCM, keys);
+    FrameCryptor receives = FrameCryptorFactory.createFrameCryptorForRtpReceiver(factory, line.getReceiver(), "them", FrameCryptorAlgorithm.AES_GCM, keys);
+    for (FrameCryptor it : new FrameCryptor[] {sends, receives}) {
+      it.setEnabled(true);
+      it.setKeyIndex(0);
+      assertTrue(it.isEnabled());
+    }
+    keys.setSharedKey(1, new byte[] {2});
+    assertTrue(keys.cryptors().isEmpty());
+    sends.dispose();
+    receives.dispose();
+    // the next page has a connection that works
+    assertEquals(PeerConnection.SignalingState.STABLE, connection().signalingState());
+  }
+
   /** People come and go in a long call, and each new key goes to all that are there */
   @Test
   public void cryptorsOfThoseWhoLeftAreForgotten() {

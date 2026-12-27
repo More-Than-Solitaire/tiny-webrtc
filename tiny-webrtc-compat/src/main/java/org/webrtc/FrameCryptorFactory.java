@@ -56,7 +56,7 @@ public class FrameCryptorFactory {
   /**
    * Has what {@code rtpSender} sends go through a new cryptor, with the keys of {@code participantId}; the one before is out of use
    *
-   * @throws IllegalStateException if its connection was made without a key provider being there, or is closed
+   * @throws IllegalStateException if its connection was made without a key provider being there. If the connection is over, also by itself, nothing goes through the cryptor, and it does nothing
    */
   public static FrameCryptor createFrameCryptorForRtpSender(PeerConnectionFactory factory, RtpSender rtpSender, String participantId, FrameCryptorAlgorithm algorithm,
       FrameCryptorKeyProvider keyProvider) {
@@ -66,7 +66,7 @@ public class FrameCryptorFactory {
   /**
    * Has what {@code rtpReceiver} receives go through a new cryptor, with the keys of {@code participantId}; the one before is out of use
    *
-   * @throws IllegalStateException if its connection was made without a key provider being there, or is closed
+   * @throws IllegalStateException if its connection was made without a key provider being there. If the connection is over, also by itself, nothing goes through the cryptor, and it does nothing
    */
   public static FrameCryptor createFrameCryptorForRtpReceiver(PeerConnectionFactory factory, RtpReceiver rtpReceiver, String participantId, FrameCryptorAlgorithm algorithm,
       FrameCryptorKeyProvider keyProvider) {
