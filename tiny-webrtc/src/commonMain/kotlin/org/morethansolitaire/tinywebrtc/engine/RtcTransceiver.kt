@@ -212,7 +212,10 @@ public class RtcTransceiver internal constructor(
     /** Ends it, for this side at once if [now], and otherwise with the next offer and answer. Web views before Chrome 88 only stop using it. */
     public fun stop(now: Boolean): Unit = lines.stop(this, now)
 
-    /** Has the next description name only [codecs] for it, in this order, or all if there are none; false if it has ended. If there's no such codec, [RtcEngine.Events.onProblem] says so. */
+    /**
+     * Has the next description name only [codecs] for it, in this order, or all if there are none; false if it has ended. If there's no such codec, [RtcEngine.Events.onProblem] says so.
+     * On iOS, H.265 is only there if it's among [codecs]: the simulator's web view never sends a whole picture with it, so that the other side sees nothing.
+     */
     public fun prefer(codecs: List<RtcCodec>): Boolean = lines.prefer(this, codecs)
 
     /** Tells [watcher] when something arrives in it, or nobody any more if it's null */
