@@ -720,8 +720,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
             // two in a row, as the second one could take the line for one that's in order
             for (i in 1..2) {
-                if (sender.connection.state == "failed") break
-                val crypt = Crypt(line.sender::encrypt)
+                val crypt =
+                    try {
+                        Crypt(line.sender::encrypt)
+                    } catch (ex: IllegalStateException) {
+                        // the connection is over, which its state says a moment later
+                        break
+                    }
                 crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
                 crypt.it.turn(true)
                 page.run(give)
