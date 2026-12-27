@@ -150,12 +150,13 @@ function darken(like) {
     if (time < 1000) return void later(50).then(draw);
     ask(pc).then((stats) => {
       let now = '';
-      // the reports on what's sent, which web views from before 2020 don't have, and the answers to the checks of the way, which are rarer
-      stats.forEach((s) => { now += s.type === 'remote-inbound-rtp' ? s.timestamp + ' ' : s.responsesReceived ? s.responsesReceived + ' ' : ''; });
+      // What only grows with a new report on what's sent, which old web views don't have, and the answers to the checks of the way, which are rarer. The time of a report isn't
+      // the same everywhere.
+      stats.forEach((s) => { now += (s.type === 'remote-inbound-rtp' ? s.totalRoundTripTime || '' : s.responsesReceived || '') + ' '; });
       if (heard === undefined) heard = now;
       // after an outage, the other side first asks for all it missed, which takes it 2 seconds or more
       if (now !== heard && until === 60000) until = time + Math.min(4000, Math.max(500, time - 1000));
-    }).catch(() => {}).then(() => later(time < 10000 ? 200 : 1000)).then(draw);
+    }).catch(() => {}).then(() => later(until < 60000 ? 100 : time < 10000 ? 200 : 1000)).then(draw);
   };
   const sending = transmit('video', track);
   draw();

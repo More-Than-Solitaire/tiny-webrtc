@@ -52,7 +52,7 @@ class Page {
         getStats: async () => {
           const last = page.link === 'connected' ? page.now : page.lostAt;
           return new Map([['way', { type: 'candidate-pair', responsesReceived: 1 + Math.floor(last / 2500) }]]
-            .concat(page.reports ? [['report', { type: 'remote-inbound-rtp', timestamp: 1 + Math.floor(last / 1000) }]] : []));
+            .concat(page.reports ? [['report', { type: 'remote-inbound-rtp', timestamp: page.now, totalRoundTripTime: 1 + Math.floor(last / 1000) }]] : []));
         },
       },
       media: { video: { sender: {
