@@ -151,13 +151,13 @@ internal object PeerPage {
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
             (if (needsLimits(config)) LIMITS else "") +
             (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
-            (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
             (if (config.audio?.samples == true) PageScripts.TAPS + "\n" + PageScripts.SAMPLES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
             (if (config.video?.layers == null) "" else PageScripts.LAYERS + "\n") +
             (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
             (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
+            (if (config.audio?.tones == true) PageScripts.CLOCKS + "\n" + PageScripts.TONES + "\n" else "") +
             start,
         // what collects the samples, which is part of the script; it goes on with what scripts may be
         (if (config.audio?.samples == true) " blob:" else "") +

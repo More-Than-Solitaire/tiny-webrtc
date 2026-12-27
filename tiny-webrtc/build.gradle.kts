@@ -26,6 +26,7 @@ val pageScripts by tasks.registering(PageScriptsTask::class) {
             "encryption.js",
             "codecs.js",
             "support.js",
+            "clocks.js",
             "tones.js",
             "servers.js",
             "layers.js",

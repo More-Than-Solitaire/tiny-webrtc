@@ -150,6 +150,7 @@ abstract class SizeTask : DefaultTask() {
                         "limits.js",
                         "codecs.js",
                         "support.js",
+                        "clocks.js",
                         "tones.js",
                         "layers.js",
                         "servers.js",

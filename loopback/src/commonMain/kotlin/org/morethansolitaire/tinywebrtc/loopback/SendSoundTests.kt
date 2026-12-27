@@ -22,6 +22,7 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -257,19 +258,25 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         sending.cancelAndJoin()
     }
 
-    /** Runs [block] with a connection to [page] that can send [audio], and [video] if there's one */
+    /** Runs [block] with a connection to [page] that can send [audio], and [video] if there's one, and [answers] the page's offer or makes one */
     private suspend fun listening(
         page: WebPage,
         audio: AudioConfig = AudioConfig(sound = true),
         video: VideoConfig? = null,
+        answers: Boolean = false,
         block: suspend (PeerConnection) -> Unit,
     ) {
         page.runSoon(TALKING_PAGE)
         page.runSoon(EAR_PAGE)
         val peer = webRtc.connect(PeerConfig(audio = audio, video = video))
         try {
-            page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
-            peer.acceptAnswer(page.next("sdp"))
+            if (answers) {
+                page.runSoon("add = () => pc.addTrack(out.stream.getAudioTracks()[0], out.stream); make(); ''")
+                page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
+            } else {
+                page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
+                peer.acceptAnswer(page.next("sdp"))
+            }
             within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
             block(peer)
         } finally {
@@ -301,8 +308,45 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             page.notesDialTones()
             peer.sendTones("08", duration = 1.seconds)
             page.heardDialTones("08")
+            page.heardThemFor(2.seconds)
         }
         check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
+    }
+
+    /** Sends dial tones that the other side hears for as long as asked, also short ones, which web views sent for a sixth of it */
+    @Throws(Exception::class)
+    suspend fun sendsDialTonesOfTheRightLength(page: WebPage) {
+        // web views choose the tones differently on the side that answers
+        for (answers in listOf(false, true)) {
+            listening(page, AudioConfig(tones = true), answers = answers) { peer ->
+                val heard = page.lengthOfDialTones(peer)
+                println("A dial tone of 100 ms is heard for $heard from the side that ${if (answers) "answers" else "offers"}")
+                // from Chrome 69 to 159 it was 121 to 139 ms, and 47 to 56 with the tones they choose themselves
+                check(heard in 70.milliseconds..200.milliseconds) { "The page hears a dial tone of 100 ms for $heard" }
+            }
+        }
+    }
+
+    /** Sends dial tones after others, with a pause that takes a WebRTC that receives them out of step if no sound goes out meanwhile, so that it cuts them */
+    @Throws(Exception::class)
+    suspend fun sendsDialTonesAfterAPause(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
+        val heard = List(4) {
+            page.notesDialTones()
+            peer.sendTones("08", duration = 500.milliseconds, gap = 200.milliseconds)
+            delay(1300.milliseconds)
+            page.runSoon("String(Math.round(loud))").toInt().milliseconds
+        }
+        println("Dial tones of 1 s are heard for $heard after pauses")
+        check(heard.fold(Duration.ZERO, Duration::plus) in 3400.milliseconds..5.seconds) { "The page hears dial tones of 1 s for $heard" }
+    }
+
+    /** How long the page hears each of 10 dial tones of 100 ms from [peer], on average; takes a second more than they do */
+    private suspend fun WebPage.lengthOfDialTones(peer: PeerConnection): Duration {
+        notesDialTones()
+        peer.sendTones("1234567890", duration = 100.milliseconds, gap = 150.milliseconds)
+        // the last one may still be on its way
+        delay(1.seconds)
+        return runSoon("String(Math.round(loud))").toInt().milliseconds / 10
     }
 
     /** Sends them beside the app's own sound, which goes on after them, and with a codec that telephones have */
@@ -314,6 +358,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
                 page.notesDialTones()
                 peer.sendTones("59", duration = 1.seconds)
                 page.heardDialTones("59")
+                page.heardThemFor(2.seconds)
                 page.hears(1000)
                 check(peer.stats().audioCodec == AudioCodec.PCMU) { "It sends with ${peer.stats().audioCodec}" }
             }
@@ -323,6 +368,15 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
     private suspend fun WebPage.notesDialTones() {
         next("window.ear ? 'yes' : ''")
         runSoon(DIAL_TONES)
+    }
+
+    /** Fails unless the dial tones the page wrote down lasted [time] together, or nearly so, as a slow device can miss some */
+    private suspend fun WebPage.heardThemFor(time: Duration) {
+        // the last one may still be going on
+        delay(500.milliseconds)
+        val heard = runSoon("String(Math.round(lasted))").toInt().milliseconds
+        println("Dial tones of $time were heard for $heard")
+        check(heard in time * 0.6..time * 1.2) { "The page heard them for $heard instead of $time" }
     }
 
     /** Fails unless these are the dial tones the page wrote down, or get to be */
@@ -387,9 +441,11 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count */
         val DIAL_TONES =
             """
-            var digits = '', digit = '', before = '', hear = window.hear || ear.onaudioprocess;
+            var digits = '', digit = '', before = '', lasted = 0, loud = 0, hear = window.hear || ear.onaudioprocess;
             ear.onaudioprocess = (event) => {
               hear(event);
+              // 3 ms each; the two pitches of a tone together are never quiet for that long
+              for (var j = 0; j < kept.length; j += 128) if (Math.max.apply(null, kept.subarray(j, j + 128).map(Math.abs)) > 0.05) loud += 128 / context.sampleRate * 1000;
               var level = (hertz) => {
                 var a = 0, b = 0, w = 2 * Math.PI * hertz / context.sampleRate;
                 for (var i = 0; i < kept.length; i++) { a += kept[i] * Math.cos(w * i); b += kept[i] * Math.sin(w * i); }
@@ -397,6 +453,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
               };
               var best = (all) => { var levels = all.map(level), most = Math.max.apply(null, levels); return most > 0.03 ? levels.indexOf(most) : NaN; };
               var now = '123A456B789C*0#D'[best([697, 770, 852, 941]) * 4 + best([1209, 1336, 1477, 1633])] || '';
+              if (now) lasted += kept.length / context.sampleRate * 1000;
               if (now === before && now !== digit) { digit = now; digits += now; }
               before = now;
             };
@@ -406,6 +463,12 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         /** What a page with [TALKING_PAGE] needs to hear something, without playing it */
         val EAR_PAGE =
             """
+            // the ear of the call before would go on, and what it last heard would count as this one's
+            if (window.ear) {
+              ear.onaudioprocess = null;
+              ear.disconnect();
+              ear = hear = null;
+            }
             add = () => {};
             var got = 0, silent = 0, streams = {}, arrived = '', kept = new Float32Array(2048), muted = new Audio();
             pc.ondatachannel = (e) => { e.channel.onmessage = () => { got++; }; };
