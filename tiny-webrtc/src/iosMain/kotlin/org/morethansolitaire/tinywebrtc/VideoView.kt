@@ -54,15 +54,15 @@ public class VideoView : UIView(frame = CGRectZero.readValue()) {
 
 /** A page that shows a video in the view it's made with, and its web view once there is one; only for the main queue */
 @OptIn(ExperimentalForeignApi::class)
-internal class VideoWindow(host: VideoView) {
+internal actual class VideoWindow(host: UIView) {
     /** The view it's for, or null after [close], as the page it's from may live much longer, and with this the view's whole screen */
-    private var host: VideoView? = host
+    private var host: UIView? = host
 
     /** The page's web view, or null before it's open and after [close] */
     private var web: WKWebView? = null
 
     /** Whether [close] was called */
-    val isClosed: Boolean get() = host == null
+    actual val isClosed: Boolean get() = host == null
 
     /** Shows [web], which has the page now, unless the view was taken out meanwhile */
     fun opened(web: WKWebView) {
@@ -84,7 +84,7 @@ internal class VideoWindow(host: VideoView) {
     }
 
     /** Ends the page, which does nothing to the video or the connection */
-    fun close() {
+    actual fun close() {
         web?.removeFromSuperview()
         web = null
         host = null

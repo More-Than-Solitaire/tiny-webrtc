@@ -10,7 +10,8 @@ import kotlin.jvm.JvmName
  */
 @EngineApi
 public class RtcTrack private constructor(
-    private val engine: RtcEngine,
+    /** What it's in */
+    internal val engine: RtcEngine,
     /** `audio` or `video` */
     @JvmField public val kind: String,
     /** What the app calls it, or the other side */

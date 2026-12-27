@@ -65,7 +65,7 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
  * A page that shows a video in the view it's made with, and its web view once there is one, which is made with [context], or the app's if that's null; only for the
  * main thread
  */
-internal class VideoWindow @JvmOverloads constructor(host: FrameLayout, val context: Context? = null) {
+internal actual class VideoWindow @JvmOverloads constructor(host: FrameLayout, val context: Context? = null) {
     /** The view it's for, or null after [close], as the page it's from may live much longer, and with this the view's whole screen */
     private var host: FrameLayout? = host
 
@@ -73,7 +73,7 @@ internal class VideoWindow @JvmOverloads constructor(host: FrameLayout, val cont
     private var web: WebView? = null
 
     /** Whether [close] was called */
-    val isClosed: Boolean get() = host == null
+    actual val isClosed: Boolean get() = host == null
 
     /** Shows [web], which has the page now; ends it if the view was taken out meanwhile */
     fun opened(web: WebView) {
@@ -85,8 +85,10 @@ internal class VideoWindow @JvmOverloads constructor(host: FrameLayout, val cont
         host.addView(web, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
     }
 
+    actual fun close() = close(isProcessGone = false)
+
     /** Ends the page, which does nothing to the video or the connection. If [isProcessGone], the system ended its process, which takes care. */
-    fun close(isProcessGone: Boolean = false) {
+    fun close(isProcessGone: Boolean) {
         web?.let {
             host?.removeView(it)
             if (isProcessGone) it.destroyAfterItsProcess() else it.destroy()
