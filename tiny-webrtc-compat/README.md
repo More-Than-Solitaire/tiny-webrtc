@@ -126,6 +126,8 @@ What goes out in each case; the middle column is what we measured with `stream-w
 
 - **Switching on again after `setEnabled(false)` takes a moment:** pictures and sound that were already on their way still go out as they are, until the observer hears `OK`. At the start of a call there's
   no such gap.
+- **Somebody without the key can see noise** if they saw the picture before it was encrypted: web views up to Chrome 124 at least make something of frames that they can't read. There was nothing of the
+  encrypted picture in it: in 154 such pictures, it was as like them as pictures that were never sent.
 - **Fewer codecs:** VP8, VP9 and H.264, and for sound Opus. Anything else, such as AV1 and H.265, isn't sent, and the observer hears `ENCRYPTIONFAILED`.
 - **`uncryptedMagicBytes` and `setSifTrailer`** let whoever is in between play something of their own: what arrives with these bytes at its end is played as it is. They're for the silence of LiveKit's server.
   Give none if you don't need that.
