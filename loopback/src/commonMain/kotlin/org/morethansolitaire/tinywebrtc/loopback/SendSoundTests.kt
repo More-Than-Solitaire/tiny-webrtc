@@ -313,27 +313,31 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
     }
 
-    /** Sends dial tones that the other side hears for as long as asked, also short ones, which web views sent for a sixth of it */
+    /** Sends dial tones that the other side hears for as long as asked, also short ones, which web views sent for a sixth of it, and those after a pause */
     @Throws(Exception::class)
     suspend fun sendsDialTonesOfTheRightLength(page: WebPage) {
         // web views choose the tones differently on the side that answers
-        val heard = listOf(false, true).map { answers ->
-            var length = Duration.ZERO
-            listening(page, AudioConfig(tones = true), answers = answers) { length = page.lengthOfDialTones(it) }
-            length
+        for (answers in listOf(false, true)) {
+            listening(page, AudioConfig(tones = true), answers = answers) { peer ->
+                val heard = List(3) {
+                    // of a length that took a WebRTC that receives them out of step, when nothing went out meanwhile
+                    if (it > 0) delay(200.milliseconds)
+                    page.lengthOfDialTones(peer)
+                }
+                println("Dial tones of 100 ms are heard for $heard from the side that ${if (answers) "answers" else "offers"}")
+                // from Chrome 69 to 159 it was 121 to 139 ms, and 47 to 56 with the tones they choose themselves
+                check(heard.all { it in 70.milliseconds..200.milliseconds }) { "The page hears dial tones of 100 ms for $heard" }
+            }
         }
-        println("Dial tones of 100 ms are heard for ${heard[0]}, and for ${heard[1]} from the side that answers")
-        // from Chrome 69 to 159 it was 124 to 139 ms, and 47 to 56 with the tones they choose themselves
-        check(heard.all { it in 70.milliseconds..200.milliseconds }) { "The page hears dial tones of 100 ms for $heard" }
     }
 
-    /** How long the page hears each of 20 dial tones of 100 ms from [peer], on average */
+    /** How long the page hears each of 10 dial tones of 100 ms from [peer], on average; takes a second more than they do */
     private suspend fun WebPage.lengthOfDialTones(peer: PeerConnection): Duration {
         notesDialTones()
-        peer.sendTones("1234567890".repeat(2), duration = 100.milliseconds, gap = 150.milliseconds)
+        peer.sendTones("1234567890", duration = 100.milliseconds, gap = 150.milliseconds)
         // the last one may still be on its way
         delay(1.seconds)
-        return runSoon("String(Math.round(loud))").toInt().milliseconds / 20
+        return runSoon("String(Math.round(loud))").toInt().milliseconds / 10
     }
 
     /** Sends them beside the app's own sound, which goes on after them, and with a codec that telephones have */

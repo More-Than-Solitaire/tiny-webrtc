@@ -2680,13 +2680,15 @@ test('dial tones are over once the web view says so, with silence beside them if
   await page.run(300);
   assert.deepEqual(page.types(5), ['accepted']);
   assert.ok(beside.every((it) => it && it === page.players[0].track));
-  // which ends soon after them
-  await page.run(300);
-  assert.deepEqual([page.js('sent.audio'), page.players[0].closed], [null, true]);
+  // which goes on, and is there for the next ones
+  await page.run(5000);
+  assert.deepEqual([page.js('sent.audio'), page.players.map((it) => it.closed)], [page.players[0].track, [false]]);
   page.js("sendTones(6, '3', 100, 70)");
   await page.run(1000);
   assert.deepEqual([heard.join(''), page.types(6)], ['12,#3', ['accepted']]);
+  assert.equal(page.players.length, 1);
   // a web view that plays nothing would say that it sent them
+  page.js('endQuiet()');
   page.context.AudioContext = class extends page.context.AudioContext { get currentTime() { return 0; } };
   page.js("sendTones(7, '4', 100, 70)");
   await page.run(12_000);
@@ -2711,13 +2713,39 @@ test('a tone that is cut in the middle goes to its end, and what comes next wait
   await page.run(700);
   assert.deepEqual([heard.join(''), page.js('sent.audio'), page.players.length], ['5', page.players[0].track, 1]);
   await page.run(2000);
-  assert.deepEqual([heard.join(''), page.types(6), page.players.map((it) => it.closed)], ['508', ['accepted'], [true, true]]);
+  assert.deepEqual([heard.join(''), page.types(6), page.players.map((it) => it.closed)], ['508', ['accepted'], [false]]);
   // the end of the connection waits for nothing
   page.js("sendTones(7, '55555', 1000, 70)");
   await page.run(5000, { done: () => heard.length === 4 });
   page.js('shut()');
   await page.run(20);
   assert.ok(page.players.every((it) => it.closed));
+});
+
+test('sound that has begun goes on as silence where there can be dial tones, as those after a pause would not be heard', async () => {
+  const { page } = await dialing();
+  page.js('stopMicrophone()');
+  await page.run(50);
+  // nothing has begun yet
+  assert.deepEqual([page.js('sent.audio'), page.players.length], [null, 0]);
+  const on = async (number) => { page.js(`startMicrophone(${number}, true)`); const track = page.asked.at(-1)(); await page.run(50); return track; };
+  const track = await on(6);
+  assert.deepEqual([page.js('sent.audio') === track, page.players.length], [true, 0]);
+  page.js('stopMicrophone()');
+  await page.run(50);
+  const [silence] = page.players;
+  assert.deepEqual([page.js('sent.audio') === silence.track, page.js('speaking')], [true, null]);
+  const other = await on(7);
+  assert.equal(page.js('sent.audio'), other);
+  page.js("playSound(8, 8, 8000, '')");
+  await page.run(50);
+  page.js('stopMicrophone()');
+  page.js('stopSound(8)');
+  await page.run(50);
+  assert.deepEqual([page.js('sent.audio') === silence.track, page.players.map((it) => it.closed)], [true, [false, true]]);
+  page.js('shut()');
+  await page.run(50);
+  assert.deepEqual([page.js('sent.audio'), page.players.map((it) => it.closed)], [null, [true, true]]);
 });
 
 test('dial tones go on beside the microphone and the sound, whichever starts or stops meanwhile', async () => {
@@ -2740,7 +2768,7 @@ test('dial tones go on beside the microphone and the sound, whichever starts or 
   await page.run(100);
   assert.equal(page.js('sent.audio'), page.players[0].track);
   await page.run(2000);
-  assert.deepEqual([heard.join(''), page.types(5), page.js('sent.audio'), page.players.map((it) => it.closed)], ['1234567890', ['accepted'], null, [true, true]]);
+  assert.deepEqual([heard.join(''), page.types(5), page.js('sent.audio'), page.players.map((it) => it.closed)], ['1234567890', ['accepted'], page.players[0].track, [false, true]]);
   // the microphone stays as it is if it was on before
   page.js('startMicrophone(8, true)');
   const another = page.asked.at(-1)();
@@ -2775,7 +2803,7 @@ test('dial tones end when the app or the connection does, or if the web view for
   await page.run(650);
   page.js('endTones(5)');
   await page.run(2000);
-  assert.deepEqual([heard.join(''), page.js('sent.audio'), page.players[0].closed], ['12', null, true]);
+  assert.deepEqual([heard.join(''), page.js('sent.audio'), page.players[0].closed], ['12', page.players[0].track, false]);
   // too late for the next one
   page.js("sendTones(6, '56', 100, 70); endTones(5)");
   await page.run(1000);

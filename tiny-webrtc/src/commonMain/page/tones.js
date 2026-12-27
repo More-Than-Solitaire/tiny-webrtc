@@ -1,5 +1,5 @@
 // Goes after audio.js, and codecs.js if there, in the pages of connections that can send dial tones
-extras.closing.push(() => { soundsUntil = 0; endTones(dialing); hush(); });
+extras.closing.push(() => { endTones(dialing); endQuiet(); });
 // Both sides have tones by two clocks, 48000 and 8000, and Chrome sends those of 8000 also beside Opus, whose clock is 48000. They then last a sixth of what they should, as
 // it counts the one by the other. So the web view gets to see only those that go with the codec it sends with, if there are any.
 const untuned = prepare;
@@ -20,11 +20,33 @@ prepare = (sdp) => untuned(sdp).split(/^(?=m=)/m).map((part) => {
   return others.reduce((text, it) => text.replace(new RegExp('^a=(rtpmap|fmtp|rtcp-fb):' + it + ' .*\\r?\\n', 'gm'), ''),
     head[1] + all.filter((it) => others.indexOf(it) < 0).join(' ') + part.slice(head[0].length));
 }).join('');
-// the step whose tones are sent, or 0; what sends them, which Chrome 69 would throw away in the middle with its listener if nobody held it; and what makes silence
-let dialing = 0, dialer = null, quiet = null;
-// WebRTC can't take back a tone that has begun, and only counts it down while sound goes out. Without any, the rest of it would come before the next tones, as one more
-// digit. So the silence goes on until then, and what comes next waits for that: until when the tone goes, in ms, with some more for a slow device; and what ends the silence.
-let soundsUntil = 0, hushed = Promise.resolve();
+// the step whose tones are sent, or 0; what sends them, which Chrome 69 would throw away in the middle with its listener if nobody held it; and until when the last tone
+// goes, in ms, with some more for a slow device: WebRTC can't take back one that has begun, and its rest would be taken for one more digit of the next ones
+let dialing = 0, dialer = null, soundsUntil = 0;
+// Silence, which goes out whenever nothing else does, from the first sound on until the connection closes. Tones only go out along with sound: without any, a web view says that
+// it sent them, and nothing arrives. And after a pause of a second or so, a WebRTC that receives them is out of step, and plays only parts of them or none.
+let quiet = null;
+filler = () => {
+  if (!quiet && !ending && (dialing || sent.audio)) {
+    const context = new (window.AudioContext || window.webkitAudioContext)();
+    context.resume().catch(() => {});
+    // something has to make it
+    const source = context.createOscillator(), muted = context.createGain(), end = context.createMediaStreamDestination();
+    muted.gain.value = 0;
+    source.connect(muted);
+    muted.connect(end);
+    source.start();
+    quiet = { track: end.stream.getAudioTracks()[0], close: () => { context.close().catch(() => {}); } };
+  }
+  return quiet && quiet.track;
+};
+// ends the silence, as it doesn't go out, or shouldn't any more
+function endQuiet() {
+  if (!quiet) return;
+  const it = quiet;
+  quiet = null;
+  if (sent.audio === it.track) transmit('audio', null).then(it.close, it.close); else it.close();
+}
 // Sends [tones], each for [duration] ms with [gap] ms between them, as the step [number], which is over when they are. It waits for the connection first.
 function sendTones(number, tones, duration, gap) {
   dialing = number;
@@ -39,7 +61,11 @@ function sendTones(number, tones, duration, gap) {
     let packets = 0;
     all.forEach((s) => { if (s.type === 'outbound-rtp' && !s.isRemote && (s.kind || s.mediaType) === 'audio') packets += s.packetsSent; });
     if (packets >= before + 15) return;
-    if (!tries) throw 'The web view makes no sound now';
+    if (!tries) {
+      // another one may have an output next time
+      endQuiet();
+      throw 'The web view makes no sound now';
+    }
     return later(50).then(() => sounding(tries - 1, before === undefined ? packets : before));
   });
   // the web view may take a moment more than the link
@@ -50,18 +76,7 @@ function sendTones(number, tones, duration, gap) {
     if (!tries) throw 'The other side takes no dial tones';
     return ready(linkState() === 'connected' ? tries - 1 : 50);
   });
-  hushed.then(check).then(() => ready(50)).then(() => {
-    // Tones only go out along with sound. Without any, a web view says that it sent them, and nothing arrives. Silence is enough, but something has to make it.
-    quiet = new (window.AudioContext || window.webkitAudioContext)();
-    quiet.resume().catch(() => {});
-    const source = quiet.createOscillator(), muted = quiet.createGain(), end = quiet.createMediaStreamDestination();
-    muted.gain.value = 0;
-    source.connect(muted);
-    muted.connect(end);
-    source.start();
-    filler = end.stream.getAudioTracks()[0];
-    return sent.audio || speak(null);
-  }).then(() => sounding(200)).then(() => new Promise((done, refuse) => {
+  later(Math.max(0, soundsUntil - performance.now())).then(check).then(() => ready(50)).then(() => sent.audio || speak(null)).then(() => sounding(200)).then(() => new Promise((done, refuse) => {
     check();
     dialer.ontonechange = (e) => {
       if (!e.tone) done();
@@ -72,21 +87,12 @@ function sendTones(number, tones, duration, gap) {
     later(time + 10000).then(() => refuse('The web view stopped in the middle of the tones'));
   })).then(() => { endTones(number); post('accepted', '', number); }, (e) => { endTones(number); post('rejected', e, number); });
 }
-// ends the tones of the step [number], if they're still sent, and the silence beside them
+// ends the tones of the step [number], if they're still sent, but for the one that has begun
 function endTones(number) {
   if (dialing !== number) return;
   dialing = 0;
-  if (dialer) {
-    dialer.ontonechange = null;
-    try { dialer.insertDTMF(''); } catch (e) { /* the line is over, and so are its tones */ }
-    dialer = null;
-  }
-  hushed = later(Math.max(0, soundsUntil - performance.now())).then(hush);
-}
-// Ends the silence beside the tones, if there's some
-function hush() {
-  if (!quiet) return;
-  const track = filler, close = () => { it.close().catch(() => {}); }, it = quiet;
-  filler = quiet = null;
-  if (sent.audio === track) speak(null).then(close, close); else close();
+  if (!dialer) return;
+  dialer.ontonechange = null;
+  try { dialer.insertDTMF(''); } catch (e) { /* the line is over, and so are its tones */ }
+  dialer = null;
 }
