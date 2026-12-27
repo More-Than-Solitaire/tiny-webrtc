@@ -15,7 +15,7 @@ import android.content.Context;
 import androidx.annotation.Nullable;
 import java.util.List;
 import org.morethansolitaire.tinywebrtc.WebViewScriptPageKt;
-import org.morethansolitaire.tinywebrtc.engine.Engine;
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.morethansolitaire.tinywebrtc.engine.RtcConfig;
 import org.webrtc.audio.AudioDeviceModule;
@@ -45,7 +45,7 @@ public class PeerConnectionFactory {
   private final Painter painter = new Painter();
 
   /** The page of the connections, and all tracks that they can send */
-  private final Engine engine;
+  private final RtcEngine engine;
 
   /** What the web view can encode and decode */
   private final Codecs codecs;
@@ -265,7 +265,7 @@ public class PeerConnectionFactory {
 
   /** See {@link Builder#createPeerConnectionFactory} */
   private PeerConnectionFactory(FactoryEvents events) {
-    engine = new Engine(() -> WebViewScriptPageKt.newScriptPage(context), thread, events);
+    engine = new RtcEngine(() -> WebViewScriptPageKt.newScriptPage(context), thread, events);
     codecs = events.codecs = new Codecs(engine.getCodecs(), thread);
     muting = engine::mute;
     if (events.link != null) events.link.add(muting);

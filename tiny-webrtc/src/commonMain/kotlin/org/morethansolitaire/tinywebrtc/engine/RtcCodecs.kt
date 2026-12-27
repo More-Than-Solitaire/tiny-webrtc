@@ -25,7 +25,7 @@ internal class RtcCapabilities {
 }
 
 /** What the web view can encode and decode, which only a page can tell */
-internal class RtcCodecs(private val engine: Engine) {
+internal class RtcCodecs(private val engine: RtcEngine) {
     /** What a page said, all at once */
     private class Known(val canPrefer: Boolean, val all: Map<String, RtcCapabilities>)
 
@@ -49,7 +49,7 @@ internal class RtcCodecs(private val engine: Engine) {
     fun of(sends: Boolean, isAudio: Boolean): RtcCapabilities? = known?.all?.get(name(sends, isAudio))
 
     /**
-     * Asks the engine's page, which opens if there's none, unless it was asked before or another one has answered. [Engine.Events.onCodecs] tells when it has,
+     * Asks the engine's page, which opens if there's none, unless it was asked before or another one has answered. [RtcEngine.Events.onCodecs] tells when it has,
      * or that it's gone, and then the next one has to be asked.
      * @throws IllegalStateException if the engine is closed
      */

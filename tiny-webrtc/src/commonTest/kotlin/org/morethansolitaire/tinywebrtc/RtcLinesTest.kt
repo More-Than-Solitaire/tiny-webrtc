@@ -1,13 +1,13 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.Runnable
-import org.morethansolitaire.tinywebrtc.engine.Engine
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.RtcCodec
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
 import org.morethansolitaire.tinywebrtc.engine.RtcEncoding
-import org.morethansolitaire.tinywebrtc.engine.RtcLine
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
 import org.morethansolitaire.tinywebrtc.engine.RtcLines
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import kotlin.test.Test
@@ -46,7 +46,7 @@ class RtcLinesTest {
 
     /** The engine that the connection belongs to */
     private val engine =
-        Engine(
+        RtcEngine(
             { FakePage() },
             object : EngineThread {
                 override fun post(block: Runnable): Boolean {
@@ -62,7 +62,7 @@ class RtcLinesTest {
 
                 override fun end() = Unit
             },
-            object : Engine.Events {
+            object : RtcEngine.Events {
                 override fun onMicrophone(isOpen: Boolean) = Unit
 
                 override fun onMicrophoneRefused(reason: String) = Unit
@@ -390,7 +390,7 @@ class RtcLinesTest {
         val heard = mutableListOf<Boolean>()
         lines.onPosted("arrives", -1, "first")
         ran()
-        lines.watch(line, RtcLine.Watcher { heard += it })
+        lines.watch(line, RtcTransceiver.Watcher { heard += it })
         assertEquals(listOf("at(3).watch(-1)"), ran())
         lines.onPosted("arrives", -1, "first")
         lines.onPosted("arrives", -1, "again")

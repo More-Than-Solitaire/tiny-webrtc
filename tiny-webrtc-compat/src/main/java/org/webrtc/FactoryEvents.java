@@ -1,13 +1,13 @@
 package org.webrtc;
 
 import androidx.annotation.Nullable;
-import org.morethansolitaire.tinywebrtc.engine.Engine;
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine;
 import org.webrtc.audio.AudioDeviceModule;
 import org.webrtc.audio.AudioLink;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 /** Tells the app's {@link AudioDeviceModule} and renderers what the engine of a factory says */
-final class FactoryEvents implements Engine.Events {
+final class FactoryEvents implements RtcEngine.Events {
   /** What the log says for it */
   private static final String TAG = "tiny-webrtc";
 

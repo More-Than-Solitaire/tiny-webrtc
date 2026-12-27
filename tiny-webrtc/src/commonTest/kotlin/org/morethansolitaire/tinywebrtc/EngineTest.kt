@@ -1,7 +1,7 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.Runnable
-import org.morethansolitaire.tinywebrtc.engine.Engine
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.OwnPicture
@@ -77,10 +77,10 @@ class EngineTest {
 
     /** The engine under test */
     private val engine =
-        Engine(
+        RtcEngine(
             { FakePage(pages.size + 1).also { pages += it } },
             thread,
-            object : Engine.Events {
+            object : RtcEngine.Events {
                 override fun onMicrophone(isOpen: Boolean) {
                     events += "microphone $isOpen"
                 }

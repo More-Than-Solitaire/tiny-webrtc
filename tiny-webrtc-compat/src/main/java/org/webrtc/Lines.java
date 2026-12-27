@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection;
-import org.morethansolitaire.tinywebrtc.engine.RtcLine;
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver;
 import org.morethansolitaire.tinywebrtc.engine.RtcLines;
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 import org.webrtc.RtpTransceiver.RtpTransceiverDirection;
@@ -57,7 +57,7 @@ final class Lines {
   }
 
   /** What {@code line} is for */
-  static MediaStreamTrack.MediaType typeOf(RtcLine line) {
+  static MediaStreamTrack.MediaType typeOf(RtcTransceiver line) {
     return line.isAudio() ? MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO : MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO;
   }
 
@@ -70,14 +70,14 @@ final class Lines {
 
   /** Makes a new line for {@code kind}, for {@code track} or one that comes later if it's null */
   synchronized RtpTransceiver addTransceiver(String kind, @Nullable RtcTrack track, RtpTransceiver.RtpTransceiverInit init) {
-    RtcLine line = its.add(kind, track, of(init.direction), new ArrayList<>(init.streamIds), SenderParameters.of(init.sendEncodings));
+    RtcTransceiver line = its.add(kind, track, of(init.direction), new ArrayList<>(init.streamIds), SenderParameters.of(init.sendEncodings));
     RtpTransceiver transceiver = new RtpTransceiver(this, line);
     transceivers.add(transceiver);
     return transceiver;
   }
 
   /** See {@link RtpTransceiver#setCodecPreferences} */
-  RtcError setCodecPreferences(RtcLine line, List<RtpCapabilities.CodecCapability> wanted) {
+  RtcError setCodecPreferences(RtcTransceiver line, List<RtpCapabilities.CodecCapability> wanted) {
     String refusal = codecs.refusal(wanted, typeOf(line));
     if (refusal != null) return RtcError.error(refusal);
     return its.prefer(line, Codecs.of(wanted)) ? RtcError.success() : RtcError.error("The line has ended.");
@@ -87,7 +87,7 @@ final class Lines {
   synchronized List<RtpSender> getSenders() {
     for (RtpSender it : senders) it.dispose();
     senders = new ArrayList<>();
-    for (RtcLine it : its.all()) if (!it.isStopped()) senders.add(new RtpSender(this, it.getSender()));
+    for (RtcTransceiver it : its.all()) if (!it.isStopped()) senders.add(new RtpSender(this, it.getSender()));
     return Collections.unmodifiableList(new ArrayList<>(senders));
   }
 
@@ -95,7 +95,7 @@ final class Lines {
   synchronized List<RtpReceiver> getReceivers() {
     for (RtpReceiver it : receivers) it.dispose();
     receivers = new ArrayList<>();
-    for (RtcLine it : its.all()) if (!it.isStopped()) receivers.add(new RtpReceiver(this, it));
+    for (RtcTransceiver it : its.all()) if (!it.isStopped()) receivers.add(new RtpReceiver(this, it));
     return Collections.unmodifiableList(new ArrayList<>(receivers));
   }
 
@@ -103,16 +103,16 @@ final class Lines {
   synchronized List<RtpTransceiver> getTransceivers() {
     for (RtpTransceiver it : transceivers) it.dispose();
     transceivers = new ArrayList<>();
-    for (RtcLine it : its.all()) transceivers.add(new RtpTransceiver(this, it));
+    for (RtcTransceiver it : its.all()) transceivers.add(new RtpTransceiver(this, it));
     return Collections.unmodifiableList(new ArrayList<>(transceivers));
   }
 
   /** Tells the app what the other side sends now, in the order of Google's library: it sends in the lines {@code started}, and doesn't any more in {@code ended} */
-  void tell(List<RtcLine> started, List<RtcLine> ended) {
-    Map<RtcLine, List<String>> now = new LinkedHashMap<>();
-    for (RtcLine it : its.all()) if (it.getStreams() != null) now.put(it, it.getStreams());
+  void tell(List<RtcTransceiver> started, List<RtcTransceiver> ended) {
+    Map<RtcTransceiver, List<String>> now = new LinkedHashMap<>();
+    for (RtcTransceiver it : its.all()) if (it.getStreams() != null) now.put(it, it.getStreams());
     List<MediaStream> added = new ArrayList<>(), removed = new ArrayList<>();
-    for (Map.Entry<RtcLine, List<String>> it : now.entrySet()) {
+    for (Map.Entry<RtcTransceiver, List<String>> it : now.entrySet()) {
       for (String id : it.getValue()) {
         MediaStream stream = streams.get(id);
         if (stream == null) {
@@ -130,14 +130,14 @@ final class Lines {
       tracks.addAll(stream.videoTracks);
       for (MediaStreamTrack track : tracks) {
         boolean stays = false;
-        for (Map.Entry<RtcLine, List<String>> it : now.entrySet()) stays |= it.getKey().theirs == track.its && it.getValue().contains(stream.getId());
+        for (Map.Entry<RtcTransceiver, List<String>> it : now.entrySet()) stays |= it.getKey().theirs == track.its && it.getValue().contains(stream.getId());
         if (!stays) stream.lose(track.its);
       }
       if (!stream.audioTracks.isEmpty() || !stream.videoTracks.isEmpty()) continue;
       streams.remove(stream.getId());
       removed.add(stream);
     }
-    for (RtcLine it : started) {
+    for (RtcTransceiver it : started) {
       List<MediaStream> its = new ArrayList<>();
       for (String id : now.get(it)) its.add(streams.get(id));
       RtpTransceiver transceiver = new RtpTransceiver(this, it);
@@ -150,7 +150,7 @@ final class Lines {
       observer.onAddTrack(receiver, its.toArray(new MediaStream[0]));
     }
     for (MediaStream it : added) observer.onAddStream(it);
-    for (RtcLine it : ended) {
+    for (RtcTransceiver it : ended) {
       RtpReceiver receiver = new RtpReceiver(this, it);
       observer.onRemoveTrack(receiver);
       receiver.dispose();

@@ -11,7 +11,7 @@
 package org.webrtc;
 
 import androidx.annotation.Nullable;
-import org.morethansolitaire.tinywebrtc.engine.RtcLine;
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver;
 
 /** What receives in a line of a {@link PeerConnection}. Several objects can stand for the same one. */
 public class RtpReceiver {
@@ -28,7 +28,7 @@ public class RtpReceiver {
   private final Lines lines;
 
   /** The line whose receiver this stands for */
-  final RtcLine its;
+  final RtcTransceiver its;
 
   /** Whether the app still may use this */
   final Handle handle = new Handle("RtpReceiver");
@@ -42,7 +42,7 @@ public class RtpReceiver {
   }
 
   /** Stands for the receiver of {@code its} */
-  RtpReceiver(Lines lines, RtcLine its) {
+  RtpReceiver(Lines lines, RtcTransceiver its) {
     this.lines = lines;
     this.its = its;
     track = MediaStreamTrack.of(its.theirs);

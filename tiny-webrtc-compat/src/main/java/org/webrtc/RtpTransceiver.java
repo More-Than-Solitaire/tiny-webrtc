@@ -13,7 +13,7 @@ package org.webrtc;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import org.morethansolitaire.tinywebrtc.engine.RtcLine;
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver;
 
 /** A line of a {@link PeerConnection}, with what sends and what receives in it. Several objects can stand for the same one. */
 public class RtpTransceiver {
@@ -70,7 +70,7 @@ public class RtpTransceiver {
   private final Lines lines;
 
   /** The line this stands for */
-  private final RtcLine its;
+  private final RtcTransceiver its;
 
   /** Whether the app still may use this */
   private final Handle handle = new Handle("RtpTransceiver");
@@ -87,7 +87,7 @@ public class RtpTransceiver {
   }
 
   /** Stands for {@code its} */
-  RtpTransceiver(Lines lines, RtcLine its) {
+  RtpTransceiver(Lines lines, RtcTransceiver its) {
     this.lines = lines;
     this.its = its;
     sender = new RtpSender(lines, its.getSender());

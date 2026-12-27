@@ -4,18 +4,18 @@ package org.morethansolitaire.tinywebrtc.engine
  * The lines of the connection that [page] calls [number]. What the app does changes them at once, as with WebRTC itself, and the page tells after each
  * description what the web view made of it. Any thread may call this.
  */
-internal class RtcLines(private val engine: Engine, private val page: FactoryPage, private val number: Int, private val events: Events) {
+internal class RtcLines(private val engine: RtcEngine, private val page: FactoryPage, private val number: Int, private val events: Events) {
     /** Hears what changes; called on the engine's thread, with nothing locked */
     fun interface Events {
-        /** Something about the lines changed: the other side sends in those [added] now, and no more in those [removed]. The streams of any can be others, see [RtcLine.streams]. */
-        fun onLines(added: List<RtcLine>, removed: List<RtcLine>)
+        /** Something about the lines changed: the other side sends in those [added] now, and no more in those [removed]. The streams of any can be others, see [RtcTransceiver.streams]. */
+        fun onLines(added: List<RtcTransceiver>, removed: List<RtcTransceiver>)
     }
 
     /** Guards everything below, and that no two changes of a line happen at once */
     private val lock = Lock()
 
     /** All lines, in their order */
-    private val all = ArrayList<RtcLine>()
+    private val all = ArrayList<RtcTransceiver>()
 
     /** How many lines this side made */
     private var made = 0
@@ -24,7 +24,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     private var isOver = false
 
     /** All lines there are, in their order, also those that have ended but are still in the last description */
-    fun all(): List<RtcLine> = lock.hold { ArrayList(all) }
+    fun all(): List<RtcTransceiver> = lock.hold { ArrayList(all) }
 
     /** Runs [script] on the connection in the page */
     private fun run(script: String) = page.run("at($number).$script")
@@ -52,7 +52,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
      * Makes a new line for [kind], for [track] or one that comes later if it's null, with these [encodings] or the one that WebRTC has by itself if there are none
      * @throws IllegalStateException if the connection or the track is over, or it's the other side's
      */
-    fun add(kind: String, track: RtcTrack?, direction: RtcDirection, streams: List<String>, encodings: List<RtcEncoding>): RtcLine =
+    fun add(kind: String, track: RtcTrack?, direction: RtcDirection, streams: List<String>, encodings: List<RtcEncoding>): RtcTransceiver =
         lock.hold {
             check(direction != RtcDirection.STOPPED) { "A new line can't have ended." }
             checkAdding(track)
@@ -77,7 +77,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     private fun senderId(track: RtcTrack?): String = if (track == null || all.any { it.sender.id == track.id }) newId() else track.id
 
     /** A line that this side makes, with a sender for [track] or for none yet */
-    private fun make(kind: String, track: RtcTrack?, direction: RtcDirection, streams: List<String>): RtcLine {
+    private fun make(kind: String, track: RtcTrack?, direction: RtcDirection, streams: List<String>): RtcTransceiver {
         val line = line(++made, kind, newId(), direction)
         line.sender = RtcSender(senderId(track), line, track, streams)
         all += line
@@ -85,11 +85,11 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     }
 
     /** The line [key], in which the other side's track is [id]; the caller gives it a sender, and then puts it among the others */
-    private fun line(key: Int, kind: String, id: String, direction: RtcDirection): RtcLine {
+    private fun line(key: Int, kind: String, id: String, direction: RtcDirection): RtcTransceiver {
         // not with the lock of this, as whoever turns a track on holds that of the track
         val ear = RtcTrack.Ear { isOn, volume -> run("hear($key, $isOn, $volume)") }
         val theirs = RtcTrack.ofOtherSide(engine, kind, id, ear, if (kind == RtcTrack.VIDEO) "$number/$key" else null, page)
-        return RtcLine(key, theirs, direction)
+        return RtcTransceiver(key, theirs, direction)
     }
 
     /** Stops sending what [sender] sends, which stays there without a track; false if it isn't one of this connection, or that's over */
@@ -121,7 +121,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     }
 
     /** Has the next description use [line] this way; false if it's over */
-    fun setDirection(line: RtcLine, direction: RtcDirection): Boolean = lock.hold {
+    fun setDirection(line: RtcTransceiver, direction: RtcDirection): Boolean = lock.hold {
         if (isOver || line.isStopped || direction == RtcDirection.STOPPED) return false
         line.direction = direction
         run("setDirection(${line.key}, '${direction.web}')")
@@ -129,14 +129,14 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     }
 
     /** Ends [line], for this side at once if [now], and otherwise with the next offer and answer */
-    fun stop(line: RtcLine, now: Boolean) = lock.hold {
+    fun stop(line: RtcTransceiver, now: Boolean) = lock.hold {
         if (isOver || line.isStopped) return@hold
         run("stopLine(${line.key})")
         if (now) end(line)
     }
 
     /** Takes note that [line] has ended */
-    private fun end(line: RtcLine) {
+    private fun end(line: RtcTransceiver) {
         line.isStopped = true
         line.direction = RtcDirection.STOPPED
         line.now = null
@@ -166,7 +166,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     }
 
     /** Has the next description name only [codecs] for [line], in this order, or all if there are none; false if it's over. If there's no such codec, it's in the log. */
-    fun prefer(line: RtcLine, codecs: List<RtcCodec>): Boolean = lock.hold {
+    fun prefer(line: RtcTransceiver, codecs: List<RtcCodec>): Boolean = lock.hold {
         if (isOver || line.isStopped) return false
         val all = StringBuilder("[")
         for (it in codecs) all.append("[${FactoryPage.quote(it.mimeType)}, ${FactoryPage.quote(it.parameters)}], ")
@@ -188,7 +188,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     }
 
     /** Tells [watcher] when something arrives in [line], or nobody if it's null */
-    fun watch(line: RtcLine, watcher: RtcLine.Watcher?) = lock.hold {
+    fun watch(line: RtcTransceiver, watcher: RtcTransceiver.Watcher?) = lock.hold {
         line.watcher = watcher
         if (watcher != null && !isOver) run("watch(${line.key})")
     }
@@ -197,10 +197,10 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     fun askStats(question: Int, sender: RtcSender) = lock.hold { askStats(question, sender.line, true) }
 
     /** Has the page answer [question] with the stats of what's received in [line] */
-    fun askStats(question: Int, line: RtcLine) = askStats(question, line, false)
+    fun askStats(question: Int, line: RtcTransceiver) = askStats(question, line, false)
 
     /** Has the page answer [question] with the stats of [line], of its sender or its receiver */
-    private fun askStats(question: Int, line: RtcLine, isSender: Boolean) = run("tellLineStats($question, ${line.key}, $isSender)")
+    private fun askStats(question: Int, line: RtcTransceiver, isSender: Boolean) = run("tellLineStats($question, ${line.key}, $isSender)")
 
     /** The same for whatever line [track] is in; false if it's in none */
     fun askStats(question: Int, track: RtcTrack): Boolean = lock.hold {
@@ -224,7 +224,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     }
 
     /** The line [key], or null; needs the lock */
-    private fun byKey(key: Int): RtcLine? = all.firstOrNull { it.key == key }
+    private fun byKey(key: Int): RtcTransceiver? = all.firstOrNull { it.key == key }
 
     /**
      * The web view put the track for the line [expected] into the line [actual], as it knew better which one is free; [stays] is whether it has the first at
@@ -258,11 +258,11 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
 
     /** Takes over what [text] says of all lines, one in each of its own, and tells the app what the other side sends now */
     private fun follow(text: String) {
-        val added = ArrayList<RtcLine>()
-        val removed = ArrayList<RtcLine>()
+        val added = ArrayList<RtcTransceiver>()
+        val removed = ArrayList<RtcTransceiver>()
         lock.hold {
             if (isOver) return
-            val there = ArrayList<RtcLine>()
+            val there = ArrayList<RtcTransceiver>()
             val it = Reader(text)
             while (!it.isDone) there += read(Reader(it.line()), added, removed)
             // an ended line isn't in the web view's list any more; one that this side just made isn't in it yet
@@ -278,7 +278,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     }
 
     /** Takes over what [text] says of a line, which this returns; it's in [added] or [removed] if the other side began or stopped sending in it. Needs the lock. */
-    private fun read(text: Reader, added: MutableList<RtcLine>, removed: MutableList<RtcLine>): RtcLine {
+    private fun read(text: Reader, added: MutableList<RtcTransceiver>, removed: MutableList<RtcTransceiver>): RtcTransceiver {
         val key = text.number()
         val kind = text.word()
         val track = text.word()

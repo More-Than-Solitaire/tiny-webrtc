@@ -1,7 +1,7 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.Runnable
-import org.morethansolitaire.tinywebrtc.engine.Engine
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.OwnPicture
 import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource
@@ -37,10 +37,10 @@ class EngineLockTest {
 
     /** An engine that tells nobody anything */
     private val engine =
-        Engine(
+        RtcEngine(
             { FakePage() },
             Busy,
-            object : Engine.Events {
+            object : RtcEngine.Events {
                 override fun onMicrophone(isOpen: Boolean) = Unit
 
                 override fun onMicrophoneRefused(reason: String) = Unit

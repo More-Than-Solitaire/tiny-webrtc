@@ -28,7 +28,7 @@ import org.morethansolitaire.tinywebrtc.engine.RtcChannelConfig;
 import org.morethansolitaire.tinywebrtc.engine.RtcConfig;
 import org.morethansolitaire.tinywebrtc.engine.RtcConnection;
 import org.morethansolitaire.tinywebrtc.engine.RtcDescription;
-import org.morethansolitaire.tinywebrtc.engine.RtcLine;
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver;
 
 /**
  * A connection to another device, with the API of Google's library and the WebRTC of the system's web view. What the app reads, such as
@@ -643,7 +643,7 @@ public class PeerConnection {
     }
 
     @Override
-    public void onLines(List<RtcLine> added, List<RtcLine> removed) {
+    public void onLines(List<RtcTransceiver> added, List<RtcTransceiver> removed) {
       lines.tell(added, removed);
     }
   }

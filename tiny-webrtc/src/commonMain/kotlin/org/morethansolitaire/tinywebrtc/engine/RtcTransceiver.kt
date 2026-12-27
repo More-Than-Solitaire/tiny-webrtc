@@ -73,13 +73,13 @@ internal class RtcEncoding(
 internal class RtcSender(
     /** What the other side finds its track by */
     @JvmField val id: String,
-    line: RtcLine,
+    line: RtcTransceiver,
     track: RtcTrack?,
     streams: List<String>,
 ) {
     /** The line, which can be another one than it was at first, as only the web view knows which one is free */
     @Volatile
-    var line: RtcLine = line
+    var line: RtcTransceiver = line
         internal set
 
     /** What it sends, or null */
@@ -119,7 +119,7 @@ internal class RtcSender(
 }
 
 /** A line of a connection, which the web calls a transceiver: what sends in it and what arrives. Only [RtcLines] changes it. */
-internal class RtcLine(
+internal class RtcTransceiver(
     /** What the page calls it: from 1 on if this side made it, and from -1 down if the other side did */
     @JvmField val key: Int,
     /** What arrives in it */

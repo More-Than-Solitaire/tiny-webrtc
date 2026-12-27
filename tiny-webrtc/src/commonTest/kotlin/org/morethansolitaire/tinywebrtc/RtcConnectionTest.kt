@@ -1,7 +1,7 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.Runnable
-import org.morethansolitaire.tinywebrtc.engine.Engine
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.RtcCandidate
@@ -12,7 +12,7 @@ import org.morethansolitaire.tinywebrtc.engine.RtcConfig
 import org.morethansolitaire.tinywebrtc.engine.RtcConnection
 import org.morethansolitaire.tinywebrtc.engine.RtcDescription
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
-import org.morethansolitaire.tinywebrtc.engine.RtcLine
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
 import org.morethansolitaire.tinywebrtc.engine.RtcServer
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import kotlin.test.Test
@@ -84,10 +84,10 @@ class RtcConnectionTest {
 
     /** The engine under test */
     private val engine =
-        Engine(
+        RtcEngine(
             { FakePage().also { pages += it } },
             thread,
-            object : Engine.Events {
+            object : RtcEngine.Events {
                 override fun onMicrophone(isOpen: Boolean) = Unit
 
                 override fun onMicrophoneRefused(reason: String) = Unit
@@ -146,7 +146,7 @@ class RtcConnectionTest {
             events += "channel ${channel.label} ${channel.id}"
         }
 
-        override fun onLines(added: List<RtcLine>, removed: List<RtcLine>) {
+        override fun onLines(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {
             events += "lines +${added.size} -${removed.size}"
         }
     }

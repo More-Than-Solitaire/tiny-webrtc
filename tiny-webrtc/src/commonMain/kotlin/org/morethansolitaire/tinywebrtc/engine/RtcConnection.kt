@@ -5,11 +5,11 @@ import kotlin.concurrent.Volatile
 import kotlin.jvm.JvmField
 
 /**
- * A connection in [page], which calls it [number]; [Engine.connect] makes it. The app says when to do what, as with WebRTC itself, and it's done in that order. Any thread
+ * A connection in [page], which calls it [number]; [RtcEngine.connect] makes it. The app says when to do what, as with WebRTC itself, and it's done in that order. Any thread
  * may call this. States have the web's names.
  */
 internal class RtcConnection(
-    private val engine: Engine,
+    private val engine: RtcEngine,
     /** Where it is */
     @JvmField val page: FactoryPage,
     /** Where everything is told */
@@ -283,7 +283,7 @@ internal class RtcConnection(
     fun askStats(sender: RtcSender, to: Report) = lines.askStats(question(to), sender)
 
     /** Asks for the stats of what's received in [line], none if this is closed, and tells [to] */
-    fun askStats(line: RtcLine, to: Report) = lines.askStats(question(to), line)
+    fun askStats(line: RtcTransceiver, to: Report) = lines.askStats(question(to), line)
 
     /** Asks for the stats of the line that [track] is in, or for all if it's in none, and tells [to] */
     fun askStats(track: RtcTrack, to: Report) {

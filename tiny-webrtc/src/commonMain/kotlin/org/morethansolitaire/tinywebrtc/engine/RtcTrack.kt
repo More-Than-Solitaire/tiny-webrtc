@@ -9,7 +9,7 @@ import kotlin.jvm.JvmStatic
  * connections can send them, and several at once. Any thread may call this.
  */
 internal class RtcTrack private constructor(
-    private val engine: Engine,
+    private val engine: RtcEngine,
     /** `audio` or `video` */
     @JvmField val kind: String,
     /** What the app calls it, or the other side */
@@ -197,17 +197,17 @@ internal class RtcTrack private constructor(
         /** What [kind] says of pictures */
         const val VIDEO = "video"
 
-        /** The app's own track [id] of the microphone, with what it [asks] of that; [Engine.track] makes it */
-        fun ofMicrophone(engine: Engine, id: String, number: Int, asks: String) =
+        /** The app's own track [id] of the microphone, with what it [asks] of that; [RtcEngine.track] makes it */
+        fun ofMicrophone(engine: RtcEngine, id: String, number: Int, asks: String) =
             RtcTrack(engine, AUDIO, id, number, null, asks, null, null, null)
 
-        /** The app's own track [id] of [source]; [Engine.track] makes it */
-        fun ofSource(engine: Engine, id: String, number: Int, source: RtcVideoSource) =
+        /** The app's own track [id] of [source]; [RtcEngine.track] makes it */
+        fun ofSource(engine: RtcEngine, id: String, number: Int, source: RtcVideoSource) =
             RtcTrack(engine, VIDEO, id, number, "0/$number", null, source, null, null).also(source::add)
 
         /** The other side's track [id], which [ear] plays if it's sound; [page], where it is, calls its pictures [feed] */
         @JvmStatic
-        fun ofOtherSide(engine: Engine, kind: String, id: String, ear: Ear, feed: String?, page: FactoryPage) =
+        fun ofOtherSide(engine: RtcEngine, kind: String, id: String, ear: Ear, feed: String?, page: FactoryPage) =
             RtcTrack(engine, kind, id, 0, feed, null, null, ear, page)
     }
 }

@@ -12,7 +12,7 @@ import org.morethansolitaire.tinywebrtc.ScriptPage
  * with which nothing else is taken.
  * Nothing calls the app while it holds one, not even to release a picture, but for [RtcTrack.Viewer], which mustn't wait.
  */
-internal class Engine(private val pages: Pages, private val thread: EngineThread, private val events: Events) : FactoryPage.Shared {
+internal class RtcEngine(private val pages: Pages, private val thread: EngineThread, private val events: Events) : FactoryPage.Shared {
     /** Makes pages */
     fun interface Pages {
         /** One that hasn't loaded anything yet */

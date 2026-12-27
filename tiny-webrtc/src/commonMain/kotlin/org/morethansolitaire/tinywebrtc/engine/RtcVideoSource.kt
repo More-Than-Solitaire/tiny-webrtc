@@ -5,7 +5,7 @@ import kotlin.jvm.JvmField
 
 /** What gives tracks their pictures: a camera of the web view, or pictures that the app makes itself, one of them at a time. Any thread may call this. */
 internal class RtcVideoSource(
-    private val engine: Engine,
+    private val engine: RtcEngine,
     /** What pages call it */
     @JvmField val number: Int,
 ) {
