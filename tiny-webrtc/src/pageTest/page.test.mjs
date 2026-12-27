@@ -10,7 +10,7 @@ import { names, script } from './script.mjs';
 const DATA = ['channels', 'peer'].map((it) => script(it, 'PeerPage')).join('\n');
 
 /** The same with that for audio */
-const SCRIPT = [DATA, ...['media', 'senders', 'limits', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
+const SCRIPT = [DATA, ...['media', 'senders', 'limits', 'playing', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
 
 /** The same for a page that can also send the app's own sound */
 const WITH_SOUND = [SCRIPT, ...['outputs', 'sound'].map((it) => script(it, 'PeerPage'))].join('\n');
@@ -1697,6 +1697,36 @@ test('the level on iOS is what arrives, and 0 while nothing plays', async () => 
   }
 });
 
+test('without a sound output, the app hears once why nobody is heard, the stats say so, and only then the voices start again', async () => {
+  const page = await answers({ audio: RECEIVES }, 'audio');
+  const about = { in: { type: 'inbound-rtp', kind: 'audio', audioLevel: 0.5, packetsReceived: 0, totalSamplesReceived: 0 } };
+  page.js('var it = voices.get(1).audio, before = it.srcObject; setVolume(0.25); playSilent()');
+  assert.equal(page.js('it.srcObject === before'), true);
+  page.context.about = about;
+  page.js("voices.get(1).line.receiver.getStats = () => { about.in.packetsReceived += 50; return Promise.resolve(new Map(Object.entries(about))); }");
+  await page.run(8000);
+  const told = page.posts.filter((it) => it.type === 'warn' || it.type === 'silent');
+  assert.deepEqual(told.map((it) => it.type).slice(0, 3), ['warn', 'silent', 'silent']);
+  assert.match(told[0].value, /^playing\nThe web view has no sound output left/);
+  assert.equal(told.filter((it) => it.type === 'warn').length, 1);
+  assert.equal((await answered(page, about)).at(-1), 'audio 1 0 false');
+  page.js('playSilent()');
+  assert.equal(page.js('it.srcObject'), null);
+  await page.run(300);
+  assert.equal(page.js('it.srcObject !== null && it.srcObject !== before && it.volume === 0.25 && !it.paused'), true);
+  // a look that finds it without a stream, or paused by the system, is not the last one
+  const silent = () => page.posts.filter((it) => it.type === 'silent').length;
+  page.js('it.paused = true');
+  await page.run(5000);
+  const before = silent();
+  page.js('resume()');
+  await page.run(5000);
+  assert.ok(silent() > before);
+  page.js('sounding.mayStart = () => true; shut(); playSilent()');
+  await page.run(300);
+  assert.equal(page.js('it.srcObject'), null);
+});
+
 test('a web view that knows no lines still answers', async () => {
   const page = new Page();
   page.js('RTCPeerConnection.prototype.getTransceivers = undefined');
@@ -2178,7 +2208,7 @@ test('stats that fail are answered too', async () => {
 });
 
 test("no function of the page takes the name of another, or of one of the browser's that it uses", () => {
-  const all = ['channels', 'peer', 'media', 'senders', 'limits', 'audio', 'outputs', 'sound', 'tones', 'video', 'pictures', 'cryptor', 'encryption', 'codecs'].flatMap(names);
+  const all = ['channels', 'peer', 'media', 'senders', 'limits', 'playing', 'audio', 'outputs', 'sound', 'tones', 'video', 'pictures', 'cryptor', 'encryption', 'codecs'].flatMap(names);
   assert.ok(all.length > 80);
   // two of the same would keep the page from starting
   assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);

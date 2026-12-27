@@ -81,6 +81,6 @@ test('a web view without a worklet says so once', async () => {
 });
 
 test('nothing in these scripts has the name of something in the engine, but for what taps.js finds under the same name everywhere', () => {
-  const engine = ['factory', 'tracks', 'cameras'].flatMap((name) => [...own(name).matchAll(/^(?:function|const|let) (\w+)/gm)].map(([, one]) => one));
+  const engine = ['factory', 'playing', 'tracks', 'cameras'].flatMap((name) => [...own(name).matchAll(/^(?:function|const|let) (\w+)/gm)].map(([, one]) => one));
   assert.deepEqual(LOADED.flatMap(names).filter((one) => engine.includes(one)), []);
 });

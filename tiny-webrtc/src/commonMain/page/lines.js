@@ -155,11 +155,17 @@ function seeLine(it, receives) {
   it.isSeen = receives;
   setFeed(name, receives ? it.t.receiver.track : null);
 }
-const resumeLine = (it) => { if (it.audio && it.audio.paused) it.audio.play().catch(() => {}); };
+const resumeLine = (it) => {
+  if (!it.audio) return;
+  if (it.audio.paused) it.audio.play().catch(() => {});
+  // see audio.js
+  sounding.begin();
+};
 const resumeAll = () => lines.forEach(resumeLine);
-// goes on playing after another page of the app is gone; see audio.js
-function goOnPlaying() {
-  if (!(chromium < 92)) return;
+// the receivers of what should be heard now
+const playedNow = () => Array.from(lines.values()).filter((it) => it.audio && !it.audio.paused).map((it) => it.t.receiver);
+// gives what plays new streams, which find an output if there's one; how loud it is stays as it was
+function startAgain() {
   lines.forEach((it) => { if (it.audio) it.audio.srcObject = null; });
   later(200).then(() => {
     lines.forEach((it) => { if (it.audio && !it.audio.srcObject) it.audio.srcObject = new MediaStream([it.t.receiver.track]); });

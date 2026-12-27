@@ -65,6 +65,12 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
   go as soon as its own call closes, as a web view that isn't the library's can't be told to: with one that plays too, as in the tests, the next call stayed silent otherwise. An
   element's `currentTime` stands still when its output is gone, but also while the other side sends nothing, so that's no way to tell. When Android ends the process itself, the
   next page has an output of its own (2,264 tries).
+- **All web views of an app get some ten sound outputs together, and playing takes one**, for everything a page plays: one, three and four voices or calls in a page left the others as many. Before Chrome 92
+  it's one for all pages, and a suspended `AudioContext` takes none. A page that finds none left is silent, though its elements say that they play, and in Chrome 69, 74, 109 and 124 it still was 40 seconds after
+  outputs got free again. A new stream brings it back at once, before Chrome 92 only if all pages do that together. The page can tell by the stats: its packets come, and `totalSamplesReceived` stands still. That
+  grows whenever something plays, also silence or something muted. `audioLevel` stays what it was, and `currentTime` stands still in Chrome 69 if two pages play. So the library looks every 2 seconds
+  (`playing.js`) and starts again what's silent, never what's heard. What Android does to it during a phone call wasn't tried. If playing stands still then, the page only tries again, without a line in the log
+  each time.
 - **An open microphone puts an Android phone in call mode**, which can change the volume and the speaker in use, unless echo cancellation is off.
 - **On iOS, a page can send the microphone and play the other side at once.** In the background, iOS ended the microphone's track within seconds in one
   run, even with the `audio` background mode, and left it `live` in two others. Then it has to be opened again.

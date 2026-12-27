@@ -121,7 +121,7 @@ test('the app is told which step changed the signaling state', async () => {
 });
 
 test('no function or variable of the scripts has the name of another one that it would hide', () => {
-  const all = [...names('channels'), ...['factory', 'tracks', 'cameras', 'lines', 'connection'].flatMap((script) =>
+  const all = [...names('channels'), ...['factory', 'playing', 'tracks', 'cameras', 'lines', 'connection'].flatMap((script) =>
     Array.from(own(script).matchAll(/^(?:function (\w+)|(?:const|let) (.*))/gm), ([, name, rest]) => name ? [name] : Array.from(rest.matchAll(/(?:^|, )(\w+)(?= =|,|;)/g), ([, it]) => it)).flat())];
   assert.deepEqual(all.filter((it, i) => all.indexOf(it) !== i), []);
 });

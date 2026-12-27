@@ -4,6 +4,9 @@
 
 - **`sendSound` could wait for good and silence the microphone**, if the app had some ten sound outputs open already, such as in other connections that send sound or in web pages of its own. Web views give
   an app no more, and don't say so. Now it goes on by itself once one is free, the microphone is heard meanwhile, and the device's log says why it waits. All versions with `sendSound` so far have this.
+- **On Android, a call could stay silent for good** if the app's web views had all of their ten or so sound outputs in use when it began: with ten other connections that play, or fewer that also send sound,
+  dial or have pages with sound of their own. Nothing said so, and it stayed like that when outputs got free. Now such a call goes on by itself some seconds after there's one again, the log says why it's
+  silent, and `AudioStats.isPlaying` is false meanwhile. All versions since 0.3.0 have this, and `tiny-webrtc-compat` since 0.9.0, where each `PeerConnectionFactory` that plays takes one.
 - **An app can have the sound of a connection as samples**, such as to record or analyze it: `track.samples` of each remote audio, and `peer.microphoneSamples`, with
   `AudioConfig(samples = true)`. They come in numbered blocks of 20 ms, so an app that was too slow can tell that it missed one. It takes Chrome 66 or iOS 14.5.
 - **An app can have the pictures of a video**, such as to record or filter it: `track.frames`, or on Android drawn on a surface of its own with `track.drawOn(surface, width, height)`. On Android it
