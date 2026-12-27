@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -74,8 +75,11 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
     private suspend fun whileTalking(first: PeerConnection, second: PeerConnection, block: suspend () -> Unit) = coroutineScope {
         val talking = MutableStateFlow(true)
         val sides = listOf(first to second, second to first)
+        val counts = sides.map { MutableStateFlow(0) to MutableStateFlow(0) }
         val jobs =
-            sides.flatMap { (from, to) ->
+            sides.zip(counts).flatMap { (pair, both) ->
+                val (from, to) = pair
+                val (given, got) = both
                 val sent = MutableStateFlow(-1)
                 val sending =
                     launch {
@@ -83,7 +87,7 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
                         while (talking.value) {
                             // An offer waits its turn behind what's sent, and a slow device would never get to it. It's refused while the
                             // link is down, so it can go later.
-                            if (from.bufferedAmount.value < 2_000 && from.send("$count ".padEnd(1_000, 'x'))) count++
+                            if (from.bufferedAmount.value < 2_000 && from.send("$count ".padEnd(1_000, 'x'))) given.value = ++count
                             delay(3.milliseconds)
                         }
                         within("the link") { from.state.first { it == PeerConnectionState.OPEN } }
@@ -96,7 +100,7 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
                         to.incoming.takeWhile { (it as Message.Text).text != "end" }.collect { message ->
                             val text = (message as Message.Text).text
                             check(text.startsWith("$count ")) { "Got ${text.take(20)} instead of message $count" }
-                            count++
+                            got.value = ++count
                         }
                         check(count == sent.value) { "Got $count messages of ${sent.value}" }
                     }
@@ -104,7 +108,21 @@ class RenegotiationTests(private val webRtc: TinyWebRtc, private val newNetwork:
             }
         block()
         talking.value = false
-        within("the messages") { jobs.joinAll() }
+        try {
+            within("the messages") { jobs.joinAll() }
+        } catch (ex: IllegalStateException) {
+            // on Android, that's one too
+            if (ex is CancellationException) throw ex
+            // It happened once in 1,730 meetings of Chrome 74 with 159, and nobody knows whether the messages were lost, late or never left. See ROADMAP.md.
+            val all =
+                sides.zip(counts).map { (pair, both) ->
+                    val (from, to) = pair
+                    val sent = from.stats().channels.values.sumOf { it.bytesSent }
+                    val received = to.stats().channels.values.sumOf { it.bytesReceived }
+                    "gave ${both.first.value} of 1,000 bytes, ${both.second.value} came, ${from.bufferedAmount.value} bytes wait, $sent left WebRTC here and $received came there"
+                }
+            throw IllegalStateException("${ex.message}: ${all.joinToString("; and the other way ")}", ex)
+        }
     }
 
     /**
