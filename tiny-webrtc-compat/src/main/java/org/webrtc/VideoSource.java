@@ -194,7 +194,7 @@ public class VideoSource extends MediaSource {
   public void dispose() {
     setVideoProcessor(null);
     super.dispose();
-    its.drop();
+    its.release();
   }
 
   /** What a capturer is initialized with, and what the app's own frames go to */

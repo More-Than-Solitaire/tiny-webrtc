@@ -6,7 +6,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import org.morethansolitaire.tinywebrtc.engine.RtcEncoding;
-import org.morethansolitaire.tinywebrtc.engine.RtcLines;
 import org.morethansolitaire.tinywebrtc.engine.RtcSender;
 import org.webrtc.RtpParameters.DegradationPreference;
 import org.webrtc.RtpParameters.Encoding;
@@ -56,13 +55,13 @@ final class SenderParameters {
     return all.isEmpty() ? one() : copy(all);
   }
 
-  /** Has {@code sender}, which is one of {@code lines}, send its track as {@code wanted} say; false if they have other encodings than it, or the line is over */
-  static boolean set(RtcLines lines, RtcSender sender, RtpParameters wanted) {
+  /** Has {@code sender} send its track as {@code wanted} say; false if they have other encodings than it, or the line is over */
+  static boolean set(RtcSender sender, RtpParameters wanted) {
     if (!fit(encodings(sender), wanted.encodings)) return false;
     DegradationPreference it = wanted.degradationPreference;
     // the older name for the same, which Google's library doesn't keep either
     if (it == DegradationPreference.DISABLED) it = DegradationPreference.MAINTAIN_FRAMERATE_AND_RESOLUTION;
-    return lines.setParameters(sender, of(wanted.encodings), it == null ? null : it.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+    return sender.setParameters(of(wanted.encodings), it == null ? null : it.name().toLowerCase(Locale.ROOT).replace('_', '-'));
   }
 
   /** What Google calls {@code web}, or null for null */

@@ -1,7 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.Runnable
-import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.RtcCandidate
@@ -12,9 +11,10 @@ import org.morethansolitaire.tinywebrtc.engine.RtcConfig
 import org.morethansolitaire.tinywebrtc.engine.RtcConnection
 import org.morethansolitaire.tinywebrtc.engine.RtcDescription
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
-import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcServer
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -146,7 +146,7 @@ class RtcConnectionTest {
             events += "channel ${channel.label} ${channel.id}"
         }
 
-        override fun onLines(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {
+        override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {
             events += "lines +${added.size} -${removed.size}"
         }
     }
@@ -457,14 +457,14 @@ class RtcConnectionTest {
 
     @Test
     fun statsGoToWhoAskedAlsoAfterClosingButNotAfterTheEnd() {
-        val sender = connection.lines.addTrack(engine.track("mic", "{}"), emptyList())
+        val sender = connection.lines.addTrack(engine.microphone("mic"), emptyList())
         told()
         ran()
         connection.askStats { events += "all $it" }
         connection.askStats(sender) { events += "sender $it" }
-        connection.askStats(sender.line) { events += "line $it" }
+        connection.askStats(sender.transceiver) { events += "line $it" }
         connection.askStats(sender.track!!) { events += "track $it" }
-        connection.askStats(engine.track("other", "{}")) { events += "other $it" }
+        connection.askStats(engine.microphone("other")) { events += "other $it" }
         val asked =
             listOf("tellStats(1)", "tellLineStats(2, 1, true)", "tellLineStats(3, 1, false)", "tellLineStats(4, 1, true)", "tellStats(5)")
         assertEquals(asked.map { "at(1).$it" }, ran())

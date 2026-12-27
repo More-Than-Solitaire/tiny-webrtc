@@ -24,9 +24,6 @@ public class RtpReceiver {
     public default void onFirstPacketReceivedAfterReceptiveChange(MediaStreamTrack.MediaType media_type) {}
   }
 
-  /** The lines it's among */
-  private final Lines lines;
-
   /** The line whose receiver this stands for */
   final RtcTransceiver its;
 
@@ -42,10 +39,9 @@ public class RtpReceiver {
   }
 
   /** Stands for the receiver of {@code its} */
-  RtpReceiver(Lines lines, RtcTransceiver its) {
-    this.lines = lines;
+  RtpReceiver(RtcTransceiver its) {
     this.its = its;
-    track = MediaStreamTrack.of(its.theirs);
+    track = MediaStreamTrack.of(its.remoteTrack);
   }
 
   /** What the other side sends, which is played by itself; it's also there if that sends nothing */
@@ -57,7 +53,7 @@ public class RtpReceiver {
   /** The id, which is that of its track */
   public String id() {
     handle.check();
-    return its.theirs.id;
+    return its.remoteTrack.id;
   }
 
   /** Gives this object up; what arrives is played all the same */
@@ -70,7 +66,7 @@ public class RtpReceiver {
     if (observer == null && handle.isDisposed()) return;
     handle.check();
     MediaStreamTrack.MediaType type = Lines.typeOf(its);
-    lines.its.watch(its, observer == null ? null : isFirst -> {
+    its.watch(observer == null ? null : isFirst -> {
       if (isFirst) observer.onFirstPacketReceived(type);
       observer.onFirstPacketReceivedAfterReceptiveChange(type);
     });

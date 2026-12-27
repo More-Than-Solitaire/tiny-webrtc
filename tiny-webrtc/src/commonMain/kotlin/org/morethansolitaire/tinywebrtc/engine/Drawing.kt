@@ -1,15 +1,16 @@
 package org.morethansolitaire.tinywebrtc.engine
 
-/** A picture that an app made itself */
-internal interface OwnPicture {
+/** A picture that an app made itself; Android only so far */
+@EngineApi
+public interface OwnPicture {
     /** By how many degrees it has to be turned to the right to be upright: 0, 90, 180 or 270 */
-    val rotation: Int
+    public val rotation: Int
 
     /** The picture as a JPEG in base64, or null if it can't be one, which is up to the app to tell; takes a while */
-    fun jpeg(): String?
+    public fun jpeg(): String?
 
     /** Nothing needs it any more. This can call the app, so whoever does it holds no lock. */
-    fun release()
+    public fun release()
 }
 
 /**

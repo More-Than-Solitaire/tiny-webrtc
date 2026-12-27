@@ -7,7 +7,7 @@ package org.morethansolitaire.tinywebrtc.engine
 internal class RtcLines(private val engine: RtcEngine, private val page: FactoryPage, private val number: Int, private val events: Events) {
     /** Hears what changes; called on the engine's thread, with nothing locked */
     fun interface Events {
-        /** Something about the lines changed: the other side sends in those [added] now, and no more in those [removed]. The streams of any can be others, see [RtcTransceiver.streams]. */
+        /** Something about the lines changed: the other side sends in those [added] now, and no more in those [removed]. The streams of any can be others, see [RtcTransceiver.remoteStreams]. */
         fun onLines(added: List<RtcTransceiver>, removed: List<RtcTransceiver>)
     }
 
@@ -36,7 +36,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
     fun addTrack(track: RtcTrack, streams: List<String>): RtcSender = lock.hold {
         check(all.none { it.sender.track === track }) { "The connection sends this track already." }
         checkAdding(track)
-        var line = all.firstOrNull { it.sender.track == null && !it.isStopped && !it.wasUsed && it.theirs.kind == track.kind }
+        var line = all.firstOrNull { it.sender.track == null && !it.isStopped && !it.wasUsed && it.remoteTrack.kind == track.kind }
         if (line == null) {
             line = make(track.kind, track, RtcDirection.SEND_RECV, streams)
         } else {
@@ -79,7 +79,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
     /** A line that this side makes, with a sender for [track] or for none yet */
     private fun make(kind: String, track: RtcTrack?, direction: RtcDirection, streams: List<String>): RtcTransceiver {
         val line = line(++made, kind, newId(), direction)
-        line.sender = RtcSender(senderId(track), line, track, streams)
+        line.sender = RtcSender(this, senderId(track), line, track, streams)
         all += line
         return line
     }
@@ -89,27 +89,27 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
         // not with the lock of this, as whoever turns a track on holds that of the track
         val ear = RtcTrack.Ear { isOn, volume -> run("hear($key, $isOn, $volume)") }
         val theirs = RtcTrack.ofOtherSide(engine, kind, id, ear, if (kind == RtcTrack.VIDEO) "$number/$key" else null, page)
-        return RtcTransceiver(key, theirs, direction)
+        return RtcTransceiver(this, key, theirs, direction)
     }
 
     /** Stops sending what [sender] sends, which stays there without a track; false if it isn't one of this connection, or that's over */
     fun removeTrack(sender: RtcSender): Boolean = lock.hold {
-        if (isOver || sender.line !in all) return false
+        if (isOver || sender.transceiver !in all) return false
         val before = sender.track ?: return true
         sender.track = null
-        sender.line.direction = RtcDirection.of(sends = false, receives = sender.line.direction.receives)
-        run("removeTrack(${sender.line.key})")
+        sender.transceiver.direction = RtcDirection.of(sends = false, receives = sender.transceiver.direction.receives)
+        run("removeTrack(${sender.transceiver.key})")
         before.letGo()
         true
     }
 
     /** Has [sender] send [track] from now on without a new offer, or nothing if it's null; false if it can't */
     fun setTrack(sender: RtcSender, track: RtcTrack?): Boolean = lock.hold {
-        if (isOver || sender.line.isStopped) return false
-        if (track != null && (track.kind != sender.line.theirs.kind || !track.hold(page))) return false
+        if (isOver || sender.transceiver.isStopped) return false
+        if (track != null && (track.kind != sender.transceiver.remoteTrack.kind || !track.hold(page))) return false
         val before = sender.track
         sender.track = track
-        run("setTrack(${sender.line.key}, ${track?.number})")
+        run("setTrack(${sender.transceiver.key}, ${track?.number})")
         before?.letGo()
         true
     }
@@ -117,7 +117,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
     /** Has the other side see the track of [sender] in [streams], once there's a new offer */
     fun setStreams(sender: RtcSender, streams: List<String>) = lock.hold {
         sender.streams = streams
-        if (!isOver) run("setStreams(${sender.line.key}, ${FactoryPage.quote(streams)})")
+        if (!isOver) run("setStreams(${sender.transceiver.key}, ${FactoryPage.quote(streams)})")
     }
 
     /** Has the next description use [line] this way; false if it's over */
@@ -139,16 +139,16 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
     private fun end(line: RtcTransceiver) {
         line.isStopped = true
         line.direction = RtcDirection.STOPPED
-        line.now = null
+        line.currentDirection = null
         val before = line.sender.track
         line.sender.track = null
         before?.letGo()
-        line.theirs.end()
+        line.remoteTrack.end()
     }
 
     /** Whether [sender] can send tones now: once both sides agreed that it sends, if the other takes tones */
     fun takesTones(sender: RtcSender): Boolean = lock.hold {
-        !isOver && !sender.line.isStopped && sender.line.takesTones &&
+        !isOver && !sender.transceiver.isStopped && sender.transceiver.takesTones &&
             sender.track != null
     }
 
@@ -161,7 +161,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
         sender.tones = tones
         sender.toneMs = toneMs
         sender.gapMs = gapMs
-        run("sendTones(${sender.line.key}, ${FactoryPage.quote(tones)}, $toneMs, $gapMs)")
+        run("sendTones(${sender.transceiver.key}, ${FactoryPage.quote(tones)}, $toneMs, $gapMs)")
         true
     }
 
@@ -179,11 +179,11 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
      * or if the line or the connection is over. If the web view refuses it later, it's in the log.
      */
     fun setParameters(sender: RtcSender, encodings: List<RtcEncoding>, preference: String?): Boolean = lock.hold {
-        if (isOver || sender.line.isStopped || encodings.size != maxOf(sender.encodings.size, 1)) return false
+        if (isOver || sender.transceiver.isStopped || encodings.size != maxOf(sender.encodings.size, 1)) return false
         sender.encodings = encodings
         sender.preference = preference
         val prefers = if (preference == null) null else FactoryPage.quote(preference)
-        run("setParameters(${sender.line.key}, { encodings: ${script(encodings)}, degradationPreference: $prefers }, $TRIES)")
+        run("setParameters(${sender.transceiver.key}, { encodings: ${script(encodings)}, degradationPreference: $prefers }, $TRIES)")
         true
     }
 
@@ -194,7 +194,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
     }
 
     /** Has the page answer [question] with the stats of what [sender] sends */
-    fun askStats(question: Int, sender: RtcSender) = lock.hold { askStats(question, sender.line, true) }
+    fun askStats(question: Int, sender: RtcSender) = lock.hold { askStats(question, sender.transceiver, true) }
 
     /** Has the page answer [question] with the stats of what's received in [line] */
     fun askStats(question: Int, line: RtcTransceiver) = askStats(question, line, false)
@@ -204,7 +204,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
 
     /** The same for whatever line [track] is in; false if it's in none */
     fun askStats(question: Int, track: RtcTrack): Boolean = lock.hold {
-        val line = all.firstOrNull { it.sender.track === track || it.theirs === track } ?: return false
+        val line = all.firstOrNull { it.sender.track === track || it.remoteTrack === track } ?: return false
         askStats(question, line, line.sender.track === track)
         true
     }
@@ -238,7 +238,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
         val sender = from.sender
         var to = byKey(actual)
         if (to == null) {
-            to = line(actual, from.theirs.kind, newId(), from.direction)
+            to = line(actual, from.remoteTrack.kind, newId(), from.direction)
             to.sender = sender
             all += to
         } else {
@@ -246,13 +246,13 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
             to.sender.track?.letGo()
             to.sender = sender
         }
-        sender.line = to
+        sender.transceiver = to
         to.direction = RtcDirection.of(sends = true, receives = to.direction.receives)
         if (!stays) {
             all -= from
             return@hold
         }
-        from.sender = RtcSender(newId(), from, null, emptyList())
+        from.sender = RtcSender(this, newId(), from, null, emptyList())
         from.direction = RtcDirection.of(sends = false, receives = from.direction.receives)
     }
 
@@ -269,8 +269,8 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
             for (line in all()) {
                 if (line in there || (line.mid == null && line.key > 0 && !line.isStopped)) continue
                 if (!line.isStopped) end(line)
-                if (line.streams != null) removed += line
-                line.streams = null
+                if (line.remoteStreams != null) removed += line
+                line.remoteStreams = null
                 all -= line
             }
         }
@@ -285,19 +285,19 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
         val direction = RtcDirection.of(text.word()) ?: RtcDirection.STOPPED
         val line =
             byKey(key) ?: line(key, kind, track, direction).also {
-                it.sender = RtcSender(newId(), it, null, emptyList())
+                it.sender = RtcSender(this, newId(), it, null, emptyList())
                 all += it
             }
         line.mid = text.word().ifEmpty { null }
         val now = RtcDirection.of(text.word())
-        line.now = now
+        line.currentDirection = now
         if (now?.sends == true) line.wasUsed = true
         line.takesTones = text.word() == "true"
         if (text.word() == "true" && !line.isStopped) end(line)
         val streams = if (text.word() == "true") ArrayList<String>() else null
         while (streams != null && !text.isDone) streams += text.word()
-        val before = line.streams
-        line.streams = streams
+        val before = line.remoteStreams
+        line.remoteStreams = streams
         if (streams != null && before == null) added += line
         if (streams == null && before != null) removed += line
         return line
@@ -308,7 +308,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
         if (isOver) return@hold
         isOver = true
         for (it in all) {
-            it.theirs.end()
+            it.remoteTrack.end()
             // the senders still say which one they had
             it.sender.track?.letGo()
         }

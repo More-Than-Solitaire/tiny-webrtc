@@ -594,7 +594,7 @@ public class PeerConnection {
     this.thread = thread;
     this.observer = observer;
     bundlePolicy = config.bundlePolicy;
-    lines = new Lines(its.lines, codecs, observer);
+    lines = new Lines(its, codecs, observer);
     its.start(settings, config.enableImplicitRollback, new Events());
   }
 
@@ -643,14 +643,14 @@ public class PeerConnection {
     }
 
     @Override
-    public void onLines(List<RtcTransceiver> added, List<RtcTransceiver> removed) {
+    public void onTransceivers(List<RtcTransceiver> added, List<RtcTransceiver> removed) {
       lines.tell(added, removed);
     }
   }
 
   /** The page it's in, for tests */
   FactoryPage page() {
-    return its.page;
+    return its.page();
   }
 
   /** The name of a constant for the web's {@code value} */
@@ -721,7 +721,7 @@ public class PeerConnection {
   public boolean removeTrack(RtpSender sender) {
     if (sender == null) throw new NullPointerException("No RtpSender specified for removeTrack.");
     checkDisposed();
-    return !sender.handle.isDisposed() && lines.its.removeTrack(sender.its);
+    return !sender.handle.isDisposed() && its.removeTrack(sender.its);
   }
 
   /** Adds a line that sends {@code track} and receives; see {@link #addTransceiver(MediaStreamTrack, RtpTransceiver.RtpTransceiverInit)} */

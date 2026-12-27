@@ -3,28 +3,30 @@ package org.morethansolitaire.tinywebrtc.engine
 import kotlin.jvm.JvmField
 
 /** A STUN or TURN server */
-internal class RtcServer(
+@EngineApi
+public class RtcServer(
     /** Its addresses, such as `stun:stun.example.com:3478` */
-    @JvmField val urls: List<String>,
+    @JvmField public val urls: List<String>,
     /** The user of a TURN server, or null for STUN */
-    @JvmField val username: String?,
+    @JvmField public val username: String? = null,
     /** The password of a TURN server, or null for STUN */
-    @JvmField val password: String?,
+    @JvmField public val password: String? = null,
 )
 
 /** How a connection finds its way to the other side */
-internal class RtcConfig(
+@EngineApi
+public class RtcConfig(
     /** The servers that help with it */
-    @JvmField val servers: List<RtcServer>,
+    @JvmField public val servers: List<RtcServer> = emptyList(),
     /** Whether everything goes through a TURN server, so that the other side never sees this device's address */
-    @JvmField val relaysOnly: Boolean,
+    @JvmField public val relaysOnly: Boolean = false,
     /** Whether audio, video and data share a way if the other side doesn't: `balanced`, `max-bundle` or `max-compat` */
-    @JvmField val bundlePolicy: String,
+    @JvmField public val bundlePolicy: String = "balanced",
     /** How many candidates are looked for before there's a description, from 0 to 255 */
-    @JvmField val poolSize: Int,
+    @JvmField public val poolSize: Int = 0,
 ) {
     /** This as a part of a script */
-    fun script(): String {
+    internal fun script(): String {
         val it = StringBuilder("{ iceServers: [")
         for (server in servers) {
             it.append("{ urls: ").append(FactoryPage.quote(server.urls))
@@ -40,51 +42,54 @@ internal class RtcConfig(
 }
 
 /** An offer, an answer, a provisional one, or what takes an offer back */
-internal class RtcDescription(
+@EngineApi
+public class RtcDescription(
     /** `offer`, `answer`, `pranswer` or `rollback` */
-    @JvmField val type: String,
+    @JvmField public val type: String,
     /** What it says; empty for a `rollback` */
-    @JvmField val sdp: String,
+    @JvmField public val sdp: String,
 ) {
     /** This as a part of a script */
-    fun script(): String = "{ type: ${FactoryPage.quote(type)}, sdp: ${FactoryPage.quote(sdp)} }"
+    internal fun script(): String = "{ type: ${FactoryPage.quote(type)}, sdp: ${FactoryPage.quote(sdp)} }"
 }
 
 /** An address by which one side may be reached */
-internal class RtcCandidate(
+@EngineApi
+public class RtcCandidate(
     /** The candidate itself, without `a=` before it */
-    @JvmField val sdp: String,
+    @JvmField public val sdp: String,
     /** What both sides call the part of the description it belongs to, or null if that isn't known */
-    @JvmField val mid: String?,
+    @JvmField public val mid: String?,
     /** Which part of the description that is, from 0 on; [mid] counts more */
-    @JvmField val line: Int,
+    @JvmField public val line: Int,
     /** The server that found it, or empty if it's none or the web view doesn't say; only for this side's own */
-    @JvmField val url: String,
+    @JvmField public val url: String = "",
 ) {
     /** This as a part of a script */
-    fun script(): String {
+    internal fun script(): String {
         val mid = if (mid == null) null else FactoryPage.quote(mid)
         return "{ candidate: ${FactoryPage.quote(sdp)}, sdpMid: $mid, sdpMLineIndex: $line }"
     }
 }
 
 /** What a channel is like, from the start on */
-internal class RtcChannelConfig(
+@EngineApi
+public class RtcChannelConfig(
     /** Its name, which the other side sees; several can have the same */
-    @JvmField val label: String,
+    @JvmField public val label: String,
     /** Whether messages arrive in the order they were sent */
-    @JvmField val isOrdered: Boolean,
+    @JvmField public val isOrdered: Boolean = true,
     /** How often a message is sent again if it gets lost, or null for no limit */
-    @JvmField val maxRetransmits: Int?,
+    @JvmField public val maxRetransmits: Int? = null,
     /** For how long a message is sent again if it gets lost, in ms, or null for no limit; only one of both limits can be set */
-    @JvmField val maxLifetimeMs: Int?,
+    @JvmField public val maxLifetimeMs: Int? = null,
     /** What the app calls the kind of messages; the other side sees it */
-    @JvmField val protocol: String,
+    @JvmField public val protocol: String = "",
     /** Its id if both sides open it with the same one, from 0 to 1023, or null if this one announces it */
-    @JvmField val id: Int?,
+    @JvmField public val id: Int? = null,
 ) {
     /** Whether there can be such a channel */
-    val isPossible: Boolean
+    internal val isPossible: Boolean
         get() {
             if (maxRetransmits != null && maxLifetimeMs != null) return false
             if ((maxRetransmits ?: 0) < 0 || (maxLifetimeMs ?: 0) < 0 || (id ?: 0) !in 0..HIGHEST_ID) return false
@@ -95,7 +100,7 @@ internal class RtcChannelConfig(
         }
 
     /** This without its label, as a part of a script */
-    fun script(): String {
+    internal fun script(): String {
         val it = StringBuilder("{ ordered: ").append(isOrdered).append(", protocol: ").append(FactoryPage.quote(protocol))
         if (maxRetransmits != null) it.append(", maxRetransmits: ").append(minOf(maxRetransmits, HIGHEST_SHORT))
         if (maxLifetimeMs != null) it.append(", maxPacketLifeTime: ").append(minOf(maxLifetimeMs, HIGHEST_SHORT))

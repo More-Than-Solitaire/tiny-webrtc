@@ -90,8 +90,8 @@ public class RtpTransceiver {
   RtpTransceiver(Lines lines, RtcTransceiver its) {
     this.lines = lines;
     this.its = its;
-    sender = new RtpSender(lines, its.getSender());
-    receiver = new RtpReceiver(lines, its);
+    sender = new RtpSender(its.getSender());
+    receiver = new RtpReceiver(its);
   }
 
   /** What the line is for */
@@ -131,13 +131,13 @@ public class RtpTransceiver {
   /** What both sides agreed on, or null before they did and once the line has ended */
   public RtpTransceiverDirection getCurrentDirection() {
     handle.check();
-    return Lines.of(its.getNow());
+    return Lines.of(its.getCurrentDirection());
   }
 
   /** Has the next offer or answer use the line this way; false if it has ended */
   public boolean setDirection(RtpTransceiverDirection rtpTransceiverDirection) {
     handle.check();
-    return lines.its.setDirection(its, Lines.of(rtpTransceiverDirection));
+    return its.setDirection(Lines.of(rtpTransceiverDirection));
   }
 
   /** Same as {@link #stopInternal} */
@@ -157,13 +157,13 @@ public class RtpTransceiver {
   /** Ends the line at once for this side, and for the other one with the next offer. Web views from before Chrome 88 only stop using it. */
   public void stopInternal() {
     handle.check();
-    lines.its.stop(its, true);
+    its.stop(true);
   }
 
   /** Stops sending and receiving, and ends the line with the next offer. Web views from before Chrome 88 only stop using it. */
   public void stopStandard() {
     handle.check();
-    lines.its.stop(its, false);
+    its.stop(false);
   }
 
   /** Gives this object up with its sender and receiver; the line goes on */

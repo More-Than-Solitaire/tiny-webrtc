@@ -10,14 +10,10 @@
 
 package org.webrtc;
 
-import org.morethansolitaire.tinywebrtc.engine.RtcLines;
 import org.morethansolitaire.tinywebrtc.engine.RtcSender;
 
 /** Sends the tones of a telephone's keys in a line for audio, such as for a menu at the other end */
 public class DtmfSender {
-  /** The lines it's among */
-  private final RtcLines lines;
-
   /** Whose line it is */
   private final RtcSender its;
 
@@ -30,15 +26,14 @@ public class DtmfSender {
   }
 
   /** Sends in the line of {@code its} */
-  DtmfSender(RtcLines lines, RtcSender its) {
-    this.lines = lines;
+  DtmfSender(RtcSender its) {
     this.its = its;
   }
 
   /** Whether tones can be sent now: once both sides agreed that this one sends, if the other takes tones */
   public boolean canInsertDtmf() {
     handle.check();
-    return lines.takesTones(its);
+    return its.getTakesTones();
   }
 
   /**
@@ -47,7 +42,7 @@ public class DtmfSender {
    */
   public boolean insertDtmf(String tones, int duration, int interToneGap) {
     handle.check();
-    return lines.sendTones(its, tones, duration, interToneGap);
+    return its.sendTones(tones, duration, interToneGap);
   }
 
   /** The tones that still wait, as the web view said last */

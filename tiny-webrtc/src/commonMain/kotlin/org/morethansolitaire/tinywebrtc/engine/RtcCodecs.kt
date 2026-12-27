@@ -4,28 +4,31 @@ import kotlin.concurrent.Volatile
 import kotlin.jvm.JvmField
 
 /** A codec of the web view, by the web's names */
-internal class RtcCodec(
+@EngineApi
+public class RtcCodec(
     /** Such as `video/VP8` */
-    @JvmField val mimeType: String,
+    @JvmField public val mimeType: String,
     /** Its clock, in Hz */
-    @JvmField val clockRate: Int,
+    @JvmField public val clockRate: Int = 0,
     /** How many channels its sound has, or 0 for video */
-    @JvmField val channels: Int,
+    @JvmField public val channels: Int = 0,
     /** Its parameters, such as `profile-id=0;x=1`; empty for none */
-    @JvmField val parameters: String,
+    @JvmField public val parameters: String = "",
 )
 
 /** What the web view can send, or receive, of audio or video */
-internal class RtcCapabilities {
+@EngineApi
+public class RtcCapabilities internal constructor() {
     /** The codecs, in the web view's order */
-    @JvmField val codecs = ArrayList<RtcCodec>()
+    @JvmField public val codecs: MutableList<RtcCodec> = ArrayList()
 
     /** What it can have in the header of each packet, by their addresses */
-    @JvmField val extensions = ArrayList<String>()
+    @JvmField public val extensions: MutableList<String> = ArrayList()
 }
 
 /** What the web view can encode and decode, which only a page can tell */
-internal class RtcCodecs(private val engine: RtcEngine) {
+@EngineApi
+public class RtcCodecs internal constructor(private val engine: RtcEngine) {
     /** What a page said, all at once */
     private class Known(val canPrefer: Boolean, val all: Map<String, RtcCapabilities>)
 
@@ -40,20 +43,20 @@ internal class RtcCodecs(private val engine: RtcEngine) {
     private var known: Known? = null
 
     /** Whether a page has said it, so that [of] has something */
-    val isKnown: Boolean get() = known != null
+    public val isKnown: Boolean get() = known != null
 
     /** Whether a line can prefer some codecs, which web views can from Chrome 76 on; false before [isKnown] */
-    val canPrefer: Boolean get() = known?.canPrefer == true
+    public val canPrefer: Boolean get() = known?.canPrefer == true
 
     /** What can be sent, or received if it's not that it [sends], of audio or video; null before [isKnown] */
-    fun of(sends: Boolean, isAudio: Boolean): RtcCapabilities? = known?.all?.get(name(sends, isAudio))
+    public fun of(sends: Boolean, isAudio: Boolean): RtcCapabilities? = known?.all?.get(name(sends, isAudio))
 
     /**
      * Asks the engine's page, which opens if there's none, unless it was asked before or another one has answered. [RtcEngine.Events.onCodecs] tells when it has,
      * or that it's gone, and then the next one has to be asked.
      * @throws IllegalStateException if the engine is closed
      */
-    fun ask() {
+    public fun ask() {
         if (isKnown) return
         // before the lock, as that takes the engine's
         val page = engine.page()
@@ -65,10 +68,10 @@ internal class RtcCodecs(private val engine: RtcEngine) {
     }
 
     /** Whether [ask] is waiting for an answer that can still come */
-    val isAsked: Boolean get() = lock.hold { asked }?.isAlive == true
+    public val isAsked: Boolean get() = lock.hold { asked }?.isAlive == true
 
     /** A page said [text]: whether lines can prefer codecs, and then a line for each codec and extension */
-    fun tell(text: String) {
+    internal fun tell(text: String) {
         val it = Reader(text)
         val canPrefer = it.line() == "true"
         val all = HashMap<String, RtcCapabilities>()
@@ -87,7 +90,7 @@ internal class RtcCodecs(private val engine: RtcEngine) {
     }
 
     /** [page] is gone, and with it its answer; returns whether that was awaited */
-    fun gone(page: FactoryPage): Boolean = lock.hold {
+    internal fun gone(page: FactoryPage): Boolean = lock.hold {
         if (asked !== page) return false
         asked = null
         true

@@ -14,6 +14,8 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
+import org.morethansolitaire.tinywebrtc.engine.EngineApi
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import platform.UIKit.UIApplication
 import platform.UIKit.UIView
 import platform.UIKit.UIWindow
@@ -25,6 +27,10 @@ import kotlin.time.Duration.Companion.seconds
 
 /** [Loopback] in iOS's web view, for Swift */
 fun iosLoopback(): Loopback = Loopback(TinyWebRtc())
+
+/** [EngineTests] in iOS's web view, for Swift */
+@OptIn(EngineApi::class)
+fun iosEngineTests(): EngineTests = EngineTests { RtcEngine(it) }
 
 /** [UpstreamTests] in iOS's web view, for Swift */
 fun iosUpstreamTests(): UpstreamTests = UpstreamTests(TinyWebRtc())

@@ -1,0 +1,27 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.morethansolitaire.tinywebrtc.engine.EngineApi
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
+
+/** [EngineTests] in the device's WebView */
+@OptIn(EngineApi::class)
+class EngineTest {
+    /** The tests, with the engine under test */
+    private val tests = EngineTests { RtcEngine(InstrumentationRegistry.getInstrumentation().targetContext, it) }
+
+    @Test
+    fun channelsCarryMessages() = runBlocking { tests.channelsCarryMessages() }
+
+    @Test
+    fun stepsAreDoneInTheirOrder() = runBlocking { tests.stepsAreDoneInTheirOrder() }
+
+    @Test
+    fun soundGoesBothWays() = runBlocking { tests.soundGoesBothWays() }
+
+    @Test
+    fun hasPictures() = runBlocking { assertFalse(tests.refusesPictures()) }
+}

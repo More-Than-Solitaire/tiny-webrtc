@@ -4,27 +4,29 @@ import kotlin.concurrent.Volatile
 import kotlin.jvm.JvmField
 
 /** What a channel can be, in the order in which that comes */
-internal enum class RtcChannelState { CONNECTING, OPEN, CLOSING, CLOSED }
+@EngineApi
+public enum class RtcChannelState { CONNECTING, OPEN, CLOSING, CLOSED }
 
 /** A channel for messages in [connection], which the page calls [key]. Any thread may call this. */
-internal class RtcChannel(
+@EngineApi
+public class RtcChannel internal constructor(
     private val connection: RtcConnection,
     internal val key: Int,
     /** Its name */
-    @JvmField val label: String,
+    @JvmField public val label: String,
     /** The id both sides agreed on, or null if WebRTC chooses one */
     private val agreedId: Int?,
 ) {
     /** Hears what happens in it; called on the engine's thread */
-    interface Listener {
+    public interface Listener {
         /** It's [state] now; [RtcChannel.state] can be further by then */
-        fun onState(state: RtcChannelState)
+        public fun onState(state: RtcChannelState)
 
         /** [bytes] more went out */
-        fun onSent(bytes: Long)
+        public fun onSent(bytes: Long)
 
         /** [data] arrived, which is a text in UTF-8 if it [isText] */
-        fun onMessage(data: ByteArray, isText: Boolean)
+        public fun onMessage(data: ByteArray, isText: Boolean)
     }
 
     /** A message that waits for a listener */
@@ -65,25 +67,25 @@ internal class RtcChannel(
 
     /** What it is */
     @Volatile
-    var state = RtcChannelState.CONNECTING
+    public var state: RtcChannelState = RtcChannelState.CONNECTING
         private set
 
     /** Its id, or -1 while there's none */
     @Volatile
-    var id: Int = agreedId ?: -1
+    public var id: Int = agreedId ?: -1
         internal set
 
     /** How many bytes wait for the network */
-    val bufferedAmount: Long get() = lock.hold { if (state == RtcChannelState.CLOSED) 0 else given - sent }
+    public val bufferedAmount: Long get() = lock.hold { if (state == RtcChannelState.CLOSED) 0 else given - sent }
 
     /** Has [listener] hear what happens, instead of the one before it; first come the messages that nobody has seen. With null, they wait for the next one. */
-    fun listen(listener: Listener?) {
+    public fun listen(listener: Listener?) {
         lock.hold { this.listener = listener }
         if (listener != null) connection.thread.post(::deliver)
     }
 
     /** Closes it, once what was sent is out */
-    fun close() {
+    public fun close() {
         lock.hold {
             if (isReleased || state >= RtcChannelState.CLOSING) return
             state = RtcChannelState.CLOSING
@@ -94,7 +96,7 @@ internal class RtcChannel(
     }
 
     /** Sends [text]; see the other one */
-    fun send(text: String): Boolean {
+    public fun send(text: String): Boolean {
         val size = text.encodeToByteArray().size
         return send("send($key, ${FactoryPage.quote(text)}, $size)", size)
     }
@@ -103,7 +105,7 @@ internal class RtcChannel(
      * Sends [bytes]; false if it wasn't sent, as the channel isn't open, too much waits already, it's larger than the other side takes, or it's empty and the web view is so old
      * that it would lose it
      */
-    fun send(bytes: ByteArray): Boolean = send("sendBytes($key, '${encodeBase64(bytes)}', ${bytes.size})", bytes.size)
+    public fun send(bytes: ByteArray): Boolean = send("sendBytes($key, '${encodeBase64(bytes)}', ${bytes.size})", bytes.size)
 
     /** Runs [script], which sends a message of [size] bytes, if it can be sent */
     private fun send(script: String, size: Int): Boolean {
@@ -129,7 +131,7 @@ internal class RtcChannel(
     }
 
     /** The app gives it up: nobody hears of it any more, but it goes on until the connection or the other side closes it */
-    fun release() {
+    public fun release() {
         lock.hold {
             isReleased = true
             listener = null
@@ -138,7 +140,7 @@ internal class RtcChannel(
     }
 
     /** It can be used from now on, for messages of up to [most] bytes; on the engine's thread */
-    fun opened(most: Long) {
+    internal fun opened(most: Long) {
         val isLate =
             lock.hold {
                 this.most = most
@@ -149,10 +151,10 @@ internal class RtcChannel(
     }
 
     /** The other side closed it, though messages may still come; so the app can't send any more, but is only told once they're here */
-    fun closingThere() = lock.hold { isClosedThere = true }
+    internal fun closingThere() = lock.hold { isClosedThere = true }
 
     /** It has ended; on the engine's thread */
-    fun closed() {
+    internal fun closed() {
         change(RtcChannelState.CLOSING)
         change(RtcChannelState.CLOSED)
         if (agreedId != null) connection.freeId(agreedId)
@@ -171,7 +173,7 @@ internal class RtcChannel(
     }
 
     /** [total] bytes went out since it opened; on the engine's thread */
-    fun sent(total: Long) {
+    internal fun sent(total: Long) {
         var more = 0L
         val listener =
             lock.hold {
@@ -184,7 +186,7 @@ internal class RtcChannel(
     }
 
     /** [data] arrived, which is a text if it [isText]; on the engine's thread */
-    fun received(data: ByteArray, isText: Boolean) {
+    internal fun received(data: ByteArray, isText: Boolean) {
         if (lock.hold { isReleased || isClosedHere }) return
         waiting += Message(data, isText)
         waitingBytes += data.size

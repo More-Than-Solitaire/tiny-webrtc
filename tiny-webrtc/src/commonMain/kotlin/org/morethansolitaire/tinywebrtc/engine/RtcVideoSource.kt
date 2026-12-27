@@ -1,30 +1,31 @@
 package org.morethansolitaire.tinywebrtc.engine
 
 import org.morethansolitaire.tinywebrtc.Device
-import kotlin.jvm.JvmField
+import kotlin.jvm.JvmName
 
 /** What gives tracks their pictures: a camera of the web view, or pictures that the app makes itself, one of them at a time. Any thread may call this. */
-internal class RtcVideoSource(
+@EngineApi
+public class RtcVideoSource internal constructor(
     private val engine: RtcEngine,
     /** What pages call it */
-    @JvmField val number: Int,
+    internal val number: Int,
 ) {
     /** What an app hears of its camera, with the number that [start] returned; called on the engine's thread */
-    interface CameraListener {
+    public interface CameraListener {
         /** The camera is open */
-        fun onOpen(start: Int)
+        public fun onOpen(start: Int)
 
         /** Its first picture is there */
-        fun onFrames(start: Int)
+        public fun onFrames(start: Int)
 
         /** It couldn't be opened because of [reason]; it's off then */
-        fun onRefused(start: Int, reason: String)
+        public fun onRefused(start: Int, reason: String)
 
         /** The system took it, or the page is gone; it's off then */
-        fun onLost(start: Int, reason: String)
+        public fun onLost(start: Int, reason: String)
 
         /** It was closed, as the app asked for */
-        fun onClosed()
+        public fun onClosed()
     }
 
     /** One start of the camera in [page], which [listener] hears of */
@@ -67,26 +68,27 @@ internal class RtcVideoSource(
     private var drawing: Drawing? = null
 
     /** Whether a camera is on */
-    val isFilming: Boolean get() = lock.hold { starts[made]?.isStopping == false }
+    public val isFilming: Boolean get() = lock.hold { starts[made]?.isStopping == false }
 
     /** Whether its tracks have the app's own pictures; one that's still being made ready isn't drawn once that stopped or a camera is on */
-    val isDrawing: Boolean get() = lock.hold { draws && !isFilming && drawing?.isDrawing == true }
+    public val isDrawing: Boolean get() = lock.hold { draws && !isFilming && drawing?.isDrawing == true }
 
     /** The tracks of it that aren't over */
-    fun tracks(): List<RtcTrack> = memberLock.hold { ArrayList(members) }
+    @JvmName("tracks")
+    internal fun tracks(): List<RtcTrack> = memberLock.hold { ArrayList(members) }
 
     /** Has [track] be one of it, until [remove] */
-    fun add(track: RtcTrack) {
+    internal fun add(track: RtcTrack) {
         memberLock.hold { members.add(track) }
     }
 
     /** [track] is over */
-    fun remove(track: RtcTrack) {
+    internal fun remove(track: RtcTrack) {
         memberLock.hold { members.remove(track) }
     }
 
     /** The app's own pictures come from now on, or none any more, and then the last one is gone at once */
-    fun draws(isOn: Boolean) {
+    public fun draws(isOn: Boolean) {
         val before =
             lock.hold {
                 draws = isOn
@@ -96,7 +98,8 @@ internal class RtcVideoSource(
     }
 
     /** Throws an [IllegalStateException] if a camera is on, with which there can't be a picture of the app's own */
-    fun checkNotFilming() {
+    @JvmName("checkNotFilming")
+    internal fun checkNotFilming() {
         check(!isFilming) { "A camera is on for this source, which can't send the app's own frames at the same time." }
     }
 
@@ -105,7 +108,7 @@ internal class RtcVideoSource(
      * as [draws] said.
      * @throws IllegalStateException if a camera is on
      */
-    fun draw(picture: OwnPicture, painter: EngineWorker): Boolean {
+    public fun draw(picture: OwnPicture, painter: EngineWorker): Boolean {
         // what's released once nothing is locked, as that can call the app
         var over: OwnPicture? = picture
         try {
@@ -123,7 +126,7 @@ internal class RtcVideoSource(
     }
 
     /** The engine's page, which knows this and its tracks then, or null if the engine is closed */
-    fun open(): FactoryPage? {
+    internal fun open(): FactoryPage? {
         val page = engine.pageOrNull() ?: return null
         for (it in tracks()) it.tell(page)
         tell(page)
@@ -131,7 +134,7 @@ internal class RtcVideoSource(
     }
 
     /** Has [page] know it, before anything about it */
-    fun tell(page: FactoryPage) = lock.hold {
+    internal fun tell(page: FactoryPage) = lock.hold {
         if (this.page === page) return@hold
         this.page = page
         page.run("newSource($number); limitSource($number, $limits); hintSource($number, $isScreen)")
@@ -139,7 +142,7 @@ internal class RtcVideoSource(
     }
 
     /** The app gave it up; the page lets go of it once its camera is off and its tracks are over */
-    fun drop() {
+    public fun release() {
         draws(false)
         engine.unfollow(this)
         lock.hold {
@@ -149,13 +152,13 @@ internal class RtcVideoSource(
     }
 
     /** Has its pictures be of at most this size, and at most so many a second; 0 is no limit */
-    fun limit(width: Int, height: Int, frameRate: Int) = lock.hold {
+    public fun limit(width: Int, height: Int, frameRate: Int): Unit = lock.hold {
         limits = "$width, $height, $frameRate"
         page?.run("limitSource($number, $limits)")
     }
 
     /** Says whether its pictures are those of a screen, which should stay sharp rather than smooth */
-    fun hint(isScreen: Boolean) = lock.hold {
+    public fun hint(isScreen: Boolean): Unit = lock.hold {
         this.isScreen = isScreen
         page?.run("hintSource($number, $isScreen)")
     }
@@ -165,7 +168,7 @@ internal class RtcVideoSource(
      * it's one that [isFront] or not.
      * @throws IllegalStateException if the engine is closed
      */
-    fun start(id: String, isFront: Boolean, width: Int, height: Int, frameRate: Int, listener: CameraListener): Int {
+    public fun start(id: String, isFront: Boolean, width: Int, height: Int, frameRate: Int, listener: CameraListener): Int {
         // before the lock, as that takes the engine's
         val page = engine.page()
         // if this is a new page, as the one before is gone, the app's preview is there again with the camera
@@ -190,7 +193,7 @@ internal class RtcVideoSource(
     }
 
     /** Closes the camera, which the listener hears of once it's done */
-    fun stop() = lock.hold {
+    public fun stop(): Unit = lock.hold {
         val it = starts[made] ?: return@hold
         it.isStopping = true
         it.page.run("stopCamera($number, $made)")
@@ -206,7 +209,7 @@ internal class RtcVideoSource(
     }
 
     /** Follows what [from] says of the camera, after `camera`; on the engine's thread */
-    fun onPosted(from: FactoryPage, what: String, value: String) {
+    internal fun onPosted(from: FactoryPage, what: String, value: String) {
         val text = Reader(value)
         val number = text.number()
         val listener = lock.hold { starts[number] }?.listener ?: return
@@ -237,7 +240,7 @@ internal class RtcVideoSource(
     }
 
     /** [page] is gone because of [reason], and with it every camera that was on in it; on the engine's thread */
-    fun gone(page: FactoryPage, reason: String) {
+    internal fun gone(page: FactoryPage, reason: String) {
         // the app may have opened it in the next page by now
         val all = lock.hold { starts.filterValues { it.page === page } }
         for ((number, it) in all) {

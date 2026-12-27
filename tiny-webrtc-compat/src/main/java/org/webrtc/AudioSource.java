@@ -16,13 +16,13 @@ import java.util.Locale;
 
 /** The microphone, with what the app wants done to its sound */
 public class AudioSource extends MediaSource {
-  /** What tracks of this ask of the microphone, as the web's {@code MediaTrackConstraints} in a script */
-  final String asks;
+  /** Whether echo and noise are taken out, and whether it's made as loud as usual */
+  final boolean echo, noise, gain;
 
   /** Throws an {@link UnsupportedOperationException} */
   public AudioSource(long nativeSource) {
     super(nativeSource);
-    asks = null;
+    echo = noise = gain = false;
   }
 
   /** The microphone with {@code constraints}, of which those for echo, noise and gain count; all three are on unless they say otherwise */
@@ -51,6 +51,8 @@ public class AudioSource extends MediaSource {
           Unavailable.ignore("MediaConstraints for an AudioSource, except echo cancellation, noise suppression and gain control", "the web view has its own");
       }
     }
-    asks = "{ echoCancellation: " + echo + ", noiseSuppression: " + noise + ", autoGainControl: " + gain + " }";
+    this.echo = echo;
+    this.noise = noise;
+    this.gain = gain;
   }
 }

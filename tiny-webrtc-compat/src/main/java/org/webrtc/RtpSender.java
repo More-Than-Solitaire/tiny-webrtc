@@ -13,14 +13,10 @@ package org.webrtc;
 import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
-import org.morethansolitaire.tinywebrtc.engine.RtcLines;
 import org.morethansolitaire.tinywebrtc.engine.RtcSender;
 
 /** What sends a track in a line of a {@link PeerConnection}. Several objects can stand for the same one. */
 public class RtpSender {
-  /** The lines it's among */
-  private final RtcLines lines;
-
   /** The sender this stands for */
   final RtcSender its;
 
@@ -42,10 +38,9 @@ public class RtpSender {
   }
 
   /** Stands for {@code its} */
-  RtpSender(Lines lines, RtcSender its) {
-    this.lines = lines.its;
+  RtpSender(RtcSender its) {
     this.its = its;
-    dtmf = its.getLine().isAudio() ? new DtmfSender(lines.its, its) : null;
+    dtmf = its.getTransceiver().isAudio() ? new DtmfSender(its) : null;
     track = MediaStreamTrack.of(its.getTrack());
   }
 
@@ -55,7 +50,7 @@ public class RtpSender {
    */
   public boolean setTrack(@Nullable MediaStreamTrack track, boolean takeOwnership) {
     if (handle.isDisposed() || (track != null && track.handle.isDisposed())) return false;
-    if (!lines.setTrack(its, track == null ? null : track.its)) return false;
+    if (!its.setTrack(track == null ? null : track.its)) return false;
     MediaStreamTrack before;
     synchronized (this) {
       before = ownsTrack ? this.track : null;
@@ -75,7 +70,7 @@ public class RtpSender {
   /** Has the other side see the track in the streams with these ids, once there's a new offer */
   public void setStreams(List<String> streamIds) {
     handle.check();
-    lines.setStreams(its, new ArrayList<>(streamIds));
+    its.setStreams(new ArrayList<>(streamIds));
   }
 
   /** The ids of the streams that the track is in for the other side */
@@ -93,7 +88,7 @@ public class RtpSender {
   /** Has the track be sent as {@code parameters} say, which have to come from {@link #getParameters}; false if they don't fit. If the web view refuses them, that's logged. */
   public boolean setParameters(RtpParameters parameters) {
     handle.check();
-    return SenderParameters.set(lines, its, parameters);
+    return SenderParameters.set(its, parameters);
   }
 
   /** How the track is sent, as the app set it; what the web view knows besides, such as codecs, isn't in there */

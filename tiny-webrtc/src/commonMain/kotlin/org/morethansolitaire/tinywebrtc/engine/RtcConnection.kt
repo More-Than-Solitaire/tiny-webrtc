@@ -2,61 +2,78 @@ package org.morethansolitaire.tinywebrtc.engine
 
 import kotlinx.coroutines.Runnable
 import kotlin.concurrent.Volatile
-import kotlin.jvm.JvmField
+import kotlin.jvm.JvmName
 
 /**
  * A connection in [page], which calls it [number]; [RtcEngine.connect] makes it. The app says when to do what, as with WebRTC itself, and it's done in that order. Any thread
  * may call this. States have the web's names.
  */
-internal class RtcConnection(
+@EngineApi
+public class RtcConnection internal constructor(
     private val engine: RtcEngine,
     /** Where it is */
-    @JvmField val page: FactoryPage,
+    @get:JvmName("page") internal val page: FactoryPage,
     /** Where everything is told */
     internal val thread: EngineThread,
     private val number: Int,
-) : FactoryPage.Connection {
+) {
     /** Hears what happens; called on the engine's thread, and what it's told is already true. After [close], nothing comes but that. */
-    interface Events : RtcLines.Events {
+    public interface Events {
         /** Where both sides are with their offers and answers: [state] is [signaling] now */
-        fun onSignaling(state: String)
+        public fun onSignaling(state: String) {}
 
         /** How ICE is doing: [state] is [ice] now */
-        fun onIce(state: String)
+        public fun onIce(state: String) {}
 
         /** How the connection is doing: [state] is [RtcConnection.state] now */
-        fun onState(state: String)
+        public fun onState(state: String) {}
 
         /** Whether it looks for candidates: [state] is [gathering] now */
-        fun onGathering(state: String)
+        public fun onGathering(state: String) {}
 
-        /** This side may be reached by [candidate], which the other side has to know */
-        fun onCandidate(candidate: RtcCandidate)
+        /** This side may be reached by [candidate], which the other side has to know, unless it gets the description only once it has them all */
+        public fun onCandidate(candidate: RtcCandidate) {}
 
         /** The server [url] couldn't be asked from [address] and [port], if those are known, because of [reason] and its STUN error [code] */
-        fun onUnreachable(address: String, port: Int, code: Int, url: String, reason: String)
+        public fun onUnreachable(address: String, port: Int, code: Int, url: String, reason: String) {}
 
         /** Something changed that needs an offer */
-        fun onNeeded()
+        public fun onNeeded() {}
 
-        /** The other side opened [channel] */
-        fun onChannel(channel: RtcChannel)
+        /** The other side opened [channel]. Its messages wait until the app listens to it. */
+        public fun onChannel(channel: RtcChannel) {}
+
+        /**
+         * Something about the lines for audio and video changed: the other side sends in those [added] now, and no more in those [removed]. The streams of any can be others, see
+         * [RtcTransceiver.remoteStreams].
+         */
+        public fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {}
     }
 
     /** Hears how something went; called on the engine's thread */
-    interface Done {
+    public interface Done {
         /** It's done; [made] is the description it made, or null if it's not for that */
-        fun onDone(made: RtcDescription?)
+        public fun onDone(made: RtcDescription?)
 
         /** It failed because of [reason] */
-        fun onFailed(reason: String)
+        public fun onFailed(reason: String)
     }
 
     /** Hears of stats; called on the engine's thread */
-    fun interface Report {
+    public fun interface Report {
         /** [json] is a list of what the web's `getStats()` has; empty if the page is gone, or for a line that is */
-        fun onReport(json: String)
+        public fun onReport(json: String)
     }
+
+    /** What the page hands over, which is nothing for the app */
+    private inner class Link : FactoryPage.Connection {
+        override fun onPosted(type: String, key: Int, value: String) = this@RtcConnection.onPosted(type, key, value)
+
+        override fun onGone(reason: String) = this@RtcConnection.onGone(reason)
+    }
+
+    /** See [Link] */
+    internal val link: FactoryPage.Connection = Link()
 
     /** Only puts it into the log if something failed */
     private inner class Logged(private val problem: String) : Done {
@@ -66,7 +83,7 @@ internal class RtcConnection(
     }
 
     /** Its lines for audio and video */
-    @JvmField val lines = RtcLines(engine, page, number) { added, removed -> events!!.onLines(added, removed) }
+    internal val lines = RtcLines(engine, page, number) { added, removed -> events!!.onTransceivers(added, removed) }
 
     /** Guards the collections, [made] and that states change one at a time */
     private val lock = Lock()
@@ -115,37 +132,37 @@ internal class RtcConnection(
 
     /** This side's description with the candidates found so far, or null before there's one */
     @Volatile
-    var local: RtcDescription? = null
+    public var local: RtcDescription? = null
         private set
 
     /** The other side's description with its candidates, or null before there's one */
     @Volatile
-    var remote: RtcDescription? = null
+    public var remote: RtcDescription? = null
         private set
 
     /** Where both sides are with their offers and answers: `stable`, `have-local-offer` and so on, or `closed` */
     @Volatile
-    var signaling = "stable"
+    public var signaling: String = "stable"
         private set
 
     /** How ICE is doing: `new`, `checking`, `connected`, `completed`, `disconnected`, `failed` or `closed` */
     @Volatile
-    var ice = NEW
+    public var ice: String = NEW
         private set
 
     /** How it's doing: `new`, `connecting`, `connected`, `disconnected`, `failed` or `closed` */
     @Volatile
-    var state = NEW
+    public var state: String = NEW
         private set
 
     /** Whether it looks for candidates: `new`, `gathering` or `complete` */
     @Volatile
-    var gathering = NEW
+    public var gathering: String = NEW
         private set
 
     /** Whether the app ever set the other side's description, so that candidates can follow */
     @Volatile
-    var hasRemote = false
+    public var hasRemote: Boolean = false
         private set
 
     /** Whether the web view loses messages with nothing in them, which is known before a channel opens */
@@ -155,16 +172,16 @@ internal class RtcConnection(
 
     /** Whether the app closed it */
     @Volatile
-    var isClosed = false
+    public var isClosed: Boolean = false
         private set
 
     /** Whether the app gave it up */
     @Volatile
-    var isReleased = false
+    public var isReleased: Boolean = false
         private set
 
     /** Makes it in the page as [config] says, and has [events] hear what happens. If it [rollsBack], an offer of the other side takes back this one's. */
-    fun start(config: RtcConfig, rollsBack: Boolean, events: Events) {
+    public fun start(config: RtcConfig, rollsBack: Boolean, events: Events) {
         this.events = events
         page.run("begin($number, ${config.script()}, $rollsBack)")
         thread.post { lost?.let(::onGone) }
@@ -205,7 +222,7 @@ internal class RtcConnection(
     }
 
     /** Makes an offer. If it [restartsIce], both look for new ways; [audio] and [video] are whether it takes those without a line for them, or null to leave that open. */
-    fun offer(restartsIce: Boolean, audio: Boolean?, video: Boolean?, done: Done) {
+    public fun offer(restartsIce: Boolean, audio: Boolean?, video: Boolean?, done: Done) {
         val options = StringBuilder("offer({ iceRestart: ").append(restartsIce)
         if (audio != null) options.append(", offerToReceiveAudio: ").append(audio)
         if (video != null) options.append(", offerToReceiveVideo: ").append(video)
@@ -213,43 +230,68 @@ internal class RtcConnection(
     }
 
     /** Makes an answer to the other side's offer */
-    fun answer(done: Done) = step("answer()", done)
+    public fun answer(done: Done): Unit = step("answer()", done)
 
     /** Sets this side's description, and starts looking for candidates; null makes and sets whichever is due */
-    fun setLocal(description: RtcDescription?, done: Done) = step("setLocal(${description?.script()})", done)
+    public fun setLocal(description: RtcDescription?, done: Done): Unit = step("setLocal(${description?.script()})", done)
 
     /** Sets the other side's description */
-    fun setRemote(description: RtcDescription, done: Done) {
+    public fun setRemote(description: RtcDescription, done: Done) {
         if (description.type != "rollback") hasRemote = true
         step("setRemote(${description.script()})", done)
     }
 
     /** Adds a candidate of the other side; if [done] is null and the web view refuses it, that's only in the log */
-    fun addCandidate(candidate: RtcCandidate, done: Done?) = step(
+    public fun addCandidate(candidate: RtcCandidate, done: Done?): Unit = step(
         "addCandidate(${candidate.script()})",
         done ?: Logged("A candidate was refused"),
     )
 
     /** Changes its servers and which candidates count, from the next ICE restart on. If the web view refuses it, that's only in the log. */
-    fun configure(config: RtcConfig) = step("configure(${config.script()})", Logged("The configuration wasn't changed"))
+    public fun configure(config: RtcConfig): Unit = step("configure(${config.script()})", Logged("The configuration wasn't changed"))
 
     /** Has the next offer look for new ways, and says that one is needed */
-    fun restartIce() {
+    public fun restartIce() {
         if (!isClosed) run("restart()")
     }
 
     /** Turns all that it plays on or off */
-    fun setPlayout(isOn: Boolean) {
+    public fun setPlayout(isOn: Boolean) {
         if (!isClosed) run("setPlayout($isOn)")
     }
 
     /** Turns all that it records on or off */
-    fun setRecording(isOn: Boolean) {
+    public fun setRecording(isOn: Boolean) {
         if (!isClosed) run("setRecording($isOn)")
     }
 
+    /**
+     * Sends [track] in a line that's free, or in a new one, once there's an offer and an answer with it. The other side sees it in [streams].
+     * @throws IllegalStateException if the connection or the track is over, if it's sent here already, or if it's the other side's, which a web view can't send on
+     */
+    public fun addTrack(track: RtcTrack, streams: List<String>): RtcSender = lines.addTrack(track, streams)
+
+    /** Stops sending what [sender] sends, which stays there without a track; false if it isn't one of this connection, or that's over */
+    public fun removeTrack(sender: RtcSender): Boolean = lines.removeTrack(sender)
+
+    /**
+     * Makes a new line for [kind], which is [RtcTrack.AUDIO] or [RtcTrack.VIDEO], for [track] or one that comes later if it's null, with these [encodings] or the one that WebRTC has by
+     * itself if there are none
+     * @throws IllegalStateException if the connection or the track is over, or it's the other side's
+     */
+    public fun addTransceiver(
+        kind: String,
+        track: RtcTrack?,
+        direction: RtcDirection,
+        streams: List<String>,
+        encodings: List<RtcEncoding>,
+    ): RtcTransceiver = lines.add(kind, track, direction, streams, encodings)
+
+    /** All lines there are, in their order, also those that have ended but are still in the last description */
+    public fun transceivers(): List<RtcTransceiver> = lines.all()
+
     /** Opens a channel as [config] says; null if this is closed, there can't be such a channel, or its id is in use */
-    fun openChannel(config: RtcChannelConfig): RtcChannel? {
+    public fun openChannel(config: RtcChannelConfig): RtcChannel? {
         if (!config.isPossible) return null
         val channel =
             lock.hold {
@@ -277,16 +319,16 @@ internal class RtcConnection(
     }
 
     /** Asks for the stats, which are how it was before if it's closed, and tells [to] */
-    fun askStats(to: Report) = run("tellStats(${question(to)})")
+    public fun askStats(to: Report): Unit = run("tellStats(${question(to)})")
 
     /** Asks for the stats of what [sender] sends, none if this is closed, and tells [to] */
-    fun askStats(sender: RtcSender, to: Report) = lines.askStats(question(to), sender)
+    public fun askStats(sender: RtcSender, to: Report): Unit = lines.askStats(question(to), sender)
 
-    /** Asks for the stats of what's received in [line], none if this is closed, and tells [to] */
-    fun askStats(line: RtcTransceiver, to: Report) = lines.askStats(question(to), line)
+    /** Asks for the stats of what's received in [transceiver], none if this is closed, and tells [to] */
+    public fun askStats(transceiver: RtcTransceiver, to: Report): Unit = lines.askStats(question(to), transceiver)
 
     /** Asks for the stats of the line that [track] is in, or for all if it's in none, and tells [to] */
-    fun askStats(track: RtcTrack, to: Report) {
+    public fun askStats(track: RtcTrack, to: Report) {
         val id = question(to)
         if (!lines.askStats(id, track)) run("tellStats($id)")
     }
@@ -305,7 +347,8 @@ internal class RtcConnection(
         if (!isReleased) to?.onReport(json)
     }
 
-    override fun onPosted(type: String, key: Int, value: String) {
+    /** Follows the page; on the engine's thread */
+    private fun onPosted(type: String, key: Int, value: String) {
         when (type) {
             "shut" -> ended()
 
@@ -318,7 +361,8 @@ internal class RtcConnection(
         }
     }
 
-    override fun onGone(reason: String) {
+    /** The page is gone because of [reason]; on the engine's thread */
+    private fun onGone(reason: String) {
         lost = reason
         if (events == null) return
         fail(reason)
@@ -446,7 +490,7 @@ internal class RtcConnection(
      * Closes it and its channels. The app is told before this returns, unless it's called on the engine's thread, where that's done at once. What was sent still goes out, for as
      * long as the other side takes it.
      */
-    fun close() {
+    public fun close() {
         lock.hold {
             if (isClosed) return
             isClosed = true
@@ -467,7 +511,7 @@ internal class RtcConnection(
     }
 
     /** Closes it and gives it up, and runs [last] on the engine's thread, after which nothing of it is told any more */
-    fun release(last: Runnable) {
+    public fun release(last: Runnable) {
         close()
         lock.hold {
             if (isReleased) return
