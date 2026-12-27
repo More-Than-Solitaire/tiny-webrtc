@@ -511,7 +511,7 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcEngine { // org.morethans
     final fun changeMicrophone(org.morethansolitaire.tinywebrtc.engine/RtcEngine.SoundChanger, org.morethansolitaire.tinywebrtc.engine/EngineWorker) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.changeMicrophone|changeMicrophone(org.morethansolitaire.tinywebrtc.engine.RtcEngine.SoundChanger;org.morethansolitaire.tinywebrtc.engine.EngineWorker){}[0]
     final fun close() // org.morethansolitaire.tinywebrtc.engine/RtcEngine.close|close(){}[0]
     final fun connect(): org.morethansolitaire.tinywebrtc.engine/RtcConnection // org.morethansolitaire.tinywebrtc.engine/RtcEngine.connect|connect(){}[0]
-    final fun encrypts() // org.morethansolitaire.tinywebrtc.engine/RtcEngine.encrypts|encrypts(){}[0]
+    final fun connect(kotlin/Boolean): org.morethansolitaire.tinywebrtc.engine/RtcConnection // org.morethansolitaire.tinywebrtc.engine/RtcEngine.connect|connect(kotlin.Boolean){}[0]
     final fun microphone(kotlin/String, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): org.morethansolitaire.tinywebrtc.engine/RtcTrack // org.morethansolitaire.tinywebrtc.engine/RtcEngine.microphone|microphone(kotlin.String;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
     final fun mute(kotlin/Boolean, kotlin/Boolean) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.mute|mute(kotlin.Boolean;kotlin.Boolean){}[0]
     final fun removeMicrophoneListener(org.morethansolitaire.tinywebrtc.engine/RtcTrack.SampleListener) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.removeMicrophoneListener|removeMicrophoneListener(org.morethansolitaire.tinywebrtc.engine.RtcTrack.SampleListener){}[0]

@@ -613,7 +613,7 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine {
 	public final fun changeMicrophone (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$SoundChanger;Lorg/morethansolitaire/tinywebrtc/engine/EngineWorker;)V
 	public final fun close ()V
 	public final fun connect ()Lorg/morethansolitaire/tinywebrtc/engine/RtcConnection;
-	public final fun encrypts ()V
+	public final fun connect (Z)Lorg/morethansolitaire/tinywebrtc/engine/RtcConnection;
 	public final fun getCodecs ()Lorg/morethansolitaire/tinywebrtc/engine/RtcCodecs;
 	public final fun microphone (Ljava/lang/String;ZZZ)Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
 	public static synthetic fun microphone$default (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine;Ljava/lang/String;ZZZILjava/lang/Object;)Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
