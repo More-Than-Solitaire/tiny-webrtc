@@ -138,6 +138,8 @@ abstract class SignaturesTask : DefaultTask() {
         type.toGenericString(),
         type.genericSuperclass?.typeName?.takeUnless { it == "java.lang.Object" }?.let { "extends $it" },
         // one that only this library sees is nothing to an app
-        type.genericInterfaces.filterNot { it is Class<*> && !isVisible(it) }.takeIf { it.isNotEmpty() }?.joinToString(prefix = "implements ") { it.typeName },
+        type.genericInterfaces.filterNot {
+            it is Class<*> && !isVisible(it)
+        }.takeIf { it.isNotEmpty() }?.joinToString(prefix = "implements ") { it.typeName },
     ).joinToString(" ")
 }

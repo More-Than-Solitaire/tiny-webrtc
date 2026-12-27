@@ -82,7 +82,8 @@ plays them has to be in every app.
 | The camera | The app needs the permission `CAMERA`. While the app isn't on the screen, the camera is closed, as Android would take it away, and it opens again after that; the app only hears another `onFirstFrameAvailable`. `startCapture` and `stopCapture` don't wait: the `CameraEventsHandler` hears when the camera is on or closed, and why it couldn't be opened. If the system takes it, that's `onCameraDisconnected`, also if the web view goes. The next `startCapture` then brings the picture back, in renderers and sinks of the app's own track too |
 | Which camera | The web view finds the one that `Camera1Enumerator` or `Camera2Enumerator` gave the app by its number. If it doesn't have that one, it's one that faces the same way |
 | The size of what's sent | As with Google's library, the first pictures can be smaller, until the network is known. For a camera, `adaptOutputFormat` is the most it gives, and cuts nothing off; the app's own frames are cut and scaled as with Google's library |
-| `RtpSender.setParameters` | Returns true if the parameters fit the sender. If the web view refuses them later, that's in the log. `getParameters` has what the app set, but no codecs or header extensions |
+| `RtpSender.setParameters` | Returns true if the parameters fit the sender. If the web view refuses them later, that's in the log. `getParameters` has what the app set, and the codecs and header extensions of the last answer. `numTemporalLayers` counts from Chrome 111 on |
+| `AudioTrackSink`, `SamplesReadyCallback` | They get the sound with one channel, 20 ms at a time in two calls, on the factory's thread. A sink of the app's own track hears the microphone, and nothing with Google's library. `SamplesReadyCallback` hears it after echo and noise were taken out, not before. When it was recorded isn't known, so that's 0. Each takes a tenth of a processor core, and each factory with one needs one of the some ten sound outputs that all web views of an app have; without one, the log says so |
 | Ids of the other side's tracks | As with Google's library, `id()` is the one the other side gave its track only if the line is new to this side. If this side sends there already, it's another one, so find people by the ids of the streams |
 | `RtpTransceiver.stop()` | Before Chrome 88, nothing goes through the line any more, but it stays there for the other side, and isn't used again |
 | `AudioTrack.setVolume` | More than 1 is 1, as a web view doesn't play louder |
@@ -104,20 +105,35 @@ plays them has to be in every app.
 - **Data channels:** `DataChannel.Init.id` without `negotiated`.
 - **Audio:** everything a `JavaAudioDeviceModule.Builder` has about rates, formats, sources and attributes, its callbacks for playing, and `setPreferredInputDevice`, as the web view
   records and plays as it wants to; `MediaConstraints` of an `AudioSource`, except those for echo cancellation, noise suppression and gain control.
-- **Video:** which of Google's codec factories it is, as the web view chooses by itself; `minBitrateBps` and `numTemporalLayers` of an `Encoding`; `setFpsReduction` of a renderer,
-  except 0.
+- **Video:** which of Google's codec factories it is, as the web view chooses by itself; `minBitrateBps` of an `Encoding`; `setFpsReduction` of a renderer, except 0;
+  `VideoTrack.setShouldReceive(false)`, as the web view goes on decoding.
 - **The rest:** `MediaConstraints` other than `IceRestart`, `OfferToReceiveAudio` and `OfferToReceiveVideo`; `setBitrate`; field trials, traces, dumps and event logs.
 
 `onIceConnectionReceivingChange`, `onIceCandidatesRemoved`, `onSelectedCandidatePairChanged` and `onCameraFreezed` are never called.
 
 **Throws an `UnsupportedOperationException`,** as the app would go on without something it relies on: `IceTransportsType.NONE` and `NOHOST`, which are there to
 keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertificateVerifier`; and everything that's a pointer to native code, which a web view can't
-run. That includes a `FrameEncryptor`, and so `CryptoOptions.SFrame.requireFrameEncryption`, and an `AudioDeviceModule` of the app's own. A `SamplesReadyCallback` throws too, as
-the sound stays in the web view, and an app would record nothing.
+run. That includes a `FrameEncryptor`, and so `CryptoOptions.SFrame.requireFrameEncryption`, and an `AudioDeviceModule` of the app's own.
 
 For video, that's what has to do with pixels that stay in the web view: with a camera, a `VideoProcessor` or a `CapturerObserver` of the app's own; a `GlDrawer`,
 `VideoEncoderFactory` or `VideoDecoderFactory` of the app's own; a `FrameListener`, an `EglRenderer`, frames of the app's own that it hands to a renderer, and frames of another track
 that it sends on. `EglBase` works, as apps make one for the renderers, but nothing needs it.
+
+### What stays impossible
+
+A web view has no way to do these, so they won't come, whatever else does. An app that needs one keeps Google's library.
+
+| | |
+|---|---|
+| **Native code of the app's own** | Everything with `native` in its name or a pointer to native code: `FrameEncryptor`, `FrameDecryptor`, `TurnCustomizer`, `NativePeerConnectionFactory`, an `AudioDeviceModule`, `NativeExternalAudioProcessingFactory`, `AudioFrameProcessor`, `NetEqFactoryFactory` and the factories for congestion control |
+| **Codecs of the app's own** | A `VideoEncoder` or `VideoDecoder`, and Google's own to run by hand, such as `LibvpxVp8Encoder`, `LibaomAv1Encoder`, `Dav1dDecoder` and `VideoEncoderFallback`. The web view encodes and decodes by itself |
+| **Another security** | Certificates of the app's own (`RtcCertificatePem`), `SSLCertificateVerifier`, TURN servers with certificates that nobody knows, `CryptoOptions`, and connections without encryption |
+| **The network by hand** | `IceTransportsType.NONE` and `NOHOST`, a certain network or port, TCP or not, ICE's intervals, taking candidates back, and the least bitrate |
+| **What Google's library is made of** | Field trials, traces, `Metrics`, event logs and echo dumps |
+| **`PLAN_B`** | With `addStream`, `removeStream` and `createSender`; web views don't have it since 2021 |
+
+**Left out on purpose:** `SurfaceViewRenderer` as a real `SurfaceView`. The web view could draw on the surface of one, but would draw every picture twice for that, which takes half a processor core for each view, and an app would only
+gain `getHolder().getSurface()` and `setSecure(true)`.
 
 `api/google.txt` has all public classes and methods of Google's own sources, `api/stream.txt` those of `stream-webrtc-android` 1.3.10, which still has some that
 Google removed since, and `api/missing.txt` those that aren't here. CI fails if that's not so, as an app that was compiled with either has to find the same ones here.
