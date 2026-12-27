@@ -21,7 +21,8 @@ public class RtcEngine internal constructor(
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
     // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
-    // Nothing calls the app while it holds one, not even to release a picture, but for RtcTrack.Viewer, which mustn't wait.
+    // Nothing calls the app while it holds one, not even to release a picture, but for RtcTrack.Viewer, which mustn't wait. In tiny-webrtc-compat, a capturer's lock and that of
+    // TrackPixels.all come before all of these.
 
     /** Makes pages */
     internal fun interface Pages {
@@ -169,7 +170,7 @@ public class RtcEngine internal constructor(
 
     /**
      * Has [changer] change the sound of every microphone on [worker] before it's sent, for as long as this is open; [worker] ends with it. The sound is never sent as it was: whatever comes
-     * back too late, or not at all, is silence. It comes after echo and noise were taken out, and costs some 60 ms of delay, up to 200 if the app or the device needs longer.
+     * back too late, or not at all, is silence. It comes after echo and noise were taken out, and arrives later: by 110 ms on the one phone it was measured on, never by less than 60, and by 200 at most.
      * @throws IllegalStateException if there's a page already, as with a track or a connection, or a changer
      */
     public fun changeMicrophone(changer: SoundChanger, worker: EngineWorker): Unit = lock.hold {
