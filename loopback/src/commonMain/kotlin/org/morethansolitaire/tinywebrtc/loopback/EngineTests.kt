@@ -13,6 +13,8 @@ import org.morethansolitaire.tinywebrtc.engine.RtcChannelConfig
 import org.morethansolitaire.tinywebrtc.engine.RtcChannelState
 import org.morethansolitaire.tinywebrtc.engine.RtcConfig
 import org.morethansolitaire.tinywebrtc.engine.RtcConnection
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptor
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules
 import org.morethansolitaire.tinywebrtc.engine.RtcDescription
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
@@ -400,6 +402,120 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             check(line === one.connection.transceivers().single())
             block(track) { width, height, turn -> page.run("drawn.size($width, $height, $turn)") }
         }
+
+    /** What a [RtcCryptor] told, and a new one with a key's rules */
+    private class Crypt(
+        make: (RtcCryptorRules) -> RtcCryptor,
+        rules: RtcCryptorRules = RtcCryptorRules(salt = "a salt".encodeToByteArray()),
+    ) : RtcCryptor.Listener {
+        /** The cryptor */
+        val it = make(rules)
+
+        /** What it told, in order */
+        val states = Channel<String>(Channel.UNLIMITED)
+
+        init {
+            it.listener = this
+        }
+
+        override fun onState(state: String) {
+            states.trySend(state)
+        }
+    }
+
+    /** Counts the frames that [track] shows */
+    private class Eye(track: RtcTrack) : RtcTrack.FrameListener {
+        /** How many there were */
+        val seen = MutableStateFlow(0)
+
+        init {
+            track.addFrameListener(this)
+        }
+
+        override fun onFrames(count: Int, width: Int, height: Int) {
+            seen.value += count
+        }
+
+        /** Fails unless it sees frames now, or none if [sees] is false, once what was on its way is through */
+        suspend fun check(what: String, sees: Boolean) {
+            if (sees) {
+                val before = seen.value
+                withTimeoutOrNull(20.seconds) { seen.first { it > before + 5 } } ?: error("No frames $what")
+                return
+            }
+            delay(1.seconds)
+            val before = seen.value
+            delay(2.seconds)
+            check(seen.value == before) { "It sees ${seen.value - before} frames $what" }
+        }
+    }
+
+    /**
+     * Sends nothing that isn't encrypted unless the app said so: to somebody whose own engine encrypts nothing, who sees just what goes out as it is, and to somebody with the key, who sees
+     * it all. The picture is made all the while, so that a gap between two steps would show.
+     */
+    @Throws(Exception::class)
+    suspend fun sendsOnlyWhatIsEncrypted() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        engine.encrypts()
+        val sides = listOf(Side(engine), Side(strangers), Side(engine), Side(engine))
+        val (toStranger, stranger, toFriend, friend) = sides
+        toStranger.other = stranger
+        stranger.other = toStranger
+        toFriend.other = friend
+        friend.other = toFriend
+        try {
+            for (it in sides) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = toStranger.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            val eyes =
+                listOf(toStranger, toFriend).map { side ->
+                    side.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+                    agree(side, side.other)
+                    val line = soon("line") { side.other.received.first { it.isNotEmpty() }.single() }
+                    soon("connection") { side.other.state.first { it == "connected" } }
+                    line to Eye(line.remoteTrack)
+                }
+            // the way that every track of the app goes
+            page.run("connections.forEach((it, n) => { const sender = it.senderOf(1); if (sender) gives(sender, drawn.track, n); })")
+            val seesPlain = eyes[0].second
+            val seesAll = eyes[1].second
+            seesPlain.check("before there's a cryptor", sees = false)
+            val crypts = listOf(toStranger, toFriend).map { Crypt(it.connection.transceivers().single().sender::encrypt) }
+            val reads = Crypt(eyes[1].first::decrypt)
+            seesPlain.check("of a cryptor that nobody switched on", sees = false)
+            for (it in crypts + reads) it.it.turn(true)
+            check(soon("news of the key") { crypts[0].states.receive() } == "MISSINGKEY") { "It doesn't miss the key" }
+            seesPlain.check("without a key", sees = false)
+            for (it in crypts + reads) it.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+            for (it in crypts + reads) while (soon("OK") { it.states.receive() } != "OK") continue
+            seesAll.check("with the key", sees = true)
+            seesPlain.check("that are encrypted", sees = false)
+            // another key, without a pause for who has it too
+            for (it in listOf(reads) + crypts) {
+                it.it.setKey(1, "another one".encodeToByteArray())
+                it.it.use(1)
+            }
+            seesAll.check("with another key", sees = true)
+            // the app asks for just this
+            crypts[0].it.turn(false)
+            seesPlain.check("though it's switched off", sees = true)
+            crypts[0].it.turn(true)
+            while (soon("OK once it's on again") { crypts[0].states.receive() } != "OK") continue
+            seesPlain.check("since it's on again", sees = false)
+            // with a new one, it starts shut
+            Crypt(toStranger.connection.transceivers().single().sender::encrypt)
+            seesPlain.check("of another cryptor that nobody switched on", sees = false)
+            println("Encrypted between connections of the engine")
+        } finally {
+            for (it in sides) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
 
     /** Where there are no cameras yet, that's said, and nothing pretends to work; false where there are */
     @Throws(Exception::class)

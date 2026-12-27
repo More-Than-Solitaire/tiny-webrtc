@@ -1,0 +1,128 @@
+package org.morethansolitaire.tinywebrtc.engine
+
+import org.morethansolitaire.tinywebrtc.PageScripts
+import kotlin.concurrent.Volatile
+import kotlin.jvm.JvmField
+
+/** How an [RtcCryptor] goes about it; both sides need the same [salt] */
+@EngineApi
+public class RtcCryptorRules(
+    /** What keys are derived from their material with */
+    @JvmField public val salt: ByteArray,
+    /** How many keys further the other side may have gone by itself, each made from the one before; 0 if it doesn't */
+    @JvmField public val ratchetWindow: Int = 0,
+    /** After how many frames in a row that a key doesn't fit it's given up until there's another one, or below 0 for never */
+    @JvmField public val failureTolerance: Int = -1,
+    /** What a frame ends with that isn't encrypted and is played all the same, such as silence that a server puts in, or empty for none. Any server that knows it can have anything played. */
+    @JvmField public val trailer: ByteArray = ByteArray(0),
+    /** Whether nothing is sent and played while it's switched off, instead of everything as it is */
+    @JvmField public val dropsWhenOff: Boolean = false,
+)
+
+/**
+ * Encrypts what a sender sends, or decrypts what a transceiver receives, in the format of LiveKit. Nobody has reviewed it yet. A new one lets nothing through until [turn] was called. Any
+ * thread may call this.
+ */
+@EngineApi
+public class RtcCryptor internal constructor(private val page: FactoryPage, private val number: Int) {
+    /** Hears how it goes; called on the engine's thread */
+    public interface Listener {
+        /**
+         * It's something else now: `OK`, `MISSINGKEY`, `ENCRYPTIONFAILED`, `DECRYPTIONFAILED`, `KEYRATCHETED` or `INTERNALERROR`. After each [turn] it's told anew, so `OK` says that from now on
+         * nothing goes out that isn't encrypted.
+         */
+        public fun onState(state: String)
+
+        /** The other side went on to a key that's [steps] further than the one with the [index] that this side had, and that's used from now on */
+        public fun onRatcheted(index: Int, steps: Int) {}
+    }
+
+    /** Who hears how it goes, or null */
+    @Volatile
+    public var listener: Listener? = null
+
+    /**
+     * Encrypts or decrypts from now on if it [isOn], and otherwise sends and plays everything as it is, unless its rules say to drop that. Switched on after it was off, what's on its way to the web
+     * view still goes out as it is, for some ms, until [Listener.onState] says `OK`.
+     */
+    public fun turn(isOn: Boolean): Unit = page.run("turnCryptor($number, $isOn)")
+
+    /** Takes [material] as the key [index], from 0 to 255, in place of the one before */
+    public fun setKey(index: Int, material: ByteArray): Unit = page.run("setCryptorKey($number, $index, '${encodeBase64(material)}')")
+
+    /** Encrypts with the key [index] from now on; what's received says itself which one it needs */
+    public fun use(index: Int): Unit = page.run("setCryptorIndex($number, $index)")
+
+    /** Takes [trailer] as that of its rules */
+    public fun setTrailer(trailer: ByteArray): Unit = page.run("setCryptorTrailer($number, '${encodeBase64(trailer)}')")
+}
+
+/** The cryptors of [engine]; an engine only has these once its app asked for encryption, so that others don't get the code */
+internal class Cryptors(private val engine: RtcEngine) {
+    /** Guards the two below */
+    private val lock = Lock()
+
+    /** All by their numbers, as something may still be told of any */
+    private val all = HashMap<Int, RtcCryptor>()
+
+    /** The page that was there before, and how many connections it had, which send and play as always */
+    private var before: Pair<FactoryPage, Int>? = null
+
+    /** Has what connections of [page] send and play from now on go through cryptors */
+    fun start(page: FactoryPage) {
+        lock.hold { before = page to page.connectionsMade }
+        // by itself, so that nothing is sent and played at all if the web view can't run the script
+        page.run("seals = true")
+        page.run("${PageScripts.CRYPTOR}\n${PageScripts.CRYPTORS}")
+    }
+
+    /** A cryptor for what the line [key] of the [connection] of [page] sends, or receives */
+    fun add(page: FactoryPage, connection: Int, key: Int, sends: Boolean, rules: RtcCryptorRules): RtcCryptor {
+        val (number, made) =
+            lock.hold {
+                val old = before
+                check(old == null || old.first !== page || connection > old.second) {
+                    "The connection is from before RtcEngine.encrypts was called, so its web view sends and plays past what encrypts."
+                }
+                val number = all.size + 1
+                number to RtcCryptor(page, number).also { all[number] = it }
+            }
+        page.run(
+            "addCryptor($number, $connection, $key, $sends, { salt: bytesOf('${encodeBase64(
+                rules.salt,
+            )}'), window: ${rules.ratchetWindow}, " +
+                "tolerance: ${rules.failureTolerance}, trailer: Array.from(bytesOf('${encodeBase64(
+                    rules.trailer,
+                )}')), drops: ${rules.dropsWhenOff} })",
+        )
+        return made
+    }
+
+    /** Follows the cryptor [number], or all if it's 0, of which the page posted [value]; on the engine's thread */
+    fun onPosted(number: Int, value: String) {
+        val it = Reader(value)
+        when (it.word()) {
+            "state" -> tell(number, it.rest())
+
+            "ratcheted" -> {
+                val index = it.number()
+                val steps = it.number()
+                lock.hold { all[number] }?.listener?.onRatcheted(index, steps)
+            }
+
+            else -> {
+                engine.tellProblem("Encrypting failed, so nothing is sent and played: ${it.rest()}", isError = true)
+                if (number > 0) tell(number, FAILED) else for (one in lock.hold { ArrayList(all.keys) }) tell(one, FAILED)
+            }
+        }
+    }
+
+    private fun tell(number: Int, state: String) {
+        lock.hold { all[number] }?.listener?.onState(state)
+    }
+
+    private companion object {
+        /** What a cryptor is that can't go on */
+        const val FAILED = "INTERNALERROR"
+    }
+}

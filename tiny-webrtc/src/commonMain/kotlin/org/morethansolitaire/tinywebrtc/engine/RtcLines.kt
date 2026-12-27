@@ -196,6 +196,12 @@ internal class RtcLines(
         true
     }
 
+    /** Has what [line] sends, or receives, go through a new cryptor with these [rules] */
+    fun seal(line: RtcTransceiver, sends: Boolean, rules: RtcCryptorRules): RtcCryptor = lock.hold {
+        check(!isOver && !line.isStopped) { "The connection is closed, or the line has ended." }
+        engine.cryptors().add(page, number, line.key, sends, rules)
+    }
+
     /** Tells [watcher] when something arrives in [line], or nobody if it's null */
     fun watch(line: RtcTransceiver, watcher: RtcTransceiver.Watcher?) = lock.hold {
         line.watcher = watcher

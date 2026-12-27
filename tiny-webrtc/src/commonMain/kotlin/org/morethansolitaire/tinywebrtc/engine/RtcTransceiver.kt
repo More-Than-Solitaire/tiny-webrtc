@@ -141,6 +141,12 @@ public class RtcSender internal constructor(
      * wait are dropped. False if that can't be.
      */
     public fun sendTones(tones: String, toneMs: Int, gapMs: Int): Boolean = lines.sendTones(this, tones, toneMs, gapMs)
+
+    /**
+     * Encrypts what it sends from now on, whichever track it is, with these [rules]; the one before is out of use.
+     * @throws IllegalStateException if [RtcEngine.encrypts] wasn't called before the connection was made, or that's over
+     */
+    public fun encrypt(rules: RtcCryptorRules): RtcCryptor = lines.seal(transceiver, true, rules)
 }
 
 /** A line of a connection for audio or video: what sends in it and what arrives. Any thread may call this. */
@@ -214,6 +220,12 @@ public class RtcTransceiver internal constructor(
 
     /** Has the next description name only [codecs] for it, in this order, or all if there are none; false if it has ended. If there's no such codec, [RtcEngine.Events.onProblem] says so. */
     public fun prefer(codecs: List<RtcCodec>): Boolean = lines.prefer(this, codecs)
+
+    /**
+     * Decrypts what arrives in it from now on, with these [rules]; the one before is out of use.
+     * @throws IllegalStateException if [RtcEngine.encrypts] wasn't called before the connection was made, or that's over
+     */
+    public fun decrypt(rules: RtcCryptorRules): RtcCryptor = lines.seal(this, false, rules)
 
     /** Tells [watcher] when something arrives in it, or nobody any more if it's null */
     public fun watch(watcher: Watcher?): Unit = lines.watch(this, watcher)

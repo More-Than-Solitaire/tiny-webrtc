@@ -63,6 +63,9 @@ internal class FactoryPage(
         page.load(HTML, PageSetup(plays = true, microphone = true, camera = true, opens = true), this)
     }
 
+    /** How many connections it had so far, whose numbers go up to this */
+    val connectionsMade: Int get() = lock.hold { made }
+
     /** Whether the page is still there */
     val isAlive: Boolean get() = lock.hold { !isGone }
 

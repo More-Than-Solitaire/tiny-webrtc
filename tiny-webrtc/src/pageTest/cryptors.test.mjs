@@ -271,7 +271,7 @@ test('it goes on while the next key is made, and stops for one that nobody gave,
   await it.settled();
   assert.deepEqual([it.sends(), it.told()], [null, ['use 5 2', 'miss 5']]);
   await it.says('state', 5, 'MISSINGKEY');
-  assert.equal(it.posts.at(-1), '0 state 5\nMISSINGKEY');
+  assert.equal(it.posts.at(-1), '0 seal 5\nstate MISSINGKEY');
 });
 
 test('another track goes the same way, and one that is taken out leaves nothing', async () => {
@@ -317,7 +317,7 @@ test('a connection from before sends as always, and takes no cryptor', async () 
   it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
   await it.settled();
   it.js('addCryptor(5, 1, 1, true, { salt: [], drops: false })');
-  assert.match(it.posts.at(-1), /^0 failed 5\n.*made before encryption/);
+  assert.match(it.posts.at(-1), /^0 seal 5\nfailed .*made before encryption/);
   assert.deepEqual(it.told(), []);
 });
 
@@ -338,7 +338,7 @@ test('old web views hand their streams over, and are told the names of their cod
 test('the app hears if the worker is gone', () => {
   const it = sealed();
   it.breaks();
-  assert.match(it.posts.at(-1), /^0 failed 0\n/);
+  assert.match(it.posts.at(-1), /^0 seal 0\nfailed /);
 });
 
 test('its worker has code that runs by itself', () => {

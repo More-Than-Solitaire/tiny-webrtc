@@ -117,6 +117,10 @@ public class RtcEngine internal constructor(
     @Volatile
     private var voice: Voice? = null
 
+    /** Encrypts what connections send and decrypts what they receive, or null if the app didn't ask for that */
+    @Volatile
+    private var cryptors: Cryptors? = null
+
     /** The page that has the microphone open, or null; only used on the engine's thread */
     private var recording: FactoryPage? = null
 
@@ -140,6 +144,7 @@ public class RtcEngine internal constructor(
         page = next
         tellMuted(next)
         voice?.start(next)
+        cryptors?.start(next)
         sounds?.follow(Sounds.MICROPHONE, next)
         next
     }
@@ -197,6 +202,24 @@ public class RtcEngine internal constructor(
     public fun source(): RtcVideoSource {
         if (noPictures != null) throw UnsupportedOperationException(noPictures)
         return RtcVideoSource(this, lock.hold { ++sources })
+    }
+
+    /**
+     * Has all connections from now on send and play nothing but what goes through an [RtcCryptor] of [RtcSender.encrypt] or [RtcTransceiver.decrypt]. What's meant to go out as it is needs one too,
+     * which is switched off. It takes a web view with Chrome 109; in an older one they send and play nothing.
+     */
+    public fun encrypts(): Unit = lock.hold {
+        if (cryptors != null) return@hold
+        cryptors =
+            Cryptors(this).also { made ->
+                val now = page
+                if (now != null && now.isAlive) made.start(now)
+            }
+    }
+
+    /** What encrypts; throws an [IllegalStateException] if [encrypts] wasn't called */
+    internal fun cryptors(): Cryptors = checkNotNull(cryptors) {
+        "RtcEngine.encrypts has to be called first, before the connection is made."
     }
 
     /**
@@ -337,6 +360,8 @@ public class RtcEngine internal constructor(
                 lock.hold { drawings[key] }?.drawn()
                 if (value.isNotEmpty()) events.onProblem("A frame couldn't be drawn: $value", true)
             }
+
+            "seal" -> cryptors?.onPosted(key, value)
 
             "limitRefused" -> events.onProblem("The camera's pictures weren't limited: $value", false)
 

@@ -32,5 +32,11 @@ class EngineTest {
     fun theMicrophonesSoundCanBeChanged() = runBlocking { tests.theMicrophonesSoundCanBeChanged() }
 
     @Test
+    fun sendsOnlyWhatIsEncrypted() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.sendsOnlyWhatIsEncrypted() }
+    }
+
+    @Test
     fun hasPictures() = runBlocking { assertFalse(tests.refusesPictures()) }
 }
