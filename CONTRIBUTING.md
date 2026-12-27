@@ -12,7 +12,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   `cryptor.js` run in a worker. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - The engine, `engine/` in the library's Kotlin code: one page for many connections, whose descriptions, lines and tracks the app handles itself, as with WebRTC. Its API is public behind `@EngineApi`, and
-  `tiny-webrtc-compat` runs on it, with some of what's internal too: `@JvmName` marks that. `factory.js`, `tracks.js` and `cameras.js` are there once in its page, and `channels.js`, `senders.js`, `lines.js` and `connection.js` once for each
+  `tiny-webrtc-compat` runs on it, with some of what's internal too: `@JvmName` marks that. `cryptors.js` is there once an app encrypts, and has `cryptor.js` run in a worker. `factory.js`, `tracks.js` and `cameras.js` are there once in its page, and `channels.js`, `senders.js`, `lines.js` and `connection.js` once for each
   connection. Its Kotlin code is called from Java too, so what that uses has no `suspend` or `Flow`, and default arguments only for Kotlin. Kotlin's functions for texts, such as `split` and `substringBefore`, bring some 1.5 KB
   into an app that has none of them yet, and an enum's `entries` 3.5 KB: use `indexOf`, `substring` and `values()` there, and look at `size/`. The order in which its locks may be taken is at
   `RtcEngine`.
@@ -27,6 +27,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   Some have LiveKit's own client, whose folder is in `LIVEKIT_CLIENT`.
   `pages.mjs` there gives `OtherVersionTest` a side in today's Chrome on this computer, as all other tests have the same web view on both sides.
   `ci.yml` shows how to run both.
+- `docs/`: what's too long for the README. The examples in `sharing-the-screen.md` are also in `ShareScreen.kt` in `loopback/`, which tries them; change both.
 - `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. On iOS, Swift calls them without a dispatcher, so what a
   check `launch`es runs on several threads at once: have it write into a `StateFlow`, not a list. `UpstreamTests` has the ones that come
   from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
@@ -39,7 +40,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 - `ios-test/`: the app those tests run in on iOS.
 - `published/`: a release app that gets `tiny-webrtc-compat` from Maven local, as any other app gets it from Maven Central; a build of its own. Run `publishToMavenLocal` for both
   artifacts first, then `./gradlew -p published assembleRelease`. The app logs `published: hello` if it works.
-- `size/`: an app without the library, one that uses data channels only, one with audio and video, one with what few calls need too, one that encrypts and one with `tiny-webrtc-compat`, to measure what the library adds. Not
+- `size/`: an app without the library, one that uses data channels only, one with audio and video, one with what few calls need too, one that encrypts, one with the engine and two with `tiny-webrtc-compat`, with and without audio and video, to measure what the library adds. Not
   published. CI fails if that's 2 KB more than `sizes.properties` says, or if one has code of a script in it that it can't use. If
   a change is worth its size, run `updateSize`, commit the file, and say in the pull request what it's for.
 

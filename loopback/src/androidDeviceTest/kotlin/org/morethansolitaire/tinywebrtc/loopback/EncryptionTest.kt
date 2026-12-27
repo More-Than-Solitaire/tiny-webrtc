@@ -3,6 +3,7 @@ package org.morethansolitaire.tinywebrtc.loopback
 import android.os.Process
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,6 +83,17 @@ class EncryptionTest {
 
     @Test
     fun waitsForTheKey() = encrypting { tests.waitsForTheKey() }
+
+    @Test
+    fun soundWithoutItsKeyIsNoLackOfOutputs() = encrypting {
+        // says whether it's needed in this web view
+        println(
+            "Without it, a missing key is taken for a missing output: ${tests.soundWithoutItsKeyIsNoLackOfOutputs(
+                tests::withoutWhatComesThrough,
+            )}",
+        )
+        assertFalse(tests.soundWithoutItsKeyIsNoLackOfOutputs())
+    }
 
     @Test
     fun playsOnlyWhatIsEncrypted() = encrypting { tests.playsOnlyWhatIsEncrypted() }

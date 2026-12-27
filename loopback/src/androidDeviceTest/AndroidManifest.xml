@@ -5,7 +5,7 @@
     <!-- without it, the WebView finds no microphone -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- for the example of README.md, which shares the screen -->
+    <!-- for the example of docs/sharing-the-screen.md -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <application>

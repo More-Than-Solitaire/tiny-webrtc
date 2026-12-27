@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-27)
 
 - **`sendSound` could wait for good and silence the microphone**, if the app had some ten sound outputs open already, such as in other connections that send sound or in web pages of its own. Web views give
   an app no more, and don't say so. Now it goes on by itself once one is free, the microphone is heard meanwhile, and the device's log says why it waits. All versions with `sendSound` so far have this.
@@ -26,6 +26,8 @@
   Kotlin and on iOS, where it has no cameras yet. `RtcVideoView` shows a track, and `RtcVideo` in Compose; on Android, `frames` and `drawOn` give its pictures. It needs `@OptIn(EngineApi::class)`, as it can still change; [the README](README.md#webrtc-as-the-web-has-it) says what's there.
 - **The engine gives the sound as samples and lets an app change the microphone's,** also on iOS: `RtcTrack.addSampleListener`, `RtcEngine.addMicrophoneListener` and `RtcEngine.changeMicrophone`. `RtcTransceiver.parameters()`
   has what both sides agreed on.
+- **The engine encrypts audio and video from device to device,** on Android with Chrome 109 or later, for connections of `RtcEngine.connect(encrypts = true)`: `RtcSender.encrypt` and `RtcTransceiver.decrypt`. **Nobody
+  independent has reviewed it.**
 - What a connection does otherwise than asked is in the device's log, once for each thing.
 - **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo`,
   `limitAudio`, `sendTones`, `setIceServers` and `microphoneSamples`.
@@ -36,11 +38,13 @@ What an app that moves from 0.10.0 will notice. It has to change nothing.
 
 **New; it was missing or threw.** An app that doesn't use it has no code for it. [What each takes](tiny-webrtc-compat/README.md#what-takes-more-work) is in the README, and the log says it once.
 
+- **`FrameCryptor` of Stream's version encrypts audio and video from device to device,** in LiveKit's format. It takes a web view with Chrome 109, and **nobody independent has reviewed it.** While there's a key provider,
+  nothing of a new connection goes out as it is that the app didn't switch off itself; [that differs from Stream's](tiny-webrtc-compat/README.md#encryption-with-framecryptor).
 - `toI420()` gives the pixels of what arrives and of the camera, not on the main thread at first, for 0.5 to 0.8 of a processor core on a mid-range phone.
 - `EglRenderer`, `SurfaceEglRenderer`, `VideoFileRenderer`, `YuvHelper` and `SurfaceViewRenderer.addFrameListener` work.
 - A camera can have a `VideoProcessor` or a `CapturerObserver` of the app's own. **That has only filmed with the made-up cameras of emulators so far.**
 - `AudioTrack.addSink` and `SamplesReadyCallback` give the sound as samples.
-- The `AudioRecordDataCallback` of Stream's version changes the microphone's sound, which arrives 110 ms later then on a mid-range phone.
+- The `AudioRecordDataCallback` of Stream's version changes the microphone's sound, which arrives 110 ms later then on a mid-range phone. If it's too slow for all of it, the rest is silence.
 - Frames of one track can be sent on in a source of the app's own.
 - `RtpReceiver.getParameters()`, `numTemporalLayers` and `ContextUtils` are there, and `RtpSender.getParameters()` has the codecs and header extensions.
 - Google's and Stream's factories for codecs are taken, and stand for the web view's own.
@@ -53,7 +57,7 @@ What an app that moves from 0.10.0 will notice. It has to change nothing.
 - `createDataChannel` returns null for a label and a protocol of over 65,524 bytes together, which an old web view on the other side never heard of.
 - `setFrameEncryptor(null)` and `setFrameDecryptor(null)` do nothing. They threw.
 - The log names each setting of a `JavaAudioDeviceModule` that does nothing, once, and not only the first.
-- It's 3 KB larger, also for an app with only data channels: 91 KB.
+- It's 7 KB larger, also for an app with only data channels: 95 KB.
 
 **Fixed:**
 

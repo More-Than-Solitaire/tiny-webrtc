@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.engine
 
 import kotlinx.coroutines.Runnable
+import org.morethansolitaire.tinywebrtc.CANNOT_ENCRYPT
 import org.morethansolitaire.tinywebrtc.newScriptPage
 import platform.Foundation.NSThread
 import platform.darwin.DISPATCH_TIME_NOW
@@ -14,7 +15,7 @@ import platform.darwin.dispatch_time
 @EngineApi
 public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine = RtcEngine({
     newScriptPage()
-}, thread, events, "The engine has no cameras and no pictures of the app's own on iOS yet, so use TinyWebRtc for them")
+}, thread, events, "The engine has no cameras and no pictures of the app's own on iOS yet, so use TinyWebRtc for them", CANNOT_ENCRYPT)
 
 @EngineApi
 public actual fun mainThread(): EngineThread = MainThread

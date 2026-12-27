@@ -121,6 +121,9 @@ public class RtcSender internal constructor(
     public var gapMs: Int = 50
         internal set
 
+    /** What encrypts, or null; guarded by the [RtcLines] */
+    internal var cryptor: RtcCryptor? = null
+
     /** Whether it can send tones now: once both sides agreed that it sends, if the other takes tones */
     public val takesTones: Boolean get() = lines.takesTones(this)
 
@@ -141,6 +144,13 @@ public class RtcSender internal constructor(
      * wait are dropped. False if that can't be.
      */
     public fun sendTones(tones: String, toneMs: Int, gapMs: Int): Boolean = lines.sendTones(this, tones, toneMs, gapMs)
+
+    /**
+     * Encrypts what it sends from now on, whichever track it is, with these [rules]; the one before is out of use.
+     * If the connection or the line is over, which can also come by itself, so is the cryptor: nothing goes through it, and it does nothing.
+     * @throws IllegalStateException if the connection was made without encryption
+     */
+    public fun encrypt(rules: RtcCryptorRules): RtcCryptor = lines.seal(transceiver, true, rules)
 }
 
 /** A line of a connection for audio or video: what sends in it and what arrives. Any thread may call this. */
@@ -196,6 +206,9 @@ public class RtcTransceiver internal constructor(
     /** Whether something was ever sent in it, as another track gets a line of its own then; guarded by the [RtcLines] */
     internal var wasUsed = false
 
+    /** What decrypts, or null; guarded by the [RtcLines] */
+    internal var cryptor: RtcCryptor? = null
+
     /** See [watch] */
     @Volatile
     internal var watcher: Watcher? = null
@@ -217,6 +230,13 @@ public class RtcTransceiver internal constructor(
      * On iOS, H.265 is only there if it's among [codecs]: the simulator's web view never sends a whole picture with it, so that the other side sees nothing.
      */
     public fun prefer(codecs: List<RtcCodec>): Boolean = lines.prefer(this, codecs)
+
+    /**
+     * Decrypts what arrives in it from now on, with these [rules]; the one before is out of use.
+     * If the connection or the line is over, which can also come by itself, so is the cryptor: nothing goes through it, and it does nothing.
+     * @throws IllegalStateException if the connection was made without encryption
+     */
+    public fun decrypt(rules: RtcCryptorRules): RtcCryptor = lines.seal(this, false, rules)
 
     /** Tells [watcher] when something arrives in it, or nobody any more if it's null */
     public fun watch(watcher: Watcher?): Unit = lines.watch(this, watcher)

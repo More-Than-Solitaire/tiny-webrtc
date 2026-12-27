@@ -2,7 +2,8 @@
 // nothing but what came back from the app. The microphone leads into that node, and nowhere else. So whatever is late, missing or went wrong is silence, and never the sound as it was.
 // Runs in an AudioWorklet, on a thread of its own. It hands out 20 ms at a time by their numbers, and gives each back some time after it came, always the same time, so that nothing
 // is faster or slower. If one comes too late for that, it waits longer from then on, up to 200 ms. If all come early for 2 seconds, as the app was only slow to start, it leaves out
-// blocks that are quiet, until it waits no longer than it has to.
+// blocks that are quiet, until it waits no longer than it has to. If they come too late even so, more wait for the app than it can do in time, and all would be silence for good, also if it's
+// only a little too slow. Then it hands out fewer, so that those are in time, and the others are silence.
 function changer() {
   const size = Math.round(sampleRate / 50);
   registerProcessor('change', class extends AudioWorkletProcessor {
@@ -20,15 +21,29 @@ function changer() {
       // what came back, by its number, and how many blocks the app still has
       this.back = new Map();
       this.waiting = 0;
+      // how many it may have at a time, how many came back in time since that was changed, and from which one on it counts, as those before were handed out earlier
+      this.most = 25;
+      this.good = 0;
+      this.from = 0;
       this.port.onmessage = (e) => {
         if (!e.data) {
           this.isOver = true;
           return;
         }
-        this.waiting--;
-        const sound = e.data.sound, due = e.data.number * size;
+        const had = this.waiting--, sound = e.data.sound, due = e.data.number * size, late = this.now - due - this.behind;
+        if (late > 0 && this.behind === 10 * size) {
+          this.good = 0;
+          if (e.data.number >= this.from) {
+            this.most = Math.max(1, Math.floor(had / 2));
+            this.from = this.now / size;
+            if (!this.isTold) this.port.postMessage(null);
+            this.isTold = true;
+          }
+        } else if (++this.good % 10 === 0 && this.most < 25) {
+          // soon, as an app that only pauses now and then can do more at once
+          this.most++;
+        }
         if (sound.length !== size) return;
-        const late = this.now - due - this.behind;
         if (late > 0) {
           this.behind = Math.min(10 * size, this.behind + late + size / 2);
           this.early = this.extra = 0;
@@ -50,7 +65,7 @@ function changer() {
         const filled = this.now % size;
         this.block[filled] = sound ? Math.max(-32768, Math.min(32767, Math.round(sound[i] * 32768))) : 0;
         // an app that's too slow for all of it doesn't get what it couldn't give back in time anyway
-        if (filled === size - 1 && this.waiting < 25) {
+        if (filled === size - 1 && this.waiting < this.most) {
           this.waiting++;
           this.port.postMessage({ number: (this.now - filled) / size, sound: this.block.buffer }, [this.block.buffer]);
           this.block = new Int16Array(size);
@@ -107,6 +122,9 @@ function openVoice(microphone) {
   // in pieces, as a function can't take all of a block's bytes at once in every web view
   const encode = (block) => btoa(Array.from(new Uint8Array(block), (byte) => String.fromCharCode(byte)).join(''));
   node.port.onmessage = (e) => {
+    if (!e.data) {
+      return tellFactory('voiceless', 'The microphone\'s sound takes more than 200 ms to the app and back, as the app or the device is too slow to change all of it. What comes too late is sent as silence');
+    }
     // the app hears silence, too, while all tracks are off
     const isOn = Array.from(it.sent.keys()).some((track) => track.enabled);
     tellFactory('voice', [it.number, e.data.number, context.sampleRate, isOn ? encode(e.data.sound) : ''].join(' '));

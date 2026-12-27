@@ -1,8 +1,11 @@
 package org.webrtc.compare;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -13,6 +16,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Messenger;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -24,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.webrtc.FrameCryptorFactory;
 import org.webrtc.MadeUp;
 
 /** Connects tiny-webrtc-compat in this app to Google's own library in the app of the other flavor, which has to be installed */
@@ -303,6 +308,126 @@ public class BesideGoogleTest {
     ours.waitFor("sees something 4:3");
     ours.run("cover");
     googles.waitFor("sees black 4:3");
+  }
+
+  /**
+   * Each side encrypts and the other decrypts, with Stream's encryption in Google's library: pictures both ways and our tone there; with another key; and with one that a side went on to by itself. What
+   * can't be decrypted is seen by nobody, as each changes what it shows only once the other can't.
+   */
+  private void encrypts(Side offering, Side answering) throws Exception {
+    assumeEncryption();
+    for (Side it : new Side[] {ours, googles}) {
+      it.run("encrypt", "3");
+      it.run("key", "0", "a secret nobody may see");
+    }
+    ours.run("speak", "our-voice", "ours");
+    // so that its offer has a line for sound; it may not record
+    googles.run("speak", "their-voice", "theirs");
+    ours.run("draw", "our-frames", "ours");
+    googles.run("draw", "their-frames", "theirs");
+    for (Side it : new Side[] {ours, googles}) it.run("seal");
+    offering.run("start");
+    googles.waitFor("connection CONNECTED");
+    for (Side it : new Side[] {ours, googles}) it.run("unseal");
+    googles.waitFor("cryptor receives video OK", "cryptor receives audio OK", "sees green 4:3");
+    ours.waitFor("cryptor receives video OK", "sees something 4:3");
+    hears(googles, "true");
+    // another key, first for those who receive
+    for (Side it : new Side[] {ours, googles}) it.run("key", "1", "another one");
+    for (Side it : new Side[] {ours, googles}) it.run("use", "1");
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+    ours.run("uncover");
+    googles.waitFor("sees green 4:3");
+    // our side goes on to the next key by itself, and then theirs, and the other one follows
+    ours.run("ratchet", "1");
+    googles.waitFor("cryptor receives video KEYRATCHETED", "cryptor receives video OK");
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+    // and the other way round, with a key that nobody went on from yet
+    for (Side it : new Side[] {ours, googles}) it.run("key", "2", "a third one");
+    for (Side it : new Side[] {ours, googles}) it.run("use", "2");
+    googles.run("export", "2");
+    String before = keyOf(googles);
+    googles.run("ratchet", "2");
+    ours.waitFor("cryptor receives video KEYRATCHETED", "cryptor receives video OK");
+    // ours works out the same key by itself, which takes a moment
+    Thread.sleep(2_000);
+    googles.run("export", "2");
+    ours.run("export", "2", "receives video");
+    String after = keyOf(googles);
+    assertNotEquals(before, after);
+    assertEquals(after, keyOf(ours));
+    // a key that nobody has
+    ours.run("use", "7");
+    ours.waitFor("cryptor sends video MISSINGKEY");
+    ours.run("uncover");
+    Thread.sleep(2_000);
+    assertTrue(googles.events.toString(), googles.events.stream().noneMatch(it -> it.startsWith("sees")));
+  }
+
+  /** Goes on only if the web view can encrypt; an older one has to say that it can't */
+  private static void assumeEncryption() {
+    String version = WebView.getCurrentWebViewPackage().versionName;
+    if (Integer.parseInt(version.substring(0, version.indexOf('.'))) >= 109) return;
+    assertThrows(UnsupportedOperationException.class, () -> FrameCryptorFactory.createFrameCryptorKeyProvider(true, new byte[] {1}, 0, new byte[0], -1, 16, false));
+    assumeTrue("The web view can't encrypt: " + version, false);
+  }
+
+  /** What {@code side} tells of the key it was asked for */
+  private static String keyOf(Side side) throws Exception {
+    String it;
+    do it = side.next(); while (!it.startsWith("key "));
+    return it;
+  }
+
+  /** Pictures both ways in {@code codec}, each side's encrypted, for as long as it takes to see another one */
+  private void encryptsPictures(String codec) throws Exception {
+    assumeEncryption();
+    for (Side it : new Side[] {ours, googles}) {
+      it.run("encrypt", "0", "device");
+      it.run("key", "0", "a secret nobody may see");
+    }
+    ours.run("draw", "our-frames", "ours");
+    googles.run("draw", "their-frames", "theirs");
+    googles.run("prefer", codec);
+    ours.run("prefer", codec);
+    String has = googles.next();
+    assumeTrue("This device has no " + codec, has.equals("prefers true") && ours.next().equals("prefers true"));
+    for (Side it : new Side[] {ours, googles}) it.run("seal");
+    ours.run("start");
+    googles.waitFor("connection CONNECTED");
+    for (Side it : new Side[] {ours, googles}) it.run("unseal");
+    googles.waitFor("cryptor receives video OK", "sees green 4:3");
+    ours.waitFor("cryptor receives video OK", "sees something 4:3");
+    for (Side it : new Side[] {ours, googles}) {
+      it.run("codecs");
+      it.waitFor("gets video/" + codec);
+    }
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+    ours.run("uncover");
+    googles.waitFor("sees green 4:3");
+  }
+
+  @Test
+  public void encryptsVp9() throws Exception {
+    encryptsPictures("VP9");
+  }
+
+  @Test
+  public void encryptsH264() throws Exception {
+    encryptsPictures("H264");
+  }
+
+  @Test
+  public void encryptsIfWeOffer() throws Exception {
+    weOffer(this::encrypts);
+  }
+
+  @Test
+  public void encryptsIfGoogleOffers() throws Exception {
+    googleOffers(this::encrypts);
   }
 
   /** Waits until {@code side} hears something, or nothing */

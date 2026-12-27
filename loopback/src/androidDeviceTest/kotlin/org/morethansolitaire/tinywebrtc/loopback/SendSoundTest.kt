@@ -79,7 +79,7 @@ class SendSoundTest {
     }
 
     /**
-     * The example of README.md with a tone of this app, on an emulator, as a phone's sound is somebody's: it's heard if another app is left out, also
+     * The example of docs/sharing-the-screen.md with a tone of this app, on an emulator, as a phone's sound is somebody's: it's heard if another app is left out, also
      * beside the screen, and not if this one is
      */
     @Test

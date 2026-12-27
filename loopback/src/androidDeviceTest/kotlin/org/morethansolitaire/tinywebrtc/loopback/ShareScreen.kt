@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import java.io.ByteArrayOutputStream
 
-// The next three are the examples in README.md, as they're there
+// The next three are the examples in docs/sharing-the-screen.md, as they're there
 
 /** Sends what's on the screen, until it's cancelled, the user ends it or the connection closes */
 fun CoroutineScope.shareScreen(peer: PeerConnection, projection: MediaProjection, width: Int, height: Int, densityDpi: Int): Job {

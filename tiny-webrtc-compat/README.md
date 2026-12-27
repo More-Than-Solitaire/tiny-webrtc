@@ -5,13 +5,13 @@ only makes ordinary calls swaps the dependency and keeps its code.
 
 ```kotlin
 // instead of io.getstream:stream-webrtc-android or Google's own build, never beside it
-implementation("org.morethansolitaire:tiny-webrtc-compat:0.10.0")
+implementation("org.morethansolitaire:tiny-webrtc-compat:0.11.0")
 ```
 
 An app that also uses `tiny-webrtc` itself needs both in the same version. Gradle raises an older `tiny-webrtc` to it, and fails with "Cannot find a version …
 that satisfies the version constraints" if it's newer.
 
-**It has offers and answers, ICE, data channels, stats, audio, video, the camera, the screen, an app's own frames, the choice of codecs and DTMF,** and for apps that do more with them the
+**It has offers and answers, ICE, data channels, stats, audio, video, the camera, the screen, an app's own frames, the choice of codecs, DTMF, and encryption from device to device with Stream's `FrameCryptor`,** and for apps that do more with them the
 sound as samples, a changed microphone, `VideoProcessor`, the pixels of frames, and Google's renderers. What isn't there is missing, so that an app doesn't compile, or throws, if the app
 would rely on it. What makes no such difference is ignored, and [the log says so once](#whats-different).
 
@@ -22,6 +22,8 @@ would rely on it. What makes no such difference is ignored, and [the log says so
   Android 9's (Chrome 69), as that emulator ends when its camera is used.
 - **Sharing the screen,** which was tried on Android 9, 10 and 15.
 - **The microphone,** for which the tests on a phone have a tone.
+
+**Nobody independent has reviewed [the encryption with a `FrameCryptor`](#encryption-with-framecryptor).** That it and Stream's library understand each other was tried on a phone.
 
 ## Moving an app over
 
@@ -37,6 +39,7 @@ would rely on it. What makes no such difference is ignored, and [the log says so
    | has a `VideoProcessor` or a `CapturerObserver` of its own between the camera and WebRTC | see [what it takes](#what-takes-more-work), and film smaller if that's too much |
    | has a `VideoEncoderFactory` or `VideoDecoderFactory` of its own | leave it out, and choose among the web view's codecs with `setCodecPreferences` |
    | has a `FrameEncryptor` | keep Google's library: it's native code |
+   | has a `FrameCryptor` | make its key provider before the first connection, and read [what's different](#encryption-with-framecryptor) |
    | uses `PLAN_B` or certificates of its own | move to `UNIFIED_PLAN`, and to certificates that WebRTC makes |
    | uses a library that was compiled with `stream-webrtc-android` | try what that does: `RtpTransceiver.setCodecPreferences` returns nothing there and an error in Google's and here, so a compiled call of it fails |
    | casts a `SurfaceViewRenderer` to `SurfaceView` | don't: here it's another kind of view |
@@ -58,7 +61,7 @@ library, that works.
 
 What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
 
-It adds some 91 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
+It adds some 95 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
 plays them has to be in every app.
 
 ### What takes more work
@@ -72,6 +75,7 @@ These cost nothing, and aren't even in the app, unless it uses them. The log say
 | calls `SurfaceViewRenderer.addFrameListener` | the same, until the listener has its picture | the same for that long | 41 KB |
 | has a `VideoProcessor`, or a `CapturerObserver` of its own, for a camera | Google's own capturer films, in the app's process, and what the app sends of it goes into the web view as JPEG | so long for each picture that 30 a second are the most at 720 by 1280, and 12 at 1080 by 2400, so ask for a smaller one | 47 KB |
 | has an `AudioRecordDataCallback` of Stream's version | the microphone's sound goes from the web view to the app and back | 110 ms of delay; by its design it's never below 60 or above 200 | 8 KB |
+| has a [`FrameCryptor`](#encryption-with-framecryptor) | the web view encrypts and decrypts each frame in a thread of its own | some processor time, which wasn't measured, and 30 bytes more for each frame | 22 KB |
 | has an `AudioTrackSink` or a `SamplesReadyCallback` | the web view hands out the sound | a tenth of a core for each, and one of the some ten sound outputs that all web views of an app have | 7 KB |
 
 ## What's different
@@ -104,7 +108,7 @@ These cost nothing, and aren't even in the app, unless it uses them. The log say
 | `RtpSender.setParameters` | Returns true if the parameters fit the sender. If the web view refuses them later, that's in the log. `getParameters` has what the app set, and the codecs and header extensions of the last answer. `numTemporalLayers` counts from Chrome 111 on |
 | Sound outputs | All web views of an app have some ten together. A `PeerConnectionFactory` whose connections play takes one, however many connections and voices those are; before Chrome 92, one does for all factories. `AudioTrackSink` and `SamplesReadyCallback` take another one for each factory, and `AudioRecordDataCallback` one while the microphone is open. If there's none left, nothing is heard of the other side, a sink gets nothing, and a microphone whose sound is changed isn't opened, each until one is free. Then they go on by themselves within some seconds, and the log says why they wait. So one factory for the whole app is best, as with Google's library |
 | `AudioTrackSink`, `SamplesReadyCallback` | They get the sound with one channel, 20 ms at a time in two calls, on the factory's thread. A sink of the app's own track hears the microphone, and nothing with Google's library. `SamplesReadyCallback` hears it after echo and noise were taken out, not before. When it was recorded isn't known, so that's 0. `removeSink` doesn't wait for a call that has already begun, unless it's called on the factory's thread, so an app that closes a file after it needs a lock of its own around writing and closing. If there's no sound output left for them, they wait, and the log says so |
-| `AudioRecordDataCallback` of Stream's version | It changes the microphone's sound before it's sent, such as to disguise a voice, and has to be there before the factory. The app gets it after echo and noise were taken out, and not before. **Only what the app gave back is ever sent.** If the callback throws or takes too long, that's silence, and if the web view can't do it, the microphone isn't opened. All tracks share one microphone, with the constraints of the first |
+| `AudioRecordDataCallback` of Stream's version | It changes the microphone's sound before it's sent, such as to disguise a voice, and has to be there before the factory. The app gets it after echo and noise were taken out, and not before. **Only what the app gave back is ever sent.** If the callback throws, that's silence. If it's too slow for all of the sound, it gets less of it, so that some is in time, and the rest is silence; the log says so once. If the web view can't do it, the microphone isn't opened. All tracks share one microphone, with the constraints of the first |
 | Ids of the other side's tracks | As with Google's library, `id()` is the one the other side gave its track only if the line is new to this side. If this side sends there already, it's another one, so find people by the ids of the streams |
 | `RtpTransceiver.stop()` | Before Chrome 88, nothing goes through the line any more, but it stays there for the other side, and isn't used again |
 | `AudioTrack.setVolume` | More than 1 is 1, as a web view doesn't play louder |
@@ -115,6 +119,38 @@ These cost nothing, and aren't even in the app, unless it uses them. The log say
 | Old `getStats(StatsObserver, …)` | Has the standard names as the new one does, and none that start with `goog` |
 | `onRenegotiationNeeded` | In web views from around 2019, it can come once more than with Google's library if the app adds several tracks and makes its offer or answer right after that. It's never one too few, so an app only makes an offer that it didn't need |
 | Rollback | Needs Chrome 80; before, `onSetFailure` is called |
+
+### Encryption with `FrameCryptor`
+
+`FrameCryptorFactory`, `FrameCryptorKeyProvider` and `FrameCryptor` of Stream's version encrypt audio and video from device to device, in LiveKit's format, so that a server in between can't
+hear or see them. **Nobody independent has reviewed this,** nor how safe the format is. It takes a web view with Chrome 109: before, `createFrameCryptorKeyProvider` throws an `UnsupportedOperationException`. Messages in data channels aren't covered.
+
+**Make the key provider first.** Every connection that any factory makes while there's one sends and plays only what goes through a `FrameCryptor`, for as long as that connection is there; for any other,
+`createFrameCryptorForRtpSender` and `…ForRtpReceiver` throw. So a track that should go out as it is, or that arrives so, needs a `FrameCryptor` too, with `setEnabled(false)`.
+**Call `dispose()` on each key provider after its calls:** once there's none left, new connections send everything as it is again. If your app forgets one, they stay silent without a `FrameCryptor`.
+
+What goes out in each case; the middle column is what we measured with `stream-webrtc-android` 1.3.10 on a phone and on emulators, with a receiver that has no key (`FrameCryptorTest` in `compare/`):
+
+| | `stream-webrtc-android` 1.3.10 | Here |
+|---|---|---|
+| The sender has no `FrameCryptor` | As it is | Nothing |
+| It has one, and `setEnabled` wasn't called yet | Depends on the device, whatever `discardFrameWhenCryptorNotReady` says: as it is on a phone and with Android 15, nothing with Android 9 and 10 | Nothing |
+| `setEnabled(true)` | Encrypted | Encrypted |
+| It gets another track | Encrypted | Encrypted |
+| There's no key with its index | Nothing, and `MISSINGKEY` | Nothing, and `MISSINGKEY` |
+| After `setEnabled(false)` | Depends on the device too: the same | As it is, which the log says once; nothing with `discardFrameWhenCryptorNotReady` |
+| After `dispose()` | Encrypted, as before | Encrypted, as before |
+
+- **Switching on again after `setEnabled(false)` takes a moment:** pictures and sound that were already on their way still go out as they are, until the observer hears `OK`. What left before
+  can still arrive just after it, as nobody can call it back. At the start of a call there's
+  no such gap.
+- **Somebody without the key can see noise** if they saw the picture before it was encrypted: web views up to Chrome 124 at least make something of frames that they can't read. There was nothing of the
+  encrypted picture in it: in 154 such pictures, it was as like them as pictures that were never sent.
+- **Fewer codecs:** VP8, VP9 and H.264, and for sound Opus. Anything else, such as AV1 and H.265, isn't sent, and the observer hears `ENCRYPTIONFAILED`.
+- **`uncryptedMagicBytes` and `setSifTrailer`** let whoever is in between play something of their own: what arrives with these bytes at its end is played as it is. They're for the silence of LiveKit's server.
+  Give none if you don't need that.
+- How large each frame is, when it came and whether it's a key frame stay readable, and so do its first bytes, as WebRTC needs them: 3 in VP8 and 10 in a key frame, with the size of the picture; the
+  headers in H.264; 1 of sound.
 
 **Ignored, and logged once:**
 

@@ -39,6 +39,14 @@ function start(configuration, rollsBack) {
   if (chromium < 100) post('losesEmpty');
   // Chrome 69 has the old kind of SDP otherwise; newer ones don't know this any more
   configuration.sdpSemantics = 'unified-plan';
+  if (isSealed) {
+    // Chrome 86 is the first that knows the rule below, and others ignore it, so there it would be sent and played as it is. Up to 108, frames can get lost on their way back from a worker.
+    if (!(chromium >= 109) || !window.isSecureContext || !window.crypto || !crypto.subtle || !(window.RTCRtpScriptTransform || RTCRtpSender.prototype.createEncodedStreams)) {
+      return fail(new Error("This web view can't encrypt audio and video"));
+    }
+    // the web view's own rule: nothing is sent or played of a line before its frames go through a script
+    configuration.encodedInsertableStreams = true;
+  }
   try { pc = new RTCPeerConnection(configuration); } catch (e) { return fail(e); }
   pc.onsignalingstatechange = () => { isNeeded = false; describe(); post('signaling', pc.signalingState, running); };
   pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));

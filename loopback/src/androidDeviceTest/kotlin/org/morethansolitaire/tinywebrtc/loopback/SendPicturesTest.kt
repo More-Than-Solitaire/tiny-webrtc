@@ -65,7 +65,7 @@ class SendPicturesTest {
         inWebPage { tests.isRefusedIfNobodyLooks(it) }
     }
 
-    /** What README.md does with a picture of the screen, with something drawn instead, also where the rows are longer than the picture is wide */
+    /** What docs/sharing-the-screen.md does with a picture of the screen, with something drawn instead, also where the rows are longer than the picture is wide */
     @Test
     fun sendsWhatAnImageReaderGets() = inWebPage { page ->
         for (width in listOf(300, 498, 1080)) {
@@ -88,7 +88,7 @@ class SendPicturesTest {
         }
     }
 
-    /** The whole example of README.md, with the emulator's own screen */
+    /** The whole example of docs/sharing-the-screen.md, with the emulator's own screen */
     @Test
     fun sharesTheScreen() {
         assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
