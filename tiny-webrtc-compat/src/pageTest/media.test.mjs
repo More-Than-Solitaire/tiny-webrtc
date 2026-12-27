@@ -240,6 +240,21 @@ test('what arrives is played, as loud as the app wants, until it ends', async ()
   assert.equal(JSON.parse(it.last('lines'))[0].receives, false);
 });
 
+for (const [chrome, isShared] of [[74, true], [91, true], [92, false], [159, false]]) {
+  test(`what plays ${isShared ? 'lets go of the output for a moment' : 'goes on'} in Chrome ${chrome} when another page of the app is gone`, async () => {
+    FakeAudio.all = [];
+    const it = speaking({ chrome });
+    await it.steps(set('offer', theirs(['0', 'sendonly', 'them t'])), 'setLocal(null)');
+    const [audio] = FakeAudio.all, before = audio.srcObject;
+    assert.ok(before);
+    it.js('playAgain()');
+    assert.equal(audio.srcObject, isShared ? null : before);
+    await new Promise((done) => setTimeout(done, 300));
+    assert.ok(audio.srcObject);
+    assert.equal(audio.paused, false);
+  });
+}
+
 test('nothing is played any more once the app closes the connection', async () => {
   FakeAudio.all = [];
   const it = await talking();
