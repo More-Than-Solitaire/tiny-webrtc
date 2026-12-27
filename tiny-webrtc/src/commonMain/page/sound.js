@@ -56,6 +56,7 @@ function openPlayer() {
     + 'have some 10 together: each sendSound takes one, and so does an AudioContext in a page of the app. The system may also keep sound for itself. It goes on by itself once there is one')).then((it) => {
     // until here, the microphone goes on by itself
     if (!it) return;
+    if (awaited !== its) return void it.close().catch(() => {});
     out = it.createMediaStreamDestination();
     player = it;
     played = 0;
