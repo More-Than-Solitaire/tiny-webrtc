@@ -63,7 +63,7 @@ public class AudioConfig(
      * side gets the pictures a little later on Android, so that the sound fits.
      */
     public val sound: Boolean = false,
-    /** Whether it can also send dial tones, with [PeerConnection.sendTones], which takes no permission. Once it has sent any sound, it sends silence whenever there's nothing else */
+    /** Whether it can also send dial tones, with [PeerConnection.sendTones], which takes no permission. Only for apps that dial, as it costs battery; see there */
     public val tones: Boolean = false,
     /**
      * The formats this side would like, the best first, or null to leave it to the web view, as most apps should. It sends with the first one that the other side takes too, and asks the other side to do the same,

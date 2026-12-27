@@ -1,25 +1,7 @@
-// Goes after audio.js, and codecs.js if there, in the pages of connections that can send dial tones
+// Goes after audio.js and clocks.js, and codecs.js if there, in the pages of connections that can send dial tones
 extras.closing.push(() => { endTones(dialing); endQuiet(); });
-// Both sides have tones by two clocks, 48000 and 8000, and Chrome sends those of 8000 also beside Opus, whose clock is 48000. They then last a sixth of what they should, as
-// it counts the one by the other. So the web view gets to see only those that go with the codec it sends with, if there are any.
-const untuned = prepare;
-prepare = (sdp) => untuned(sdp).split(/^(?=m=)/m).map((part) => {
-  const head = /^(m=audio \S+ \S+ )([\d ]+)/.exec(part);
-  if (!head) return part;
-  const rates = {}, events = {}, all = head[2].trim().split(' ');
-  part.replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)\/(\d+)/gm, (line, number, codec, rate) => {
-    if (/^telephone-event$/i.test(codec)) events[number] = rate;
-    // these only go along with another one
-    else rates[number] = /^(red|cn)$/i.test(codec) ? 0 : rate;
-  });
-  const codec = all.filter((it) => !events[it] && rates[it] !== 0)[0];
-  // the oldest codecs needn't be described, and have this clock
-  const rate = rates[codec] || '8000';
-  const others = all.filter((it) => events[it] && events[it] !== rate);
-  if (!all.some((it) => events[it] === rate)) return part;
-  return others.reduce((text, it) => text.replace(new RegExp('^a=(rtpmap|fmtp|rtcp-fb):' + it + ' .*\\r?\\n', 'gm'), ''),
-    head[1] + all.filter((it) => others.indexOf(it) < 0).join(' ') + part.slice(head[0].length));
-}).join('');
+const unfitted = prepare;
+prepare = (sdp) => fitTones(unfitted(sdp));
 // the step whose tones are sent, or 0; what sends them, which Chrome 69 would throw away in the middle with its listener if nobody held it; and until when the last tone
 // goes, in ms, with some more for a slow device: WebRTC can't take back one that has begun, and its rest would be taken for one more digit of the next ones
 let dialing = 0, dialer = null, soundsUntil = 0;

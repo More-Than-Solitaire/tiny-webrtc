@@ -2631,7 +2631,7 @@ test('a page tells which codecs the web view has, also if it does not know the q
 /** A page that can send dial tones, connected with a side that takes them, or not if `takes` says so; `chrome` sends them as WebRTC does. `heard` has what the other side got, and when. Sound
  * only goes out `late` ms after something makes it */
 async function dialing({ takes = true, wants = SENDS, late = 0 } = {}) {
-  const page = new Page({ code: WITH_SOUND + '\n' + script('tones', 'PeerPage') });
+  const page = new Page({ code: WITH_SOUND + '\n' + script('clocks', 'PeerPage') + '\n' + script('tones', 'PeerPage') });
   page.js(`wants = ${JSON.stringify({ audio: wants })}; offer({}, 'main', {})`);
   await page.run(20);
   page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['audio'] }))})`);
@@ -2822,7 +2822,7 @@ test('dial tones end when the app or the connection does, or if the web view for
 });
 
 test('dial tones only go by the clock of the codec beside them, as Chrome counts their length wrong otherwise', () => {
-  const page = new Page({ code: [SCRIPT, 'const without = /h265/i;', script('codecs', 'PeerPage'), script('tones', 'PeerPage')].join('\n') });
+  const page = new Page({ code: [SCRIPT, 'const without = /h265/i;', script('codecs', 'PeerPage'), script('clocks', 'PeerPage') + '\n' + script('tones', 'PeerPage')].join('\n') });
   const line = (numbers, ...of) => ['v=0', `m=audio 9 X ${numbers}`, ...of, 'a=sendrecv', 'm=video 9 X 126', 'a=rtpmap:126 VP8/90000', ''].join('\r\n');
   const opus = 'a=rtpmap:111 opus/48000/2', red = 'a=rtpmap:63 red/48000/2', pcmu = 'a=rtpmap:0 PCMU/8000', cn = 'a=rtpmap:13 CN/8000';
   const fast = ['a=rtpmap:110 telephone-event/48000', 'a=fmtp:110 0-15'], slow = ['a=rtpmap:126 telephone-event/8000', 'a=fmtp:126 0-15'];
@@ -2832,6 +2832,9 @@ test('dial tones only go by the clock of the codec beside them, as Chrome counts
   // whichever comes first in the end, and it may have no line of its own
   assert.equal(seen(all, ['PCMU']), line('0 63 111 13 126', red, opus, pcmu, cn, ...slow));
   assert.equal(seen(line('0 111 110 126', opus, ...fast, ...slow)), line('0 111 126', opus, ...slow));
+  // the web view skips one it doesn't know, and so does this
+  const amr = 'a=rtpmap:96 AMR-WB/16000';
+  assert.equal(seen(line('96 111 110 126', amr, opus, ...fast, ...slow)), line('96 111 110', amr, opus, ...fast));
   // wrong ones are better than none
   for (const it of [line('111 126', opus, ...slow), line('0 110', pcmu, ...fast), line('111 0', opus, pcmu)]) assert.equal(seen(it), it);
 });
