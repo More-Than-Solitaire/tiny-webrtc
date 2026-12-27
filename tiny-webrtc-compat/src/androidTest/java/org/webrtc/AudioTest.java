@@ -501,7 +501,6 @@ public class AudioTest {
     // the sender goes on with it
     assertEquals("mic", us.connection.getSenders().get(0).track().id());
     assertThrows(UnsupportedOperationException.class, () -> us.connection.getSenders().get(0).setFrameEncryptor(() -> 1));
-    assertThrows(UnsupportedOperationException.class, () -> JavaAudioDeviceModule.builder(null).setSamplesReadyCallback(samples -> {}));
     us.connection.close();
     assertThrows(IllegalStateException.class, () -> us.connection.addTrack(factory.createAudioTrack("late", source)));
     assertEquals(1, us.connection.getTransceivers().size());

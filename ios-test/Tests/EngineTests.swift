@@ -18,6 +18,9 @@ final class EngineWebRtcTests: XCTestCase {
     func testCountsTheFramesOfTheOtherSide() async throws { try await tests.countsTheFramesOfTheOtherSide() }
 
     @MainActor
+    func testSoundIsGivenAsSamples() async throws { try await tests.soundIsGivenAsSamples() }
+
+    @MainActor
     func testRefusesPictures() async throws {
         let refuses = try await tests.refusesPictures()
         XCTAssertTrue(refuses.boolValue)

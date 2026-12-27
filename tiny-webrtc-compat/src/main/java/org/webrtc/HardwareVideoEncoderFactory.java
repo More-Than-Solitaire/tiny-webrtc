@@ -3,7 +3,7 @@ package org.webrtc;
 import android.media.MediaCodecInfo;
 
 /** Stands for the encoders of the web view, which chooses by itself */
-public class HardwareVideoEncoderFactory implements VideoEncoderFactory {
+public class HardwareVideoEncoderFactory implements VideoEncoderFactory, WebCodecs.Own {
   /** None of this counts: the web view knows best what the device can do */
   public HardwareVideoEncoderFactory(EglBase.Context sharedContext, boolean enableIntelVp8Encoder, boolean enableH264HighProfile) {}
 
@@ -24,5 +24,10 @@ public class HardwareVideoEncoderFactory implements VideoEncoderFactory {
   @Override
   public VideoEncoder createEncoder(VideoCodecInfo info) {
     throw WebCodecs.refusal();
+  }
+
+  @Override
+  public Class<?> itself() {
+    return HardwareVideoEncoderFactory.class;
   }
 }

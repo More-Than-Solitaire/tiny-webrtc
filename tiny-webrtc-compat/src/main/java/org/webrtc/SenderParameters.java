@@ -45,7 +45,7 @@ final class SenderParameters {
 
   /** Those of {@code sender} */
   static RtpParameters of(RtcSender sender) {
-    return new RtpParameters("", preference(sender.getPreference()), new RtpParameters.Rtcp("", true), Collections.emptyList(), encodings(sender), new ArrayList<>());
+    return AgreedParameters.of(sender.getTransceiver(), encodings(sender), preference(sender.getPreference()));
   }
 
   /** How {@code sender} sends its track, in objects that nobody else has */
@@ -86,10 +86,16 @@ final class SenderParameters {
     List<RtcEncoding> those = new ArrayList<>();
     for (Encoding it : copy(all)) {
       if (it.minBitrateBps != null) Unavailable.ignore("RtpParameters.Encoding.minBitrateBps", "the web view sends less if the network can't take more");
-      if (it.numTemporalLayers != null) Unavailable.ignore("RtpParameters.Encoding.numTemporalLayers", "the web view chooses them");
       String priority = it.networkPriority == Priority.LOW ? null : PRIORITIES[it.networkPriority];
-      those.add(new RtcEncoding(it.rid, it.active, it.scaleResolutionDownBy, it.maxBitrateBps, it.maxFramerate, it.scalabilityMode, priority, it));
+      those.add(new RtcEncoding(it.rid, it.active, it.scaleResolutionDownBy, it.maxBitrateBps, it.maxFramerate, layers(it), priority, it));
     }
     return those;
+  }
+
+  /** The web's name for the layers of {@code it}, or null to leave them to the web view. Those before Chrome 111 choose by themselves whatever this says. */
+  @Nullable
+  private static String layers(Encoding it) {
+    if (it.scalabilityMode != null || it.numTemporalLayers == null) return it.scalabilityMode;
+    return "L1T" + Math.max(1, Math.min(3, it.numTemporalLayers));
   }
 }

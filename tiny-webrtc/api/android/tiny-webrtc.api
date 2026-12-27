@@ -456,8 +456,9 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcCodec {
 	public final field clockRate I
 	public final field mimeType Ljava/lang/String;
 	public final field parameters Ljava/lang/String;
-	public fun <init> (Ljava/lang/String;IILjava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;IILjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final field payloadType I
+	public fun <init> (Ljava/lang/String;IILjava/lang/String;I)V
+	public synthetic fun <init> (Ljava/lang/String;IILjava/lang/String;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcCodecs {
@@ -579,12 +580,14 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcEncoding {
 }
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine {
+	public final fun addMicrophoneListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack$SampleListener;)V
 	public final fun close ()V
 	public final fun connect ()Lorg/morethansolitaire/tinywebrtc/engine/RtcConnection;
 	public final fun getCodecs ()Lorg/morethansolitaire/tinywebrtc/engine/RtcCodecs;
 	public final fun microphone (Ljava/lang/String;ZZZ)Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
 	public static synthetic fun microphone$default (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine;Ljava/lang/String;ZZZILjava/lang/Object;)Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
 	public final fun mute (ZZ)V
+	public final fun removeMicrophoneListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack$SampleListener;)V
 	public final fun source ()Lorg/morethansolitaire/tinywebrtc/engine/RtcVideoSource;
 	public final fun video (Ljava/lang/String;Lorg/morethansolitaire/tinywebrtc/engine/RtcVideoSource;)Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
 }
@@ -605,6 +608,18 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine$Events$Defa
 	public static fun onMicrophoneRefused (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;)V
 	public static fun onProblem (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;Z)V
 	public static fun onShown (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;III)V
+}
+
+public final class org/morethansolitaire/tinywebrtc/engine/RtcExtension {
+	public final field id I
+	public final field isEncrypted Z
+	public final field uri Ljava/lang/String;
+}
+
+public final class org/morethansolitaire/tinywebrtc/engine/RtcParameters {
+	public final field codecs Ljava/util/List;
+	public final field extensions Ljava/util/List;
+	public final fun getHasShortReports ()Z
 }
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcSender {
@@ -650,12 +665,14 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcTrack {
 	public final field id Ljava/lang/String;
 	public final field kind Ljava/lang/String;
 	public final fun addFrameListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack$FrameListener;)V
+	public final fun addSampleListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack$SampleListener;)V
 	public final fun enable (Z)Z
 	public final fun end ()V
 	public final fun isEnabled ()Z
 	public final fun isEnded ()Z
 	public final fun release ()V
 	public final fun removeFrameListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack$FrameListener;)V
+	public final fun removeSampleListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack$SampleListener;)V
 	public final fun setVolume (D)V
 }
 
@@ -664,6 +681,10 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcTrack$Companion {
 
 public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcTrack$FrameListener {
 	public abstract fun onFrames (III)V
+}
+
+public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcTrack$SampleListener {
+	public abstract fun onSamples ([BIJ)V
 }
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcTransceiver {
@@ -675,6 +696,7 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcTransceiver {
 	public final fun getSender ()Lorg/morethansolitaire/tinywebrtc/engine/RtcSender;
 	public final fun isAudio ()Z
 	public final fun isStopped ()Z
+	public final fun parameters ()Lorg/morethansolitaire/tinywebrtc/engine/RtcParameters;
 	public final fun prefer (Ljava/util/List;)Z
 	public final fun setDirection (Lorg/morethansolitaire/tinywebrtc/engine/RtcDirection;)Z
 	public final fun stop (Z)V

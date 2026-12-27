@@ -3,6 +3,7 @@ package org.morethansolitaire.tinywebrtc.engine
 import org.morethansolitaire.tinywebrtc.Device
 import org.morethansolitaire.tinywebrtc.ScriptPage
 import org.morethansolitaire.tinywebrtc.logWarning
+import kotlin.concurrent.Volatile
 import kotlin.jvm.JvmName
 
 /**
@@ -18,7 +19,7 @@ public class RtcEngine internal constructor(
     private val noPictures: String? = null,
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
-    // RtcCodecs, the engine, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
+    // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
     // Nothing calls the app while it holds one, not even to release a picture, but for RtcTrack.Viewer, which mustn't wait.
 
     /** Makes pages */
@@ -99,6 +100,10 @@ public class RtcEngine internal constructor(
     /** The tracks that somebody hears the frames of, by what pages call their pictures */
     private val counted = HashMap<String, RtcTrack>()
 
+    /** Gives sound as samples, or null before anybody listened */
+    @Volatile
+    private var sounds: Sounds? = null
+
     /** The page that has the microphone open, or null; only used on the engine's thread */
     private var recording: FactoryPage? = null
 
@@ -121,6 +126,7 @@ public class RtcEngine internal constructor(
         val next = FactoryPage(pages.make(), thread, shared)
         page = next
         tellMuted(next)
+        sounds?.follow(Sounds.MICROPHONE, next)
         next
     }
 
@@ -137,6 +143,23 @@ public class RtcEngine internal constructor(
         val asks = "{ echoCancellation: $echoCancellation, noiseSuppression: $noiseSuppression, autoGainControl: $autoGainControl }"
         return RtcTrack.ofMicrophone(this, id, lock.hold { ++tracks }, asks)
     }
+
+    /** Has [listener] get what the microphone hears while any track of it is open, as it's sent: after the echo was taken out, and silence while it's muted or turned off */
+    public fun addMicrophoneListener(listener: RtcTrack.SampleListener): Unit = lock.hold {
+        // the page isn't opened for this, as there's nothing to hear before something else needs it
+        sounds().add(Sounds.MICROPHONE, page?.takeIf { it.isAlive }, listener)
+    }
+
+    /** Has [listener] get nothing more */
+    public fun removeMicrophoneListener(listener: RtcTrack.SampleListener) {
+        sounds?.remove(Sounds.MICROPHONE, listener)
+    }
+
+    /** What gives sound as samples */
+    internal fun sounds(): Sounds = lock.hold { sounds ?: Sounds(this).also { sounds = it } }
+
+    /** The same, or null if nobody ever listened */
+    internal fun soundsOrNull(): Sounds? = sounds
 
     /** A track [id] of [source] */
     public fun video(id: String, source: RtcVideoSource): RtcTrack = RtcTrack.ofSource(this, id, lock.hold { ++tracks }, source)
@@ -207,14 +230,14 @@ public class RtcEngine internal constructor(
 
     /** Has [page] tell [track] of its frames */
     internal fun count(track: RtcTrack, page: FactoryPage) {
-        val feed = track.feed ?: return
+        val feed = track.feed
         lock.hold { counted[feed] = track }
         page.run("countFrames(${FactoryPage.quote(feed)})")
     }
 
     /** Has [page] not count the frames of [track] any more, if one does */
     internal fun stopCounting(track: RtcTrack, page: FactoryPage?) {
-        val feed = track.feed ?: return
+        val feed = track.feed
         lock.hold { counted.remove(feed) }
         page?.run("stopCounting(${FactoryPage.quote(feed)})")
     }
@@ -287,6 +310,7 @@ public class RtcEngine internal constructor(
             "limitRefused" -> events.onProblem("The camera's pictures weren't limited: $value", false)
 
             else -> {
+                if (sounds?.onPosted(type, value) == true) return
                 check(type.startsWith(CAMERA)) { type }
                 lock.hold { filming[key] }?.onPosted(page, type.substring(CAMERA.length), value)
             }
