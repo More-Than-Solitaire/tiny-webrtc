@@ -606,7 +606,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 delay(600.milliseconds)
                 late += tap.late(strangers, on.value, ok.value)
             }
-            println("Plain frames from switching on to OK, after OK, and for how many ms after it: $late")
+            println(
+                "Plain frames in ${late.size} rounds: ${late.sumOf {
+                    it.first
+                }} from switching on to OK, at most ${late.maxOf { it.first }} at once; " +
+                    "${late.sumOf { it.second }} after OK, the last one ${late.maxOf { it.third }} ms later",
+            )
             // on their way already: those that WebRTC had before the first encrypted one, which is what OK is told for
             check(late.all { it.third < 200 }) { "Plain frames came long after OK: $late" }
             while (crypts[0].states.tryReceive().isSuccess) continue

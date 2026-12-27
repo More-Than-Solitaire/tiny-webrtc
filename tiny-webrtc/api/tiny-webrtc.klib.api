@@ -440,6 +440,37 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcConnection { // org.moret
     }
 }
 
+final class org.morethansolitaire.tinywebrtc.engine/RtcCryptor { // org.morethansolitaire.tinywebrtc.engine/RtcCryptor|null[0]
+    final var listener // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.listener|{}listener[0]
+        final fun <get-listener>(): org.morethansolitaire.tinywebrtc.engine/RtcCryptor.Listener? // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.listener.<get-listener>|<get-listener>(){}[0]
+        final fun <set-listener>(org.morethansolitaire.tinywebrtc.engine/RtcCryptor.Listener?) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.listener.<set-listener>|<set-listener>(org.morethansolitaire.tinywebrtc.engine.RtcCryptor.Listener?){}[0]
+
+    final fun setKey(kotlin/Int, kotlin/ByteArray) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.setKey|setKey(kotlin.Int;kotlin.ByteArray){}[0]
+    final fun setTrailer(kotlin/ByteArray) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.setTrailer|setTrailer(kotlin.ByteArray){}[0]
+    final fun turn(kotlin/Boolean) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.turn|turn(kotlin.Boolean){}[0]
+    final fun use(kotlin/Int) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.use|use(kotlin.Int){}[0]
+
+    abstract interface Listener { // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.Listener|null[0]
+        abstract fun onState(kotlin/String) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.Listener.onState|onState(kotlin.String){}[0]
+        open fun onRatcheted(kotlin/Int, kotlin/Int) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.Listener.onRatcheted|onRatcheted(kotlin.Int;kotlin.Int){}[0]
+    }
+}
+
+final class org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules { // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules|null[0]
+    constructor <init>(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ..., kotlin/ByteArray = ..., kotlin/Boolean = ...) // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.<init>|<init>(kotlin.ByteArray;kotlin.Int;kotlin.Int;kotlin.ByteArray;kotlin.Boolean){}[0]
+
+    final val dropsWhenOff // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.dropsWhenOff|{}dropsWhenOff[0]
+        final fun <get-dropsWhenOff>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.dropsWhenOff.<get-dropsWhenOff>|<get-dropsWhenOff>(){}[0]
+    final val failureTolerance // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.failureTolerance|{}failureTolerance[0]
+        final fun <get-failureTolerance>(): kotlin/Int // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.failureTolerance.<get-failureTolerance>|<get-failureTolerance>(){}[0]
+    final val ratchetWindow // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.ratchetWindow|{}ratchetWindow[0]
+        final fun <get-ratchetWindow>(): kotlin/Int // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.ratchetWindow.<get-ratchetWindow>|<get-ratchetWindow>(){}[0]
+    final val salt // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.salt|{}salt[0]
+        final fun <get-salt>(): kotlin/ByteArray // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.salt.<get-salt>|<get-salt>(){}[0]
+    final val trailer // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.trailer|{}trailer[0]
+        final fun <get-trailer>(): kotlin/ByteArray // org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules.trailer.<get-trailer>|<get-trailer>(){}[0]
+}
+
 final class org.morethansolitaire.tinywebrtc.engine/RtcDescription { // org.morethansolitaire.tinywebrtc.engine/RtcDescription|null[0]
     constructor <init>(kotlin/String, kotlin/String) // org.morethansolitaire.tinywebrtc.engine/RtcDescription.<init>|<init>(kotlin.String;kotlin.String){}[0]
 
@@ -478,6 +509,7 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcEngine { // org.morethans
     final fun changeMicrophone(org.morethansolitaire.tinywebrtc.engine/RtcEngine.SoundChanger, org.morethansolitaire.tinywebrtc.engine/EngineWorker) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.changeMicrophone|changeMicrophone(org.morethansolitaire.tinywebrtc.engine.RtcEngine.SoundChanger;org.morethansolitaire.tinywebrtc.engine.EngineWorker){}[0]
     final fun close() // org.morethansolitaire.tinywebrtc.engine/RtcEngine.close|close(){}[0]
     final fun connect(): org.morethansolitaire.tinywebrtc.engine/RtcConnection // org.morethansolitaire.tinywebrtc.engine/RtcEngine.connect|connect(){}[0]
+    final fun encrypts() // org.morethansolitaire.tinywebrtc.engine/RtcEngine.encrypts|encrypts(){}[0]
     final fun microphone(kotlin/String, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): org.morethansolitaire.tinywebrtc.engine/RtcTrack // org.morethansolitaire.tinywebrtc.engine/RtcEngine.microphone|microphone(kotlin.String;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
     final fun mute(kotlin/Boolean, kotlin/Boolean) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.mute|mute(kotlin.Boolean;kotlin.Boolean){}[0]
     final fun removeMicrophoneListener(org.morethansolitaire.tinywebrtc.engine/RtcTrack.SampleListener) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.removeMicrophoneListener|removeMicrophoneListener(org.morethansolitaire.tinywebrtc.engine.RtcTrack.SampleListener){}[0]
@@ -540,6 +572,7 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcSender { // org.morethans
     final var transceiver // org.morethansolitaire.tinywebrtc.engine/RtcSender.transceiver|{}transceiver[0]
         final fun <get-transceiver>(): org.morethansolitaire.tinywebrtc.engine/RtcTransceiver // org.morethansolitaire.tinywebrtc.engine/RtcSender.transceiver.<get-transceiver>|<get-transceiver>(){}[0]
 
+    final fun encrypt(org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules): org.morethansolitaire.tinywebrtc.engine/RtcCryptor // org.morethansolitaire.tinywebrtc.engine/RtcSender.encrypt|encrypt(org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules){}[0]
     final fun sendTones(kotlin/String, kotlin/Int, kotlin/Int): kotlin/Boolean // org.morethansolitaire.tinywebrtc.engine/RtcSender.sendTones|sendTones(kotlin.String;kotlin.Int;kotlin.Int){}[0]
     final fun setParameters(kotlin.collections/List<org.morethansolitaire.tinywebrtc.engine/RtcEncoding>, kotlin/String?): kotlin/Boolean // org.morethansolitaire.tinywebrtc.engine/RtcSender.setParameters|setParameters(kotlin.collections.List<org.morethansolitaire.tinywebrtc.engine.RtcEncoding>;kotlin.String?){}[0]
     final fun setStreams(kotlin.collections/List<kotlin/String>) // org.morethansolitaire.tinywebrtc.engine/RtcSender.setStreams|setStreams(kotlin.collections.List<kotlin.String>){}[0]
@@ -612,6 +645,7 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcTransceiver { // org.more
     final var sender // org.morethansolitaire.tinywebrtc.engine/RtcTransceiver.sender|{}sender[0]
         final fun <get-sender>(): org.morethansolitaire.tinywebrtc.engine/RtcSender // org.morethansolitaire.tinywebrtc.engine/RtcTransceiver.sender.<get-sender>|<get-sender>(){}[0]
 
+    final fun decrypt(org.morethansolitaire.tinywebrtc.engine/RtcCryptorRules): org.morethansolitaire.tinywebrtc.engine/RtcCryptor // org.morethansolitaire.tinywebrtc.engine/RtcTransceiver.decrypt|decrypt(org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules){}[0]
     final fun parameters(): org.morethansolitaire.tinywebrtc.engine/RtcParameters // org.morethansolitaire.tinywebrtc.engine/RtcTransceiver.parameters|parameters(){}[0]
     final fun prefer(kotlin.collections/List<org.morethansolitaire.tinywebrtc.engine/RtcCodec>): kotlin/Boolean // org.morethansolitaire.tinywebrtc.engine/RtcTransceiver.prefer|prefer(kotlin.collections.List<org.morethansolitaire.tinywebrtc.engine.RtcCodec>){}[0]
     final fun setDirection(org.morethansolitaire.tinywebrtc.engine/RtcDirection): kotlin/Boolean // org.morethansolitaire.tinywebrtc.engine/RtcTransceiver.setDirection|setDirection(org.morethansolitaire.tinywebrtc.engine.RtcDirection){}[0]
