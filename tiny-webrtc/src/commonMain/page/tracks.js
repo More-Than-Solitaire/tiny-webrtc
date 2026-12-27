@@ -81,7 +81,7 @@ function muteMicrophone(is) {
 // mutes what all connections play
 function mutePlaying(is) {
   noOutput = is;
-  connections.forEach((it) => it.tune());
+  connections.forEach((it) => it.hearLines());
 }
 // Another page of the app is gone, such as another factory's; the library's page calls this
 function playAgain() {

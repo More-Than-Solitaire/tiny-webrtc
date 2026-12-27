@@ -30,7 +30,7 @@ public fun TinyWebRtc(context: Context): TinyWebRtc {
     return PageWebRtc(app.packageManager.hasSystemFeature(PackageManager.FEATURE_WEBVIEW)) { WebViewScriptPage(app) }
 }
 
-/** A page of this library's for tiny-webrtc-compat, which has its own scripts; any [context] does, since only its application is kept */
+/** A page of this library's for the engine, which has its own scripts; any [context] does, since only its application is kept */
 internal fun newScriptPage(context: Context): ScriptPage = WebViewScriptPage(context.applicationContext)
 
 /**

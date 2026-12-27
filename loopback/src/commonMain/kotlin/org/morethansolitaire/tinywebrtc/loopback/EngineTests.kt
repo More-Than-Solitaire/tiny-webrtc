@@ -1,0 +1,329 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import org.morethansolitaire.tinywebrtc.PeerConnectionException
+import org.morethansolitaire.tinywebrtc.engine.EngineApi
+import org.morethansolitaire.tinywebrtc.engine.RtcCandidate
+import org.morethansolitaire.tinywebrtc.engine.RtcChannel
+import org.morethansolitaire.tinywebrtc.engine.RtcChannelConfig
+import org.morethansolitaire.tinywebrtc.engine.RtcChannelState
+import org.morethansolitaire.tinywebrtc.engine.RtcConfig
+import org.morethansolitaire.tinywebrtc.engine.RtcConnection
+import org.morethansolitaire.tinywebrtc.engine.RtcDescription
+import org.morethansolitaire.tinywebrtc.engine.RtcDirection
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
+import org.morethansolitaire.tinywebrtc.engine.addIceCandidate
+import org.morethansolitaire.tinywebrtc.engine.createAnswer
+import org.morethansolitaire.tinywebrtc.engine.createOffer
+import org.morethansolitaire.tinywebrtc.engine.setLocalDescription
+import org.morethansolitaire.tinywebrtc.engine.setRemoteDescription
+import org.morethansolitaire.tinywebrtc.engine.stats
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Checks of the engine with one that [newEngine] makes: two of its connections, which are in the same page, talk to each other. The microphone is a tone that the page makes, and nothing is
+ * recorded or played aloud.
+ */
+@OptIn(EngineApi::class)
+class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
+    /** One side: a connection, and what it told */
+    private class Side(engine: RtcEngine) : RtcConnection.Events {
+        /** The connection */
+        val connection = engine.connect()
+
+        /** The other side, which gets the candidates */
+        lateinit var other: Side
+
+        /** Candidates that came before the other side could take them */
+        private val early = ArrayList<RtcCandidate>()
+
+        /** Whether [early] is over */
+        private var isReady = false
+
+        /** What it told, in order */
+        val told = Channel<String>(Channel.UNLIMITED)
+
+        /** Its state */
+        val state = MutableStateFlow("new")
+
+        /** The other side's channel, once there's one */
+        val channel = MutableStateFlow<RtcChannel?>(null)
+
+        /** The lines in which the other side sends */
+        val received = MutableStateFlow(emptyList<RtcTransceiver>())
+
+        override fun onSignaling(state: String) {
+            told.trySend("signaling $state")
+        }
+
+        override fun onState(state: String) {
+            this.state.value = state
+        }
+
+        override fun onCandidate(candidate: RtcCandidate) {
+            if (isReady) other.connection.addCandidate(candidate, null) else early += candidate
+        }
+
+        /** The other side knows this one's description now; on the engine's thread, like [onCandidate] */
+        fun ready() {
+            isReady = true
+            for (it in early) other.connection.addCandidate(it, null)
+        }
+
+        override fun onChannel(channel: RtcChannel) {
+            this.channel.value = channel
+        }
+
+        override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {
+            received.value = received.value + added - removed.toSet()
+        }
+    }
+
+    /** What a channel told: its messages, texts as they are and others as the list of their bytes */
+    private class Ear(channel: RtcChannel) : RtcChannel.Listener {
+        /** The messages */
+        val messages = Channel<String>(Channel.UNLIMITED)
+
+        /** The state */
+        val state = MutableStateFlow(channel.state)
+
+        init {
+            channel.listen(this)
+        }
+
+        override fun onState(state: RtcChannelState) {
+            this.state.value = state
+        }
+
+        override fun onSent(bytes: Long) = Unit
+
+        override fun onMessage(data: ByteArray, isText: Boolean) {
+            messages.trySend(if (isText) data.decodeToString() else data.toList().toString())
+        }
+    }
+
+    /** Does [block] with an engine and two of its connections, which it closes after that */
+    private suspend fun withTwo(events: RtcEngine.Events = object : RtcEngine.Events {}, block: suspend (RtcEngine, Side, Side) -> Unit) {
+        val engine = newEngine(events)
+        val (one, two) = listOf(Side(engine), Side(engine))
+        one.other = two
+        two.other = one
+        try {
+            for (it in listOf(one, two)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            // a page that never answers a step would keep the test forever
+            withTimeoutOrNull(5.minutes) { block(engine, one, two) }
+                ?: error("The page doesn't answer; it told ${one.told.tryReceive().getOrNull()} first")
+        } finally {
+            for (it in listOf(one, two)) it.connection.release()
+            engine.close()
+        }
+    }
+
+    /** Has [offering] and [answering] agree on what there is */
+    private suspend fun agree(offering: Side, answering: Side) {
+        val offer = offering.connection.createOffer()
+        check(offer.type == "offer" && offer.sdp.startsWith("v=0")) { "That's no offer: ${offer.type}" }
+        offering.connection.setLocalDescription(offer)
+        answering.connection.setRemoteDescription(offer)
+        val answer = answering.connection.createAnswer()
+        answering.connection.setLocalDescription(answer)
+        offering.connection.setRemoteDescription(answer)
+        // on the engine's thread, as they come there
+        offering.connection.askStats(RtcConnection.Report { offering.ready() })
+        answering.connection.askStats(RtcConnection.Report { answering.ready() })
+    }
+
+    /** What [block] returns, or fails saying [what] after a while */
+    private suspend fun <T : Any> soon(what: String, limit: Duration = 60.seconds, block: suspend () -> T): T =
+        withTimeoutOrNull(limit) { block() } ?: error("No $what within $limit")
+
+    /** Channels of both sides carry texts and bytes, tell their states, and close */
+    @Throws(Exception::class)
+    suspend fun channelsCarryMessages() = withTwo { _, one, two ->
+        val ours = one.connection.openChannel(RtcChannelConfig("a \"label\""))!!
+        val agreed = listOf(one, two).map { Ear(it.connection.openChannel(RtcChannelConfig("agreed", id = 7))!!) to it }
+        val near = Ear(ours)
+        check(!ours.send("too early")) { "It can't be open yet" }
+        agree(one, two)
+        soon("open channel") { near.state.first { it == RtcChannelState.OPEN } }
+        check(ours.send("h\u00e9llo\n") && ours.send(byteArrayOf(0, 1, -1)))
+        // web views from around 2019 lose such a message, so it's refused there
+        val losesEmpty = one.connection.losesEmpty
+        check(ours.send("") != losesEmpty) { "An empty message is lost here: $losesEmpty" }
+        val theirs = soon("channel") { two.channel.first { it != null }!! }
+        check(theirs.label == "a \"label\"") { theirs.label }
+        // it has waited for somebody to listen
+        val far = Ear(theirs)
+        val sent = listOf("h\u00e9llo\n", "[0, 1, -1]", "").dropLast(if (losesEmpty) 1 else 0)
+        val messages = sent.map { soon("message") { far.messages.receive() } }
+        check(messages == sent) { "It got $messages" }
+        check(theirs.send("back"))
+        check(soon("answer") { near.messages.receive() } == "back")
+        for ((ear, side) in agreed) {
+            soon("agreed channel") { ear.state.first { it == RtcChannelState.OPEN } }
+            check(side.channel.value !== null || side === one) { "Only the announced one is told" }
+        }
+        ours.close()
+        soon("end of the channel") { near.state.first { it == RtcChannelState.CLOSED } }
+        soon("end of the other side's") { far.state.first { it == RtcChannelState.CLOSED } }
+    }
+
+    /** What the app wants is done in its order, says how it went, and nothing comes after closing */
+    @Throws(Exception::class)
+    suspend fun stepsAreDoneInTheirOrder() = withTwo { _, one, two ->
+        one.connection.openChannel(RtcChannelConfig("a"))
+        val refused = runCatching { two.connection.addIceCandidate(RtcCandidate("candidate:1 1 udp 1 10.0.0.1 9 typ host", "0", 0)) }
+        check(refused.exceptionOrNull() is PeerConnectionException) { "There's no description yet: $refused" }
+        val bad = runCatching { two.connection.setRemoteDescription(RtcDescription("offer", "nonsense")) }
+        check(bad.exceptionOrNull() is PeerConnectionException) { "That's no description: $bad" }
+        agree(one, two)
+        check(one.connection.signaling == "stable" && one.connection.local?.type == "offer" && one.connection.remote?.type == "answer")
+        soon("connection") { one.state.first { it == "connected" } }
+        // WebRTC gives the same report again for some 50 ms, and that can be the one from before there was a candidate
+        soon("way to the other side in the stats") {
+            while ("candidate-pair" !in one.connection.stats()) delay(10.milliseconds)
+        }
+        one.connection.close()
+        check(one.connection.state == "closed" && one.connection.signaling == "closed")
+        val late = runCatching { one.connection.createOffer() }
+        check(late.exceptionOrNull() is PeerConnectionException) { "It's closed: $late" }
+        check(one.connection.openChannel(RtcChannelConfig("late")) == null)
+        val told = buildList { while (true) add(one.told.tryReceive().getOrNull() ?: break) }
+        check(told == listOf("signaling have-local-offer", "signaling stable", "signaling closed")) { "It told $told" }
+        // the other one hears that nothing comes any more
+        soon("end at the other side") { two.state.first { it == "disconnected" || it == "failed" || it == "closed" } }
+    }
+
+    /** One track is sent in both directions of a line, turned off, taken out and given back, and the microphone closes with the last sender */
+    @Throws(Exception::class)
+    suspend fun soundGoesBothWays() {
+        val microphone = MutableStateFlow<Boolean?>(null)
+        val problems = MutableStateFlow(emptyList<String>())
+        val events =
+            object : RtcEngine.Events {
+                override fun onMicrophone(isOpen: Boolean) {
+                    microphone.value = isOpen
+                }
+
+                override fun onProblem(text: String, isError: Boolean) {
+                    problems.value += text
+                }
+            }
+        withTwo(events) { engine, one, two ->
+            engine.mute(microphone = false, playing = true)
+            one.connection.page.run(MADE_UP)
+            val track = engine.microphone("a-tone")
+            val sender = one.connection.addTrack(track, listOf("first", "second"))
+            agree(one, two)
+            val line = soon("line") { two.received.first { it.isNotEmpty() }.single() }
+            check(line.isAudio && line.remoteTrack.id == "a-tone" && line.remoteStreams == listOf("first", "second")) {
+                "It has ${line.remoteTrack.id} in ${line.remoteStreams}"
+            }
+            soon("microphone") { microphone.first { it == true }!! }
+            hears(two, isLoud = true)
+            check(sender.transceiver.currentDirection == RtcDirection.SEND_ONLY) { "${sender.transceiver.currentDirection}" }
+            track.enable(false)
+            hears(two, isLoud = false)
+            track.enable(true)
+            hears(two, isLoud = true)
+            // the same track the other way, in the same line
+            two.connection.addTrack(track, listOf("back"))
+            agree(two, one)
+            val back = soon("line back") { one.received.first { it.isNotEmpty() }.single() }
+            check(back === sender.transceiver && one.connection.transceivers().size == 1) { "It should be the same line" }
+            hears(one, isLoud = true)
+            check(sender.setTrack(null))
+            hears(two, isLoud = false)
+            check(sender.setTrack(track))
+            hears(two, isLoud = true)
+            // the app gives it up, but its senders have it until the connections close
+            track.release()
+            check(!track.isEnded)
+            one.connection.close()
+            two.connection.close()
+            check(track.isEnded)
+            soon("end of the microphone") { microphone.first { it == false }!! }
+        }
+        check(problems.value.isEmpty()) { "It told ${problems.value}" }
+    }
+
+    /** Waits until [side] hears something, or nothing for a second */
+    private suspend fun hears(side: Side, isLoud: Boolean) {
+        var last = ""
+        var times = 0
+        val isDone =
+            withTimeoutOrNull(60.seconds) {
+                while (times < if (isLoud) 1 else 10) {
+                    // the page's script gives its number first in the entry it adds
+                    last = side.connection.stats().substringAfter("\"loudness\":", "").substringBefore(',')
+                    val level = checkNotNull(last.toDoubleOrNull()) { "The page doesn't say how loud it is: $last" }
+                    times = if (if (isLoud) level > 0.1 else level < 0.005) times + 1 else 0
+                    delay(100.milliseconds)
+                }
+                true
+            }
+        check(isDone == true) { "It should be ${if (isLoud) "loud" else "silent"}, and hears $last" }
+    }
+
+    /** Where there are no cameras yet, that's said, and nothing pretends to work; false where there are */
+    @Throws(Exception::class)
+    suspend fun refusesPictures(): Boolean {
+        val engine = newEngine(object : RtcEngine.Events {})
+        try {
+            engine.source()
+            return false
+        } catch (ex: UnsupportedOperationException) {
+            check("TinyWebRtc" in ex.message.orEmpty()) { "It doesn't say what to use instead: ${ex.message}" }
+            return true
+        } finally {
+            engine.close()
+        }
+    }
+
+    private companion object {
+        /**
+         * Has the page's microphone be a tone, so that nothing real is recorded, and the stats of a connection say how loud what arrives is, from 0 to 1: a web view's own don't count what it
+         * mutes
+         */
+        val MADE_UP =
+            """
+            window.made = { ears: new Map(), context: new (window.AudioContext || window.webkitAudioContext)() };
+            made.context.resume().catch(() => {});
+            navigator.mediaDevices.getUserMedia = async () => {
+              const tone = made.context.createOscillator(), out = made.context.createMediaStreamDestination();
+              tone.connect(out);
+              tone.start();
+              return out.stream;
+            };
+            const loudness = (track) => {
+              if (!made.ears.has(track)) {
+                const ear = made.context.createAnalyser();
+                made.context.createMediaStreamSource(new MediaStream([track])).connect(ear);
+                made.ears.set(track, ear);
+              }
+              const now = new Float32Array(2048);
+              made.ears.get(track).getFloatTimeDomainData(now);
+              return now.reduce((most, it) => Math.max(most, Math.abs(it)), 0);
+            };
+            const real = RTCPeerConnection.prototype.getStats;
+            RTCPeerConnection.prototype.getStats = function () {
+              return real.call(this).then((all) => {
+                const list = new Map();
+                all.forEach((it, id) => list.set(id, it));
+                const tracks = this.getReceivers().map((it) => it.track).filter((it) => it.kind === 'audio');
+                const most = tracks.reduce((level, it) => Math.max(level, loudness(it)), 0);
+                return list.set('heard', { loudness: most, id: 'heard', type: 'heard' });
+              });
+            };
+            """.trimIndent()
+    }
+}

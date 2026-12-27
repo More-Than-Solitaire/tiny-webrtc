@@ -313,15 +313,15 @@ public class VideoTest {
     SurfaceViewRenderer one = renderer(first, 0, 150, 110), two = renderer(second, 160, 150, 110);
     proxy.target = one;
     first.expect("first", "640x480 0");
-    us.waitForViews("0/" + track.its.number + " has a picture and goes on");
+    us.waitForViews(track.its.feed + " has a picture and goes on");
     // the other one gets them now, and the first one keeps its last picture
     proxy.target = two;
     second.expect("first", "640x480 0");
-    us.waitForViews("0/" + track.its.number + " has a picture and stands still", "0/" + track.its.number + " has a picture and goes on");
+    us.waitForViews(track.its.feed + " has a picture and stands still", track.its.feed + " has a picture and goes on");
     proxy.target = one;
-    us.waitForViews("0/" + track.its.number + " has a picture and goes on", "0/" + track.its.number + " has a picture and stands still");
+    us.waitForViews(track.its.feed + " has a picture and goes on", track.its.feed + " has a picture and stands still");
     track.removeSink(proxy);
-    us.waitForViews("0/" + track.its.number + " has a picture and stands still", "0/" + track.its.number + " has a picture and stands still");
+    us.waitForViews(track.its.feed + " has a picture and stands still", track.its.feed + " has a picture and stands still");
   }
 
   @Test
@@ -342,7 +342,7 @@ public class VideoTest {
     Side us = new Side();
     Told told = new Told();
     SurfaceViewRenderer renderer = renderer(told, 0, 150, 110);
-    String name = "0/" + track.its.number;
+    String name = track.its.feed;
     track.addSink(renderer);
     start();
     told.expect("first", "640x480 0");
@@ -379,7 +379,7 @@ public class VideoTest {
     Side us = new Side();
     Told told = new Told();
     SurfaceViewRenderer renderer = renderer(told, 0, 150, 110);
-    String name = "0/" + track.its.number;
+    String name = track.its.feed;
     track.addSink(renderer);
     start();
     told.expect("first", "640x480 0");
@@ -485,7 +485,7 @@ public class VideoTest {
     DEVICE.runOnMainSync(() -> activity.startActivity(new Intent(activity, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
     waitForCameras(us, 1);
     assertEquals("first frame", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
-    us.waitForViews("0/" + track.its.number + " has a picture and goes on");
+    us.waitForViews(track.its.feed + " has a picture and goes on");
   }
 
   /** Waits until so many cameras are open */
@@ -627,7 +627,7 @@ public class VideoTest {
     made.run(madeUp());
     start();
     Side us = new Side();
-    us.waitForViews("0/" + track.its.number + " has a picture and goes on");
+    us.waitForViews(track.its.feed + " has a picture and goes on");
   }
 
   /** An app that waits for the surface, or asks for things that only a surface has */

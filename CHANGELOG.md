@@ -17,7 +17,14 @@
 - **Limit the bits** that this side's audio and video take, from the start with `maxBitrate`, and at any time with `PeerConnection.limitVideo` and `limitAudio`.
 - **Send dial tones** (DTMF), with `AudioConfig(tones = true)` and `PeerConnection.sendTones("1,4321#")`. They can't be encrypted, so they aren't there with encryption.
 - **Give a connection other STUN and TURN servers**, such as with a new password: `PeerConnection.setIceServers`. They count from the next ICE restart on.
+- **WebRTC as the web has it**, for apps that negotiate by themselves: `RtcEngine`, with connections, transceivers, senders and tracks. It's what `tiny-webrtc-compat` runs on, now also in
+  Kotlin and on iOS, where it has channels and audio so far. It needs `@OptIn(EngineApi::class)`, as it can still change; [the README](README.md#webrtc-as-the-web-has-it) says what's there.
 - What a connection does otherwise than asked is in the device's log, once for each thing.
+- `tiny-webrtc-compat` lets go of an app's own frames without holding a lock. An app whose release callback waits for another of its threads, which was giving a
+  `VideoSource` a frame just then, could get stuck there in 0.10.0.
+- In `tiny-webrtc-compat`, `createDataChannel` returns null if the label and the protocol have over 65,524 bytes together, unless the channel is `negotiated`. Up to 65,535 were taken,
+  and the other side never heard of such a channel if it had an old web view.
+- If the system ended the page of a `PeerConnectionFactory` that an app had just disposed of with its connections, the factory's thread stayed for good. Now it ends too.
 - **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo`,
   `limitAudio`, `sendTones`, `setIceServers` and `microphoneSamples`.
 

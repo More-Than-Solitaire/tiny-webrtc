@@ -91,6 +91,7 @@ plays them has to be in every app.
 | Many messages at once | They slow down all of the app's connections, also those of another factory, as all web views share a process. On a cheap phone, others answered after 1.1 s instead of 0.2 to 0.6 while one kept 1 MB waiting in messages of 16 KB, and after 5 s with 16 MB. Small messages are worse: some 400 a second is the most. So watch `bufferedAmount`, and join small messages |
 | `setConfiguration`, `addIceCandidate` | Return true once the page has them to do. If the web view refuses them later, that's in the log, or goes to the `AddIceObserver` |
 | Old `getStats(StatsObserver, …)` | Has the standard names as the new one does, and none that start with `goog` |
+| `onRenegotiationNeeded` | In web views from around 2019, it can come once more than with Google's library if the app adds several tracks and makes its offer or answer right after that. It's never one too few, so an app only makes an offer that it didn't need |
 | Rollback | Needs Chrome 80; before, `onSetFailure` is called |
 
 **Ignored, and logged once:**

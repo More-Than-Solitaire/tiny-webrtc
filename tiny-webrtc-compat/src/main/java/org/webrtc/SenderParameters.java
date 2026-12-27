@@ -5,7 +5,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcEncoding;
+import org.morethansolitaire.tinywebrtc.engine.RtcSender;
 import org.webrtc.RtpParameters.DegradationPreference;
 import org.webrtc.RtpParameters.Encoding;
 
@@ -43,12 +44,34 @@ final class SenderParameters {
   }
 
   /** Those of {@code sender} */
-  static RtpParameters of(Lines.Sender sender) {
-    return new RtpParameters("", sender.preference, new RtpParameters.Rtcp("", true), Collections.emptyList(), copy(sender.encodings), new ArrayList<>());
+  static RtpParameters of(RtcSender sender) {
+    return new RtpParameters("", preference(sender.getPreference()), new RtpParameters.Rtcp("", true), Collections.emptyList(), encodings(sender), new ArrayList<>());
+  }
+
+  /** How {@code sender} sends its track, in objects that nobody else has */
+  private static List<Encoding> encodings(RtcSender sender) {
+    List<Encoding> all = new ArrayList<>();
+    for (RtcEncoding it : sender.getEncodings()) all.add((Encoding) it.origin);
+    return all.isEmpty() ? one() : copy(all);
+  }
+
+  /** Has {@code sender} send its track as {@code wanted} say; false if they have other encodings than it, or the line is over */
+  static boolean set(RtcSender sender, RtpParameters wanted) {
+    if (!fit(encodings(sender), wanted.encodings)) return false;
+    DegradationPreference it = wanted.degradationPreference;
+    // the older name for the same, which Google's library doesn't keep either
+    if (it == DegradationPreference.DISABLED) it = DegradationPreference.MAINTAIN_FRAMERATE_AND_RESOLUTION;
+    return sender.setParameters(of(wanted.encodings), it == null ? null : it.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+  }
+
+  /** What Google calls {@code web}, or null for null */
+  @Nullable
+  private static DegradationPreference preference(@Nullable String web) {
+    return web == null ? null : DegradationPreference.valueOf(web.replace('-', '_').toUpperCase(Locale.ROOT));
   }
 
   /** Whether {@code wanted} are the same encodings as {@code there}, as WebRTC doesn't take more, fewer or others */
-  static boolean fit(List<Encoding> there, List<Encoding> wanted) {
+  private static boolean fit(List<Encoding> there, List<Encoding> wanted) {
     if (there.size() != wanted.size()) return false;
     for (int i = 0; i < there.size(); i++) {
       Encoding it = wanted.get(i);
@@ -58,26 +81,15 @@ final class SenderParameters {
     return true;
   }
 
-  /** {@code all} as a part of a script, where null takes a limit away again */
-  static String script(List<Encoding> all) {
-    StringBuilder script = new StringBuilder("[");
-    for (Encoding it : all) {
+  /** {@code all} in the web's words, each with a copy of what it was; what a web view can't do is in the log */
+  static List<RtcEncoding> of(List<Encoding> all) {
+    List<RtcEncoding> those = new ArrayList<>();
+    for (Encoding it : copy(all)) {
       if (it.minBitrateBps != null) Unavailable.ignore("RtpParameters.Encoding.minBitrateBps", "the web view sends less if the network can't take more");
       if (it.numTemporalLayers != null) Unavailable.ignore("RtpParameters.Encoding.numTemporalLayers", "the web view chooses them");
-      script.append("{ active: ").append(it.active);
-      if (it.rid != null && !it.rid.isEmpty()) script.append(", rid: ").append(FactoryPage.quote(it.rid));
-      if (it.scaleResolutionDownBy != null) script.append(", scaleResolutionDownBy: ").append(it.scaleResolutionDownBy);
-      script.append(", maxBitrate: ").append(it.maxBitrateBps).append(", maxFramerate: ").append(it.maxFramerate);
-      if (it.scalabilityMode != null) script.append(", scalabilityMode: ").append(FactoryPage.quote(it.scalabilityMode));
-      if (it.networkPriority != Priority.LOW) script.append(", networkPriority: '").append(PRIORITIES[it.networkPriority]).append("'");
-      script.append(" }, ");
+      String priority = it.networkPriority == Priority.LOW ? null : PRIORITIES[it.networkPriority];
+      those.add(new RtcEncoding(it.rid, it.active, it.scaleResolutionDownBy, it.maxBitrateBps, it.maxFramerate, it.scalabilityMode, priority, it));
     }
-    return script.append("]").toString();
-  }
-
-  /** {@code it} as a part of a script */
-  static String script(@Nullable DegradationPreference it) {
-    if (it == null) return "null";
-    return "'" + it.name().toLowerCase(Locale.ROOT).replace('_', '-') + "'";
+    return those;
   }
 }

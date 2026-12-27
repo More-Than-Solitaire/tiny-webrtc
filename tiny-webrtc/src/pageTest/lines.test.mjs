@@ -19,6 +19,11 @@ function speaking({ opens = async () => {}, ...rest } = {}) {
   it.js("newTrack(7, { echoCancellation: true }, true)");
   return Object.assign(it, { microphones, open: () => microphones.filter((one) => !one.stopped) });
 }
+/** What the app was told last of all lines */
+const told = (it) => it.last('lines').split('\n').map((line) => {
+  const [key, kind, track, direction, mid, now, tones, stopped, receives, ...streams] = line.split(' ');
+  return { key: Number(key), kind, track, direction, mid: mid || null, now: now || null, tones: tones === 'true', stopped: stopped === 'true', receives: receives === 'true', streams };
+});
 const set = (type, sdp, who = 'Remote') => `set${who}(${JSON.stringify({ type, sdp })})`;
 /** What the other side hears in the line `i`: the microphone if it's on, silence, or nothing */
 const heard = (it, i = 0) => {
@@ -182,7 +187,7 @@ test('a track that went into another line can be stopped before the app hears of
 });
 
 test('the app hears that tones can be sent, though the web view only takes them a moment after it is connected', async () => {
-  const it = speaking(), tones = () => JSON.parse(it.last('lines'))[0].tones;
+  const it = speaking(), tones = () => told(it)[0].tones;
   it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
   const dtmf = it.pc.lines[0].sender.dtmf = { canInsertDTMF: false };
   await it.steps('setLocal(null)', set('answer', theirs(['0', 'sendrecv', 'them t'])));
@@ -194,10 +199,10 @@ test('the app hears that tones can be sent, though the web view only takes them 
   await new Promise((done) => setTimeout(done, 100));
   assert.equal(tones(), true);
   // it looks no more after that
-  const told = it.posts.length;
+  const count = it.posts.length;
   dtmf.canInsertDTMF = false;
   await new Promise((done) => setTimeout(done, 300));
-  assert.equal(it.posts.length, told);
+  assert.equal(it.posts.length, count);
 });
 
 test('the app hears of a line it did not expect its track in', async () => {
@@ -216,7 +221,7 @@ test('the app hears of a line it did not expect its track in', async () => {
 test("what's in the lines is told before a description counts as set", async () => {
   const it = speaking();
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t', 'all t'], ['1', 'recvonly'])));
-  const lines = JSON.parse(it.last('lines'));
+  const lines = told(it);
   assert.deepEqual(lines.map(({ key, mid, receives, streams }) => ({ key, mid, receives, streams })),
     [{ key: -1, mid: '0', receives: true, streams: ['them', 'all'] }, { key: -2, mid: '1', receives: false, streams: [] }]);
   const kinds = it.posts.map((one) => one.split(' ')[1]);
@@ -237,7 +242,7 @@ test('what arrives is played, as loud as the app wants, until it ends', async ()
   assert.deepEqual([audio.muted, it.pc.lines[0].receiver.track.enabled], [false, false]);
   await it.steps(set('offer', theirs(['0', 'inactive'])));
   assert.equal(audio.paused, true);
-  assert.equal(JSON.parse(it.last('lines'))[0].receives, false);
+  assert.equal(told(it)[0].receives, false);
 });
 
 for (const [chrome, isShared] of [[74, true], [91, true], [92, false], [159, false]]) {
@@ -300,7 +305,7 @@ test('a line that goes on is not gone for a moment in Chrome 69, where it knows 
   const setLocal = it.pc.setLocalDescription.bind(it.pc);
   it.pc.setLocalDescription = async (one) => { await setLocal(one); it.pc.catchUp?.(); };
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])), 'setLocal(null)');
-  const told = it.posts.filter((one) => one.startsWith('1 lines')).map((one) => JSON.parse(one.split('\n')[1])[0].receives);
+  const told = it.posts.filter((one) => one.startsWith('1 lines')).map((one) => one.split('\n')[1].split(' ')[8] === 'true');
   assert.ok(told.length > 0 && told.every((one) => one), told.join());
 });
 
@@ -318,11 +323,103 @@ test('a line prefers the codecs that the app chose, as the web view has them, an
   it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'sendrecv', [])");
   const chosen = [];
   it.pc.lines[0].setCodecPreferences = (all) => chosen.push([...all]);
-  it.js("at(1).preferCodecs(1, [{ name: 'g722', parameters: {} }, { name: 'OPUS', parameters: { useinbandfec: '1', minptime: '10' } }])");
+  it.js("at(1).preferCodecs(1, [['audio/g722', ''], ['audio/OPUS', 'useinbandfec=1; minptime=10']])");
   await it.settled();
   assert.deepEqual(chosen, [[g722, opus]]);
-  it.js("at(1).preferCodecs(1, [{ name: 'opus', parameters: { minptime: '20' } }])");
+  it.js("at(1).preferCodecs(1, [['audio/opus', 'minptime=20']])");
   await it.settled();
   assert.equal(chosen.length, 1);
   assert.match(it.last('preferences'), /There is no such codec/);
+});
+
+/** A page with a line, 1, for audio without a track, whose sender is `sender` */
+function sending(adds = {}) {
+  const it = speaking(adds);
+  it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'sendrecv', [])");
+  return Object.assign(it, { sender: it.pc.lines[0].sender });
+}
+
+test('how a track is sent is changed as the app wants, and null takes a limit away again', async () => {
+  const it = sending(), set = [];
+  it.sender.getParameters = () => ({ transactionId: 'a', encodings: [{ active: true, maxBitrate: 5, maxFramerate: 7 }] });
+  it.sender.setParameters = async (all) => { set.push(JSON.parse(JSON.stringify(all))); };
+  it.js("at(1).setParameters(1, { encodings: [{ active: false, maxBitrate: null, scaleResolutionDownBy: 2 }], degradationPreference: 'balanced' }, 3)");
+  await it.settled();
+  assert.deepEqual(set, [{ transactionId: 'a', encodings: [{ active: false, maxFramerate: 7, scaleResolutionDownBy: 2 }], degradationPreference: 'balanced' }]);
+});
+
+test('how a track is sent can be changed before Chrome 74 has any encodings', async () => {
+  const it = sending({ chrome: 74 }), set = [];
+  it.sender.getParameters = () => ({ encodings: [] });
+  it.sender.setParameters = async (all) => { set.push(JSON.parse(JSON.stringify(all))); };
+  it.js('at(1).setParameters(1, { encodings: [{ active: true, maxBitrate: 9 }], degradationPreference: null }, 3)');
+  await it.settled();
+  assert.deepEqual(set, [{ encodings: [{ active: true, maxBitrate: 9 }] }]);
+});
+
+test('parameters that WebRTC refuses for a moment are tried again, and the app hears if it never takes them', async () => {
+  const it = sending();
+  let tries = 0, most = 1;
+  it.sender.getParameters = () => ({ encodings: [{}] });
+  it.sender.setParameters = async () => { if (++tries <= most) throw new Error('InvalidStateError'); };
+  const change = 'at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)';
+  it.js(change);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.deepEqual([tries, it.last('parameters')], [2, undefined]);
+  tries = 0;
+  most = 9;
+  it.js(change);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(tries, 2);
+  assert.match(it.last('parameters'), /InvalidStateError/);
+});
+
+test('tones are only sent while they can be, and the app hears after each which still wait', async () => {
+  const it = sending(), sent = [], dtmf = { canInsertDTMF: false, toneBuffer: '', insertDTMF: (...all) => sent.push(all) };
+  it.sender.dtmf = dtmf;
+  it.js("at(1).sendTones(1, '12', 100, 50)");
+  assert.deepEqual(sent, []);
+  dtmf.canInsertDTMF = true;
+  it.js("at(1).sendTones(1, '12', 100, 50)");
+  assert.deepEqual(sent, [['12', 100, 50]]);
+  for (const left of ['2', '']) {
+    dtmf.toneBuffer = left;
+    dtmf.ontonechange();
+    assert.equal(it.last('tones'), left);
+  }
+  it.js("at(1).sendTones(7, '12', 100, 50)");
+  assert.equal(sent.length, 1);
+});
+
+test('a track is in other streams for the other side with the next offer, which the app hears that it needs', async () => {
+  const it = sending();
+  it.js("at(1).setStreams(1, ['one', 'two'])");
+  assert.ok(it.posts.includes('1 needed 0\n'), it.posts.join());
+  await it.steps('offer({})');
+  assert.match(it.last('done'), /a=msid:one x\r\na=msid:two x\r\n/);
+});
+
+test('a line goes the way the app wants with the next description', () => {
+  const it = sending();
+  it.js("at(1).setDirection(1, 'recvonly')");
+  assert.equal(it.pc.lines[0].direction, 'recvonly');
+  it.js("at(1).stopLine(1); at(1).setDirection(1, 'sendrecv')");
+  assert.equal(it.pc.lines[0].direction, 'stopped');
+});
+
+test('a new line has the encodings that the app wants, without the limits it has none for', () => {
+  const it = speaking(), add = it.pc.addTransceiver.bind(it.pc), asked = [];
+  it.pc.addTransceiver = (track, init) => { asked.push(JSON.parse(JSON.stringify(init.sendEncodings ?? null))); return add(track, init); };
+  it.js("at(1).addTransceiver(1, 'video', null, 'x', [], 'sendonly', [{ active: true, rid: 'f', maxBitrate: null, maxFramerate: 15 }, { active: false, rid: 'h', maxBitrate: 9, maxFramerate: null }])");
+  it.js("at(1).addTransceiver(2, 'video', null, 'y', [], 'sendonly', [])");
+  assert.deepEqual(asked, [[{ active: true, rid: 'f', maxFramerate: 15 }, { active: false, rid: 'h', maxBitrate: 9 }], null]);
+});
+
+test('the app gets the stats of what a line sends or receives, and none of one that is not there', async () => {
+  const it = sending();
+  it.sender.getStats = async () => new Map([['out', { type: 'outbound-rtp' }]]);
+  it.js('at(1).tellLineStats(5, 1, true); at(1).tellLineStats(6, 1, false); at(1).tellLineStats(7, 9, true)');
+  await it.settled();
+  assert.deepEqual(it.posts.filter((one) => one.includes(' stats ')).sort(),
+    ['1 stats 5\n[{"type":"outbound-rtp"}]', '1 stats 6\n[{"type":"inbound-rtp","packetsReceived":3}]', '1 stats 7\n[]']);
 });

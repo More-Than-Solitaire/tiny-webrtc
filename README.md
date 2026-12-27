@@ -685,6 +685,37 @@ peer.stats().audioTracks // how loud each one is
 - **Two apps with this library send each other one video and one voice each**, as only a server offers several. You also only send one camera.
 - An offer with over 100 lines is refused, whatever is in it, as it would keep the device busy for seconds.
 
+### WebRTC as the web has it
+
+`TinyWebRtc` does the negotiating for you, with one line for audio and one for video. If your app has to do that itself, because it speaks a server's protocol, has several lines of audio
+and video, or sends one track in several connections, there's the engine that `tiny-webrtc-compat` runs on: `RtcEngine`, with connections, transceivers, senders and tracks much like the
+web's.
+
+```kotlin
+@OptIn(EngineApi::class)
+suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): RtcConnection {
+    val engine = RtcEngine(context, object : RtcEngine.Events {}) // RtcEngine(events) on iOS
+    val connection = engine.connect()
+    connection.start(RtcConfig(listOf(RtcServer(listOf("stun:stun.example.com:3478")))), rollsBack = false, object : RtcConnection.Events {
+        override fun onCandidate(candidate: RtcCandidate) { /* to the other side as well */ }
+        override fun onState(state: String) { /* connected, failed and so on */ }
+    })
+    connection.addTrack(engine.microphone("my-voice"), streams = listOf("me"))
+    val offer = connection.createOffer()
+    connection.setLocalDescription(offer)
+    sendToOtherSide(offer)
+    return connection // connection.setRemoteDescription(answer) once that's here, and in the end connection.release() and engine.close()
+}
+```
+
+**It's marked with `@EngineApi`, as any version can change it,** and there's far more to get wrong. What happens is told on the main thread, or on an `EngineThread` of your own.
+
+| | Android | iOS |
+|---|---|---|
+| Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
+| Cameras, pictures of your own, counting frames | yes | not yet: `source()` throws an `UnsupportedOperationException` |
+| Showing a video | only with the views of `tiny-webrtc-compat` | not yet |
+
 ## What it can't do
 
 **Never, as the WebRTC in the web view belongs to the system:**

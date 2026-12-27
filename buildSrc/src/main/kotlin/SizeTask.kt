@@ -156,7 +156,7 @@ abstract class SizeTask : DefaultTask() {
                         "servers.js",
                     ),
                 "encrypted" to media + setOf("cryptor.js", "encryption.js"),
-                "compat" to setOf("channels.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js"),
+                "compat" to setOf("channels.js", "senders.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js"),
             )
         }
     }

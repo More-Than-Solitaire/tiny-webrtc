@@ -1,8 +1,11 @@
 package org.webrtc;
 
 import androidx.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
-import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcConfig;
+import org.morethansolitaire.tinywebrtc.engine.RtcServer;
 import org.webrtc.PeerConnection.IceServer;
 import org.webrtc.PeerConnection.RTCConfiguration;
 
@@ -15,31 +18,30 @@ final class ConnectionSettings {
   private ConnectionSettings() {}
 
   /**
-   * The web's {@code RTCConfiguration} for {@code from} as a part of a script, or null if WebRTC wouldn't take its ICE servers.
+   * The web's words for {@code from}, or null if WebRTC wouldn't take its ICE servers.
    *
    * @throws UnsupportedOperationException if it asks for something that isn't possible here and the app would rely on
    */
   @Nullable
-  static String script(RTCConfiguration from) {
+  static RtcConfig of(RTCConfiguration from) {
     refuse(from);
     ignore(from);
-    StringBuilder script = new StringBuilder("{ iceServers: [");
+    List<RtcServer> servers = new ArrayList<>();
     if (from.iceServers != null) {
       for (IceServer server : from.iceServers) {
-        String it = script(server);
+        RtcServer it = of(server);
         if (it == null) return null;
-        script.append(it).append(", ");
+        servers.add(it);
       }
     }
-    script.append("], iceTransportPolicy: '").append(from.iceTransportsType == PeerConnection.IceTransportsType.RELAY ? "relay" : "all");
-    return script.append("', bundlePolicy: '").append(bundlePolicy(from.bundlePolicy)).append("', iceCandidatePoolSize: ")
-        .append(Math.max(0, Math.min(255, from.iceCandidatePoolSize))).append(" }").toString();
+    boolean relaysOnly = from.iceTransportsType == PeerConnection.IceTransportsType.RELAY;
+    return new RtcConfig(servers, relaysOnly, bundlePolicy(from.bundlePolicy), Math.max(0, Math.min(255, from.iceCandidatePoolSize)));
   }
 
-  /** The web's {@code RTCIceServer} for {@code server}, or null if WebRTC wouldn't take it */
+  /** The same for {@code server}, or null if WebRTC wouldn't take it */
   @Nullable
-  private static String script(IceServer server) {
-    StringBuilder urls = new StringBuilder();
+  private static RtcServer of(IceServer server) {
+    List<String> urls = new ArrayList<>();
     boolean relays = false;
     for (String url : server.urls) {
       if (!SERVER.matcher(url).matches()) {
@@ -49,14 +51,13 @@ final class ConnectionSettings {
       boolean relay = url.regionMatches(true, 0, "turn", 0, 4);
       relays |= relay;
       // Google's library skips what's after the ? of a STUN server, which web views don't allow
-      urls.append(FactoryPage.quote(relay || url.indexOf('?') < 0 ? url : url.substring(0, url.indexOf('?')))).append(", ");
+      urls.add(relay || url.indexOf('?') < 0 ? url : url.substring(0, url.indexOf('?')));
     }
     if (relays && (server.username.isEmpty() || server.password.isEmpty())) {
       Logging.e("tiny-webrtc", "A TURN server needs a username and a password");
       return null;
     }
-    String login = relays ? ", username: " + FactoryPage.quote(server.username) + ", credential: " + FactoryPage.quote(server.password) : "";
-    return "{ urls: [" + urls + "]" + login + " }";
+    return new RtcServer(urls, relays ? server.username : null, relays ? server.password : null);
   }
 
   /** The web's name for {@code policy} */
