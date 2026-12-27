@@ -945,7 +945,7 @@ public class FramesTest {
   /** What Google's sample does to share the screen, with Google's own class for it. Only in emulators, whose screen is nobody's. */
   @Test
   public void theScreenArrivesAndIsGoneOnceItsCapturerStops() throws Exception {
-    assumeTrue("It's somebody's screen", Build.HARDWARE.equals("ranchu"));
+    assumeTrue("It's somebody's screen", GuardedRunnerKt.isEmulator());
     Instrumentation device = InstrumentationRegistry.getInstrumentation();
     // so that nobody has to say yes
     GuardedRunnerKt.allowTheScreen();

@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -18,7 +17,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
@@ -92,7 +90,7 @@ class SendPicturesTest {
     /** The whole example of docs/sharing-the-screen.md, with the emulator's own screen */
     @Test
     fun sharesTheScreen() {
-        assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         val context = instrumentation.targetContext
         allowTheScreen()
         val screen = screens.activity()
@@ -128,7 +126,7 @@ class SendPicturesTest {
 
     @Test
     fun givesWayToTheCameraAndTakesItBack() {
-        assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         assumeCamera()
         allow(Manifest.permission.CAMERA)
         screens.activity()

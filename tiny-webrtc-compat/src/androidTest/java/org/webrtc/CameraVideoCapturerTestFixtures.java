@@ -324,7 +324,7 @@ class CameraVideoCapturerTestFixtures {
 
   /** tiny-webrtc: skips the tests where they would film for real, or where the emulator ends itself once its camera is on */
   static void needsAnEmulatorsCamera() {
-    org.junit.Assume.assumeTrue("No real camera may film", android.os.Build.HARDWARE.equals("ranchu"));
+    org.junit.Assume.assumeTrue("No real camera may film", org.morethansolitaire.tinywebrtc.devices.GuardedRunnerKt.isEmulator());
     org.junit.Assume.assumeTrue("The emulator itself would end", android.os.Build.VERSION.SDK_INT >= 29);
   }
 

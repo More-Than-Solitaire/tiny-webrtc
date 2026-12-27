@@ -64,7 +64,7 @@ class SendSoundTest {
 
     @Test
     fun goesOnBesideTheMicrophone() {
-        assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         allow(Manifest.permission.RECORD_AUDIO)
         inWebPage { tests.goesOnBesideTheMicrophone(it) }
     }
@@ -82,7 +82,7 @@ class SendSoundTest {
      */
     @Test
     fun sharesTheSoundOfTheScreen() {
-        assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         assumeTrue("It's there from Android 10 on", Build.VERSION.SDK_INT >= 29)
         val context = instrumentation.targetContext
         allow(Manifest.permission.RECORD_AUDIO)
