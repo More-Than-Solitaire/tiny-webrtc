@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Tests of the engine's page, with the test posting as the page's script does, and running what's for the app's thread */
@@ -21,6 +22,12 @@ class FactoryPageTest {
     private val thread =
         object : EngineThread {
             override fun post(block: Runnable): Boolean = waiting.add(block)
+
+            override fun call(block: Runnable) = block.run()
+
+            override fun postDelayed(block: Runnable, delayMs: Long) = Unit
+
+            override fun cancel(block: Runnable) = Unit
 
             override fun end() {
                 waiting += Runnable { events += "thread ended" }
@@ -104,8 +111,9 @@ class FactoryPageTest {
 
     @Test
     fun everybodyHearsWhatIsForThemOnTheAppsThread() {
-        assertEquals(1, page.add(connection("one")))
-        assertEquals(2, page.add(connection("two")))
+        page.add { connection("one").also { _ -> events += "one is $it" } }
+        page.add { connection("two").also { _ -> events += "two is $it" } }
+        assertEquals(listOf("one is 1", "two is 2"), run())
         fake.listener.onPosted("2 text -1\nhello 1 2\n\nthere")
         fake.listener.onPosted("0 recording 0\ntrue")
         fake.listener.onPosted("1 shut 0\n")
@@ -118,8 +126,8 @@ class FactoryPageTest {
     @Test
     fun aLostPageRunsNothingMoreAndTellsEverybody() {
         fake.listener.onPosted("ready")
-        page.add(connection("one"))
-        page.add(connection("two"))
+        page.add { connection("one") }
+        page.add { connection("two") }
         assertTrue(page.isAlive)
         fake.listener.onGone("The WebView crashed")
         assertEquals(
@@ -128,14 +136,14 @@ class FactoryPageTest {
         )
         assertFalse(page.isAlive)
         page.run("a")
-        assertEquals(0, page.add(connection("three")))
+        assertNull(page.add { connection("three") })
         assertEquals(emptyList(), run())
     }
 
     @Test
     fun endsOnceTheLastConnectionIsGone() {
         fake.listener.onPosted("ready")
-        page.add(connection("one"))
+        page.add { connection("one") }
         page.endAfterLast()
         assertEquals(emptyList(), run())
         page.remove(1)
@@ -152,5 +160,10 @@ class FactoryPageTest {
     fun loadsNothingButItsOwnScript() {
         assertContains(fake.html, "default-src 'none'; script-src 'unsafe-inline'; img-src data:")
         assertContains(fake.html, "bridge.post('ready')")
+        // Android's object, which iOS doesn't have, so the name alone would be an error there
+        assertContains(
+            fake.html,
+            "const bridge = window.TinyWebRtcBridge || { post: (text) => webkit.messageHandlers.TinyWebRtcBridge.postMessage(text) };",
+        )
     }
 }

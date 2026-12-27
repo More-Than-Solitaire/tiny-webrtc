@@ -125,3 +125,37 @@ test('no function or variable of the scripts has the name of another one that it
     Array.from(own(script).matchAll(/^(?:function (\w+)|(?:const|let) (.*))/gm), ([, name, rest]) => name ? [name] : Array.from(rest.matchAll(/(?:^|, )(\w+)(?= =|,|;)/g), ([, it]) => it)).flat())];
   assert.deepEqual(all.filter((it, i) => all.indexOf(it) !== i), []);
 });
+
+/** The other side's description number `version` with sound in Opus and tones by both clocks, or only by `clocks` */
+const withTones = (version, clocks = [48000, 8000]) => ['v=0', `o=- 7 ${version} IN IP4 127.0.0.1`, 's=-', `m=audio 9 UDP/TLS/RTP/SAVPF 111 0${clocks.includes(48000) ? ' 110' : ''}${clocks.includes(8000) ? ' 126' : ''}`,
+  'a=mid:0', 'a=rtpmap:111 opus/48000/2', 'a=fmtp:111 minptime=10', ...(clocks.includes(48000) ? ['a=rtpmap:110 telephone-event/48000'] : []), ...(clocks.includes(8000) ? ['a=rtpmap:126 telephone-event/8000', 'a=fmtp:126 0-15'] : []),
+  'a=sendrecv', ''].join('\r\n');
+
+test('the web view gets to see only dial tones that go by the clock of the codec, and the app sees what it set', async () => {
+  const it = page({}), set = (type, sdp) => it.steps(`setRemote(${JSON.stringify({ type, sdp })})`);
+  await set('offer', withTones(1));
+  assert.equal(it.pc.remoteDescription.sdp, withTones(1, [48000]));
+  assert.equal(it.last('remote'), 'offer\n' + withTones(1));
+  // with a candidate that came since, which goes to the end of the part
+  it.pc.remoteDescription.sdp += 'a=candidate:1 1 udp 1 10.0.0.1 9 typ host\r\n';
+  await it.steps('answer()');
+  assert.equal(it.last('remote'), 'offer\n' + withTones(1) + 'a=candidate:1 1 udp 1 10.0.0.1 9 typ host\r\n');
+});
+
+test('a gateway that only has dial tones by the other clock keeps them', async () => {
+  const it = page({}), sdp = withTones(1, [8000]);
+  await it.steps(`setRemote(${JSON.stringify({ type: 'offer', sdp })})`);
+  assert.equal(it.pc.remoteDescription.sdp, sdp);
+  assert.equal(it.last('remote'), 'offer\n' + sdp);
+});
+
+test('the description from before an offer that was taken back has its dial tones too', async () => {
+  const it = page({}), set = (type, sdp) => it.steps(`setRemote(${JSON.stringify({ type, sdp })})`);
+  await set('answer', withTones(1));
+  const before = it.pc.remoteDescription;
+  await set('offer', withTones(2));
+  assert.equal(it.last('remote'), 'offer\n' + withTones(2));
+  it.pc.remoteDescription = before;
+  await it.steps('restart()').catch(() => {});
+  assert.equal(it.last('remote'), 'answer\n' + withTones(1));
+});

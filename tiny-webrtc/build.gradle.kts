@@ -44,6 +44,7 @@ kotlin {
         apiVersion.set(KotlinVersion.KOTLIN_2_2)
         // the engine's lock is such a class, which Kotlin still calls a beta
         freeCompilerArgs.addAll("-Xsuppress-version-warnings", "-Xexpect-actual-classes")
+        optIn.add("org.morethansolitaire.tinywebrtc.engine.EngineApi")
     }
 
     explicitApi()

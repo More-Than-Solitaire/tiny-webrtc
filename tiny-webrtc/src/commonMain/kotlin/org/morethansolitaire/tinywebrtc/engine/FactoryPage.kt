@@ -80,13 +80,10 @@ internal class FactoryPage(
     /** Runs [script] in the page, after those before it, once it's there */
     fun run(script: String) = whenThere { page.run(script) }
 
-    /** Adds [connection], and returns the number the page knows it by, or 0 if the page is gone */
-    fun add(connection: Connection): Int {
-        lock.hold {
-            if (isGone) return 0
-            connections[++made] = connection
-            return made
-        }
+    /** Adds the connection that [make] makes, given the number the page knows it by, and returns it, or null if the page is gone. [make] mustn't use this. */
+    fun <C : Connection> add(make: (Int) -> C): C? = lock.hold {
+        if (isGone) return null
+        make(++made).also { connections[made] = it }
     }
 
     /** Lets go of the connection [number], which has ended in the page */
@@ -156,6 +153,11 @@ internal class FactoryPage(
         /** What the page posts once it runs scripts */
         private const val READY = "ready"
 
+        /** What its scripts post with: Android gives a page an object for that, and iOS a handler */
+        private const val BRIDGE =
+            "const bridge = window.${PeerPage.BRIDGE_NAME} || " +
+                "{ post: (text) => webkit.messageHandlers.${PeerPage.BRIDGE_NAME}.postMessage(text) };"
+
         /**
          * The page: it can load nothing but the app's own pictures, which are part of the script that has them, and the only scripts are this library's
          * own
@@ -163,12 +165,19 @@ internal class FactoryPage(
         private const val HTML =
             "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" " +
                 "content=\"default-src 'none'; script-src 'unsafe-inline'; img-src data:\">\n" +
-                "<script>\nconst bridge = ${PeerPage.BRIDGE_NAME};\n${PageScripts.FACTORY}\n${PageScripts.TRACKS}\n" +
+                "<script>\n$BRIDGE\n${PageScripts.FACTORY}\n${PageScripts.TRACKS}\n" +
                 "${PageScripts.CAMERAS}\nfunction make(number) {\n" +
-                "${PageScripts.CHANNELS}\n${PageScripts.LINES}\n${PageScripts.CONNECTION}\n}\nbridge.post('$READY');\n</script>"
+                "${PageScripts.CHANNELS}\n${PageScripts.CLOCKS}\n${PageScripts.SENDERS}\n${PageScripts.LINES}\n${PageScripts.CONNECTION}\n}\nbridge.post('$READY');\n</script>"
 
         /** [text] as a part of a script that can't be anything but a text */
         @JvmStatic
         fun quote(text: String): String = PeerPage.quote(text)
+
+        /** [texts] as a list in a script */
+        fun quote(texts: List<String>): String {
+            val it = StringBuilder("[")
+            for (text in texts) it.append(quote(text)).append(", ")
+            return it.append("]").toString()
+        }
     }
 }

@@ -1,10 +1,10 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.coroutines.Runnable
-import org.morethansolitaire.tinywebrtc.engine.Engine
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.OwnPicture
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource
 import kotlin.test.Test
@@ -27,6 +27,12 @@ class EngineTest {
         val waiting = mutableListOf<Runnable>()
 
         override fun post(block: Runnable): Boolean = waiting.add(block)
+
+        override fun call(block: Runnable) = block.run()
+
+        override fun postDelayed(block: Runnable, delayMs: Long) = Unit
+
+        override fun cancel(block: Runnable) = Unit
 
         override fun end() {
             waiting += Runnable { events += "$name ended" }
@@ -71,10 +77,10 @@ class EngineTest {
 
     /** The engine under test */
     private val engine =
-        Engine(
+        RtcEngine(
             { FakePage(pages.size + 1).also { pages += it } },
             thread,
-            object : Engine.Events {
+            object : RtcEngine.Events {
                 override fun onMicrophone(isOpen: Boolean) {
                     events += "microphone $isOpen"
                 }
@@ -150,10 +156,10 @@ class EngineTest {
     @Test
     fun aTrackIsOverOnceTheAppAndItsLastSenderGaveItUp() {
         val page = open()
-        val track = engine.track("mic", "{ echo: true }")
+        val track = engine.microphone("mic", echoCancellation = false)
         assertEquals(emptyList(), run())
         assertTrue(track.hold(page) && track.hold(page))
-        assertEquals(listOf("1: newTrack(1, { echo: true }, true)"), run())
+        assertEquals(listOf("1: newTrack(1, { echoCancellation: false, noiseSuppression: true, autoGainControl: true }, true)"), run())
         track.release()
         track.letGo()
         assertFalse(track.isEnded)
@@ -165,7 +171,7 @@ class EngineTest {
 
     @Test
     fun aTrackNobodySendsIsOverAtOnce() {
-        val track = engine.track("mic", "{}")
+        val track = engine.microphone("mic")
         track.release()
         assertTrue(track.isEnded)
         assertEquals(emptyList(), run())
@@ -173,7 +179,7 @@ class EngineTest {
 
     @Test
     fun theNextPageGetsTheAppsTracksAsTheyAre() {
-        val track = engine.track("mic", "{}")
+        val track = engine.microphone("mic")
         engine.mute(microphone = true, playing = false)
         val before = track.page()
         assertFalse(track.enable(true))
@@ -181,7 +187,7 @@ class EngineTest {
         assertEquals(
             listOf(
                 "1: muteMicrophone(true); mutePlaying(false)",
-                "1: newTrack(1, {}, true)",
+                "1: newTrack(1, $USUAL, true)",
                 "1: turnTrack(1, true)",
                 "1: turnTrack(1, false)",
             ),
@@ -190,7 +196,7 @@ class EngineTest {
         pages[0].dies()
         run()
         assertNotSame(before, track.page())
-        assertEquals(listOf("2: muteMicrophone(true); mutePlaying(false)", "2: newTrack(1, {}, false)"), run())
+        assertEquals(listOf("2: muteMicrophone(true); mutePlaying(false)", "2: newTrack(1, $USUAL, false)"), run())
     }
 
     @Test
@@ -209,7 +215,7 @@ class EngineTest {
     fun framesAreCountedWhileSomebodyListens() {
         open()
         val source = engine.source()
-        val track = engine.track("cam", source)
+        val track = engine.video("cam", source)
         val one = RtcTrack.FrameListener { count, width, height -> events += "one: $count of $width x $height" }
         val two = RtcTrack.FrameListener { count, _, _ -> events += "two: $count" }
         track.addFrameListener(one)
@@ -229,7 +235,7 @@ class EngineTest {
     @Test
     fun viewersFollowATrackIntoTheNextPage() {
         open()
-        val track = engine.track("cam", engine.source())
+        val track = engine.video("cam", engine.source())
         val viewer =
             object : RtcTrack.Viewer {
                 override fun show(track: RtcTrack, page: FactoryPage) {
@@ -306,7 +312,7 @@ class EngineTest {
     fun ofTheAppsPicturesOneIsReadyAndTheLastOneIsKept() {
         open()
         val source = engine.source()
-        val track = engine.track("own", source)
+        val track = engine.video("own", source)
         track.page()
         run()
         assertFalse(source.isDrawing)
@@ -331,7 +337,7 @@ class EngineTest {
         assertFalse(source.draw(Picture("c"), painter), "One that's late would show a screen again")
         assertFalse(source.isDrawing)
         pages[0].posts("drawn 1\n")
-        assertEquals(listOf("b released", "1: stopDrawing(1)", "c released"), run())
+        assertEquals(listOf("1: stopDrawing(1)", "b released", "c released"), run())
         source.draws(true)
         assertTrue(source.draw(Picture("d"), painter))
         assertEquals("1: drawFrame(1, 90, 'd')", run().last())
@@ -355,7 +361,7 @@ class EngineTest {
     fun aPictureForALostPageGoesToTheNext() {
         open()
         val source = engine.source()
-        val track = engine.track("own", source)
+        val track = engine.video("own", source)
         source.draw(Picture("a"), painter)
         run()
         source.draw(Picture("b"), painter)
@@ -418,12 +424,26 @@ class EngineTest {
 
     @Test
     fun aClosedEngineOpensNothingMore() {
-        val track = engine.track("own", engine.source())
+        val track = engine.video("own", engine.source())
         engine.close()
         engine.close()
         assertEquals(listOf("thread ended"), run())
         assertNull(engine.pageOrNull())
         assertFailsWith<IllegalStateException> { track.page() }
         assertEquals(0, pages.size)
+    }
+
+    @Test
+    fun aPlatformWithoutPicturesSaysSo() {
+        val without = RtcEngine({ FakePage(0) }, thread, object : RtcEngine.Events {}, "None here")
+        for (use in listOf({ without.source() }, { without.microphone("mic").addFrameListener { _, _, _ -> } })) {
+            assertEquals("None here", assertFailsWith<UnsupportedOperationException> { use() }.message)
+        }
+        assertEquals(emptyList(), run())
+    }
+
+    private companion object {
+        /** What a microphone is asked for if the app says nothing */
+        const val USUAL = "{ echoCancellation: true, noiseSuppression: true, autoGainControl: true }"
     }
 }

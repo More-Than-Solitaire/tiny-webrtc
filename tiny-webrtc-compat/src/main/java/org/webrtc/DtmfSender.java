@@ -10,13 +10,12 @@
 
 package org.webrtc;
 
+import org.morethansolitaire.tinywebrtc.engine.RtcSender;
+
 /** Sends the tones of a telephone's keys in a line for audio, such as for a menu at the other end */
 public class DtmfSender {
-  /** The lines it's among */
-  private final Lines lines;
-
   /** Whose line it is */
-  private final Lines.Sender its;
+  private final RtcSender its;
 
   /** Whether the app still may use this */
   private final Handle handle = new Handle("DtmfSender");
@@ -27,15 +26,14 @@ public class DtmfSender {
   }
 
   /** Sends in the line of {@code its} */
-  DtmfSender(Lines lines, Lines.Sender its) {
-    this.lines = lines;
+  DtmfSender(RtcSender its) {
     this.its = its;
   }
 
   /** Whether tones can be sent now: once both sides agreed that this one sends, if the other takes tones */
   public boolean canInsertDtmf() {
     handle.check();
-    return lines.takesTones(its);
+    return its.getTakesTones();
   }
 
   /**
@@ -44,25 +42,25 @@ public class DtmfSender {
    */
   public boolean insertDtmf(String tones, int duration, int interToneGap) {
     handle.check();
-    return lines.sendTones(its, tones, duration, interToneGap);
+    return its.sendTones(tones, duration, interToneGap);
   }
 
   /** The tones that still wait, as the web view said last */
   public String tones() {
     handle.check();
-    return lines.read(its.line, line -> its.tones);
+    return its.getTones();
   }
 
   /** How long each tone is, in ms */
   public int duration() {
     handle.check();
-    return lines.read(its.line, line -> its.toneMs);
+    return its.getToneMs();
   }
 
   /** How long it's quiet between two tones, in ms */
   public int interToneGap() {
     handle.check();
-    return lines.read(its.line, line -> its.gapMs);
+    return its.getGapMs();
   }
 
   /** Gives this object up; tones that wait are sent all the same */

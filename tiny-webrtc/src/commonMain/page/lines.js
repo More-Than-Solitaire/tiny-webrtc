@@ -133,7 +133,7 @@ function playLine(it, receives) {
   if (receives && !it.audio) {
     it.audio = new Audio();
     it.audio.srcObject = new MediaStream([it.t.receiver.track]);
-    tuneLine(it);
+    hearLine(it);
   } else if (!receives && it.audio) {
     it.audio.pause();
     it.audio.srcObject = null;
@@ -160,16 +160,16 @@ function goOnPlaying() {
   });
 }
 document.addEventListener('visibilitychange', resumeAll);
-function tuneLine(it) {
+function hearLine(it) {
   it.t.receiver.track.enabled = it.isOn;
   if (!it.audio) return;
   it.audio.volume = Math.min(1, it.volume);
   it.audio.muted = noOutput || !mayPlay || it.volume === 0;
 }
-const tune = () => lines.forEach(tuneLine);
+const hearLines = () => lines.forEach(hearLine);
 function setPlayout(is) {
   mayPlay = is;
-  tune();
+  hearLines();
 }
 function setRecording(is) {
   mayRecord = is;
@@ -181,7 +181,7 @@ function hear(key, isOn, volume) {
   if (!it) return;
   it.isOn = isOn;
   it.volume = volume;
-  tuneLine(it);
+  hearLine(it);
 }
 // tells when something arrives in a line, the first time and whenever it receives again after it didn't
 function watch(key) {
@@ -209,7 +209,7 @@ function awaitPackets(it, which, before) {
   };
   look();
 }
-// Follows the lines once a description is set, and tells the app what they are now if anything changed. Not as soon as the signaling state changes: in Chrome 69, the lines
+// Follows the lines once a description is set, and tells the app what they are now if anything changed, one after another with a space between what's said of each. Not as soon as the signaling state changes: in Chrome 69, the lines
 // only know after that what goes through them.
 function followLines() {
   if (isOver) return;
@@ -226,10 +226,7 @@ function followLines() {
     settleLine(it);
     const dtmf = t.sender.dtmf, tones = !!dtmf && dtmf.canInsertDTMF;
     if (dtmf && !tones && !over && /send/.test(t.currentDirection || '')) isQuiet = true;
-    now.push({
-      key: it.key, kind: kindOf(t), mid: t.mid, direction: t.direction, now: t.currentDirection, stopped: !!over, receives: receives, track: t.receiver.track.id,
-      streams: receives ? streamsIn(part) : [], tones: tones,
-    });
+    now.push([it.key, kindOf(t), t.receiver.track.id, t.direction, t.mid || '', t.currentDirection || '', tones, !!over, receives].concat(receives ? streamsIn(part) : []).join(' '));
   });
   // those that ended aren't in the list any more
   lines.forEach((it, key) => {
@@ -239,7 +236,7 @@ function followLines() {
     lines.delete(key);
     dropFeed(number + '/' + key);
   });
-  const told = JSON.stringify(now);
+  const told = now.join('\n');
   if (told !== linesTold) post('lines', linesTold = told);
   if (isQuiet && linkState() === 'connected') awaitTones(); else tonesTries = 0;
 }
@@ -316,29 +313,28 @@ function endLines() {
 function setParameters(key, wants, tries) {
   const it = senderLine(key);
   if (!it || isOver || isStopped(it.t)) return;
-  const sender = it.t.sender, now = sender.getParameters();
-  // Chrome 69 and 74 have none before there's an answer
-  if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
-  wants.encodings.forEach((one, i) => {
-    const to = now.encodings[i];
-    if (!to) return;
-    Object.keys(one).forEach((name) => { if (one[name] === null) delete to[name]; else to[name] = one[name]; });
-  });
-  if (wants.degradationPreference) now.degradationPreference = wants.degradationPreference;
-  new Promise((done) => done(sender.setParameters(now))).catch((e) => {
-    if (tries > 0) later(200).then(() => setParameters(key, wants, tries - 1)); else post('parameters', e, key);
+  tune(it.t.sender, (now) => {
+    // Chrome 69 and 74 have none before there's an answer
+    if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
+    wants.encodings.forEach((one, i) => {
+      const to = now.encodings[i];
+      if (!to) return;
+      Object.keys(one).forEach((name) => { if (one[name] === null) delete to[name]; else to[name] = one[name]; });
+    });
+    if (wants.degradationPreference) now.degradationPreference = wants.degradationPreference;
+  }, tries).catch((e) => {
+    // nothing is sent any more, so it doesn't matter how
+    if (!isOver && !isStopped(it.t)) post('parameters', e, key);
   });
 }
-// Has the next description name only these codecs for a line, in this order, or all if there are none. The web view wants those that it said itself.
+// Has the next description name only these codecs for a line, each by its type and its parameters, in this order, or all if there are none. The web view wants those that it said
+// itself.
 function preferCodecs(key, wants) {
   const it = anyLine(key);
   if (!it || isOver || isStopped(it.t)) return;
   const kind = kindOf(it.t), all = codecsOf(RTCRtpSender, kind).codecs.concat(codecsOf(RTCRtpReceiver, kind).codecs);
   const text = (line) => (line || '').split(';').map((one) => one.trim()).sort().join(';');
-  const chosen = wants.map((one) => {
-    const parameters = text(Object.keys(one.parameters).map((name) => (name ? name + '=' : '') + one.parameters[name]).join(';'));
-    return all.find((its) => its.mimeType.toLowerCase() === (kind + '/' + one.name).toLowerCase() && text(its.sdpFmtpLine) === parameters);
-  });
+  const chosen = wants.map((one) => all.find((its) => its.mimeType.toLowerCase() === one[0].toLowerCase() && text(its.sdpFmtpLine) === text(one[1])));
   new Promise((done) => {
     if (chosen.some((one) => !one)) throw new Error('There is no such codec');
     done(it.t.setCodecPreferences(chosen));

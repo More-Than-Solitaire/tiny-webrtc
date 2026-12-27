@@ -1,10 +1,10 @@
 package org.webrtc;
 
 import androidx.annotation.Nullable;
-import org.morethansolitaire.tinywebrtc.engine.EngineThread;
+import org.morethansolitaire.tinywebrtc.engine.EngineWorker;
 
 /** Where the app's own frames are turned into what a page can read; there's no thread before the first */
-final class Painter implements EngineThread {
+final class Painter implements EngineWorker {
   /** The thread, or null before the first frame; guarded by this */
   @Nullable private WebRtcThread thread;
 

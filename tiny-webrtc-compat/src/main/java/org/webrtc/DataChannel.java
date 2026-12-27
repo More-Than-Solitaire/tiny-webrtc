@@ -10,13 +10,11 @@
 
 package org.webrtc;
 
-import android.util.Base64;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
-import java.util.Queue;
-import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcChannel;
+import org.morethansolitaire.tinywebrtc.engine.RtcChannelState;
 
 /** A channel for messages between both sides of a {@link PeerConnection} */
 public class DataChannel {
@@ -76,126 +74,93 @@ public class DataChannel {
     CLOSED;
   }
 
-  /** What the log says for a channel */
-  private static final String TAG = "DataChannel";
+  /** The channel itself */
+  private final RtcChannel its;
 
-  /** How many bytes can wait, for the network or for an observer; Google's library has the same limits */
-  private static final int MOST_WAITING = 16 * 1024 * 1024;
+  /** Where the observer is called */
+  private final WebRtcThread thread;
 
-  /** The connection it's in */
-  private final PeerConnection connection;
-
-  /** What the page calls it */
-  private final int key;
-
-  /** What {@link #label()} says */
-  private final String label;
-
-  /** The id both sides agreed on, or -1 if WebRTC chooses one */
-  private final int agreedId;
-
-  /** What {@link #id()} says */
-  private volatile int id;
-
-  /** Who is told what happens, or null; guarded by this */
-  private Observer observer;
-
-  /** What it is; guarded by this */
-  private State state = State.CONNECTING;
-
-  /** What the observer was told last; only used on the factory's thread */
-  private State told = State.CONNECTING;
+  /** Whether the app still may use this */
+  private final Handle handle = new Handle("DataChannel");
 
   /** What the observer hears of right now, or null while it isn't called; only used on the factory's thread */
   private State telling;
-
-  /** Whether the app closed it, and wants no more messages; guarded by this */
-  private boolean closedHere;
-
-  /** Whether the other side closed it, and takes no more messages; guarded by this */
-  private boolean closedThere;
-
-  /** How many bytes the app sent, and how many of them went out; guarded by this */
-  private long given, sent;
-
-  /** The most a message can have, in bytes; guarded by this */
-  private long most;
-
-  /** The messages that wait for an observer, and how many bytes they have; only used on the factory's thread */
-  private final Queue<Buffer> waiting = new ArrayDeque<>();
-
-  /** See {@link #waiting} */
-  private long waitingBytes;
-
-  /** Whether {@link #dispose()} was called; guarded by this */
-  private boolean disposed;
 
   /** Throws an {@link UnsupportedOperationException}; {@link PeerConnection#createDataChannel} makes one */
   public DataChannel(long nativeDataChannel) {
     throw Unavailable.refuse("native DataChannel", "there's no native code");
   }
 
-  /** The channel {@code label} of {@code connection} that the page calls {@code key}; {@code agreedId} is -1 if the other side is told of it */
-  DataChannel(PeerConnection connection, int key, String label, int agreedId) {
-    this.connection = connection;
-    this.key = key;
-    this.label = label;
-    this.agreedId = agreedId;
-    this.id = agreedId;
-  }
-
-  /** Throws if the app gave this up already, as Google's library does */
-  private void check() {
-    if (disposed) throw new IllegalStateException("DataChannel has been disposed.");
+  /** Stands for {@code its}, whose observer is called on {@code thread} */
+  DataChannel(RtcChannel its, WebRtcThread thread) {
+    this.its = its;
+    this.thread = thread;
   }
 
   /** Has {@code observer} told what happens, instead of the one before it; first come the messages that nobody has seen */
   public void registerObserver(Observer observer) {
-    synchronized (this) {
-      check();
-      this.observer = observer;
-    }
-    connection.thread.post(this::deliver);
+    handle.check();
+    its.listen(observer == null ? null : new RtcChannel.Listener() {
+      @Override
+      public void onState(RtcChannelState state) {
+        telling = of(state);
+        try {
+          observer.onStateChange();
+        } finally {
+          telling = null;
+        }
+      }
+
+      @Override
+      public void onSent(long bytes) {
+        observer.onBufferedAmountChange(bytes);
+      }
+
+      @Override
+      public void onMessage(byte[] data, boolean isText) {
+        observer.onMessage(new Buffer(ByteBuffer.wrap(data), !isText));
+      }
+    });
+  }
+
+  /** What Google calls {@code state}, whose order is the same */
+  private static State of(RtcChannelState state) {
+    return State.values()[state.ordinal()];
   }
 
   /** Ends what {@link #registerObserver} started; messages wait for the next observer */
-  public synchronized void unregisterObserver() {
-    observer = null;
+  public void unregisterObserver() {
+    its.listen(null);
   }
 
   /** The channel's name */
-  public synchronized String label() {
-    check();
-    return label;
+  public String label() {
+    handle.check();
+    return its.label;
   }
 
   /** The channel's id, or -1 while there's none */
-  public synchronized int id() {
-    check();
-    return id;
+  public int id() {
+    handle.check();
+    return its.getId();
   }
 
   /** What the channel is; within {@link Observer#onStateChange}, what that's about */
-  public synchronized State state() {
-    check();
-    return telling != null && connection.thread.isCurrent() ? telling : state;
+  public State state() {
+    handle.check();
+    State now = thread.isCurrent() ? telling : null;
+    return now == null ? of(its.getState()) : now;
   }
 
   /** How many bytes wait for the network */
-  public synchronized long bufferedAmount() {
-    check();
-    return state == State.CLOSED ? 0 : given - sent;
+  public long bufferedAmount() {
+    handle.check();
+    return its.getBufferedAmount();
   }
 
   /** Closes the channel, once what was sent is out */
   public void close() {
-    synchronized (this) {
-      if (disposed || state == State.CLOSING || state == State.CLOSED) return;
-      state = State.CLOSING;
-      closedHere = true;
-    }
-    connection.thread.post(this::closing);
-    connection.run("closeChannel(" + key + ")");
+    its.close();
   }
 
   /**
@@ -205,134 +170,18 @@ public class DataChannel {
   public boolean send(Buffer buffer) {
     byte[] bytes = new byte[buffer.data.remaining()];
     buffer.data.get(bytes);
-    String data;
-    if (buffer.binary) {
-      data = "'" + Base64.encodeToString(bytes, Base64.NO_WRAP) + "'";
-    } else {
-      try {
-        data = FactoryPage.quote(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
-      } catch (CharacterCodingException e) {
-        Logging.e(TAG, "Not sent, as it isn't UTF-8; a message of anything else has to be binary");
-        return false;
-      }
+    handle.check();
+    if (buffer.binary) return its.send(bytes);
+    try {
+      return its.send(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+    } catch (CharacterCodingException e) {
+      Logging.e("DataChannel", "Not sent, as it isn't UTF-8; a message of anything else has to be binary");
+      return false;
     }
-    synchronized (this) {
-      check();
-      if (state != State.OPEN || closedThere) return false;
-      if (bytes.length > most) {
-        Logging.e(TAG, "Not sent, as it has " + bytes.length + " bytes, and the most the other side takes is " + most);
-        return false;
-      }
-      if (bytes.length == 0 && connection.losesEmpty) {
-        Logging.e(TAG, "Not sent, as this old web view would lose a message with nothing in it");
-        return false;
-      }
-      if (given - sent + bytes.length > MOST_WAITING) return false;
-      given += bytes.length;
-      // in here, so that messages go out in the order they're counted
-      connection.run((buffer.binary ? "sendBytes(" : "send(") + key + ", " + data + ", " + bytes.length + ")");
-    }
-    return true;
   }
 
   /** Lets go of the channel: it can't be used any more, but goes on until the connection or the other side closes it */
   public void dispose() {
-    synchronized (this) {
-      disposed = true;
-      observer = null;
-    }
-    connection.thread.post(waiting::clear);
-  }
-
-  /** Takes note of the id WebRTC chose */
-  void identify(int id) {
-    this.id = id;
-  }
-
-  /** The channel can be used from now on, for messages of up to {@code most} bytes; on the factory's thread */
-  void open(long most) {
-    synchronized (this) {
-      this.most = most;
-    }
-    change(State.OPEN, State.CONNECTING);
-    deliver();
-  }
-
-  /** The app closed the channel; on the factory's thread */
-  private void closing() {
-    change(State.CLOSING, null);
-  }
-
-  /** The other side closed the channel, though messages may still come; so the app can't send any more, but is only told once they're here */
-  synchronized void closingThere() {
-    closedThere = true;
-  }
-
-  /** The channel has ended; on the factory's thread */
-  void closed() {
-    change(State.CLOSING, null);
-    change(State.CLOSED, null);
-    if (agreedId >= 0) connection.release(agreedId);
-  }
-
-  /** Makes this {@code to}, unless that's past or it isn't {@code from}, and tells the observer; {@code from} is null for any */
-  private void change(State to, State from) {
-    if (to.compareTo(told) <= 0) return;
-    Observer observer;
-    synchronized (this) {
-      if (from != null && state != from) return;
-      if (to.compareTo(state) > 0) state = to;
-      observer = this.observer;
-    }
-    told = to;
-    if (observer == null) return;
-    telling = to;
-    try {
-      observer.onStateChange();
-    } finally {
-      telling = null;
-    }
-  }
-
-  /** {@code total} bytes went out since the channel opened; on the factory's thread */
-  void sent(long total) {
-    long more;
-    Observer observer;
-    synchronized (this) {
-      more = total - sent;
-      if (more <= 0) return;
-      sent = total;
-      observer = this.observer;
-    }
-    if (observer != null) observer.onBufferedAmountChange(more);
-  }
-
-  /** {@code data} arrived; on the factory's thread */
-  void received(byte[] data, boolean binary) {
-    synchronized (this) {
-      if (disposed || closedHere) return;
-    }
-    waiting.add(new Buffer(ByteBuffer.wrap(data), binary));
-    waitingBytes += data.length;
-    deliver();
-    if (waitingBytes <= MOST_WAITING) return;
-    Logging.e(TAG, "Closed, as 16 MB of messages wait and there's no observer");
-    waiting.clear();
-    waitingBytes = 0;
-    close();
-  }
-
-  /** Hands the messages that wait to the observer, if there's one; on the factory's thread */
-  private void deliver() {
-    while (!waiting.isEmpty()) {
-      Observer observer;
-      synchronized (this) {
-        observer = this.observer;
-      }
-      if (observer == null) return;
-      Buffer it = waiting.remove();
-      waitingBytes -= it.data.remaining();
-      observer.onMessage(it);
-    }
+    if (handle.dispose()) its.release();
   }
 }

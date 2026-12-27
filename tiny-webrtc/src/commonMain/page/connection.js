@@ -1,4 +1,4 @@
-// One connection of the engine, after channels.js and lines.js, which have its channels and its lines. The app says when to do what, as with WebRTC itself; here it's only
+// One connection of the engine, after channels.js, clocks.js and lines.js, which have its channels and its lines. The app says when to do what, as with WebRTC itself; here it's only
 // done, in order. [number] is what the app calls the connection.
 function tell(type, value, key) {
   bridge.post(number + ' ' + type + ' ' + (key || 0) + '\n' + (value === undefined ? '' : value));
@@ -11,7 +11,7 @@ const known = { local: '', remote: '', link: 'new' };
 function describe() {
   const say = (name, it) => {
     // before there's one, Chrome 69 has an empty one
-    const text = it && it.type && it.sdp ? it.type + '\n' + (name === 'local' ? toApp(it.sdp) : it.sdp) : '';
+    const text = it && it.type && it.sdp ? it.type + '\n' + (name === 'local' ? toApp(it.sdp) : withTones(it.sdp)) : '';
     if (text === known[name]) return;
     known[name] = text;
     post(name, text);
@@ -115,6 +115,25 @@ function setLocal(it) {
   const answers = pc.signalingState === 'have-remote-offer' || pc.signalingState === 'have-local-pranswer';
   return (answers ? answer() : offer({})).then((made) => pc.setLocalDescription(made));
 }
+// The other side's descriptions of which the web view doesn't get to see all dial tones (see clocks.js), as the app gave them, the newest first. There are two at most: the one that counts, and
+// an offer that can still be taken back.
+const fitted = [];
+const versionOf = (sdp) => (/^o=\S+ (\S+ \S+)/m.exec(sdp) || [])[1];
+// the web view's text of such a description, with the tones that were left out, as the app looks for what it set
+function withTones(sdp) {
+  const given = fitted.find((it) => versionOf(it) === versionOf(sdp));
+  if (!given) return sdp;
+  const all = sections(given), numbers = (part) => /^(m=audio \S+ \S+ )([\d ]+)/.exec(part || '');
+  return sections(sdp).map((part, i) => {
+    const now = numbers(part), before = numbers(all[i]);
+    if (!now || !before) return part;
+    const left = now[2].split(' '), about = /^a=(?:rtpmap|fmtp|rtcp-fb):(\d+) .*\r?\n/gm;
+    const missing = (all[i].match(about) || []).filter((line) => left.indexOf(line.split(/[: ]/)[1]) < 0).join('');
+    let end = now[0].length;
+    part.replace(about, (line, number, at) => { end = at + line.length; });
+    return now[1] + before[2] + part.slice(now[0].length, end) + missing + part.slice(end);
+  }).join('');
+}
 function setRemote(it) {
   if (!yields && it.type === 'offer' && pc.signalingState === 'have-local-offer') throw 'Failed to set remote offer sdp: Called in wrong state: have-local-offer';
   // Chrome 69 refuses every description with this line, which Google's library and today's web views have in all their offers. It's about audio and video,
@@ -123,7 +142,12 @@ function setRemote(it) {
   const before = theirs;
   // channels.js reads from it how much the other side takes, which it wants to know as soon as a channel opens
   if (it.type !== 'rollback') theirs = it.sdp;
-  return pc.setRemoteDescription(it).then(() => {
+  const seen = fitTones(it.sdp);
+  if (seen !== it.sdp) {
+    fitted.unshift(it.sdp);
+    fitted.length = Math.min(2, fitted.length);
+  }
+  return pc.setRemoteDescription({ type: it.type, sdp: seen }).then(() => {
     // not every web view ends the channels that the other side turned down
     if (it.type === 'answer' && hasData(pc.localDescription.sdp)) dropChannels();
   }, (e) => { theirs = before; throw e; });
@@ -175,6 +199,6 @@ const sendBytes = (key, base64, size) => send(key, decode(base64), size);
 const configure = (it) => pc.setConfiguration(it);
 return {
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
-  addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, tune, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
+  addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, hearLines, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
   senderOf, receiverOf, goOnPlaying,
 };
