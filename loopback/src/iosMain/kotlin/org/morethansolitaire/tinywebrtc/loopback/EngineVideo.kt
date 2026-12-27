@@ -16,6 +16,8 @@ import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcVideoView
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
+import kotlin.native.runtime.GC
+import kotlin.native.runtime.NativeRuntimeApi
 
 /** The other side's track of an engine, whose pictures the page makes, in steps Swift can call */
 @OptIn(EngineApi::class)
@@ -71,6 +73,10 @@ class EngineVideo {
     fun clear(view: UIView) {
         (view as RtcVideoView).track = null
     }
+
+    /** Frees what nothing in Kotlin holds any more, which would happen by itself later */
+    @OptIn(NativeRuntimeApi::class)
+    fun collectGarbage() = GC.collect()
 
     /** Ends the connections */
     fun close() {

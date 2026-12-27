@@ -63,6 +63,24 @@ final class EngineVideoTests: XCTestCase {
         try await assertShows(screen, place, "rgbw")
     }
 
+    func testLetsGoOfAViewThatIsGone() async throws {
+        let gone = try await shownAndRemoved()
+        for _ in 0..<100 where gone.view != nil {
+            video.collectGarbage()
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertNil(gone.view)
+    }
+
+    /// A view that showed the track and that nobody has any more, unless the library does
+    private func shownAndRemoved() async throws -> Weak {
+        let view = try await shown(at: place)
+        try await assertShows(window(), place, "rgbw")
+        view.removeFromSuperview()
+        views.removeAll()
+        return Weak(view)
+    }
+
     /// A view with the track in the app's window
     private func shown(at frame: CGRect) async throws -> UIView {
         let view = try await video.view()
