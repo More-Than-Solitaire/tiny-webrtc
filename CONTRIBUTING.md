@@ -12,9 +12,10 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   `cryptor.js` run in a worker. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - The engine, `engine/` in the library's Kotlin code: one page for many connections, whose descriptions, lines and tracks the app handles itself, as with WebRTC. It's internal so far, and
-  `tiny-webrtc-compat` moves onto it bit by bit. `factory.js`, `tracks.js` and `cameras.js` are there once in its page, and `channels.js`, `lines.js` and `connection.js` once for each
+  `tiny-webrtc-compat` moves onto it bit by bit. `factory.js`, `tracks.js` and `cameras.js` are there once in its page, and `channels.js`, `senders.js`, `lines.js` and `connection.js` once for each
   connection. Its Kotlin code is called from Java too, so it has no `suspend`, `Flow` or default arguments. Kotlin's functions for texts, such as `split` and `substringBefore`, bring some 1.5 KB
-  into an app that has none of them yet: use `indexOf` and `substring` there, and look at `size/`.
+  into an app that has none of them yet, and an enum's `entries` 3.5 KB: use `indexOf`, `substring` and `values()` there, and look at `size/`. The order in which its locks may be taken is at
+  `Engine`.
 - `tiny-webrtc-compose/`: `Video`, which shows a video in Compose; an artifact of its own, so that apps without Compose don't get it.
 - `tiny-webrtc-compat/`: the API of Google's WebRTC library on this library's page, an artifact of its own for Android, in Java. It runs on the library's
   engine and uses what's internal in `tiny-webrtc`, so both always have the same version. `checkSignatures` compares it
