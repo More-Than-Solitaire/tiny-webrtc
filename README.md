@@ -238,6 +238,9 @@ peer.stopMicrophone()
 - **On iOS, an open microphone gives away the device's address**: offers made meanwhile, such as for an ICE restart, have its real one, which is hidden
   otherwise. [Only TURN servers](#only-turn-servers) keeps it from the other side.
 - **On iOS, only one connection plays at a time**: iOS pauses the others.
+- **On Android, about ten connections can be heard at once**, as all web views of an app have some ten sound outputs together. A connection that plays takes one, for all the voices in it, and
+  [sending sound](#the-apps-own-sound), dial tones and [samples](#sound-as-samples) take others. The one that finds none is silent until one is free, and then goes on by itself within some seconds;
+  `peer.stats().audio.isPlaying` is false meanwhile, and the log says why. So use a call server for more people. Before Chrome 92, one output does for all that play.
 - **On iOS, `volume` can only mute**: 0 does, and anything above plays in full, as iOS leaves the rest to the user.
 - `peer.stats().audio` tells how loud the other side is, and whether it's playing.
 - On Android with a web view before Chrome 92, a call has a gap of some 0.2 seconds when another call of your app ends, and it can go silent for good if your app also
@@ -320,7 +323,7 @@ launch { peer.sendSound { nextSamples() } } // 16-bit ones of one channel, 48,00
 - **A held note can fade away on Android** after some seconds if the other side asks for DTX, which saves data during silence: WebRTC takes the note for noise.
   LiveKit asks for it unless your app sets `disableDtx` when it adds the track. A tone that changed ten times a second stayed as it was.
 - `sendSound` throws if the other side takes no audio. When the connection closes, it returns.
-- **An app has about ten sound outputs**, all its web views together. Each `sendSound` takes one until it ends, a connection with dial tones one until it closes, one that
+- **An app has about ten sound outputs**, all its web views together. Each `sendSound` takes one until it ends, a connection that plays the other side one, one with dial tones another until it closes, one that
   gives samples one while your app collects them, and so does any page of the app that makes sound of its own (`AudioContext`).
   Beyond that, `sendSound` waits until one is free, and the device's log says so.
 - On Android, it goes on in the background.

@@ -7,7 +7,7 @@ import { script } from './script.mjs';
 export const own = (name) => readFileSync(new URL(`../commonMain/page/${name}.js`, import.meta.url), 'utf8');
 
 /** The page's script, as FactoryPage puts it together */
-export const SCRIPT = `${own('factory')}\n${own('tracks')}\n${own('cameras')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('clocks')}\n${own('senders')}\n${own('lines')}\n${own('connection')}\n}`;
+export const SCRIPT = `${own('factory')}\n${own('playing')}\n${own('tracks')}\n${own('cameras')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('clocks')}\n${own('senders')}\n${own('lines')}\n${own('connection')}\n}`;
 
 /** An SDP as far as the script reads it */
 export const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=application ${data} X webrtc-datachannel`, 'a=mid:data', ''].join('\r\n');
@@ -166,13 +166,16 @@ export class FakeMedia extends FakeConnection {
 export const theirs = (...lines) => ['v=0', ''].join('\r\n') + lines.map(([mid, direction, ...ids]) =>
   ['m=audio 9 UDP 111', `a=mid:${mid}`, `a=${direction}`, ...ids.map((it) => `a=msid:${it}`), ''].join('\r\n')).join('');
 
+/** As the page has it, but one that looks every 2 seconds for as long as something plays doesn't keep a test from ending */
+const later = (what, ms) => { const timer = setTimeout(what, ms); if (ms >= 2000) timer.unref(); };
+
 /** A page with one connection, which is `pc`; `adds` is what this web view has besides */
 export function page({ rollsBack = false, adds = {}, chrome = 124, mediaDevices = {}, connection = FakeConnection, window = {} } = {}) {
   const posts = [];
   let pc;
   const context = vm.createContext({
     bridge: { post: (it) => posts.push(it) },
-    window, navigator: { userAgent: `Chrome/${chrome}.0`, mediaDevices }, setTimeout, atob, btoa, document: fakeDocument(),
+    window, navigator: { userAgent: `Chrome/${chrome}.0`, mediaDevices }, setTimeout: later, atob, btoa, document: fakeDocument(),
     AudioContext: FakeContext, MediaStream: FakeStream, Audio: FakeAudio, Image: FakeImage, performance,
     RTCPeerConnection: function () { pc = Object.assign(new connection(), adds); return pc; },
   });

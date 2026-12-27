@@ -103,7 +103,13 @@ function mutePlaying(is) {
 }
 // Another page of the app is gone, such as another factory's; the library's page calls this
 function playAgain() {
-  connections.forEach((it) => it.goOnPlaying());
+  if (/Chrome\/([1-8]?\d|9[01])\./.test(navigator.userAgent)) connections.forEach((it) => it.startAgain());
+}
+// what all connections play goes through one output
+const sounding = watchOutput(() => [].concat(...Array.from(connections.values(), (it) => it.playedNow())), () => tellFactory('unplayed', NO_OUTPUT));
+// One of the app's pages is silent, as it has no output; the library's page calls this in all of them. One that's heard isn't touched.
+function playSilent() {
+  if (sounding.mayStart()) connections.forEach((it) => it.startAgain());
 }
 // Android silences the microphone, for example in the background, or doesn't any more; the library's page calls this
 function silence(is) {

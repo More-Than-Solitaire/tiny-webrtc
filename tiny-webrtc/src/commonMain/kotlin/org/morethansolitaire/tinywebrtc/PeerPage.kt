@@ -145,7 +145,7 @@ internal object PeerPage {
         PageScripts.CHANNELS + "\n" +
             PageScripts.PEER + "\n" +
             (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
-            (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
+            (if (config.audio == null) "" else PageScripts.PLAYING + "\n" + PageScripts.AUDIO + "\n") +
             (if (needsLimits(config)) LIMITS else "") +
             (if (config.audio?.sound == true || config.audio?.samples == true) PageScripts.OUTPUTS + "\n" else "") +
             (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
@@ -273,6 +273,9 @@ internal object PeerPage {
 
     /** The script that has a page go on playing after another page of the app is gone, if it plays anything; see audio.js */
     const val PLAY_AGAIN = "if (window.playAgain) playAgain()"
+
+    /** The script that has a page that's silent for want of a sound output try again; see playing.js */
+    const val PLAY_SILENT = "if (window.playSilent) playSilent()"
 
     /** The script that posts a `stats` event as the answer to [question], a number from 1 */
     fun stats(question: Int): String = "stats($question)"

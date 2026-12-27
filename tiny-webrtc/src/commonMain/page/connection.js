@@ -208,5 +208,5 @@ const configure = (it) => pc.setConfiguration(it);
 return {
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
   addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, hearLines, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
-  senderOf, receiverOf, goOnPlaying,
+  senderOf, receiverOf, playedNow, startAgain,
 };

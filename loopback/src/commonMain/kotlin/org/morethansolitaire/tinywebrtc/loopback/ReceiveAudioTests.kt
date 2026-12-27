@@ -95,16 +95,60 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /**
+     * Calls that begin while [other] has all of the app's sound outputs aren't heard and say so, and are heard once there are some again. Two of them, with the pages [one] and [two], as before
+     * Chrome 92 only both together find one.
+     */
+    @Throws(Exception::class)
+    suspend fun isHeardOnceThereIsAnOutput(other: WebPage, one: WebPage, two: WebPage) = listening(AudioConfig()) { first ->
+        listening(AudioConfig()) { second ->
+            val calls = listOf(first to one, second to two)
+            // they need one themselves
+            for ((_, page) in calls) page.runSoon(TALKING_PAGE)
+            checkNotNull(other.takesOutputs()) { "This web view has as many outputs as anybody wants" }
+            for ((peer, page) in calls) {
+                peer.answers(page, isNew = false)
+                within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+            }
+            for ((peer, _) in calls) peer.audio("that it isn't heard") { !it.isPlaying }
+            delay(5.seconds)
+            for ((peer, _) in calls) peer.audio("that it still isn't") { !it.isPlaying && it.level == 0.0 }
+            other.freesOutputs()
+            for ((peer, page) in calls) peer.follows(page)
+        }
+    }
+
+    /**
+     * The same for a call that was heard until another one ended, before Chrome 92: both had one output together, which is given up when the page of the first goes, and [other] gets it before the
+     * second one finds another.
+     */
+    @Throws(Exception::class)
+    suspend fun isHeardAgainOnceThereIsAnOutput(other: WebPage, one: WebPage, two: WebPage) = listening(AudioConfig()) { second ->
+        listening(AudioConfig()) { first ->
+            first.answers(one)
+            first.follows(one)
+            second.answers(two)
+            second.follows(two)
+            checkNotNull(other.takesOutputs()) { "This web view has as many outputs as anybody wants" }
+        }
+        // the page of the first can stay for half a minute
+        within("that the second one isn't heard", 60.seconds) { while (second.stats().audio?.isPlaying != false) delay(200) }
+        delay(5.seconds)
+        second.audio("that it still isn't") { !it.isPlaying }
+        other.freesOutputs()
+        second.follows(two)
+    }
+
     /** Answers the call of a [page] with a tone */
-    private suspend fun PeerConnection.answers(page: WebPage) {
-        page.runSoon(TALKING_PAGE)
+    private suspend fun PeerConnection.answers(page: WebPage, isNew: Boolean = true) {
+        if (isNew) page.runSoon(TALKING_PAGE)
         page.runSoon("make(); ''")
         page.runSoon("accept(${inPage(within("the answer") { acceptOffer(page.next("sdp")) })}); ''")
     }
 
     /** Fails unless what's played gets silent and loud again with the [page]'s tone. If nothing is played any more, the level stays what it was last. */
     private suspend fun PeerConnection.follows(page: WebPage) {
-        audio("the tone") { it.level > 0.005 }
+        audio("the tone") { it.isPlaying && it.level > 0.005 }
         page.runSoon("quieter.gain.value = 0; ''")
         audio("silence") { it.level < 0.003 }
         page.runSoon("quieter.gain.value = 0.01; ''")

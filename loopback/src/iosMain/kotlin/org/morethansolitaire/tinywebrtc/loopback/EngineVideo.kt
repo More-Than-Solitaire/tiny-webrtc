@@ -28,10 +28,19 @@ class EngineVideo {
     /** Completes once nobody needs them any more */
     private val over = CompletableDeferred<Unit>()
 
+    /** How many frames of the other side arrived, and how large the last ones were */
+    private var frames = "no frame arrived"
+    private var count = 0
+
     init {
         CoroutineScope(Dispatchers.Main).launch {
             try {
                 EngineTests { RtcEngine(it) }.withPictures { track, draw ->
+                    // on the main thread, as the engine tells everything there
+                    track.addFrameListener { more, width, height ->
+                        count += more
+                        frames = "$count frames arrived, the last of $width x $height"
+                    }
                     begun.complete(track to draw)
                     over.await()
                 }
@@ -63,6 +72,12 @@ class EngineVideo {
     @Throws(Exception::class)
     suspend fun size(view: UIView, width: Int): String =
         within("the size") { (view as RtcVideoView).size.first { it?.width == width }!! }.let { "${it.width} ${it.height}" }
+
+    /** What there is to know if [view] doesn't show what it should: whether frames arrived, whether its page is open, and which size that told */
+    fun about(view: UIView): String {
+        val size = (view as RtcVideoView).size.value?.let { "${it.width} x ${it.height}" } ?: "no size"
+        return "$frames, its page is ${if (view.subviews.isEmpty()) "not " else ""}open and told of $size"
+    }
 
     /** Has [view] fill all of itself */
     fun fill(view: UIView) {

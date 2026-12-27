@@ -276,6 +276,59 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(problems.value.isEmpty()) { "It told ${problems.value}" }
     }
 
+    /**
+     * Sound that arrives and can't be decrypted isn't heard, which mustn't be taken for a want of sound outputs: the page would start everything that plays again and again, and the log would name
+     * the wrong reason. The page looks every 2 seconds.
+     */
+    @Throws(Exception::class)
+    suspend fun soundWithoutItsKeyIsNoLackOfOutputs() {
+        val problems = MutableStateFlow(emptyList<String>())
+        val engine =
+            newEngine(
+                object : RtcEngine.Events {
+                    override fun onProblem(text: String, isError: Boolean) {
+                        problems.value += text
+                    }
+                },
+            )
+        val (one, two) = listOf(Side(engine, true), Side(engine, true))
+        one.other = two
+        two.other = one
+        try {
+            for (it in listOf(one, two)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            engine.mute(microphone = false, playing = true)
+            one.connection.page.run(MADE_UP)
+            val sender = one.connection.addTrack(engine.microphone("a-tone"), listOf("first"))
+            agree(one, two)
+            val line = soon("line") { two.received.first { it.isNotEmpty() }.single() }
+            val key = "a secret nobody may see".encodeToByteArray()
+            Crypt(sender::encrypt).it.apply {
+                setKey(0, key)
+                turn(true)
+            }
+
+            /** Three looks at least, in which it must be silent */
+            suspend fun isOnlySilent(what: String) {
+                hears(two, isLoud = false)
+                delay(7.seconds)
+                check(problems.value.isEmpty()) { "$what, it told ${problems.value}" }
+            }
+            soon("connection") { two.state.first { it == "connected" } }
+            isOnlySilent("Without a cryptor")
+            val reads = Crypt(line::decrypt)
+            reads.it.turn(true)
+            isOnlySilent("Without a key")
+            reads.it.setKey(0, "another one".encodeToByteArray())
+            isOnlySilent("With another key")
+            reads.it.setKey(0, key)
+            hears(two, isLoud = true)
+            check(problems.value.isEmpty()) { "It told ${problems.value}" }
+        } finally {
+            for (it in listOf(one, two)) it.connection.release()
+            engine.close()
+        }
+    }
+
     /** The app gets what arrives and what the microphone hears, in whole blocks of 20 ms of which none is missing, until it doesn't want them any more */
     @Throws(Exception::class)
     suspend fun soundIsGivenAsSamples() = withTwo { engine, one, two ->

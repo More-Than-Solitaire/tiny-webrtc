@@ -45,6 +45,12 @@ class EngineTest {
     }
 
     @Test
+    fun soundWithoutItsKeyIsNoLackOfOutputs() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.soundWithoutItsKeyIsNoLackOfOutputs() }
+    }
+
+    @Test
     fun encryptsFromWithinCalls() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.encryptsFromWithinCalls() }
