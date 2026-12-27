@@ -7,7 +7,7 @@
 - **Whoever turned their camera off stayed on the other side's screen,** as a still picture, for good. That was so after `stopCamera()`, once `sendPictures` ended, and while the app wasn't on screen. The
   camera itself was off, and nothing new was sent, but nothing took the last picture away either. All versions since 0.3.0 have this, on Android and iOS.
 
-  Now the other side sees black instead, usually within a second, whatever app or browser it has. The black is encrypted if the video was. If the network is away just then, it comes some seconds after it's
+  Now the other side sees black instead, usually within a second, whatever app or browser it has; after the app left the screen, it took up to 1.3 seconds in the tests. The black is encrypted if the video was. If the network is away just then, it comes some seconds after it's
   back; if it stays away for more than a minute, only the other side's app can take the picture away.
 - **If you can't update,** send a black picture of your own for as long as the video is off, which takes the camera's place: `sendPictures { blackJpeg }`, with `VideoConfig(pictures = true)`, from 0.5.0
   on. Before that, only closing the connection helps, and only if the other side's app takes its view away then.
