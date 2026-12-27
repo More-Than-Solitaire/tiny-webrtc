@@ -146,6 +146,8 @@ public class FrameCryptorTest {
     keys.setSharedKey(0, new byte[] {1});
     Side side = new Side();
     RtpTransceiver line = side.connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO);
+    // a page that said nothing yet would load again instead
+    made(it -> side.connection.createOffer(it, new MediaConstraints()));
     LostPage.lose(side.connection.page());
     for (long end = System.nanoTime() + 20_000_000_000L; side.connection.connectionState() != PeerConnection.PeerConnectionState.FAILED && System.nanoTime() < end;) Thread.sleep(50);
     assertEquals(PeerConnection.PeerConnectionState.FAILED, side.connection.connectionState());
