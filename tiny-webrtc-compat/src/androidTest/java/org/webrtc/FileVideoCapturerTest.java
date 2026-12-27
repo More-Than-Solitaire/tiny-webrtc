@@ -22,6 +22,8 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -158,6 +160,40 @@ public class FileVideoCapturerTest {
         "Should not be capturing after stopCapture()", fileVideoCapturer.isCapturing());
 
     fileVideoCapturer.dispose();
+  }
+
+  /** tiny-webrtc: in Google's class, a frame that's being read just then ends the app */
+  @Test
+  public void aFileThatIsClosedWhileAFrameIsReadIsNoError() throws InterruptedException, IOException {
+    AtomicReference<Throwable> problem = new AtomicReference<>();
+    Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
+    Thread.setDefaultUncaughtExceptionHandler((thread, e) -> problem.set(e));
+    try {
+      for (int i = 0; i < 300 && problem.get() == null; i++) {
+        FileVideoCapturer capturer = new FileVideoCapturer(file.getPath());
+        AtomicInteger count = new AtomicInteger();
+        capturer.initialize(null, null, new CapturerObserver() {
+          @Override public void onCapturerStarted(boolean success) {}
+          @Override public void onCapturerStopped() {}
+          @Override public void onFrameCaptured(VideoFrame frame) { count.incrementAndGet(); }
+        });
+        capturer.startCapture(4, 4, 1000);
+        while (count.get() < 3 && problem.get() == null) Thread.yield();
+        capturer.stopCapture();
+        capturer.dispose();
+        // an app that calls it by itself gets nothing more either
+        if (i == 0) {
+          Thread.sleep(100);
+          int all = count.get();
+          capturer.tick();
+          assertEquals(all, count.get());
+        }
+      }
+      Thread.sleep(200);
+    } finally {
+      Thread.setDefaultUncaughtExceptionHandler(before);
+    }
+    assertEquals(null, problem.get());
   }
 
   private static void assertByteBufferContents(byte[] expected, ByteBuffer actual) {
