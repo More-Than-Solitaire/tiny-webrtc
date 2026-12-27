@@ -440,7 +440,7 @@ struct TinyVideo: UIViewRepresentable {
 
 - **Views come and go freely.** Moving, hiding or removing one does nothing to the connection, and several can show the same video.
 - `track.size` is the size of the picture, or null while none come, so you can show something else until then.
-- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
+- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background, but Chrome 91 has it white.
 - The video is still received while no view shows it.
 
 To send the camera too, say so in the `VideoConfig`, on both sides if both send:
