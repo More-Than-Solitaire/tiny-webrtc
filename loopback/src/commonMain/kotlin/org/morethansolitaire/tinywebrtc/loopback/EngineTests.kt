@@ -550,8 +550,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             counts.first { it.second > count }
         }
 
-        /** Fails if any frame ever came as it was, or none that's encrypted did */
-        fun checkAll() = check(counts.value.first == 0 && counts.value.second > 0) {
+        /** Fails if any frame ever came as it was, or none that's encrypted did though the other side [sent] some */
+        fun checkAll(sent: Boolean = true) = check(counts.value.first == 0 && (counts.value.second > 0 || !sent)) {
             "It got ${counts.value.first} plain and ${counts.value.second} encrypted frames in all"
         }
 
@@ -980,7 +980,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             soon("frames of the size that's left") { taps[2].waitFor(taps[2].sealed + 5) }
             check(line.sender.setParameters(encodings(true), null)) { "It can't switch sizes on" }
             arrive("once all are on again")
-            for (it in taps) it.checkAll()
+            val all = sent()
+            for ((i, it) in taps.withIndex()) it.checkAll(sent = (all[sizes[i]] ?: 0) > 0)
         } finally {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()
