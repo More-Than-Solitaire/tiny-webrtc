@@ -11,6 +11,7 @@
 package org.webrtc;
 
 import androidx.annotation.Nullable;
+import org.morethansolitaire.tinywebrtc.engine.RtcLine;
 
 /** What receives in a line of a {@link PeerConnection}. Several objects can stand for the same one. */
 public class RtpReceiver {
@@ -27,7 +28,7 @@ public class RtpReceiver {
   private final Lines lines;
 
   /** The line whose receiver this stands for */
-  final Lines.Line its;
+  final RtcLine its;
 
   /** Whether the app still may use this */
   final Handle handle = new Handle("RtpReceiver");
@@ -41,7 +42,7 @@ public class RtpReceiver {
   }
 
   /** Stands for the receiver of {@code its} */
-  RtpReceiver(Lines lines, Lines.Line its) {
+  RtpReceiver(Lines lines, RtcLine its) {
     this.lines = lines;
     this.its = its;
     track = MediaStreamTrack.of(its.theirs);
@@ -68,7 +69,11 @@ public class RtpReceiver {
   public void SetObserver(Observer observer) {
     if (observer == null && handle.isDisposed()) return;
     handle.check();
-    lines.watch(its, observer);
+    MediaStreamTrack.MediaType type = Lines.typeOf(its);
+    lines.its.watch(its, observer == null ? null : isFirst -> {
+      if (isFirst) observer.onFirstPacketReceived(type);
+      observer.onFirstPacketReceivedAfterReceptiveChange(type);
+    });
   }
 
   /** Throws an {@link UnsupportedOperationException} */

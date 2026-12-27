@@ -6,10 +6,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.morethansolitaire.tinywebrtc.engine.RtcCapabilities;
 import org.morethansolitaire.tinywebrtc.engine.RtcCodec;
 import org.morethansolitaire.tinywebrtc.engine.RtcCodecs;
@@ -133,16 +129,19 @@ final class Codecs {
     return all;
   }
 
-  /** {@code codecs} as a part of a script */
-  static String script(List<RtpCapabilities.CodecCapability> codecs) {
-    JSONArray all = new JSONArray();
+  /** {@code codecs} in the web's words, as a line can prefer them */
+  static List<RtcCodec> of(List<RtpCapabilities.CodecCapability> codecs) {
+    List<RtcCodec> all = new ArrayList<>();
     for (RtpCapabilities.CodecCapability it : codecs) {
-      try {
-        all.put(new JSONObject().put("name", it.name).put("clockRate", it.clockRate).put("channels", it.numChannels).put("parameters", new JSONObject(parameters(it))));
-      } catch (JSONException e) {
-        throw new IllegalArgumentException(e);
+      StringBuilder parameters = new StringBuilder();
+      for (Map.Entry<String, String> one : parameters(it).entrySet()) {
+        if (parameters.length() > 0) parameters.append(';');
+        if (!one.getKey().isEmpty()) parameters.append(one.getKey()).append('=');
+        parameters.append(one.getValue());
       }
+      String kind = it.kind == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO ? "audio/" : "video/";
+      all.add(new RtcCodec(kind + it.name, it.clockRate == null ? 0 : it.clockRate, it.numChannels == null ? 0 : it.numChannels, parameters.toString()));
     }
-    return "JSON.parse(" + FactoryPage.quote(all.toString()) + ")";
+    return all;
   }
 }

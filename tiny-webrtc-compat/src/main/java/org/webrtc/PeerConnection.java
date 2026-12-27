@@ -687,7 +687,7 @@ public class PeerConnection {
         answerAll();
       }
     });
-    lines = new Lines(this, page, engine, codecs);
+    lines = new Lines(engine, page, number, codecs, observer);
   }
 
   /** A new connection in {@code page}, with {@code settings} from {@link ConnectionSettings#script}, or null if the page is gone */
@@ -697,11 +697,6 @@ public class PeerConnection {
     if (it.number == 0) return null;
     page.run("begin(" + it.number + ", " + settings + ", " + config.enableImplicitRollback + ")");
     return it;
-  }
-
-  /** What the page calls it */
-  int number() {
-    return number;
   }
 
   /** The page it's in, for tests */
@@ -833,24 +828,6 @@ public class PeerConnection {
         observer.onDataChannel(arrived);
         break;
       }
-      case "lines":
-        lines.follow(value, observer);
-        break;
-      case "sender":
-        lines.moved(Integer.parseInt(value.split(" ")[0]), key, value.endsWith("true"));
-        break;
-      case "parameters":
-        Logging.e(TAG, "The parameters of a sender weren't set: " + value);
-        break;
-      case "preferences":
-        Logging.e(TAG, "The codecs of a line weren't chosen: " + value);
-        break;
-      case "tones":
-        lines.waits(key, value);
-        break;
-      case "arrives":
-        lines.arrives(key, value.equals("first"));
-        break;
       case "open":
         // a script writes Infinity for no limit
         if (channel != null) channel.open(value.equals("Infinity") ? Long.MAX_VALUE : Long.parseLong(value));
@@ -889,7 +866,7 @@ public class PeerConnection {
         fail(value);
         break;
       default:
-        throw new IllegalStateException(type);
+        if (!lines.its.onPosted(type, key, value)) throw new IllegalStateException(type);
     }
   }
 
@@ -938,7 +915,7 @@ public class PeerConnection {
     // so that the other side doesn't go on sending
     run("cut()");
     if (closed) return;
-    lines.end();
+    lines.its.end();
     endChannels();
     endAll(reason);
     changeIce(IceConnectionState.FAILED);
@@ -1023,7 +1000,7 @@ public class PeerConnection {
   public boolean removeTrack(RtpSender sender) {
     if (sender == null) throw new NullPointerException("No RtpSender specified for removeTrack.");
     checkDisposed();
-    return !sender.handle.isDisposed() && lines.removeTrack(sender.its);
+    return !sender.handle.isDisposed() && lines.its.removeTrack(sender.its);
   }
 
   /** Adds a line that sends {@code track} and receives; see {@link #addTransceiver(MediaStreamTrack, RtpTransceiver.RtpTransceiverInit)} */
@@ -1257,7 +1234,7 @@ public class PeerConnection {
     if (track != null && track.handle.isDisposed()) return false;
     RTCStatsCollectorCallback to = report -> observer.onComplete(WebStats.old(report));
     int id = question(to);
-    if (track == null || !lines.askStats(id, track.its)) run("tellStats(" + id + ")");
+    if (track == null || !lines.its.askStats(id, track.its)) run("tellStats(" + id + ")");
     return true;
   }
 
@@ -1271,14 +1248,14 @@ public class PeerConnection {
   public void getStats(RtpSender sender, RTCStatsCollectorCallback callback) {
     if (disposed) return;
     sender.handle.check();
-    lines.askStats(question(callback), sender.its);
+    lines.its.askStats(question(callback), sender.its);
   }
 
   /** Asks for the stats of what {@code receiver} receives; none if the connection is closed */
   public void getStats(RtpReceiver receiver, RTCStatsCollectorCallback callback) {
     if (disposed) return;
     receiver.handle.check();
-    lines.askStats(question(callback), receiver.its);
+    lines.its.askStats(question(callback), receiver.its);
   }
 
   /** The number of a question that {@code callback} gets the answer to */
@@ -1372,7 +1349,7 @@ public class PeerConnection {
       state = PeerConnectionState.CLOSED;
     }
     run("close()");
-    lines.end();
+    lines.its.end();
     thread.call(() -> {
       endChannels();
       endAll("The connection was closed");

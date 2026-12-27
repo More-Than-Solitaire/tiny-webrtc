@@ -1,0 +1,442 @@
+package org.morethansolitaire.tinywebrtc
+
+import kotlinx.coroutines.Runnable
+import org.morethansolitaire.tinywebrtc.engine.Engine
+import org.morethansolitaire.tinywebrtc.engine.EngineThread
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage
+import org.morethansolitaire.tinywebrtc.engine.RtcCodec
+import org.morethansolitaire.tinywebrtc.engine.RtcDirection
+import org.morethansolitaire.tinywebrtc.engine.RtcEncoding
+import org.morethansolitaire.tinywebrtc.engine.RtcLine
+import org.morethansolitaire.tinywebrtc.engine.RtcLines
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** Tests of a connection's lines, with the test posting as the page's script does */
+class RtcLinesTest {
+    /** The scripts since the last [ran] */
+    private val scripts = mutableListOf<String>()
+
+    /** What the app was told, by the ids of the other side's tracks */
+    private val news = mutableListOf<String>()
+
+    /** What went wrong */
+    private val problems = mutableListOf<String>()
+
+    /** A page that only takes note of its scripts */
+    private inner class FakePage : ScriptPage {
+        override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = listener.onPosted("ready")
+
+        override fun refusal(device: Device): String? = null
+
+        override fun run(script: String) {
+            scripts += script
+        }
+
+        override fun close(afterMs: Long) = Unit
+    }
+
+    /** The engine that the connection belongs to */
+    private val engine =
+        Engine(
+            { FakePage() },
+            object : EngineThread {
+                override fun post(block: Runnable): Boolean {
+                    block.run()
+                    return true
+                }
+
+                override fun end() = Unit
+            },
+            object : Engine.Events {
+                override fun onMicrophone(isOpen: Boolean) = Unit
+
+                override fun onMicrophoneRefused(reason: String) = Unit
+
+                override fun onMicrophoneLost(reason: String) = Unit
+
+                override fun onShown(number: Int, width: Int, height: Int) = Unit
+
+                override fun onCodecs() = Unit
+
+                override fun onProblem(text: String, isError: Boolean) {
+                    problems += text
+                }
+            },
+        )
+
+    /** Where the connection is */
+    private val page: FactoryPage = engine.page().also { scripts.clear() }
+
+    /** The lines of the connection 3 */
+    private val lines =
+        RtcLines(engine, page, 3) { added, removed ->
+            news += "+${added.map { it.theirs.id }} -${removed.map { it.theirs.id }}"
+        }
+
+    /** The scripts since the last call, without the one that tells the page of a track */
+    private fun ran(): List<String> = scripts.filterNot { it.startsWith("newTrack") }.also { scripts.clear() }
+
+    /** A track of the microphone */
+    private fun track(id: String): RtcTrack = engine.track(id, "{}")
+
+    /** Posts what's in all lines, each as `key kind track direction mid now tones stopped receives streams…` */
+    private fun posts(vararg all: String) = lines.onPosted("lines", 0, all.joinToString("\n"))
+
+    /** An encoding with nothing but [maxBitrate] */
+    private fun encoding(maxBitrate: Int?) = RtcEncoding("", true, null, maxBitrate, null, null, null, null)
+
+    @Test
+    fun aTrackGetsALineAndItsIdIsTheSenders() {
+        val sender = lines.addTrack(track("mic"), listOf("me", "a'b"))
+        assertEquals(
+            listOf("at(3).addTrack(1, 1, ${FactoryPage.quote("mic")}, [${FactoryPage.quote("me")}, ${FactoryPage.quote("a'b")}, ])"),
+            ran(),
+        )
+        assertEquals("mic", sender.id)
+        assertEquals(listOf(sender.line), lines.all())
+        assertSame(sender, sender.line.sender)
+        assertEquals(RtcDirection.SEND_RECV, sender.line.direction)
+        assertNull(sender.line.mid)
+    }
+
+    @Test
+    fun aTrackIsSentOnceAndNoTwoSendersHaveTheSameId() {
+        val mic = track("mic")
+        lines.addTrack(mic, emptyList())
+        assertFailsWith<IllegalStateException> { lines.addTrack(mic, emptyList()) }
+        // an app can send it in another line all the same, or another one with its id
+        val again = lines.add(RtcTrack.AUDIO, mic, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+        assertNotEquals("mic", again.sender.id)
+        assertNotEquals("mic", lines.addTrack(track("mic"), emptyList()).id)
+    }
+
+    @Test
+    fun aFreeLineIsUsedAgainAndOneThatSentIsNot() {
+        val first = lines.add(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+        val video = lines.add(RtcTrack.VIDEO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+        val sender = lines.addTrack(track("mic"), listOf("me"))
+        assertSame(first, sender.line)
+        assertEquals(RtcDirection.SEND_RECV, first.direction)
+        assertEquals(listOf("me"), sender.streams)
+        posts("1 audio a sendrecv 0 sendrecv false false false", "2 video v recvonly 1 recvonly false false false")
+        assertTrue(lines.removeTrack(sender))
+        assertEquals(RtcDirection.RECV_ONLY, first.direction)
+        val next = lines.addTrack(track("other"), emptyList())
+        assertNotSame(first, next.line)
+        assertEquals(listOf(first, video, next.line), lines.all())
+    }
+
+    @Test
+    fun aNewLineIsAsTheAppWantsIt() {
+        val encodings =
+            listOf(
+                RtcEncoding("f", true, null, null, 15, null, "high", null),
+                RtcEncoding("h", false, 2.0, 9, null, "L1T3", null, null),
+            )
+        val line = lines.add(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), encodings)
+        val sizes =
+            "{ active: true, rid: ${FactoryPage.quote(
+                "f",
+            )}, maxBitrate: null, maxFramerate: 15, networkPriority: ${FactoryPage.quote("high")} }, " +
+                "{ active: false, rid: ${FactoryPage.quote("h")}, scaleResolutionDownBy: 2.0, maxBitrate: 9, maxFramerate: null, " +
+                "scalabilityMode: ${FactoryPage.quote("L1T3")} }, "
+        assertEquals(
+            listOf("at(3).addTransceiver(1, 'video', null, ${FactoryPage.quote(line.sender.id)}, [], 'sendonly', [$sizes])"),
+            ran(),
+        )
+        assertEquals(encodings, line.sender.encodings)
+        assertFailsWith<IllegalStateException> { lines.add(RtcTrack.VIDEO, null, RtcDirection.STOPPED, emptyList(), emptyList()) }
+        assertEquals(listOf(line), lines.all())
+    }
+
+    @Test
+    fun aTrackThatIsOverOrTheOtherSidesIsNotSent() {
+        val over = track("over").also { it.end() }
+        val sender = lines.addTrack(track("mic"), emptyList())
+        for (it in listOf(over, sender.line.theirs)) {
+            assertFailsWith<IllegalStateException> { lines.addTrack(it, emptyList()) }
+            assertFailsWith<IllegalStateException> { lines.add(RtcTrack.AUDIO, it, RtcDirection.SEND_RECV, emptyList(), emptyList()) }
+            assertFalse(lines.setTrack(sender, it))
+        }
+        assertEquals("mic", sender.track?.id)
+        assertEquals(1, lines.all().size)
+    }
+
+    @Test
+    fun aSenderGoesOnWithAnotherTrackOfItsKindAndLetsGoOfTheOneBefore() {
+        val before = track("before")
+        val sender = lines.addTrack(before, emptyList())
+        before.release()
+        assertFalse(before.isEnded)
+        ran()
+        assertFalse(lines.setTrack(sender, engine.track("camera", engine.source())))
+        assertFalse(before.isEnded)
+        assertTrue(lines.setTrack(sender, track("after")))
+        assertTrue(before.isEnded)
+        assertTrue("at(3).setTrack(1, 3)" in ran())
+        assertTrue(lines.setTrack(sender, null))
+        assertNull(sender.track)
+        assertEquals(listOf("at(3).setTrack(1, null)"), ran())
+    }
+
+    @Test
+    fun aRemovedTrackIsLetGoAndItsSenderStays() {
+        val mic = track("mic")
+        val sender = lines.addTrack(mic, emptyList())
+        mic.release()
+        ran()
+        assertTrue(lines.removeTrack(sender))
+        assertTrue(mic.isEnded)
+        assertEquals(listOf("at(3).removeTrack(1)", "endTrack(1)"), ran())
+        assertTrue(lines.removeTrack(sender))
+        assertEquals(emptyList(), ran())
+        assertEquals(listOf(sender), lines.all().map { it.sender })
+        val others = RtcLines(engine, page, 4) { _, _ -> }
+        assertFalse(others.removeTrack(sender))
+    }
+
+    @Test
+    fun theOtherSidesLinesAreThereAndTheAppHearsWhatChanged() {
+        posts("-1 audio a recvonly 0  false false true them all", "-2 video v recvonly 1  false false false")
+        val (audio, video) = lines.all()
+        assertEquals(listOf("them", "all"), audio.streams)
+        assertNull(video.streams)
+        assertEquals(listOf("0", "1"), lines.all().map { it.mid })
+        assertNull(audio.now)
+        assertEquals(RtcDirection.RECV_ONLY, audio.direction)
+        assertTrue(audio.isAudio && !video.isAudio)
+        posts("-1 audio a recvonly 0 recvonly false false true other", "-2 video v recvonly 1 recvonly false false true")
+        assertEquals(listOf("other"), audio.streams)
+        assertEquals(emptyList(), video.streams)
+        posts("-1 audio a recvonly 0 inactive false false false", "-2 video v recvonly 1 recvonly false false true")
+        assertEquals(listOf("+[a] -[]", "+[v] -[]", "+[] -[a]"), news)
+    }
+
+    @Test
+    fun aLineThatEndedIsGoneAndOneTheWebViewHasNotYetIsNot() {
+        val mic = track("mic")
+        val sender = lines.addTrack(mic, emptyList())
+        mic.release()
+        posts("1 audio a sendrecv 0 sendrecv true false true them")
+        val fresh = lines.add(RtcTrack.VIDEO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+        // it's still in the description, and then it isn't
+        posts("1 audio a stopped 0  false true false")
+        assertTrue(sender.line.isStopped)
+        assertEquals(RtcDirection.STOPPED, sender.line.direction)
+        assertNull(sender.track)
+        assertTrue(mic.isEnded && sender.line.theirs.isEnded)
+        assertEquals(listOf(sender.line, fresh), lines.all())
+        posts()
+        assertEquals(listOf(fresh), lines.all())
+        assertFalse(fresh.isStopped)
+        assertEquals(listOf("+[${sender.line.theirs.id}] -[]", "+[] -[${sender.line.theirs.id}]", "+[] -[]"), news)
+    }
+
+    @Test
+    fun aLineThatVanishesWhileItReceivesHasEnded() {
+        posts("-1 audio a recvonly 0 recvonly false false true them")
+        val line = lines.all().single()
+        posts()
+        assertTrue(line.isStopped && line.theirs.isEnded)
+        assertEquals(emptyList(), lines.all())
+        assertEquals("+[] -[a]", news.last())
+    }
+
+    @Test
+    fun aTrackThatWentIntoAnotherLineTakesItsSenderAlong() {
+        // the other side's line is there, but the app hasn't heard of it when it adds its track
+        val sender = lines.addTrack(track("mic"), listOf("me"))
+        val expected = sender.line
+        ran()
+        lines.onPosted("sender", 1, "-1 false")
+        assertEquals(listOf("at(3).settled(1)"), ran())
+        val line = lines.all().single()
+        assertNotSame(expected, line)
+        assertEquals(-1, line.key)
+        assertSame(sender, line.sender)
+        assertSame(line, sender.line)
+        assertEquals("mic", sender.track?.id)
+        assertTrue(lines.setTrack(sender, null))
+        assertEquals(listOf("at(3).setTrack(-1, null)"), ran())
+    }
+
+    @Test
+    fun aTrackThatWentIntoAnotherLineLeavesTheFirstOneIfThatIsThere() {
+        posts("-1 audio a recvonly 0  false false true them")
+        val (known) = lines.all()
+        val sender = lines.addTrack(track("mic"), emptyList())
+        assertSame(known, sender.line)
+        // the web view made another one, as that had been used
+        lines.onPosted("sender", -1, "-2 true")
+        val (first, second) = lines.all()
+        assertSame(known, first)
+        assertSame(sender, second.sender)
+        assertEquals(RtcDirection.SEND_RECV, second.direction)
+        assertNotSame(sender, first.sender)
+        assertNull(first.sender.track)
+        assertEquals(RtcDirection.RECV_ONLY, first.direction)
+        // nobody knows such a line, or not any more
+        lines.onPosted("sender", 9, "-3 true")
+        assertEquals(2, lines.all().size)
+    }
+
+    @Test
+    fun aLineIsStoppedAtOnceOrWithTheNextDescription() {
+        val now = lines.addTrack(track("now"), emptyList()).line
+        val later = lines.addTrack(track("later"), emptyList()).line
+        ran()
+        lines.stop(now, true)
+        lines.stop(later, false)
+        lines.stop(now, true)
+        assertEquals(listOf("at(3).stopLine(1)", "at(3).stopLine(2)"), ran())
+        assertTrue(now.isStopped)
+        assertFalse(later.isStopped)
+        assertFalse(lines.setDirection(now, RtcDirection.SEND_RECV))
+        assertFalse(lines.setTrack(now.sender, null))
+        assertFalse(lines.prefer(now, emptyList()))
+        assertFalse(lines.setParameters(now.sender, listOf(encoding(null)), null))
+        assertFalse(lines.setDirection(later, RtcDirection.STOPPED))
+        assertTrue(lines.setDirection(later, RtcDirection.INACTIVE))
+        assertEquals(listOf("at(3).setDirection(2, 'inactive')"), ran())
+    }
+
+    @Test
+    fun tonesAreSentWhileTheyCanBeAndOnlyThoseThereAre() {
+        val sender = lines.addTrack(track("mic"), emptyList())
+        assertFalse(lines.sendTones(sender, "1", 100, 50))
+        posts("1 audio a sendrecv 0 sendrecv true false false")
+        assertTrue(lines.takesTones(sender))
+        ran()
+        for (tones in listOf("1x", "E", " ")) assertFalse(lines.sendTones(sender, tones, 100, 50), tones)
+        assertFalse(lines.sendTones(sender, "1", 39, 50))
+        assertFalse(lines.sendTones(sender, "1", 6001, 50))
+        assertFalse(lines.sendTones(sender, "1", 100, 29))
+        assertEquals(listOf(100, 50), listOf(sender.toneMs, sender.gapMs))
+        assertTrue(lines.sendTones(sender, "09ADad*#,", 40, 30))
+        assertEquals(listOf("at(3).sendTones(1, ${FactoryPage.quote("09ADad*#,")}, 40, 30)"), ran())
+        assertEquals("09ADad*#,", sender.tones)
+        lines.onPosted("tones", 1, "#,")
+        assertEquals("#,", sender.tones)
+        lines.onPosted("tones", 1, "")
+        assertEquals("", sender.tones)
+        lines.removeTrack(sender)
+        assertFalse(lines.takesTones(sender))
+    }
+
+    @Test
+    fun parametersAreKeptAsTheAppSetThemAndHaveToBeAsManyAsThereAre() {
+        val sender = lines.addTrack(track("mic"), emptyList())
+        ran()
+        assertFalse(lines.setParameters(sender, emptyList(), null))
+        assertFalse(lines.setParameters(sender, listOf(encoding(1), encoding(2)), null))
+        assertEquals(emptyList(), ran())
+        val wanted = listOf(encoding(9))
+        assertTrue(lines.setParameters(sender, wanted, "balanced"))
+        assertEquals(wanted, sender.encodings)
+        assertEquals("balanced", sender.preference)
+        assertTrue(lines.setParameters(sender, listOf(encoding(null)), null))
+        assertEquals(
+            listOf(
+                "at(3).setParameters(1, { encodings: [{ active: true, maxBitrate: 9, maxFramerate: null }, ], " +
+                    "degradationPreference: ${FactoryPage.quote("balanced")} }, 25)",
+                "at(3).setParameters(1, { encodings: [{ active: true, maxBitrate: null, maxFramerate: null }, ], degradationPreference: null }, 25)",
+            ),
+            ran(),
+        )
+        lines.onPosted("parameters", 1, "Error: no")
+        lines.onPosted("preferences", 1, "Error: none")
+        assertEquals(
+            listOf("The parameters of a sender weren't set: Error: no", "The codecs of a line weren't chosen: Error: none"),
+            problems,
+        )
+        assertFalse(lines.onPosted("candidate", 0, ""))
+    }
+
+    @Test
+    fun aLinePrefersCodecsAndASenderIsInOtherStreams() {
+        val sender = lines.addTrack(track("mic"), listOf("one"))
+        ran()
+        assertTrue(lines.prefer(sender.line, listOf(RtcCodec("audio/opus", 48_000, 2, "minptime=10"))))
+        lines.setStreams(sender, listOf("two"))
+        assertEquals(listOf("two"), sender.streams)
+        assertEquals(
+            listOf(
+                "at(3).preferCodecs(1, [[${FactoryPage.quote("audio/opus")}, ${FactoryPage.quote("minptime=10")}], ])",
+                "at(3).setStreams(1, [${FactoryPage.quote("two")}, ])",
+            ),
+            ran(),
+        )
+    }
+
+    @Test
+    fun whoeverWatchesALineHearsThatSomethingArrives() {
+        posts("-1 audio a recvonly 0 recvonly false false true them")
+        val line = lines.all().single()
+        val heard = mutableListOf<Boolean>()
+        lines.onPosted("arrives", -1, "first")
+        ran()
+        lines.watch(line, RtcLine.Watcher { heard += it })
+        assertEquals(listOf("at(3).watch(-1)"), ran())
+        lines.onPosted("arrives", -1, "first")
+        lines.onPosted("arrives", -1, "again")
+        lines.watch(line, null)
+        lines.onPosted("arrives", -1, "again")
+        assertEquals(listOf(true, false), heard)
+        assertEquals(emptyList(), ran())
+    }
+
+    @Test
+    fun statsAreAskedOfTheLineATrackIsIn() {
+        val sender = lines.addTrack(track("mic"), emptyList())
+        ran()
+        lines.askStats(5, sender)
+        lines.askStats(6, sender.line)
+        assertTrue(lines.askStats(7, sender.track!!))
+        assertTrue(lines.askStats(8, sender.line.theirs))
+        assertFalse(lines.askStats(9, track("other")))
+        assertEquals(listOf("5, 1, true", "6, 1, false", "7, 1, true", "8, 1, false").map { "at(3).tellLineStats($it)" }, ran())
+    }
+
+    @Test
+    fun theOtherSidesTrackIsPlayedAsTheAppWantsAndASeenOneHasAName() {
+        posts("-1 audio a recvonly 0 recvonly false false true", "-2 video v recvonly 1 recvonly false false true")
+        val (audio, video) = lines.all()
+        audio.theirs.setVolume(0.5)
+        assertEquals(listOf("at(3).hear(-1, true, 0.5)"), ran())
+        assertNull(audio.theirs.feed)
+        assertEquals("3/-2", video.theirs.feed)
+    }
+
+    @Test
+    fun nothingHappensOnceTheConnectionIsOverAndSendersStillSayWhatTheyHad() {
+        val mic = track("mic")
+        val sender = lines.addTrack(mic, emptyList())
+        mic.release()
+        posts("1 audio a sendrecv 0 sendrecv true false true them")
+        lines.end()
+        lines.end()
+        assertTrue(mic.isEnded && sender.line.theirs.isEnded)
+        assertSame(mic, sender.track)
+        ran()
+        news.clear()
+        posts()
+        assertEquals(listOf(sender.line), lines.all())
+        assertEquals(emptyList(), news)
+        assertFalse(lines.removeTrack(sender) || lines.setTrack(sender, null) || lines.takesTones(sender))
+        assertFalse(lines.setParameters(sender, listOf(encoding(1)), null) || lines.setDirection(sender.line, RtcDirection.INACTIVE))
+        lines.setStreams(sender, listOf("late"))
+        lines.stop(sender.line, true)
+        assertFailsWith<IllegalStateException> { lines.addTrack(track("late"), emptyList()) }
+        assertFailsWith<IllegalStateException> { lines.add(RtcTrack.AUDIO, null, RtcDirection.SEND_RECV, emptyList(), emptyList()) }
+        assertEquals(emptyList(), ran())
+    }
+}

@@ -165,7 +165,7 @@ internal class FactoryPage(
                 "content=\"default-src 'none'; script-src 'unsafe-inline'; img-src data:\">\n" +
                 "<script>\nconst bridge = ${PeerPage.BRIDGE_NAME};\n${PageScripts.FACTORY}\n${PageScripts.TRACKS}\n" +
                 "${PageScripts.CAMERAS}\nfunction make(number) {\n" +
-                "${PageScripts.CHANNELS}\n${PageScripts.LINES}\n${PageScripts.CONNECTION}\n}\nbridge.post('$READY');\n</script>"
+                "${PageScripts.CHANNELS}\n${PageScripts.SENDERS}\n${PageScripts.LINES}\n${PageScripts.CONNECTION}\n}\nbridge.post('$READY');\n</script>"
 
         /** [text] as a part of a script that can't be anything but a text */
         @JvmStatic

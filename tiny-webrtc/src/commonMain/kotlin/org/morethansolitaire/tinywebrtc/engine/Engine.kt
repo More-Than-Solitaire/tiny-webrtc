@@ -6,6 +6,10 @@ import org.morethansolitaire.tinywebrtc.ScriptPage
 /**
  * WebRTC in one page: its connections, and the tracks that any of them can send. The page opens once something needs it, and the next one if the system
  * ends it. Any thread may call this; what happens is told on [thread].
+ *
+ * **Locks.** Whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines ([RtcLines]), a
+ * track, a source, its [Drawing], [RtcCodecs], the engine, its page. A source's list of tracks has one of its own, with which nothing else is taken.
+ * Nothing calls the app while it holds one, not even to release a picture, but for [RtcTrack.Viewer], which mustn't wait.
  */
 internal class Engine(private val pages: Pages, private val thread: EngineThread, private val events: Events) : FactoryPage.Shared {
     /** Makes pages */

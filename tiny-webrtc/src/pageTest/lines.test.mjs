@@ -19,6 +19,11 @@ function speaking({ opens = async () => {}, ...rest } = {}) {
   it.js("newTrack(7, { echoCancellation: true }, true)");
   return Object.assign(it, { microphones, open: () => microphones.filter((one) => !one.stopped) });
 }
+/** What the app was told last of all lines */
+const told = (it) => it.last('lines').split('\n').map((line) => {
+  const [key, kind, track, direction, mid, now, tones, stopped, receives, ...streams] = line.split(' ');
+  return { key: Number(key), kind, track, direction, mid: mid || null, now: now || null, tones: tones === 'true', stopped: stopped === 'true', receives: receives === 'true', streams };
+});
 const set = (type, sdp, who = 'Remote') => `set${who}(${JSON.stringify({ type, sdp })})`;
 /** What the other side hears in the line `i`: the microphone if it's on, silence, or nothing */
 const heard = (it, i = 0) => {
@@ -182,7 +187,7 @@ test('a track that went into another line can be stopped before the app hears of
 });
 
 test('the app hears that tones can be sent, though the web view only takes them a moment after it is connected', async () => {
-  const it = speaking(), tones = () => JSON.parse(it.last('lines'))[0].tones;
+  const it = speaking(), tones = () => told(it)[0].tones;
   it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
   const dtmf = it.pc.lines[0].sender.dtmf = { canInsertDTMF: false };
   await it.steps('setLocal(null)', set('answer', theirs(['0', 'sendrecv', 'them t'])));
@@ -194,10 +199,10 @@ test('the app hears that tones can be sent, though the web view only takes them 
   await new Promise((done) => setTimeout(done, 100));
   assert.equal(tones(), true);
   // it looks no more after that
-  const told = it.posts.length;
+  const count = it.posts.length;
   dtmf.canInsertDTMF = false;
   await new Promise((done) => setTimeout(done, 300));
-  assert.equal(it.posts.length, told);
+  assert.equal(it.posts.length, count);
 });
 
 test('the app hears of a line it did not expect its track in', async () => {
@@ -216,7 +221,7 @@ test('the app hears of a line it did not expect its track in', async () => {
 test("what's in the lines is told before a description counts as set", async () => {
   const it = speaking();
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t', 'all t'], ['1', 'recvonly'])));
-  const lines = JSON.parse(it.last('lines'));
+  const lines = told(it);
   assert.deepEqual(lines.map(({ key, mid, receives, streams }) => ({ key, mid, receives, streams })),
     [{ key: -1, mid: '0', receives: true, streams: ['them', 'all'] }, { key: -2, mid: '1', receives: false, streams: [] }]);
   const kinds = it.posts.map((one) => one.split(' ')[1]);
@@ -237,7 +242,7 @@ test('what arrives is played, as loud as the app wants, until it ends', async ()
   assert.deepEqual([audio.muted, it.pc.lines[0].receiver.track.enabled], [false, false]);
   await it.steps(set('offer', theirs(['0', 'inactive'])));
   assert.equal(audio.paused, true);
-  assert.equal(JSON.parse(it.last('lines'))[0].receives, false);
+  assert.equal(told(it)[0].receives, false);
 });
 
 for (const [chrome, isShared] of [[74, true], [91, true], [92, false], [159, false]]) {
@@ -300,7 +305,7 @@ test('a line that goes on is not gone for a moment in Chrome 69, where it knows 
   const setLocal = it.pc.setLocalDescription.bind(it.pc);
   it.pc.setLocalDescription = async (one) => { await setLocal(one); it.pc.catchUp?.(); };
   await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])), 'setLocal(null)');
-  const told = it.posts.filter((one) => one.startsWith('1 lines')).map((one) => JSON.parse(one.split('\n')[1])[0].receives);
+  const told = it.posts.filter((one) => one.startsWith('1 lines')).map((one) => one.split('\n')[1].split(' ')[8] === 'true');
   assert.ok(told.length > 0 && told.every((one) => one), told.join());
 });
 
@@ -318,10 +323,10 @@ test('a line prefers the codecs that the app chose, as the web view has them, an
   it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'sendrecv', [])");
   const chosen = [];
   it.pc.lines[0].setCodecPreferences = (all) => chosen.push([...all]);
-  it.js("at(1).preferCodecs(1, [{ name: 'g722', parameters: {} }, { name: 'OPUS', parameters: { useinbandfec: '1', minptime: '10' } }])");
+  it.js("at(1).preferCodecs(1, [['audio/g722', ''], ['audio/OPUS', 'useinbandfec=1; minptime=10']])");
   await it.settled();
   assert.deepEqual(chosen, [[g722, opus]]);
-  it.js("at(1).preferCodecs(1, [{ name: 'opus', parameters: { minptime: '20' } }])");
+  it.js("at(1).preferCodecs(1, [['audio/opus', 'minptime=20']])");
   await it.settled();
   assert.equal(chosen.length, 1);
   assert.match(it.last('preferences'), /There is no such codec/);

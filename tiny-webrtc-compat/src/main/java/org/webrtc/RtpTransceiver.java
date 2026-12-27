@@ -13,6 +13,7 @@ package org.webrtc;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.morethansolitaire.tinywebrtc.engine.RtcLine;
 
 /** A line of a {@link PeerConnection}, with what sends and what receives in it. Several objects can stand for the same one. */
 public class RtpTransceiver {
@@ -69,7 +70,7 @@ public class RtpTransceiver {
   private final Lines lines;
 
   /** The line this stands for */
-  private final Lines.Line its;
+  private final RtcLine its;
 
   /** Whether the app still may use this */
   private final Handle handle = new Handle("RtpTransceiver");
@@ -86,10 +87,10 @@ public class RtpTransceiver {
   }
 
   /** Stands for {@code its} */
-  RtpTransceiver(Lines lines, Lines.Line its) {
+  RtpTransceiver(Lines lines, RtcLine its) {
     this.lines = lines;
     this.its = its;
-    sender = new RtpSender(lines, lines.read(its, it -> it.sender));
+    sender = new RtpSender(lines, its.getSender());
     receiver = new RtpReceiver(lines, its);
   }
 
@@ -102,7 +103,7 @@ public class RtpTransceiver {
   /** What both sides call the line, or null before a description with it is set */
   public String getMid() {
     handle.check();
-    return lines.read(its, it -> it.mid);
+    return its.getMid();
   }
 
   /** What sends in the line, which is always there */
@@ -118,25 +119,25 @@ public class RtpTransceiver {
   /** Whether the line has ended */
   public boolean isStopped() {
     handle.check();
-    return lines.read(its, it -> it.stopped);
+    return its.isStopped();
   }
 
   /** What this side wants to do in the line with the next offer or answer */
   public RtpTransceiverDirection getDirection() {
     handle.check();
-    return lines.read(its, it -> it.direction);
+    return Lines.of(its.getDirection());
   }
 
   /** What both sides agreed on, or null before they did and once the line has ended */
   public RtpTransceiverDirection getCurrentDirection() {
     handle.check();
-    return lines.read(its, it -> it.now);
+    return Lines.of(its.getNow());
   }
 
   /** Has the next offer or answer use the line this way; false if it has ended */
   public boolean setDirection(RtpTransceiverDirection rtpTransceiverDirection) {
     handle.check();
-    return lines.setDirection(its, rtpTransceiverDirection);
+    return lines.its.setDirection(its, Lines.of(rtpTransceiverDirection));
   }
 
   /** Same as {@link #stopInternal} */
@@ -156,13 +157,13 @@ public class RtpTransceiver {
   /** Ends the line at once for this side, and for the other one with the next offer. Web views from before Chrome 88 only stop using it. */
   public void stopInternal() {
     handle.check();
-    lines.stop(its, true);
+    lines.its.stop(its, true);
   }
 
   /** Stops sending and receiving, and ends the line with the next offer. Web views from before Chrome 88 only stop using it. */
   public void stopStandard() {
     handle.check();
-    lines.stop(its, false);
+    lines.its.stop(its, false);
   }
 
   /** Gives this object up with its sender and receiver; the line goes on */
