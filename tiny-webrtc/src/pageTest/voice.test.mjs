@@ -198,6 +198,35 @@ test('while there is no sound output, no microphone is opened, also not once the
   assert.ok(it.contexts.every((one) => one.state === 'closed'));
 });
 
+test('an output whose microphone is refused is closed, and one that a second track counts on stays until that is open', async () => {
+  const it = changing();
+  const { getUserMedia } = it.context.navigator.mediaDevices;
+  it.context.navigator.mediaDevices.getUserMedia = async () => { throw 'NotAllowedError'; };
+  it.js('tracks.get(7).users.add(() => {}); settle(tracks.get(7))');
+  await it.settled();
+  assert.deepEqual(it.told('refused'), ['NotAllowedError']);
+  assert.deepEqual(it.contexts.map((one) => one.state), ['closed']);
+  // the second one's takes longer, and the first one ends meanwhile
+  let give = null;
+  it.context.navigator.mediaDevices.getUserMedia = getUserMedia;
+  it.js('settle(tracks.get(7))');
+  await it.settled();
+  it.context.navigator.mediaDevices.getUserMedia = () => new Promise((done) => { give = async () => done(await getUserMedia()); });
+  it.js('tracks.get(8).users.add(() => {}); settle(tracks.get(8))');
+  await it.settled();
+  it.js('tracks.get(7).users.clear(); settle(tracks.get(7))');
+  assert.ok(it.microphones[0].stopped);
+  assert.equal(it.js('voice'), null);
+  await give();
+  await it.settled();
+  assert.equal(it.told('refused').length, 1);
+  assert.equal(it.js('tracks.get(8).live.name'), 'changed');
+  assert.ok(!it.microphones[1].stopped);
+  assert.deepEqual(it.contexts.map((one) => one.state), ['closed', 'running']);
+  it.js('tracks.get(8).users.clear(); settle(tracks.get(8))');
+  assert.deepEqual(it.contexts.map((one) => one.state), ['closed', 'closed']);
+});
+
 test('the system taking the microphone ends all tracks of it, and two tracks share one', async () => {
   const it = changing();
   it.js("tracks.get(7).users.add(() => {}); tracks.get(8).users.add(() => {}); settle(tracks.get(7)); settle(tracks.get(8))");

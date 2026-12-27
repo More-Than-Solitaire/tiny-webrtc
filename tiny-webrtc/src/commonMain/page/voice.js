@@ -73,9 +73,11 @@ function changer() {
   });
 }
 function later(ms) { return new Promise((done) => setTimeout(done, ms)); }
-// what the next microphone goes through, once it can: a sound output with the worklet. It's there before the microphone is opened, so nothing records that can't be sent.
-let output = null;
+// what the next microphone goes through, once it can: a sound output with the worklet. It's there before the microphone is opened, so nothing records that can't be sent. And how many
+// are being opened, each of which may need it.
+let output = null, coming = 0;
 beforeMicrophone = (isOver) => {
+  coming++;
   if (voice || output) return null;
   if (!window.AudioWorkletNode) throw 'Its sound can\'t be changed by the app: that takes Chrome 66 or iOS 14.5';
   return openOutput(isOver, () => tellFactory('voiceless', 'The web view gives no sound output yet to change the microphone\'s sound with, so silence is sent. All web views of an app have '
@@ -88,6 +90,12 @@ beforeMicrophone = (isOver) => {
       context.close().catch(() => {});
       throw e;
     }));
+};
+afterMicrophone = () => {
+  // web views have few of them
+  if (--coming || !output) return;
+  output.close().catch(() => {});
+  output = null;
 };
 // The microphone that's open, or null: what it goes through, the tracks that are sent of it, each with where it comes from, and its number. There's one for all tracks, as Google's
 // library has one, and an app's filter would be confused by two.
@@ -110,7 +118,8 @@ function openVoice(microphone) {
     voice = null;
     microphone.stop();
     node.port.postMessage(null);
-    context.close().catch(() => {});
+    // the next one was told that this one does for it too
+    if (coming) output = context; else context.close().catch(() => {});
   };
 }
 sentOf = (microphone) => {
