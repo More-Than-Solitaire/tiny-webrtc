@@ -1,8 +1,6 @@
 package org.morethansolitaire.tinywebrtc.engine
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.widget.FrameLayout
@@ -50,38 +48,11 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     /** Whether this view is in a window; `isAttachedToWindow` still says so while it's being taken out */
     private var isInWindow = false
 
-    /** What [showing] has of this view */
-    private val host =
-        object : TrackShowing.Host {
-            /** The main thread */
-            private val main = Handler(Looper.getMainLooper())
-
-            /** The page's window, or null while there's none */
-            private var window: VideoWindow? = null
-
-            override fun onMain(block: () -> Unit) {
-                if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
-            }
-
-            override fun open(page: FactoryPage, script: String) {
-                close()
-                window = VideoWindow(this@RtcVideoView).also { page.show(it, script) }
-            }
-
-            override fun close() {
-                window?.close()
-                window = null
-            }
-
-            override fun onSize(size: VideoSize?) {
-                _size.value = size
-            }
-        }
-
     /** Shows [track] anew, if this view is in a window */
     private fun update() {
         showing?.end()
-        showing = track?.takeIf { isInWindow }?.let { TrackShowing(it, scale, host).apply { begin() } }
+        _size.value = null
+        showing = track?.takeIf { isInWindow }?.let { TrackShowing(it, scale, { size -> _size.value = size }) { VideoWindow(this) } }
     }
 
     override fun onAttachedToWindow() {

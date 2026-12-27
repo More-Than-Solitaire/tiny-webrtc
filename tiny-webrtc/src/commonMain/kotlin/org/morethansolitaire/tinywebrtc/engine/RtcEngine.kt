@@ -217,14 +217,12 @@ public class RtcEngine internal constructor(
     }
 
     /** Has [listener] hear of what a page shows by the number that this returns, until [stopHearing] */
-    @JvmName("hearSize")
     internal fun hearSize(listener: SizeListener): Int = lock.hold {
         sizes[++sizesHeard] = listener
         sizesHeard
     }
 
     /** Nobody hears of [number] any more */
-    @JvmName("stopHearing")
     internal fun stopHearing(number: Int) {
         lock.hold { sizes.remove(number) }
     }

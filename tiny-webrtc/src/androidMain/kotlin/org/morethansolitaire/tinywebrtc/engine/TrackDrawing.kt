@@ -82,7 +82,7 @@ constructor(
         made =
             VideoDisplay(
                 page.page as VideoWindow.Opener,
-                Views.open(shown, feed, isOn = true, isMirrored = false),
+                Views.open(shown, feed, isOn = true, isMirrored = false, isWhole = false),
                 target.surface(width, height),
                 width,
                 height,
