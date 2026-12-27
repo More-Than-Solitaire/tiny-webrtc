@@ -3,6 +3,7 @@ package org.webrtc.compare;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
@@ -15,6 +16,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Messenger;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -26,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.webrtc.FrameCryptorFactory;
 import org.webrtc.MadeUp;
 
 /** Connects tiny-webrtc-compat in this app to Google's own library in the app of the other flavor, which has to be installed */
@@ -312,6 +315,7 @@ public class BesideGoogleTest {
    * can't be decrypted is seen by nobody, as each changes what it shows only once the other can't.
    */
   private void encrypts(Side offering, Side answering) throws Exception {
+    assumeEncryption();
     for (Side it : new Side[] {ours, googles}) {
       it.run("encrypt", "3");
       it.run("key", "0", "a secret nobody may see");
@@ -362,6 +366,14 @@ public class BesideGoogleTest {
     assertTrue(googles.events.toString(), googles.events.stream().noneMatch(it -> it.startsWith("sees")));
   }
 
+  /** Goes on only if the web view can encrypt; an older one has to say that it can't */
+  private static void assumeEncryption() {
+    String version = WebView.getCurrentWebViewPackage().versionName;
+    if (Integer.parseInt(version.substring(0, version.indexOf('.'))) >= 109) return;
+    assertThrows(UnsupportedOperationException.class, () -> FrameCryptorFactory.createFrameCryptorKeyProvider(true, new byte[] {1}, 0, new byte[0], -1, 16, false));
+    assumeTrue("The web view can't encrypt: " + version, false);
+  }
+
   /** What {@code side} tells of the key it was asked for */
   private static String keyOf(Side side) throws Exception {
     String it;
@@ -371,6 +383,7 @@ public class BesideGoogleTest {
 
   /** Pictures both ways in {@code codec}, each side's encrypted, for as long as it takes to see another one */
   private void encryptsPictures(String codec) throws Exception {
+    assumeEncryption();
     for (Side it : new Side[] {ours, googles}) {
       it.run("encrypt", "0", "device");
       it.run("key", "0", "a secret nobody may see");
