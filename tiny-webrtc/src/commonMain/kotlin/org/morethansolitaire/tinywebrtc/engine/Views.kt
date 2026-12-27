@@ -9,6 +9,9 @@ internal object Views {
     fun open(number: Int, feed: String, isOn: Boolean, isMirrored: Boolean) =
         "openView($number, ${FactoryPage.quote(feed)}, $isOn, $isMirrored)"
 
+    /** Has the page tell the size of [feed], once it has a picture and whenever it changes, which nobody sees */
+    fun watch(number: Int, feed: String) = "watchSize($number, ${FactoryPage.quote(feed)})"
+
     /** Has it show [feed] instead, or go on with it */
     @JvmStatic
     fun turn(number: Int, feed: String) = "turnView($number, ${FactoryPage.quote(feed)})"

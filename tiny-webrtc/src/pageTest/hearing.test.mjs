@@ -1,11 +1,14 @@
 // Tests of page/hearing.js, which gives the sound of the engine's tracks as samples, with a fake Web Audio and the engine's fake WebRTC. A real one is tried in EngineTests.kt. Run with
 // `node --test tiny-webrtc/src/pageTest/hearing.test.mjs`.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { FakeMedia, FakeTrack, own, page, theirs } from './engine.mjs';
 import { names, script } from './script.mjs';
 
-const CODE = `${script('hearing', 'PeerPage')}\n${script('taps', 'PeerPage')}`;
+// what the library loads for it, so that nothing is missing there that's only here
+const LOADED = Array.from(readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/engine/Sounds.kt', import.meta.url), 'utf8').matchAll(/\$\{PageScripts\.(\w+)\}/g), (it) => it[1].toLowerCase());
+const CODE = LOADED.map((it) => script(it, 'PeerPage')).join('\n');
 
 /** A page with the microphone's track 7, in which somebody can listen; `taps` are the nodes that take sound now, and `say` has the one of a track give a block */
 function listening({ hasWorklet = true } = {}) {
@@ -13,7 +16,7 @@ function listening({ hasWorklet = true } = {}) {
   const it = page({ connection: FakeMedia, mediaDevices: { async getUserMedia() { const one = new FakeTrack('microphone'); microphones.push(one); return { getAudioTracks: () => [one] }; } } });
   class Context {
     sampleRate = 48000; currentTime = 1; state = 'running';
-    audioWorklet = hasWorklet ? { async addModule() {} } : undefined;
+    audioWorklet = { async addModule() {} };
     async resume() {}
     async close() { this.state = 'closed'; }
     async suspend() {}
@@ -26,7 +29,7 @@ function listening({ hasWorklet = true } = {}) {
     disconnect() { taps.splice(taps.indexOf(this), 1); }
   }
   Object.assign(it.context, { AudioContext: Context, AudioWorkletNode: Node, Blob: class {}, URL: { createObjectURL: () => 'blob:' } });
-  it.js('window.AudioContext = AudioContext; newTrack(7, {}, true)');
+  it.js(`window.AudioContext = AudioContext; ${hasWorklet ? 'window.AudioWorkletNode = AudioWorkletNode;' : ''} newTrack(7, {}, true)`);
   it.js(CODE);
   return Object.assign(it, { taps, microphones, say: (track, ...bytes) => taps.filter((one) => one.track === track).forEach((one) => one.port.onmessage({ data: Uint8Array.from(bytes).buffer })) });
 }
@@ -79,5 +82,5 @@ test('a web view without a worklet says so once', async () => {
 
 test('nothing in these scripts has the name of something in the engine, but for what taps.js finds under the same name everywhere', () => {
   const engine = ['factory', 'tracks', 'cameras'].flatMap((name) => [...own(name).matchAll(/^(?:function|const|let) (\w+)/gm)].map(([, one]) => one));
-  assert.deepEqual([...names('hearing'), ...names('taps')].filter((one) => engine.includes(one)), []);
+  assert.deepEqual(LOADED.flatMap(names).filter((one) => engine.includes(one)), []);
 });

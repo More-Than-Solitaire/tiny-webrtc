@@ -364,8 +364,8 @@ launch { peer.microphoneSamples.collect { … } } // while the microphone is on,
 - `volume` changes nothing about them, so an app can mute a voice and still record it. While nothing arrives, there's silence, and the blocks go on.
 - **It takes Chrome 66 or iOS 14.5.** In an older web view, collecting throws a `PeerConnectionException` that says so, and the call goes on. The oldest it was tried in is
   Chrome 69, which Android 9 came with.
-- **On Android, only a few connections of an app can do this at once**, as its web view has some ten sound outputs in all. Each connection takes one for samples and one for `sendSound`, however many
-  voices it has. With twelve pairs of connections on a phone, three had sound. If there's none left for samples, the log says so.
+- **It takes one of the app's ten or so sound outputs** while anybody collects, however many voices the connection has; [sending sound](#the-apps-own-sound) and dial tones take others. With twelve pairs
+  of connections on a phone, three had sound. If there's none left, nothing comes until another one ends, and then it goes on by itself; after 6 seconds, the log says so.
 - Tell people before you record them. The law asks for it in many places.
 
 ### Stats
@@ -716,7 +716,8 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
-| Cameras, pictures of your own, counting frames | yes | not yet: `source()` throws an `UnsupportedOperationException` |
+| Counting frames | yes | yes, but some can be left out while the device is busy |
+| Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
 | Showing a video | only with the views of `tiny-webrtc-compat` | not yet |
 
 ## What it can't do
@@ -740,7 +741,6 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
 - Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
   answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
-- Handing the other side's pictures and sound to your app as data. They're only shown and played.
 
 If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.
 
