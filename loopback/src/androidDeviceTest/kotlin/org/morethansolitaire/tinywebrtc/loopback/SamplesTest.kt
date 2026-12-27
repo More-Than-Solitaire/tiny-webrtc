@@ -28,6 +28,9 @@ class SamplesTest {
     fun givesThemInTime() = runBlocking { tests.givesThemInTime() }
 
     @Test
+    fun waitsForASoundOutput() = inWebPage { tests.waitsForASoundOutput(it) }
+
+    @Test
     fun endsWithTheConnection() = runBlocking { tests.endsWithTheConnection() }
 
     @Test
