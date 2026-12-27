@@ -213,9 +213,9 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** Does the same with a made-up camera, which is off at once, also if the app stops it twice; and once [leave] took the app off the screen, until [comeBack] */
+    /** Does the same with a made-up camera, which is off at once, also if the app stops it twice; and once [leave] took the app off the screen, until [comeBack], unless [leave] is null */
     @Throws(Exception::class)
-    suspend fun leavesNobodyBehind(page: WebPage, leave: suspend () -> Unit, comeBack: suspend () -> Unit) =
+    suspend fun leavesNobodyBehind(page: WebPage, leave: (suspend () -> Unit)?, comeBack: suspend () -> Unit = {}) =
         showing(page, VideoConfig(camera = true)) { peer ->
             for (time in listOf(0.seconds, 3.seconds)) {
                 within("the camera") { peer.startCamera(CameraConfig(width = 640, height = 480)) }
@@ -225,6 +225,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
                 peer.stopCamera()
                 page.goesBlack("the camera after $time")
             }
+            if (leave == null) return@showing
             within("the camera") { peer.startCamera(CameraConfig(width = 640, height = 480)) }
             page.showsSomebody()
             leave()

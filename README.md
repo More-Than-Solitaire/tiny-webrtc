@@ -431,10 +431,10 @@ peer.stopCamera()
 ```
 
 - The camera can start and stop at any time without a new offer, and `startCamera` again changes to another one.
-- **Once it's off, the other side sees black**, in any app or browser. The camera closes at once, and a black picture is sent for some 3 seconds, or up to a minute if the network loses it. Then nothing is
+- **Once it's off, the other side sees black**, in any app or browser. The camera closes at once, and a black picture is sent for some 2 to 6 seconds, or up to a minute while the network is away. Then nothing is
   sent any more. The same happens when `sendPictures` ends, and when your app leaves the screen. If the network is gone for good, nobody can change what the other side
   shows: its app has to take the view away.
-- **After `close()`, take the view away at the other side too** if that isn't this library: a browser keeps the last picture on its page until your script removes it.
+- **After `close()`, the black usually still gets there**, as a connection takes a moment to close. But if it breaks off, a browser keeps the last picture on its page until your script removes it.
 - **Permissions are up to your app.** On Android, add `CAMERA` to the manifest and ask the user for it before `startCamera()`. On iOS, add
   `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.

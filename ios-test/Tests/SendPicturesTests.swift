@@ -1,5 +1,4 @@
 import LoopbackKit
-import WebKit
 import XCTest
 
 /// The app's own pictures (SendPicturesTests.kt), in iOS's real web view
@@ -41,23 +40,13 @@ final class SendPicturesWebRtcTests: XCTestCase {
         try await inWebPage { try await IosLoopbackKt.iosLeavesNoPictureBehindOnABadNetwork(page: $0) }
     }
 
-    /// The library's page is taken out of its window, as iOS then takes the camera from it as it does in the background
+    /// Without leaving the app, as a test can't do that here
     @MainActor
     func testLeavesNobodyBehind() async throws {
         #if !targetEnvironment(simulator)
             throw XCTSkip("It's a real device")
         #endif
-        try await inWebPage { page in
-            let window = self.window(), others = window.subviews
-            var taken: [UIView] = []
-            try await IosLoopbackKt.iosLeavesNobodyBehind(
-                page: page,
-                leave: {
-                    taken = window.subviews.filter { $0 is WKWebView && !others.contains($0) }
-                    taken.forEach { $0.removeFromSuperview() }
-                },
-                comeBack: { taken.forEach { window.insertSubview($0, at: 0) } })
-        }
+        try await inWebPage { try await IosLoopbackKt.iosLeavesNobodyBehind(page: $0) }
     }
 
     @MainActor

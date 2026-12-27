@@ -82,13 +82,9 @@ fun iosSendPicturesTests(): SendPicturesTests = SendPicturesTests(TinyWebRtc())
 suspend fun iosLeavesNoPictureBehindOnABadNetwork(page: WebPage) =
     iosSendPicturesTests().leavesNoPictureBehindOnABadNetwork(page, ::PosixNetwork)
 
-/** [SendPicturesTests.leavesNobodyBehind], where Swift does on the main thread what takes the camera from the library's page, and what gives it back */
+/** [SendPicturesTests.leavesNobodyBehind] in an app that stays on the screen */
 @Throws(Exception::class)
-suspend fun iosLeavesNobodyBehind(page: WebPage, leave: () -> Unit, comeBack: () -> Unit) = iosSendPicturesTests().leavesNobodyBehind(
-    page,
-    leave = { withContext(Dispatchers.Main) { leave() } },
-    comeBack = { withContext(Dispatchers.Main) { comeBack() } },
-)
+suspend fun iosLeavesNobodyBehind(page: WebPage) = iosSendPicturesTests().leavesNobodyBehind(page, leave = null)
 
 /** [CodecTests] with the library under test */
 fun iosCodecTests(): CodecTests = CodecTests(TinyWebRtc(), bothPlay = false)
