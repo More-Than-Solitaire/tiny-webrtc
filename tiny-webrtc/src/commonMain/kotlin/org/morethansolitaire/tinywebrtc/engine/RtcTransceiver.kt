@@ -121,6 +121,9 @@ public class RtcSender internal constructor(
     public var gapMs: Int = 50
         internal set
 
+    /** What encrypts, or null; guarded by the [RtcLines] */
+    internal var cryptor: RtcCryptor? = null
+
     /** Whether it can send tones now: once both sides agreed that it sends, if the other takes tones */
     public val takesTones: Boolean get() = lines.takesTones(this)
 
@@ -201,6 +204,9 @@ public class RtcTransceiver internal constructor(
 
     /** Whether something was ever sent in it, as another track gets a line of its own then; guarded by the [RtcLines] */
     internal var wasUsed = false
+
+    /** What decrypts, or null; guarded by the [RtcLines] */
+    internal var cryptor: RtcCryptor? = null
 
     /** See [watch] */
     @Volatile

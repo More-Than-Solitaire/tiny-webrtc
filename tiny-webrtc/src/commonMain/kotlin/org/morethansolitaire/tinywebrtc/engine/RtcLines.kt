@@ -153,6 +153,7 @@ internal class RtcLines(
         line.sender.track = null
         before?.letGo()
         line.remoteTrack.end()
+        unseal(line)
     }
 
     /** Whether [sender] can send tones now: once both sides agreed that it sends, if the other takes tones */
@@ -199,7 +200,23 @@ internal class RtcLines(
     /** Has what [line] sends, or receives, go through a new cryptor with these [rules] */
     fun seal(line: RtcTransceiver, sends: Boolean, rules: RtcCryptorRules): RtcCryptor = lock.hold {
         check(!isOver && !line.isStopped) { "The connection is closed, or the line has ended." }
-        engine.cryptors().add(page, number, line.key, sends, rules)
+        val made = engine.cryptors().add(page, number, line.key, sends, rules)
+        val before = if (sends) line.sender.cryptor.also { line.sender.cryptor = made } else line.cryptor.also { line.cryptor = made }
+        unseal(before)
+        made
+    }
+
+    /** Nothing goes through [cryptor] any more, if there is one */
+    private fun unseal(cryptor: RtcCryptor?) {
+        if (cryptor != null) engine.cryptors().end(cryptor)
+    }
+
+    /** The same for both of [line] */
+    private fun unseal(line: RtcTransceiver) {
+        unseal(line.cryptor)
+        unseal(line.sender.cryptor)
+        line.cryptor = null
+        line.sender.cryptor = null
     }
 
     /** Tells [watcher] when something arrives in [line], or nobody if it's null */
@@ -259,6 +276,7 @@ internal class RtcLines(
         } else {
             // it has none, but if it ever had, that one would be sent for good
             to.sender.track?.letGo()
+            unseal(to.sender.cryptor)
             to.sender = sender
         }
         sender.transceiver = to
@@ -326,6 +344,7 @@ internal class RtcLines(
             it.remoteTrack.end()
             // the senders still say which one they had
             it.sender.track?.letGo()
+            unseal(it)
         }
     }
 

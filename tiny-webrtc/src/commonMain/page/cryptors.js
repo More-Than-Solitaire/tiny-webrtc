@@ -81,10 +81,17 @@ function sealer(report) {
       it.own.use(0);
       all.set(number, it);
     },
-    key: (number, index, material) => install(all.get(number), index, material).then(() => report('key', number, index)),
+    // both wait for what's before them, and it can be dropped meanwhile
+    key: (number, index, material) => all.has(number) && install(all.get(number), index, material).then(() => report('key', number, index)),
     use: (number, index) => {
+      if (!all.has(number)) return;
       all.get(number).index = index;
       all.get(number).own.use(index);
+    },
+    // forgets the cryptor [number]; nothing goes through its line any more unless that has another one
+    drop: (number) => {
+      lines.forEach((it, line) => { if (it.number === number) lines.delete(line); });
+      all.delete(number);
     },
     // The page waits for the answer before anything is sent that has to be encrypted now. The app hears of it once that's so, also if it was so before.
     turn: (number, is) => {
@@ -149,9 +156,9 @@ function settleSender(sender) {
 }
 const settleOf = (it) => { if (it.sender) settleSender(it.sender).catch(() => {}); };
 // connections from before are the web view's to send with as always
-const gave = gives, before = new Set(connections.keys());
+const gave = gives;
 gives = (sender, track, connection) => {
-  if (before.has(connection)) return gave(sender, track);
+  if (!sealed.has(connection)) return gave(sender, track);
   wanted.set(sender, track);
   return settleSender(sender);
 };
@@ -173,26 +180,41 @@ seal.onmessage = (e) => {
   } else tellSeal(type, number, value);
 };
 seal.onerror = () => tellSeal('failed', 0, 'The worker that encrypts failed');
-// Has the line [key] of the connection [connection] go through a new cryptor, which the app calls [number]: what it sends, or what it receives. The one it had before is out of use.
+// how many lines ever went through the worker, which is what it calls the last one
+let sealedCount = 0;
+// Has the line [key] of the connection [connection] go through a new cryptor, which the app calls [number]: what it sends, or what it receives. The one it had before is out of use, also if this
+// fails. Then the line has none, so it never sends anything, whatever the app does with this number.
 function addCryptor(number, connection, key, sends, rules) {
   try {
     const its = at(connection), end = sends ? its.senderOf(key) : its.receiverOf(key);
-    if (before.has(connection)) throw new Error('The connection was made before encryption was asked for');
-    seal.postMessage(['make', number, rules]);
+    if (!sealed.has(connection)) throw new Error('The connection was made before encryption was asked for');
     cryptors.forEach((it, old) => { if (it.end === end) cryptors.delete(old); });
-    cryptors.set(number, { end: end, sender: sends ? end : null, given: new Set(), keys: new Set(), index: 0, isOn: null, isTurned: false, sends: false, drops: rules.drops });
-    const isNew = !sealedLines.has(end);
-    if (isNew) sealedLines.set(end, sealedLines.size + 1);
-    const line = sealedLines.get(end);
-    seal.postMessage(['bind', line, number]);
     if (sends) settleSender(end).catch(() => {});
-    if (!isNew) return;
-    if (window.RTCRtpScriptTransform) end.transform = new RTCRtpScriptTransform(seal, [line, sends]);
-    else {
-      const streams = end.createEncodedStreams();
-      seal.postMessage(['run', line, sends, { readable: streams.readable, writable: streams.writable }], [streams.readable, streams.writable]);
+    const isNew = !sealedLines.has(end), line = isNew ? ++sealedCount : sealedLines.get(end);
+    seal.postMessage(['make', number, rules]);
+    seal.postMessage(['bind', line, number]);
+    if (isNew) {
+      if (window.RTCRtpScriptTransform) end.transform = new RTCRtpScriptTransform(seal, [line, sends]);
+      else {
+        const streams = end.createEncodedStreams();
+        seal.postMessage(['run', line, sends, { readable: streams.readable, writable: streams.writable }], [streams.readable, streams.writable]);
+      }
+      // only now, or the next cryptor would take it for one that goes through the worker
+      sealedLines.set(end, line);
     }
+    cryptors.set(number, { end: end, sender: sends ? end : null, given: new Set(), keys: new Set(), index: 0, isOn: null, isTurned: false, sends: false, drops: rules.drops });
   } catch (e) { tellSeal('failed', number, String(e)); }
+}
+// The line of the cryptor [number] has ended, or has another one. Nothing goes through this one any more.
+function dropCryptor(number) {
+  const it = cryptors.get(number);
+  cryptors.delete(number);
+  if (it) {
+    settleOf(it);
+    sealedLines.delete(it.end);
+    wanted.delete(it.end);
+  }
+  seal.postMessage(['drop', number]);
 }
 // gives the cryptor [number] the key [index], made from [material] in base64; nothing of it stays here
 function setCryptorKey(number, index, material) {
@@ -224,5 +246,6 @@ function turnCryptor(number, is) {
   tellMissing(number, it);
 }
 function setCryptorTrailer(number, bytes) {
+  if (!cryptors.has(number)) return;
   seal.postMessage(['trailer', number, bytesOf(bytes)]);
 }

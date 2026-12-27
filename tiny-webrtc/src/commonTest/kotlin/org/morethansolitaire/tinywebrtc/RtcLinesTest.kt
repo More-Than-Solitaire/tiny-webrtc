@@ -4,6 +4,7 @@ import kotlinx.coroutines.Runnable
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.RtcCodec
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules
 import org.morethansolitaire.tinywebrtc.engine.RtcDescription
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
 import org.morethansolitaire.tinywebrtc.engine.RtcEncoding
@@ -503,4 +504,45 @@ class RtcLinesTest {
 
     /** What [it] says */
     private fun told(it: RtcCodec) = "${it.mimeType} ${it.clockRate} ${it.channels} ${it.payloadType} ${it.parameters}"
+
+    /** What a cryptor needs to know */
+    private val rules = RtcCryptorRules("salt".encodeToByteArray())
+
+    /** Asks for encryption, which counts for the connection 3, and makes a line */
+    private fun sealed(): RtcTransceiver {
+        engine.encrypts()
+        // as if the connections before it had been from before that
+        val it = lines.add(RtcTrack.VIDEO, null, RtcDirection.SEND_RECV, emptyList(), emptyList())
+        scripts.clear()
+        return it
+    }
+
+    /** The cryptors that the page was told to forget since the last call */
+    private fun dropped(): List<String> = ran().filter { it.startsWith("dropCryptor") }
+
+    @Test
+    fun aCryptorIsForgottenOnceItsLineHasAnotherOne() {
+        val line = sealed()
+        val sends = line.sender.encrypt(rules)
+        val receives = line.decrypt(rules)
+        assertEquals(emptyList(), dropped())
+        val next = line.sender.encrypt(rules)
+        assertEquals(listOf(true, false, false), listOf(sends, receives, next).map { it.isOver })
+        assertEquals(listOf("dropCryptor(1)"), dropped())
+    }
+
+    @Test
+    fun cryptorsAreForgottenWithTheirLineAndOthersAreNot() {
+        val line = sealed()
+        val other = lines.add(RtcTrack.VIDEO, null, RtcDirection.SEND_RECV, emptyList(), emptyList())
+        val all = listOf(line.sender.encrypt(rules), line.decrypt(rules), other.sender.encrypt(rules))
+        scripts.clear()
+        line.stop(now = true)
+        assertEquals(listOf(true, true, false), all.map { it.isOver })
+        assertEquals(setOf("dropCryptor(1)", "dropCryptor(2)"), dropped().toSet())
+        lines.end()
+        assertEquals(listOf("dropCryptor(3)"), dropped())
+        assertTrue(all.all { it.isOver })
+        assertFailsWith<IllegalStateException> { other.sender.encrypt(rules) }
+    }
 }

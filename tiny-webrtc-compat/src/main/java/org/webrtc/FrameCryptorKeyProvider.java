@@ -32,7 +32,7 @@ public class FrameCryptorKeyProvider {
   /** The others, by the participant */
   private final Map<String, Ring> rings = new HashMap<>();
 
-  /** Who needs to know of new keys */
+  /** Who needed to know of new keys so far; see {@link #cryptors()} */
   private final List<FrameCryptor> cryptors = new ArrayList<>();
 
   /** How everybody goes about it */
@@ -117,7 +117,7 @@ public class FrameCryptorKeyProvider {
   public synchronized void setSifTrailer(byte[] sifTrailer) {
     handle.check();
     trailer = sifTrailer.clone();
-    for (FrameCryptor it : cryptors) it.its.setTrailer(trailer);
+    for (FrameCryptor it : cryptors()) it.its.setTrailer(trailer);
   }
 
   /** Gives this object up; those that have its keys go on with them */
@@ -132,9 +132,15 @@ public class FrameCryptorKeyProvider {
     return new RtcCryptorRules(salt, window, tolerance, trailer, drops);
   }
 
+  /** Who needs to know of new keys now, as people come and go in a long call */
+  private List<FrameCryptor> cryptors() {
+    cryptors.removeIf(it -> it.its.isOver());
+    return cryptors;
+  }
+
   /** Has {@code cryptor} get the keys there are, and those that come */
   synchronized void add(FrameCryptor cryptor) {
-    cryptors.add(cryptor);
+    cryptors().add(cryptor);
     byte[][] keys = ring(cryptor.participantId).keys;
     for (int i = 0; i < keys.length; i++) if (keys[i] != null) cryptor.its.setKey(i, keys[i]);
   }
@@ -176,7 +182,7 @@ public class FrameCryptorKeyProvider {
         it.last = at;
       }
     }
-    for (FrameCryptor it : cryptors) if (participantId == null || participantId.equals(it.participantId)) it.its.setKey(at, key);
+    for (FrameCryptor it : cryptors()) if (participantId == null || participantId.equals(it.participantId)) it.its.setKey(at, key);
   }
 
   private byte[] ratchet(String participantId, Ring ring, int index) {

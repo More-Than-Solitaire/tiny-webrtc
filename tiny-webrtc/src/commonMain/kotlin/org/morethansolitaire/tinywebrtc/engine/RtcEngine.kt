@@ -18,6 +18,8 @@ public class RtcEngine internal constructor(
     private val events: Events,
     /** Why there are no cameras and pictures of the app's own on this platform, or null if there are */
     private val noPictures: String? = null,
+    /** Why audio and video can't be encrypted on this platform, or null if they can */
+    private val cannotEncrypt: String? = null,
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
     // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
@@ -204,15 +206,19 @@ public class RtcEngine internal constructor(
 
     /**
      * Has all connections from now on send and play nothing but what goes through an [RtcCryptor] of [RtcSender.encrypt] or [RtcTransceiver.decrypt]. What's meant to go out as it is needs one too,
-     * which is switched off. It takes a web view with Chrome 109; in an older one they send and play nothing.
+     * which is switched off. It takes a web view with Chrome 109; in an older one, they fail at once.
+     * @throws UnsupportedOperationException on iOS, where encryption hasn't been tried on a real iPhone yet
      */
-    public fun encrypts(): Unit = lock.hold {
-        if (cryptors != null) return@hold
-        cryptors =
-            Cryptors(this).also { made ->
-                val now = page
-                if (now != null && now.isAlive) made.start(now)
-            }
+    public fun encrypts() {
+        if (cannotEncrypt != null) throw UnsupportedOperationException(cannotEncrypt)
+        lock.hold {
+            if (cryptors != null) return@hold
+            cryptors =
+                Cryptors(this).also { made ->
+                    val now = page
+                    if (now != null && now.isAlive) made.start(now)
+                }
+        }
     }
 
     /** What encrypts; throws an [IllegalStateException] if [encrypts] wasn't called */

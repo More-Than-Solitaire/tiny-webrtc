@@ -3,6 +3,7 @@ package org.morethansolitaire.tinywebrtc.loopback
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
@@ -35,6 +36,12 @@ class EngineTest {
     fun sendsOnlyWhatIsEncrypted() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.sendsOnlyWhatIsEncrypted() }
+    }
+
+    @Test
+    fun sendsNothingWhereItCantEncrypt() {
+        assumeTrue("Chrome ${webViewVersion()} can encrypt", webViewVersion() < 109)
+        runBlocking { tests.sendsNothingWhereItCantEncrypt() }
     }
 
     @Test

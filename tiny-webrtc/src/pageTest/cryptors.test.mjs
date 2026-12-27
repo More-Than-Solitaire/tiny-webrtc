@@ -163,6 +163,18 @@ test('frames that only have a number for their codec wait until its name is know
   assert.equal((await going).length, PICTURE.length + 30);
 });
 
+test('nothing goes through a dropped cryptor, and a key or an index that still waited for it breaks nothing', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true);
+  await it.add(2, 2, true);
+  assert.ok(await it.through(1, frame()));
+  it.it.drop(1);
+  await it.it.key(1, 1, OTHER);
+  it.it.use(1, 1);
+  assert.equal(await it.through(1, frame()), null);
+  assert.ok(await it.through(2, frame()));
+});
+
 test('a line goes on through another cryptor if it gets one', async () => {
   const it = new Sealer();
   await it.add(1, 1, true);
@@ -173,17 +185,19 @@ test('a line goes on through another cryptor if it gets one', async () => {
 });
 
 /** The engine's page with an old connection, 1, and one from after the app asked for encryption, 2; `standard` web views have a transform for each line, and the others streams */
-function sealed({ standard = true, loads = true } = {}) {
+function sealed({ standard = true, loads = true, streams = true, chrome = 124, secure = true } = {}) {
   const messages = [], configurations = [], transforms = [];
-  const it = page({ connection: FakeMedia });
+  const it = page({ connection: FakeMedia, chrome });
   it.js('newTrack(7, {}, true); newTrack(8, {}, true)');
   const make = it.context.RTCPeerConnection;
   let worker = null;
   Object.assign(it.context, {
     RTCPeerConnection: function (configuration) { configurations.push(configuration); return make(); },
     Worker: class { constructor() { worker = this; } postMessage(message) { messages.push(message); } },
-    Blob: class {}, URL: { createObjectURL: () => 'blob:' },
+    Blob: class {}, URL: { createObjectURL: () => 'blob:' }, crypto: { subtle: {} },
+    RTCRtpSender: streams ? class { createEncodedStreams() {} } : class {},
   });
+  Object.assign(it.context.window, { isSecureContext: secure, crypto: it.context.crypto });
   if (standard) it.context.window.RTCRtpScriptTransform = it.context.RTCRtpScriptTransform = class { constructor(_, options) { transforms.push(options); } };
   it.js('seals = true');
   if (loads) it.js(`${script('cryptor', 'PeerPage')}\n${own('cryptors')}`);
@@ -220,10 +234,95 @@ test('a connection from after the app asked for encryption sends nothing before 
   assert.ok(it.sends());
 });
 
-test('it sends nothing either if what encrypts never loads', async () => {
+test('it sends nothing either if what encrypts never loads, whatever the web view makes of its setting', async () => {
   const it = sealed({ loads: false });
-  // the web view's own rule, as nothing takes its frames
   assert.deepEqual(it.configurations.map((one) => one.encodedInsertableStreams), [true]);
+  // this one makes nothing of it, as WebKit and Chrome before 86
+  it.js("at(2).addTrack(1, 7, 'mic', ['me']); at(2).setTrack(1, 8)");
+  await it.settled();
+  assert.equal(it.sends(), null);
+});
+
+test('a web view that can not encrypt gets no connection, and says why, also without what encrypts', async () => {
+  const none = { standard: false, streams: false };
+  // Chrome 86 is the first with the rule that keeps a line silent, and 109 the first that was tried
+  for (const what of [{ chrome: 69, ...none }, { chrome: 74, ...none }, { chrome: 85, ...none }, { chrome: 86, standard: false }, { chrome: 91, standard: false }, { chrome: 108, standard: false },
+    { chrome: 'none' }, { chrome: 124, ...none }, { chrome: 124, secure: false }]) {
+    for (const loads of [true, false]) {
+      const it = sealed({ ...what, loads }), about = JSON.stringify({ ...what, loads });
+      assert.deepEqual(it.configurations, [], about);
+      assert.match(it.posts.at(-1), /^2 failed .*\n?.*can't encrypt audio and video/, about);
+      // nor does anything the app does after that make one
+      it.js("at(2).addTrack(1, 7, 'mic', ['me']); at(2).addTransceiver(2, 'audio', 8, 'mic', [], 'sendrecv', [])");
+      if (loads) cryptor(it);
+      await it.settled();
+      assert.deepEqual(it.configurations, [], about);
+    }
+  }
+  for (const what of [{ chrome: 109, standard: false }, { chrome: 159 }]) assert.equal(sealed(what).configurations.length, 1);
+});
+
+test('a sender whose frames could not be handed over never sends, whatever the app does', async () => {
+  const it = sealed({ standard: false });
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  it.pc.lines[0].sender.createEncodedStreams = () => { throw new Error('InvalidStateError'); };
+  // the second one isn't to think that the first one had done it
+  for (const number of [5, 6]) {
+    cryptor(it, number);
+    assert.match(it.posts.at(-1), new RegExp(`^0 seal ${number}\nfailed .*InvalidStateError`));
+    it.js(`setCryptorKey(${number}, 0, '${KEY64}'); turnCryptor(${number}, true)`);
+    await it.says('key', number, 0);
+    await it.says('turned', number, true);
+    assert.equal(it.sends(), null);
+    it.js(`turnCryptor(${number}, false)`);
+    await it.says('turned', number, false);
+    assert.equal(it.sends(), null);
+    it.js('at(2).setTrack(1, 8)');
+    await it.settled();
+    assert.equal(it.sends(), null);
+  }
+});
+
+test('one that failed takes the one before along, which sent until then', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  cryptor(it);
+  it.js('turnCryptor(5, false)');
+  await it.says('turned', 5, false);
+  assert.ok(it.sends());
+  it.js("seal.postMessage = () => { throw new Error('DataCloneError'); }");
+  cryptor(it, 6);
+  await it.settled();
+  assert.equal(it.sends(), null);
+});
+
+test('a dropped cryptor is forgotten, and its sender sends nothing', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  cryptor(it);
+  it.js('turnCryptor(5, false)');
+  await it.says('turned', 5, false);
+  assert.ok(it.sends());
+  it.told();
+  it.js('dropCryptor(5)');
+  await it.settled();
+  assert.deepEqual([it.sends(), it.told(), it.js('[cryptors.size, sealedLines.size, wanted.size].join()')], [null, ['drop 5'], '0,0,0']);
+  it.js(`setCryptorKey(5, 0, '${KEY64}'); setCryptorIndex(5, 0); setCryptorTrailer(5, ''); turnCryptor(5, false)`);
+  await it.says('turned', 5, false);
+  assert.deepEqual([it.sends(), it.told()], [null, []]);
+});
+
+test('a cryptor whose sender has another one is dropped without a gap', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  cryptor(it);
+  cryptor(it, 6);
+  it.js(`turnCryptor(6, true); setCryptorKey(6, 0, '${KEY64}')`);
+  await it.says('turned', 6, true);
+  await it.says('key', 6, 0);
+  it.js('dropCryptor(5)');
+  await it.settled();
+  assert.ok(it.sends());
 });
 
 test('switched on after it was off, nothing is sent until the worker knows', async () => {

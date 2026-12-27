@@ -680,6 +680,66 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     /**
+     * In a web view that can't encrypt, nothing goes out at all, though the app does everything as if it could: its connection fails instead. Somebody without encryption, whose own web view
+     * shows each frame that arrives, is there to see it.
+     */
+    @Throws(Exception::class)
+    suspend fun sendsNothingWhereItCantEncrypt() {
+        val problems = Channel<String>(Channel.UNLIMITED)
+        val events =
+            object : RtcEngine.Events {
+                override fun onProblem(text: String, isError: Boolean) {
+                    problems.trySend(text)
+                }
+            }
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        engine.encrypts()
+        val sender = Side(engine)
+        val stranger = Side(strangers)
+        sender.other = stranger
+        stranger.other = sender
+        try {
+            for (it in listOf(sender, stranger)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = sender.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            val give = "connections.forEach((it, n) => { try { gives(it.senderOf(1), drawn.track, n); } catch (e) { } })"
+            page.run(give)
+            // it can't agree on anything, which is what should happen
+            val why =
+                try {
+                    agree(sender, stranger)
+                    null
+                } catch (ex: Exception) {
+                    ex.message
+                }
+            var seen: Eye? = null
+            if (why == null) {
+                seen = Eye(soon("line") { stranger.received.first { it.isNotEmpty() }.single() }.remoteTrack)
+                soon("connection") { stranger.state.first { it == "connected" } }
+            }
+            // two in a row, as the second one could take the line for one that's in order
+            for (i in 1..2) {
+                if (sender.connection.state == "failed") break
+                val crypt = Crypt(line.sender::encrypt)
+                crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+                crypt.it.turn(true)
+                page.run(give)
+                delay(4.seconds)
+            }
+            check(seen == null || seen.seen.value == 0) { "Somebody without the key sees ${seen?.seen?.value} frames" }
+            soon("failure") { sender.state.first { it == "failed" } }
+            println("It can't encrypt, and says: $why; ${generateSequence { problems.tryReceive().getOrNull() }.toList()}")
+        } finally {
+            for (it in listOf(sender, stranger)) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
      * Nothing goes out as it is if an app does everything right in the calls that it gets: the track before the cryptor, the key after that's switched on, another key, another cryptor and another
      * track as soon as it hears that all is well
      */

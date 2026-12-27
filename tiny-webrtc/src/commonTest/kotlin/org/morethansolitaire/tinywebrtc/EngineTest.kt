@@ -596,6 +596,15 @@ class EngineTest {
     }
 
     @Test
+    fun whereItCantEncryptThatIsSaidAndNoPageIsShut() {
+        val there =
+            RtcEngine({ FakePage(pages.size + 1).also { pages += it } }, thread, object : RtcEngine.Events {}, cannotEncrypt = "Not here")
+        assertEquals("Not here", assertFailsWith<UnsupportedOperationException> { there.encrypts() }.message)
+        there.page()
+        assertFalse(run().any { "seals = true" in it })
+    }
+
+    @Test
     fun withoutEncryptionThePageKnowsNothingOfIt() {
         engine.page()
         assertFalse(run().any { "seals = true" in it || "function addCryptor" in it })

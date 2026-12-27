@@ -24,7 +24,7 @@ public class RtcCryptorRules(
  * thread may call this.
  */
 @EngineApi
-public class RtcCryptor internal constructor(private val page: FactoryPage, private val number: Int) {
+public class RtcCryptor internal constructor(private val page: FactoryPage, internal val number: Int) {
     /** Hears how it goes; called on the engine's thread */
     public interface Listener {
         /**
@@ -41,6 +41,11 @@ public class RtcCryptor internal constructor(private val page: FactoryPage, priv
     @Volatile
     public var listener: Listener? = null
 
+    /** Whether its line or connection is over, or has another one, so that nothing goes through it any more */
+    @Volatile
+    public var isOver: Boolean = false
+        internal set
+
     /**
      * Encrypts or decrypts from now on if it [isOn], and otherwise sends and plays everything as it is, unless its rules say to drop that. Switched on after it was off, what's on its way to the web
      * view still goes out as it is, for some ms, until [Listener.onState] says `OK`.
@@ -53,16 +58,22 @@ public class RtcCryptor internal constructor(private val page: FactoryPage, priv
     /** Encrypts with the key [index] from now on; what's received says itself which one it needs */
     public fun use(index: Int): Unit = page.run("setCryptorIndex($number, $index)")
 
+    /** Has the page forget it */
+    internal fun drop(): Unit = page.run("dropCryptor($number)")
+
     /** Takes [trailer] as that of its rules */
     public fun setTrailer(trailer: ByteArray): Unit = page.run("setCryptorTrailer($number, '${encodeBase64(trailer)}')")
 }
 
 /** The cryptors of [engine]; an engine only has these once its app asked for encryption, so that others don't get the code */
 internal class Cryptors(private val engine: RtcEngine) {
-    /** Guards the two below */
+    /** Guards the three below */
     private val lock = Lock()
 
-    /** All by their numbers, as something may still be told of any */
+    /** How many there ever were, as each has a number of its own */
+    private var made = 0
+
+    /** Those that something goes through, by their numbers */
     private val all = HashMap<Int, RtcCryptor>()
 
     /** The page that was there before, and how many connections it had, which send and play as always */
@@ -78,13 +89,13 @@ internal class Cryptors(private val engine: RtcEngine) {
 
     /** A cryptor for what the line [key] of the [connection] of [page] sends, or receives */
     fun add(page: FactoryPage, connection: Int, key: Int, sends: Boolean, rules: RtcCryptorRules): RtcCryptor {
-        val (number, made) =
+        val (number, cryptor) =
             lock.hold {
                 val old = before
                 check(old == null || old.first !== page || connection > old.second) {
                     "The connection is from before RtcEngine.encrypts was called, so its web view sends and plays past what encrypts."
                 }
-                val number = all.size + 1
+                val number = ++made
                 number to RtcCryptor(page, number).also { all[number] = it }
             }
         page.run(
@@ -95,7 +106,14 @@ internal class Cryptors(private val engine: RtcEngine) {
                     rules.trailer,
                 )}')), drops: ${rules.dropsWhenOff} })",
         )
-        return made
+        return cryptor
+    }
+
+    /** Nothing goes through [it] any more, so nobody has to know it */
+    fun end(it: RtcCryptor) {
+        it.isOver = true
+        lock.hold { all.remove(it.number) }
+        it.drop()
     }
 
     /** Follows the cryptor [number], or all if it's 0, of which the page posted [value]; on the engine's thread */
