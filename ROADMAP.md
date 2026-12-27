@@ -265,6 +265,11 @@ An app doesn't leave them over, as the page's connections go with its process. S
 (`LostPage`). If tests with video get stuck again on Android 9 or 10, count the threads called `PacerThread` in the web view's process: each live connection with
 audio or video has one.
 
+It's the same with Chrome 69, Android 9's, and with sound: under load its pages stand still for 10 to 17 seconds at a time, and Android's log has "UDP send of 107 bytes failed with error 11"
+thousands of times a minute, once for nearly every packet of a voice, instead of some dozens. That's how to tell it from a fault. With 6 or 10 busy loops, 10 of 24 calls with four people
+stopped like that, and 10 of 24 in a plain page without this library. It's what failed `takesAWholeCall` in CI: its tests come early, and after its start an emulator's processor is
+taken by Android and Google's apps. Later the same call passed 1,676 times. So CI waits until that's over (`servers/await-calm.sh`): then none of 6 runs had such errors, and 5 of 6 without waiting.
+
 **iOS often doesn't say goodbye without a data channel.** The one packet that tells the other side that a connection was closed was never sent in the
 simulator in 20 of 68 closings, and with eight at once it didn't arrive in 244 of 286. The other side then notices after 16 seconds. It made no difference whether the page that
 closed stayed for a while. Chrome 124 sent it 767 of 767 times. With a data channel, the page closes that first, which always arrives,
