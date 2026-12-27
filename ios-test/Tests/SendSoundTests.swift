@@ -31,6 +31,16 @@ final class SendSoundWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testRefusesDialTonesWithoutAnOutput() async throws {
+        try await inWebPage { try await tests.refusesDialTonesWithoutAnOutput(page: $0) }
+    }
+
+    @MainActor
+    func testWaitsForASoundOutput() async throws {
+        try await inWebPage { try await tests.waitsForASoundOutput(page: $0) }
+    }
+
+    @MainActor
     func testSendsWithTheCodecItLikes() async throws {
         try await inWebPage { try await tests.sendsWithTheCodecItLikes(page: $0) }
     }
