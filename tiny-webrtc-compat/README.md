@@ -26,6 +26,8 @@ Frames that the app makes itself, or gets of the screen, are its own until it se
 **With a `VideoProcessor`, or a `CapturerObserver` of the app's own, the camera's pictures are the app's:** Google's own capturer films then, in the app's process, and what the app
 sends of it goes into the web view as JPEG. That's much slower: a mid-range phone can do it 30 times a second at 720 by 1280, and 12 times at 1080 by 2400, so ask for a smaller picture. The
 log says so once. Without them, the web view films and nothing is copied, and the app doesn't even have the code for it: with them it's some 35 KB larger.
+This way of filming hasn't been tried on a real phone either, only with the made-up cameras of the emulators of Android 10 and 15. So nobody can say yet how it does with real ones: whether
+pictures are upright, how fast they come, or how the camera changes hands if you set a processor during a call.
 
 ## Moving an app over
 
