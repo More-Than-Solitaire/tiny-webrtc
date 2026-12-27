@@ -1,7 +1,8 @@
 // Has the app change the microphone's sound before it's sent. An engine's page gets this after tracks.js and before any microphone is opened. What's sent hangs on a node that gives
 // nothing but what came back from the app. The microphone leads into that node, and nowhere else. So whatever is late, missing or went wrong is silence, and never the sound as it was.
 // Runs in an AudioWorklet, on a thread of its own. It hands out 20 ms at a time by their numbers, and gives each back some time after it came, always the same time, so that nothing
-// is faster or slower. If one comes too late for that, it waits longer from then on, up to 200 ms.
+// is faster or slower. If one comes too late for that, it waits longer from then on, up to 200 ms. If all come early for 2 seconds, as the app was only slow to start, it leaves out
+// blocks that are quiet, until it waits no longer than it has to.
 function changer() {
   const size = Math.round(sampleRate / 50);
   registerProcessor('change', class extends AudioWorkletProcessor {
@@ -12,6 +13,10 @@ function changer() {
       this.now = 0;
       this.behind = 3 * size;
       this.last = -1;
+      // how many blocks came back in time since one didn't, how early the latest of them was, and how many it could leave out
+      this.early = 0;
+      this.spare = Infinity;
+      this.extra = 0;
       // what came back, by its number, and how many blocks the app still has
       this.back = new Map();
       this.waiting = 0;
@@ -24,7 +29,17 @@ function changer() {
         const sound = e.data.sound, due = e.data.number * size;
         if (sound.length !== size) return;
         const late = this.now - due - this.behind;
-        if (late > 0) this.behind = Math.min(10 * size, this.behind + late + size / 2);
+        if (late > 0) {
+          this.behind = Math.min(10 * size, this.behind + late + size / 2);
+          this.early = this.extra = 0;
+          this.spare = Infinity;
+        } else {
+          this.spare = Math.min(this.spare, -late);
+          if (++this.early % 100 === 0) {
+            this.extra = Math.floor((this.spare - size / 2) / size);
+            this.spare = Infinity;
+          }
+        }
         // else its time is over altogether
         if (due + size + this.behind > this.now) this.back.set(e.data.number, sound);
       };
@@ -40,7 +55,14 @@ function changer() {
           this.port.postMessage({ number: (this.now - filled) / size, sound: this.block.buffer }, [this.block.buffer]);
           this.block = new Int16Array(size);
         }
-        const at = this.now - this.behind, number = Math.floor(at / size), block = this.back.get(number);
+        let at = this.now - this.behind, number = Math.floor(at / size), block = this.back.get(number);
+        while (this.extra > 0 && block && at === number * size && this.back.has(number + 1) && block.every((one) => Math.abs(one) < 300)) {
+          this.extra--;
+          this.behind -= size;
+          this.back.delete(number);
+          at += size;
+          block = this.back.get(++number);
+        }
         // not again what was there before it had to wait longer
         out[i] = block && at > this.last ? block[at - number * size] / 32768 : 0;
         this.last = Math.max(this.last, at);

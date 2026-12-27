@@ -81,6 +81,31 @@ test('a block that comes late has the next ones wait longer, in order, none twic
   assert.ok(runs(all).slice(-40).every(([value]) => value), JSON.stringify(runs(all)));
 });
 
+test('after a slow start, it leaves out quiet blocks until it waits no longer than it has to, and no loud one', () => {
+  const { it, asked, answer, run } = worklet();
+  // the first ones take 200 ms, and then each comes back at once
+  run(200);
+  // a pause of 400 ms in each second
+  const value = (number) => (number % 50 < 20 ? 10 : 1000 + number);
+  const all = [], given = [];
+  const go = (ms, loudOnly) => {
+    for (let i = 0; i < ms / 20; i++) {
+      asked.splice(0).forEach(({ number }) => {
+        given.push(loudOnly ? 1000 + number : value(number));
+        answer(number, given.at(-1));
+      });
+      all.push(...run(20));
+    }
+  };
+  go(5000, true);
+  const slow = it.behind;
+  assert.ok(slow >= 180 * 48, `${slow / 48} ms`);
+  go(10000, false);
+  assert.ok(it.behind >= 20 * 48 && it.behind <= 60 * 48, `${it.behind / 48} ms`);
+  const loud = runs(all).map(([one]) => one).filter((one) => one > 999);
+  assert.deepEqual(loud, given.filter((one) => one >= loud[0] && one <= loud.at(-1)));
+});
+
 test('one that comes when its time is long over is left out', () => {
   const { it, asked, answer, run } = worklet();
   run(400);
