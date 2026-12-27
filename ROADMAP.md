@@ -255,6 +255,10 @@ either (42 of 42 tries). So `deliversEveryChannelOnClose` accepts it before Chro
 message gets through every 8 seconds or so, for a minute or more, though the link is fine. A plain web page did the same without this library, in 2 of
 254 tries of 20 seconds. Everything still arrives in the end. Android 10's wasn't tried, and Android 9's never did it, in 233 tries.
 
+**Once, messages between Chrome 74 and 159 didn't all arrive within a minute,** in Android 10's emulator, with both sides connected and all offers answered: in `bothSidesOfferAtOnce`, where both
+sides offer and restart ICE at the same time while they talk, once in some 1,500 meetings. Nobody knows yet whether they were late, lost or never left, or whether it's Chrome's fault, as with 124
+above. The test says how many left and came if it happens again.
+
 **Chrome 69 can end the app when a web view's process ends**, if its web views are destroyed right in `onRenderProcessGone`: its `Chrome_IOThread` still
 needs what goes with the last one ("pthread_mutex_lock called on a destroyed mutex"). It takes neither WebRTC nor this library: with two empty web views, the
 app ended in 125 of 686 cases, and with this library in 51 of 485 when the process crashed and in 73 of 518 when it was killed. Chrome 74 and 124 had none of
