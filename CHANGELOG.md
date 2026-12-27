@@ -37,7 +37,7 @@ What an app that moves from 0.10.0 will notice. It has to change nothing.
 - `EglRenderer`, `SurfaceEglRenderer`, `VideoFileRenderer`, `YuvHelper` and `SurfaceViewRenderer.addFrameListener` work.
 - A camera can have a `VideoProcessor` or a `CapturerObserver` of the app's own. **That has only filmed with the made-up cameras of emulators so far.**
 - `AudioTrack.addSink` and `SamplesReadyCallback` give the sound as samples.
-- The `AudioRecordDataCallback` of Stream's version changes the microphone's sound, which arrives 110 ms later then on a mid-range phone.
+- The `AudioRecordDataCallback` of Stream's version changes the microphone's sound, which arrives 110 ms later then on a mid-range phone. If it's too slow for all of it, the rest is silence.
 - Frames of one track can be sent on in a source of the app's own.
 - `RtpReceiver.getParameters()`, `numTemporalLayers` and `ContextUtils` are there, and `RtpSender.getParameters()` has the codecs and header extensions.
 - Google's and Stream's factories for codecs are taken, and stand for the web view's own.
