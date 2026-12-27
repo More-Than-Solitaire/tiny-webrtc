@@ -69,7 +69,7 @@ final class TrackPixels implements TrackDrawing.Target {
   private TrackPixels(RtcTrack track, int width, int height) {
     this.track = track;
     Unavailable.ignore("toI420() of a track's frames",
-        "the web view draws each picture a second time for that, which takes some half a processor core, until nobody has read any for " + IDLE_MS / 1000 + " seconds");
+        "the web view draws each picture a second time for that, which takes 0.5 to 0.8 of a processor core on a mid-range phone, until nobody has read any for " + IDLE_MS / 1000 + " seconds");
     drawing = new TrackDrawing(track.engine, this, width, height);
     if (helper == null) return;
     helper.startListening(this::onDrawn);
