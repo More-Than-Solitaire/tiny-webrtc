@@ -104,9 +104,11 @@ abstract class SizeTask : DefaultTask() {
     /** The APK in [folder] */
     private fun apk(folder: DirectoryProperty): File = folder.get().asFile.listFiles { it: File -> it.extension == "apk" }!!.single()
 
-    /** The start of each function of the page's script [name], as it's in the app */
+    /** The start of each function of the page's script [name], as it's in the app, also of those within others */
     private fun functions(name: String): List<String> =
-        Regex("""^function \w+\(""", RegexOption.MULTILINE).findAll(scripts.file(name).get().asFile.readText()).map { it.value }.toList()
+        Regex("""^ *(function \w+\(.*)""", RegexOption.MULTILINE).findAll(scripts.file(name).get().asFile.readText()).map {
+            it.groupValues[1]
+        }.toList()
 
     /** All the code in [apk], with its texts, as one text */
     private fun code(apk: File): String = ZipFile(apk).use { zip ->
@@ -131,7 +133,7 @@ abstract class SizeTask : DefaultTask() {
             "compat" to "data channels only, through tiny-webrtc-compat",
         )
 
-        /** The page's scripts that each of them has */
+        /** The page's scripts that each of them has; copies.js is only for iOS */
         val SCRIPTS = run {
             val data = setOf("channels.js", "peer.js")
             val media = data + setOf("media.js", "audio.js", "video.js")
@@ -141,6 +143,8 @@ abstract class SizeTask : DefaultTask() {
                 "chosen" to
                     media + setOf(
                         "sound.js",
+                        "taps.js",
+                        "samples.js",
                         "pictures.js",
                         "senders.js",
                         "limits.js",

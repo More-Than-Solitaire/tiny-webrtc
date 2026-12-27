@@ -81,6 +81,9 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
   come in the script, as its pictures do. With 0.1 s in hand and 0.3 s under way, nothing broke off on a phone, in the background either, nor beside
   pictures; if the page was blocked for 150 ms again and again, one short break was usual. The `AudioContext` has to have the device's own rate:
   with one of 48,000 on a device of 44,100, Chrome 74 played a stream in it 9% too high, as it would the microphone.
+- **The sound as samples** comes from an `AudioWorklet`, which has a thread of its own. It lost nothing in Chrome 69, 74, 124 and 159 and in iOS's simulator, with the
+  page blocked for 300 ms of each second too. It needs a page with an address, and `blob:` among the scripts its content security policy allows, so only a connection
+  that asks for samples has both. A `ScriptProcessorNode`, which older web views have as well, lost sound whenever the page was busy, so there's none for them.
 - **WebRTC gives audio 30 kbit/s**, with which 60 tones at once arrived at 0.4 to 0.7 of their strength; with 128 it was 0.84 to 0.9 (measured, not listened to).
   But it doesn't adapt that to the network: over one of 100 kbit/s, a third of the sound got lost, and nothing with 30. So the page only takes more once
   the other side reports no loss, and goes back at 5%. Beside pictures of 720 by 1280, that worked from 600 kbit/s on; with 300, it stays at 30.
@@ -162,6 +165,19 @@ iOS **only in the simulator** (iOS 26.2).
   ([WebKit bug 238492](https://bugs.webkit.org/show_bug.cgi?id=238492)), and on Android, two at once are [up to who makes the
   phone](https://source.android.com/docs/core/camera/concurrent-streaming): one of 2026 from Samsung can't. A screen beside the camera can go over a
   second connection.
+- **The pictures of a video for the app** come from a display that nobody sees: a `VirtualDisplay` that draws on the app's surface, with a web view on it as `VideoView` has one. On a phone, that gave
+  all 30 a second, also at 1080p, 90 to 200 ms after they were drawn on the other side of a call in the same page. It cost 43 % of a core at 2 GHz at 640x480, 55 % at 720p and 63 % at 1080p,
+  and a view on the screen 41 to 47 %. All pixels as JPEG or as they are, through the page's bridge, were 10 to 27 a second at 720p and cost more. The display only gives
+  a picture when there's a new one, so a slower one saves nothing, and with `setRequestedRefreshRate(30)` on Android 16 none came at all.
+- **Android stops telling an `ImageReader` of the display's pictures once it missed one**: the next takes the place of the one that waits, without a word. So the listener has to be there before the
+  display. With one that came right after, no picture ever arrived in 17 of 187 cases on Android 9, 10 and 12.
+- **That display is never resized.** On Android 9 and 10, `Presentation` closes itself when its display changes, 207 times in 6 seconds on a display that had. So another size gets a new
+  display, and the one before goes on until that has its first picture. The web view draws a video black before that, so a mark in the middle tells when the display counts.
+- **Chrome 91 shows a page in white where it should be transparent**, if the page was opened by another. So beside a video of another shape, a `VideoView` is white there. The display's page paints that
+  black itself.
+- **On iOS, the page copies the pictures for the app**, as iOS has no display of the app's own, and `takeSnapshot` gave nothing readable of a video. A worker reads them with
+  `MediaStreamTrackProcessor`, which Safari only has there, from 18 on, and posts them in base64: 29 a second at 1280x720 in the simulator of iOS 26, where one took 7 ms in the worker and 8 in
+  the app. Before Safari 18, a canvas makes JPEGs of them, 15 a second at that size. That was tried on iOS 26, as no older simulator is at hand.
 - **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. So the app captures it
   and hands over pictures, as JPEGs in the script's text that an `<img>` decodes. That was faster than decoding them in the script, or fetching them from
   the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only

@@ -341,6 +341,30 @@ tones after a pause. That costs battery, some 14 kbit/s and one of the app's ten
 If the other side is a gateway that offers Opus but tones only as `telephone-event/8000`, web views send them a sixth as long as asked. Then prefer the codec of telephones, with
 `AudioConfig(codecs = listOf(AudioCodec.PCMU), tones = true)`.
 
+### Sound as samples
+
+An app can have what's heard as samples, such as to record it, show how loud it is, or turn it into text:
+
+```kotlin
+val peer = webRtc.connect(PeerConfig(audio = AudioConfig(microphone = true, samples = true)))
+launch {
+    peer.remoteAudios.value.first().samples.collect { block ->
+        // block.samples: 20 ms of one channel, 16 bits each; block.sampleRate: mostly 48,000 a second; block.number: 0, 1, 2 …
+    }
+}
+launch { peer.microphoneSamples.collect { … } } // while the microphone is on, as the other side gets it
+```
+
+- **Nothing is left out silently.** If your app is more than 5 seconds behind, the oldest blocks go, and the next `number` tells how many. The page collects them on
+  a thread of its own, so a busy page loses none.
+- **It costs little**: on a phone with Android 16, a tenth of one processor core for one voice and a third to a half for nine, and nothing while nobody collects.
+- `volume` changes nothing about them, so an app can mute a voice and still record it. While nothing arrives, there's silence, and the blocks go on.
+- **It takes Chrome 66 or iOS 14.5.** In an older web view, collecting throws a `PeerConnectionException` that says so, and the call goes on. The oldest it was tried in is
+  Chrome 69, which Android 9 came with.
+- **On Android, only a few connections of an app can do this at once**, as its web view has some ten sound outputs in all. Each connection takes one for samples and one for `sendSound`, however many
+  voices it has. With twelve pairs of connections on a phone, three had sound. If there's none left for samples, the log says so.
+- Tell people before you record them. The law asks for it in many places.
+
 ### Stats
 
 `peer.stats()` tells how the connection is doing at that moment:
@@ -432,6 +456,33 @@ peer.stopCamera()
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
 - **Video hasn't been tried on a real iPhone**, only in the simulator, whose camera is made up.
+
+### A video's pictures
+
+An app can have the pictures of a video too, such as to record it, run a filter over it or look for a face:
+
+```kotlin
+peer.remoteVideo.value?.frames?.collect { image ->
+    // Android: an android.media.Image with RGBA pixels, only until this block is over; iOS: a CIImage
+}
+```
+
+On Android, it can also have them drawn on a surface of its own, such as that of a `MediaCodec` or a `SurfaceTexture`, without having any pixels in memory:
+
+```kotlin
+launch { track.drawOn(encoder.createInputSurface(), 1280, 720) } // cancel it to stop
+```
+
+- **On Android, it costs as much as showing the video once more**: about half a processor core for 30 pictures a second on a phone, for 640x480 a little less and for 1920x1080 a little more. The log says so
+  once. To only show a video, a `VideoView` is enough, and nothing runs while nobody asks for pictures.
+- **Nothing waits.** If your app is slower than the video, it gets the newest picture and never those between.
+- **Each picture is as large as the video is then.** After another size, the first one took up to 0.3 seconds on a phone; until then they come in the size before. `drawOn` keeps the size you
+  give it, and fits the video into that.
+- The colors are those a `VideoView` shows. `localVideo` has pictures as well.
+- **On iOS, `frames` gives a `CIImage` for each picture**, the right way up, and there's no `drawOn`. From iOS 18 on, its `pixelBuffer` has the pixels as they were decoded, unless the picture
+  had to be turned; before that, each is a JPEG, and there are fewer of them. A picture can be kept. Each is copied out of the web view, which takes more than showing the video:
+  more than half a processor core for 1280x720. It has only been tried in the simulator of iOS 26.
+- Both end when the video does. No activity is needed, and the screen can go off; [in the background](#good-to-know), it takes a foreground service.
 
 ### The app's own pictures
 
@@ -661,7 +712,10 @@ If you need one of the first list, use a WebRTC library that brings its own. For
 
 ## Good to know
 
-- **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`.
+- **In the background**, the system may pause or end the web view as it does any other. The connection then drops, or closes with a `failure`. On emulators of Android 9, 10, 12
+  and 13, an app that was left went on with its messages, sound and pictures for the 5 minutes it was watched, with the screen off too. Android 15 froze it 10 seconds after
+  another app took its place, and when it was back after 4 minutes, its connections had closed. With a
+  [foreground service](https://developer.android.com/develop/background-work/services/fgs), it went on there as well. Makers of phones can be stricter.
 - **On iOS**, the web view has to be in a window, or iOS pauses its script. tiny-webrtc puts it, one point in size, behind everything in your app's
   window, the first one if there are several, so make connections while your app is on screen. It doesn't work in app extensions.
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.

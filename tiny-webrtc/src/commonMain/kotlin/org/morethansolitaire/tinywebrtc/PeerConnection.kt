@@ -256,6 +256,13 @@ public interface PeerConnection {
     public val microphone: StateFlow<MicrophoneState>
 
     /**
+     * The microphone's sound while it's sent, as the other side gets it: without [sendSound], and after the echo is taken out. Nothing comes while it's off, and there's
+     * silence while Android gives it none. It's like [AudioTrack.samples] in everything else, and goes on until the connection closes.
+     * @throws IllegalStateException if [PeerConfig.audio] doesn't have both [microphone][AudioConfig.microphone] and [samples][AudioConfig.samples]
+     */
+    public val microphoneSamples: Flow<AudioBlock>
+
+    /**
      * Sends the microphone, if [PeerConfig.audio] has [microphone][AudioConfig.microphone], and returns once it does. It can start and stop at any time
      * after the first offer or answer, before or after connecting. The app needs the user's permission first; iOS asks for it here.
      * [echoCancellation] keeps the other side from hearing itself, and puts an Android phone in call mode, which can change its volume

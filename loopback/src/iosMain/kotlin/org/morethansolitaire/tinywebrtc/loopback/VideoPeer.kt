@@ -5,7 +5,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.useContents
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
@@ -14,10 +22,18 @@ import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
 import org.morethansolitaire.tinywebrtc.compose.Video
+import org.morethansolitaire.tinywebrtc.frames
+import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
+import platform.CoreImage.CIContext
+import platform.CoreImage.CIImage
+import platform.CoreImage.kCIFormatRGBA8
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit
+import kotlin.time.TimeSource
 
 /** A connection that [wants] the video of a web page or not, in steps Swift can call. Each throws if it fails or takes a minute. */
 class VideoPeer(wants: Boolean) {
@@ -68,6 +84,59 @@ class VideoPeer(wants: Boolean) {
         val track = track()
         return VideoView().also { it.track = track }
     }
+
+    /**
+     * The next [count] pictures of the video, such as `160x120 rgbw raw` with the colors at the corners, and whether it has the pixels as they were decoded; or fewer, if the video ends
+     * first. [onPicture] is called with each.
+     */
+    @Throws(Exception::class)
+    suspend fun pictures(count: Int, onPicture: (String) -> Unit): List<String> {
+        val track = track()
+        return within("$count pictures", 90.seconds) { track.frames.map { look(it).also(onPicture) }.take(count).toList() }
+    }
+
+    /** How many pictures a second the video has, for [count] of them, which aren't looked at, as that takes the simulator a third of a second each */
+    @Throws(Exception::class)
+    suspend fun rate(count: Int): Double {
+        var from = TimeSource.Monotonic.markNow()
+        var number = 0
+        within("$count pictures", 90.seconds) {
+            track().frames.take(count + 1).collect {
+                if (number++ ==
+                    0
+                ) {
+                    from = TimeSource.Monotonic.markNow()
+                }
+            }
+        }
+        return count / from.elapsedNow().toDouble(DurationUnit.SECONDS)
+    }
+
+    /** What [image] is, as [pictures] says it */
+    @OptIn(ExperimentalForeignApi::class)
+    private fun look(image: CIImage): String {
+        val (width, height) = image.extent.useContents { size.width.toInt() to size.height.toInt() }
+        val pixels = ByteArray(width * height * 4)
+        pixels.usePinned {
+            context.render(image, it.addressOf(0), (width * 4).convert(), image.extent, kCIFormatRGBA8, CGColorSpaceCreateDeviceRGB())
+        }
+        val corners = listOf(.2 to .25, .8 to .25, .2 to .75, .8 to .75).joinToString("") { (x, y) ->
+            val at = ((height * y).toInt() * width + (width * x).toInt()) * 4
+            val (r, g, b) = List(3) { pixels[at + it].toInt() and 255 > 150 }
+            when {
+                r && g && b -> "w"
+                r && !g && !b -> "r"
+                !r && g && !b -> "g"
+                !r && !g && b -> "b"
+                r || g || b -> "?"
+                else -> "-"
+            }
+        }
+        return "${width}x$height $corners ${if (image.pixelBuffer == null) "jpeg" else "raw"}"
+    }
+
+    /** What draws the pictures to look at them */
+    private val context by lazy { CIContext() }
 
     /** A controller that shows the video with Compose, once there is one */
     fun compose(): UIViewController = ComposeUIViewController(configure = { enforceStrictPlistSanityCheck = false }) {
