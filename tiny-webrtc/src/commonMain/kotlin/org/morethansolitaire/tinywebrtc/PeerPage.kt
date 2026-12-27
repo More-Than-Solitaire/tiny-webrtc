@@ -68,6 +68,9 @@ internal object PeerPage {
      */
     const val AHEAD_MS = 100
 
+    /** How long the web view has to start the sound output for the samples, in ms, before the log says that there's none */
+    const val OUTPUT_MS = 5_000
+
     /** How many kilobits a second the app's own sound gets if the network has them; WebRTC gives a voice some 30, with which music is thin */
     const val SOUND_KBITS = 128
 
@@ -137,14 +140,18 @@ internal object PeerPage {
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'$allowed\">\n" +
         "<script>\n$script\n</script>"
 
-    /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
-    fun html(config: PeerConfig, start: String): String = page(
+    /**
+     * The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer], and may
+     * [copy pictures][ScriptPage.copiesPictures]
+     */
+    fun html(config: PeerConfig, start: String, copiesPictures: Boolean = false): String = page(
         PageScripts.CHANNELS + "\n" +
             PageScripts.PEER + "\n" +
             (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
             (if (needsLimits(config)) LIMITS else "") +
             (if (config.audio?.sound == true) PageScripts.OUTPUTS + "\n" + PageScripts.SOUND + "\n" else "") +
+            (if (config.audio?.samples == true) PageScripts.TAPS + "\n" + PageScripts.SAMPLES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
             (if (config.video?.layers == null) "" else PageScripts.LAYERS + "\n") +
@@ -152,10 +159,12 @@ internal object PeerPage {
             (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
             (if (config.audio?.tones == true) PageScripts.CLOCKS + "\n" + PageScripts.TONES + "\n" else "") +
             start,
-        // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
-        (if (config.video?.pictures == true) "; img-src data:" else "") +
-            // what encrypts, which is part of the script too
-            (if (config.encryption == null) "" else "; worker-src blob:"),
+        // what collects the samples, which is part of the script; it goes on with what scripts may be
+        (if (config.audio?.samples == true) " blob:" else "") +
+            // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
+            (if (config.video?.pictures == true) "; img-src data:" else "") +
+            // what encrypts and what copies pictures, which are part of the script too
+            (if (config.encryption != null || (copiesPictures && config.video != null)) "; worker-src blob:" else ""),
     )
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
@@ -247,6 +256,12 @@ internal object PeerPage {
 
     /** The script that ends a [series] of sound, unless other sound is sent by now */
     fun stopSound(series: Int): String = "stopSound($series)"
+
+    /** The script that posts the sound of the track [name], or of the microphone if that's null, as `heard` events of [listener], and `unheard` when it's over */
+    fun listen(listener: Int, name: String?): String = "listen($listener, $name)"
+
+    /** The script that ends that */
+    fun stopListening(listener: Int): String = "stopListening($listener)"
 
     /** The script that gives the page [key] as step [number], or 0 for none, and has it encrypt with it if it [isUsed]; it posts `accepted` once that's so */
     fun key(number: Int, key: EncryptionKey, isUsed: Boolean): String =

@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.CompletableDeferred
+import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.EncryptionConfig
 import org.morethansolitaire.tinywebrtc.PageSetup
 import org.morethansolitaire.tinywebrtc.PageWebRtc
@@ -14,7 +15,7 @@ import org.morethansolitaire.tinywebrtc.VideoConfig
 /** Checks of the page [webRtc] runs, as it is in the library */
 @OptIn(UnreviewedEncryption::class)
 class PageTests(private val webRtc: TinyWebRtc) {
-    /** The page can't load anything or go anywhere, also if it has an address for the microphone, can open pages for videos, draws the app's pictures or encrypts */
+    /** The page can't load anything or go anywhere, also if it has an address for the microphone, can open pages for videos, draws the app's pictures, encrypts or gives samples */
     @Throws(Exception::class)
     suspend fun anAddressBlocksAsMuch() {
         val rules = listOf("connect-src", "frame-src", "img-src", "script-src")
@@ -24,6 +25,7 @@ class PageTests(private val webRtc: TinyWebRtc) {
             Triple(PageSetup(plays = true, opens = true), "null", false),
             Triple(PageSetup(plays = true, opens = true), "null", true),
             Triple(PageSetup(plays = true, opens = true, encrypts = true), "https://tiny-webrtc.invalid", true),
+            Triple(PageSetup(plays = true, listens = true), "https://tiny-webrtc.invalid", false),
         )) {
             val tried = tryToLoad(setup, pictures)
             check(tried == listOf(origin) + rules) { "At $origin, the page was kept from $tried, and not from $rules" }
@@ -46,7 +48,8 @@ class PageTests(private val webRtc: TinyWebRtc) {
                     }
                 }
             val video = VideoConfig(pictures = pictures).takeIf { setup.opens }
-            val config = PeerConfig(video = video, encryption = if (setup.encrypts) EncryptionConfig() else null)
+            val audio = AudioConfig(samples = true).takeIf { setup.listens }
+            val config = PeerConfig(audio = audio, video = video, encryption = if (setup.encrypts) EncryptionConfig() else null)
             page.load(PeerPage.html(config, ATTEMPTS), setup, listener)
             return within("the page") { posted.await() }.split('\n')
         } finally {

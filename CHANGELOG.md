@@ -4,6 +4,10 @@
 
 - **`sendSound` could wait for good and silence the microphone**, if the app had some ten sound outputs open already, such as in other connections that send sound or in web pages of its own. Web views give
   an app no more, and don't say so. Now it goes on by itself once one is free, the microphone is heard meanwhile, and the device's log says why it waits. All versions with `sendSound` so far have this.
+- **An app can have the sound of a connection as samples**, such as to record or analyze it: `track.samples` of each remote audio, and `peer.microphoneSamples`, with
+  `AudioConfig(samples = true)`. They come in numbered blocks of 20 ms, so an app that was too slow can tell that it missed one. It takes Chrome 66 or iOS 14.5.
+- **An app can have the pictures of a video**, such as to record or filter it: `track.frames`, or on Android drawn on a surface of its own with `track.drawOn(surface, width, height)`. On Android it
+  costs as much as another `VideoView`, and more on iOS, which the log says once.
 - **On Android with a web view before Chrome 92**, a call could stay silent though its sound arrived: often if your app had closed another call right before, and always once
   another call was closed that had begun to play earlier. All versions so far have this, `tiny-webrtc-compat` with more than one `PeerConnectionFactory`. Now every call
   goes on playing, with a gap of some 0.2 seconds when another one ends.
@@ -17,7 +21,7 @@
 - **Give a connection other STUN and TURN servers**, such as with a new password: `PeerConnection.setIceServers`. They count from the next ICE restart on.
 - What a connection does otherwise than asked is in the device's log, once for each thing.
 - **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo`,
-  `limitAudio`, `sendTones` and `setIceServers`.
+  `limitAudio`, `sendTones`, `setIceServers` and `microphoneSamples`.
 
 ## 0.10.0 (2026-12-26)
 

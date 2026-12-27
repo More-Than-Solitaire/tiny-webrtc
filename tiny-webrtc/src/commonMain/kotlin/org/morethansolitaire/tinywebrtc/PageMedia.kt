@@ -3,8 +3,16 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 
-/** The audio and video of a [PagePeerConnection] with [page], which posts what happens to them and may [encrypt][encrypts] them; [hasEnded] says whether the connection has */
-internal class PageMedia(private val page: ScriptPage, private val encrypts: Boolean, private val hasEnded: () -> Boolean) {
+/**
+ * The audio and video of a [PagePeerConnection] with [page], which posts what happens to them, may [encrypt][encrypts] them and can give their sound as [samples];
+ * [hasEnded] says whether the connection has
+ */
+internal class PageMedia(
+    private val page: ScriptPage,
+    private val encrypts: Boolean,
+    val samples: PageSamples? = null,
+    private val hasEnded: () -> Boolean,
+) {
     /** What the other side's audio is now, in the order it came; one that takes over the line of another also takes its place */
     val remoteAudios = MutableStateFlow(emptyList<AudioTrack>())
 
@@ -69,6 +77,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     fun end() {
         video(emptyList())
         remoteAudios.value = emptyList()
+        samples?.end()
         if (camera.value != CameraState.OFF) camera(CameraState.OFF)
         microphone.value = MicrophoneState.OFF
     }
@@ -83,7 +92,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
             remoteAudios.value =
                 starts.map { i ->
                     before.find { it.name == parts[i] }
-                        ?: AudioTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted(), noKey())
+                        ?: AudioTrack(page, parts[i], parts[i + 1], parts[i + 2].ifEmpty { null }, undecrypted(), noKey(), samples)
                 }
         } else {
             val before = remoteVideos.value
@@ -100,7 +109,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     private fun video(now: List<VideoTrack>) {
         val before = remoteVideos.getAndUpdate { now }
         remoteVideo.value = now.firstOrNull()
-        before.forEach { if (it !in now) it.resized(null) }
+        before.forEach { if (it !in now) it.end() }
     }
 
     /** Follows the size of either side's video, from the [value] of a `video` event */
@@ -113,7 +122,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     /** Follows the camera, which is [state] now */
     private fun camera(state: CameraState) {
         if (state == CameraState.OFF) {
-            localVideo.getAndUpdate { null }?.resized(null)
+            localVideo.getAndUpdate { null }?.end()
         } else if (localVideo.value == null) {
             localVideo.value = VideoTrack(page, VideoScript.LOCAL)
         }

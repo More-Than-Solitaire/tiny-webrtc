@@ -76,6 +76,11 @@ public class AudioConfig(
      * up to 128,000. [PeerConnection.limitAudio] changes it. Only [AudioCodec.OPUS] can do with less than its usual rate.
      */
     public val maxBitrate: Int? = null,
+    /**
+     * Whether the app can have the sound as samples, with [AudioTrack.samples] and [PeerConnection.microphoneSamples], such as to record or analyze it. That
+     * takes Chrome 66 or iOS 14.5; without this, the connection is the same.
+     */
+    public val samples: Boolean = false,
 ) {
     init {
         checkIncoming(maxIncoming)

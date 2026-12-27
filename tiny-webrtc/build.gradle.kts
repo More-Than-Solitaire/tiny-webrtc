@@ -21,6 +21,7 @@ val pageScripts by tasks.registering(PageScriptsTask::class) {
             "media.js",
             "audio.js",
             "outputs.js",
+            "taps.js",
             "sound.js",
             "cryptor.js",
             "encryption.js",

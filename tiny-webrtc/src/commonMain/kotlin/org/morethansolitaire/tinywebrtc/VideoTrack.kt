@@ -36,6 +36,15 @@ public class VideoTrack internal constructor(
     /** How large its pictures are, or null while none come: before the first, and once there was none for some 3 seconds */
     public val size: StateFlow<VideoSize?> = _size.asStateFlow()
 
+    /** Whether it's over for good */
+    internal val hasEnded = MutableStateFlow(false)
+
+    /** Ends it for good */
+    internal fun end() {
+        resized(null)
+        hasEnded.value = true
+    }
+
     /** Changes [size] */
     internal fun resized(size: VideoSize?) {
         _size.value = size
