@@ -89,6 +89,15 @@ final class PageBuffer implements VideoFrame.Buffer {
     }
   }
 
+  /** Whether {@code it} has pixels, for which this waits if it's a frame of a track that has none yet; see {@link #toI420} */
+  static boolean isReadable(VideoFrame.Buffer it) {
+    if (!(it instanceof PageBuffer) || ((PageBuffer) it).hasPixels()) return true;
+    VideoFrame.I420Buffer all = it.toI420();
+    if (all == null) return false;
+    all.release();
+    return true;
+  }
+
   /** The {@link #part} of {@code all}, which it lets go of; null if that's null */
   @Nullable
   private VideoFrame.Buffer cut(@Nullable VideoFrame.I420Buffer all) {

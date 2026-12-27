@@ -1,5 +1,6 @@
 package org.webrtc;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -737,6 +738,37 @@ public class VideoTest {
       if (left.isEmpty()) return;
     }
     assertEquals(Collections.emptyList(), left);
+  }
+
+  /** Such as for a still picture of a call: each listener gets one, whether the track comes before or after it, and none once it's taken back */
+  @Test
+  public void aRendererGivesPicturesOfWhatItShows() throws Exception {
+    SurfaceViewRenderer renderer = renderer(new Told(), 0, 150, 110);
+    BlockingQueue<String> given = new LinkedBlockingQueue<>();
+    EglRenderer.FrameListener early = it -> given.add("early " + it.getWidth() + "x" + it.getHeight()), late = it -> given.add("late " + it.getWidth() + "x" + it.getHeight() + " "
+        + (Color.alpha(it.getPixel(60, 60)) == 255 && it.getPixel(60, 60) != Color.BLACK)), never = it -> given.add("never");
+    renderer.addFrameListener(early, 0.5f);
+    renderer.addFrameListener(never, 1);
+    renderer.removeFrameListener(never);
+    track.addSink(renderer);
+    start();
+    assertEquals("early 320x240", given.poll(PATIENCE_S, TimeUnit.SECONDS));
+    AtomicInteger drawings = new AtomicInteger();
+    renderer.addFrameListener(late, 0.25f, new GlRectDrawer() {
+      @Override public void drawYuv(int[] yuvTextures, float[] texMatrix, int frameWidth, int frameHeight, int viewportX, int viewportY, int viewportWidth, int viewportHeight) {
+        drawings.incrementAndGet();
+        super.drawYuv(yuvTextures, texMatrix, frameWidth, frameHeight, viewportX, viewportY, viewportWidth, viewportHeight);
+      }
+    });
+    assertEquals("late 160x120 true", given.poll(PATIENCE_S, TimeUnit.SECONDS));
+    assertEquals(1, drawings.get());
+    // each only once, and nothing is read any more then
+    assertEquals(null, given.poll(8, TimeUnit.SECONDS));
+    assertEquals(null, TrackPixels.of(track.its));
+    renderer.addFrameListener(early, 1);
+    renderer.release();
+    given.clear();
+    assertEquals(null, given.poll(2, TimeUnit.SECONDS));
   }
 
   /** Frames beside a camera's and codecs would be lost without a word */
