@@ -1,5 +1,10 @@
 # Returns once the emulator has half of its processor left for 10 seconds in a row, or after 4 minutes. After its start, Android and Google's apps take
 # all of it for a minute or so, and old web views stop for as long if they have to send audio and video then (see ROADMAP.md).
+# Only for emulators, as it ends apps at the end, which on a phone would be somebody's.
+case $(adb shell getprop ro.hardware | tr -d '\r') in
+  ranchu | goldfish) ;;
+  *) echo "await-calm.sh is only for emulators, and this isn't one" >&2; exit 1 ;;
+esac
 start=$(date +%s)
 passed() { echo $(($(date +%s) - start)); }
 # all the time the processor had so far, and how much of it was idle, in hundredths of a second
