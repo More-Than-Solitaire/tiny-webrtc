@@ -316,7 +316,7 @@ test("where elements do not count the frames, as in Safari, the page does, and i
 test('a view that opens while it is paused stands still from the start', async () => {
   const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
   it.context.one = new FakeTrack('one');
-  it.js("setFeed('0/2', one); openView(7, '0/2', false, false); fill()");
+  it.js("setFeed('0/2', one); newView(7, '0/2', false, false); openView(7); fill()");
   const element = FakeElement.all.at(-1);
   await it.settled();
   assert.deepEqual([element.paused, element.srcObject.tracks[0].name], [true, 'one']);
@@ -352,10 +352,31 @@ test('the size of a feed is told without a view, whichever stream it has, until 
   assert.deepEqual([element.srcObject, element.isThere], [null, false]);
 });
 
+test('a view that is not open yet knows what it was told', () => {
+  const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
+  Object.assign(it.context, { one: new FakeTrack('one'), two: new FakeTrack('two') });
+  it.js("setFeed('0/1', one); setFeed('0/2', two); newView(7, '0/1', true, false); newView(8, '0/1', true, false)");
+  it.js("playView(7, false); dressView(7, true); turnView(7, '0/2'); closeView(8)");
+  // the closed one takes its turn too, as the app may have it in its list
+  assert.deepEqual(it.js('[openView(8), openView(7)]').join(), 'true,true');
+  const before = FakeElement.all.length;
+  it.js('fill()');
+  assert.equal(FakeElement.all.length, before);
+  it.js('fill()');
+  const { style, srcObject, paused } = FakeElement.all.at(-1);
+  assert.deepEqual([style.transform, srcObject.tracks[0].name, paused], ['scaleX(-1)', 'two', true]);
+});
+
+test('a view cuts off what does not fit, or has the whole picture', () => {
+  const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
+  const fit = (more) => { it.js(`newView(7, '0/2', true, false${more}); openView(7); fill()`); return FakeElement.all.at(-1).style.objectFit; };
+  assert.deepEqual([fit(''), fit(', false'), fit(', true')], ['cover', 'cover', 'contain']);
+});
+
 test('a view keeps the last picture when its feed ends, and goes on with the next one of that name', () => {
   const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
   it.context.one = new FakeTrack('one');
-  it.js("setFeed('1/1', one); openView(7, '1/1', true, false); fill()");
+  it.js("setFeed('1/1', one); newView(7, '1/1', true, false); openView(7); fill()");
   const element = FakeElement.all.at(-1);
   assert.equal(element.paused, false);
   it.js("dropFeed('1/1')");
@@ -368,7 +389,7 @@ test('a view shows what its feed has, and keeps the last picture until the app t
   const windows = [], it = page({ window: { open: () => { windows.push({ document: fakeDocument() }); return windows.at(-1); } } });
   it.context.one = new FakeTrack('one');
   it.context.two = new FakeTrack('two');
-  assert.equal(it.js("openView(7, '0/2', true, true)"), true);
+  assert.equal(it.js("newView(7, '0/2', true, true); openView(7)"), true);
   it.js('fill()');
   const element = FakeElement.all.at(-1);
   assert.equal(element.style.transform, 'scaleX(-1)');

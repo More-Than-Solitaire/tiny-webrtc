@@ -38,11 +38,6 @@ final class FactoryEvents implements RtcEngine.Events {
   }
 
   @Override
-  public void onShown(int number, int width, int height) {
-    SurfaceViewRenderer.shown(number, width, height);
-  }
-
-  @Override
   public void onCodecs() {
     codecs.changed();
   }
