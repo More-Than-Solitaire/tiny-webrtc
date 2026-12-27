@@ -295,7 +295,10 @@ public interface PeerConnection {
     /**
      * Sends dial tones (DTMF), if [PeerConfig.audio] has [tones][AudioConfig.tones], such as to a telephone menu behind a gateway, and returns once they're over. They can
      * be digits, `A` to `D`, `*` and `#`, and `,` for a pause of 2 seconds. Each is [duration] long, from 40 ms to 6 seconds, with a [gap] of 30 ms to 6 seconds after it. The other
-     * side hears nothing else of this one meanwhile. If there's no connection yet, they wait for it, and a second call waits for the first. If this is cancelled, the rest isn't sent.
+     * side hears nothing else of this one meanwhile. If there's no connection yet, they wait for it, and a second call waits for the first. If this is cancelled, the rest isn't sent,
+     * but for the tone that has begun.
+     * Only set [tones][AudioConfig.tones] in an app that dials: from its first sound on, such a connection sends silence whenever there's nothing else, until it closes, since dial
+     * tones after a pause may not be heard. That costs battery, some 14 kbit/s and one of the app's ten or so sound outputs.
      * @throws PeerConnectionException if the other side takes no audio or no tones, or the connection closes first, after which some may have been sent
      * @throws IllegalArgumentException if there's anything else in [tones], or a time isn't in its range
      * @throws IllegalStateException if [PeerConfig.audio] doesn't have that, or there's no offer or answer yet

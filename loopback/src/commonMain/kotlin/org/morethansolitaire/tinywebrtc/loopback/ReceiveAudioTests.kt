@@ -175,6 +175,8 @@ internal suspend fun PeerConnection.arrives(): Boolean {
  */
 internal val TALKING_PAGE =
     """
+    // a page can take several calls in a row, and one that keeps the sound of each gets no more after eight, on a phone
+    if (window.context) context.close();
     var pc = new RTCPeerConnection(), sdp = '', errors = [], ended = [], packets = '';
     var context = new (window.AudioContext || window.webkitAudioContext)();
     var tone = context.createOscillator(), quieter = context.createGain(), out = context.createMediaStreamDestination();
