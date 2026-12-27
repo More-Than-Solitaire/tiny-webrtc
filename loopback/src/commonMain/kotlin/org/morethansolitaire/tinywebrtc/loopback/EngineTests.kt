@@ -155,13 +155,17 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(!ours.send("too early")) { "It can't be open yet" }
         agree(one, two)
         soon("open channel") { near.state.first { it == RtcChannelState.OPEN } }
-        check(ours.send("h\u00e9llo\n") && ours.send(byteArrayOf(0, 1, -1)) && ours.send(""))
+        check(ours.send("h\u00e9llo\n") && ours.send(byteArrayOf(0, 1, -1)))
+        // web views from around 2019 lose such a message, so it's refused there
+        val losesEmpty = one.connection.losesEmpty
+        check(ours.send("") != losesEmpty) { "An empty message is lost here: $losesEmpty" }
         val theirs = soon("channel") { two.channel.first { it != null }!! }
         check(theirs.label == "a \"label\"") { theirs.label }
         // it has waited for somebody to listen
         val far = Ear(theirs)
-        val messages = List(3) { soon("message") { far.messages.receive() } }
-        check(messages == listOf("h\u00e9llo\n", "[0, 1, -1]", "")) { "It got $messages" }
+        val sent = listOf("h\u00e9llo\n", "[0, 1, -1]", "").dropLast(if (losesEmpty) 1 else 0)
+        val messages = sent.map { soon("message") { far.messages.receive() } }
+        check(messages == sent) { "It got $messages" }
         check(theirs.send("back"))
         check(soon("answer") { near.messages.receive() } == "back")
         for ((ear, side) in agreed) {
@@ -184,7 +188,10 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         agree(one, two)
         check(one.connection.signaling == "stable" && one.connection.local?.type == "offer" && one.connection.remote?.type == "answer")
         soon("connection") { one.state.first { it == "connected" } }
-        check("candidate-pair" in one.connection.stats()) { "The stats have no way to the other side" }
+        // WebRTC gives the same report again for some 50 ms, and that can be the one from before there was a candidate
+        soon("way to the other side in the stats") {
+            while ("candidate-pair" !in one.connection.stats()) delay(10.milliseconds)
+        }
         one.connection.close()
         check(one.connection.state == "closed" && one.connection.signaling == "closed")
         val late = runCatching { one.connection.createOffer() }
