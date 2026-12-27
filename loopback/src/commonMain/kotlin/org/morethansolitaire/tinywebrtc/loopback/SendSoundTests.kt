@@ -491,10 +491,11 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
         const val MESSAGES = 200
 
-        /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count */
+        /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count.
+         * If a busy device gets the packets late, one tone comes in pieces, so the same digit only counts again after 0.3 seconds without it. */
         val DIAL_TONES =
             """
-            var digits = '', digit = '', before = '', lasted = 0, loud = 0, hear = window.hear || ear.onaudioprocess;
+            var digits = '', digit = '', before = '', without = 0, lasted = 0, loud = 0, hear = window.hear || ear.onaudioprocess;
             ear.onaudioprocess = (event) => {
               hear(event);
               // 3 ms each; the two pitches of a tone together are never quiet for that long
@@ -506,8 +507,14 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
               };
               var best = (all) => { var levels = all.map(level), most = Math.max.apply(null, levels); return most > 0.03 ? levels.indexOf(most) : NaN; };
               var now = '123A456B789C*0#D'[best([697, 770, 852, 941]) * 4 + best([1209, 1336, 1477, 1633])] || '';
-              if (now) lasted += kept.length / context.sampleRate * 1000;
-              if (now === before && now !== digit) { digit = now; digits += now; }
+              var time = kept.length / context.sampleRate * 1000;
+              if (now) lasted += time;
+              if (now !== digit) without += time;
+              if (now && now === before) {
+                if (now !== digit || without > 300) digits += now;
+                digit = now;
+                without = 0;
+              }
               before = now;
             };
             ''
