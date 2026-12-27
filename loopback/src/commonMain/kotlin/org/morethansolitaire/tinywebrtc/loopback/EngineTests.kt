@@ -26,6 +26,7 @@ import org.morethansolitaire.tinywebrtc.engine.setRemoteDescription
 import org.morethansolitaire.tinywebrtc.engine.stats
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -118,7 +119,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         two.other = one
         try {
             for (it in listOf(one, two)) it.connection.start(RtcConfig(), rollsBack = false, it)
-            block(engine, one, two)
+            // a page that never answers a step would keep the test forever
+            withTimeoutOrNull(5.minutes) { block(engine, one, two) }
+                ?: error("The page doesn't answer; it told ${one.told.tryReceive().getOrNull()} first")
         } finally {
             for (it in listOf(one, two)) it.connection.release()
             engine.close()

@@ -153,6 +153,11 @@ internal class FactoryPage(
         /** What the page posts once it runs scripts */
         private const val READY = "ready"
 
+        /** What its scripts post with: Android gives a page an object for that, and iOS a handler */
+        private const val BRIDGE =
+            "const bridge = window.${PeerPage.BRIDGE_NAME} || " +
+                "{ post: (text) => webkit.messageHandlers.${PeerPage.BRIDGE_NAME}.postMessage(text) };"
+
         /**
          * The page: it can load nothing but the app's own pictures, which are part of the script that has them, and the only scripts are this library's
          * own
@@ -160,7 +165,7 @@ internal class FactoryPage(
         private const val HTML =
             "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" " +
                 "content=\"default-src 'none'; script-src 'unsafe-inline'; img-src data:\">\n" +
-                "<script>\nconst bridge = ${PeerPage.BRIDGE_NAME};\n${PageScripts.FACTORY}\n${PageScripts.TRACKS}\n" +
+                "<script>\n$BRIDGE\n${PageScripts.FACTORY}\n${PageScripts.TRACKS}\n" +
                 "${PageScripts.CAMERAS}\nfunction make(number) {\n" +
                 "${PageScripts.CHANNELS}\n${PageScripts.SENDERS}\n${PageScripts.LINES}\n${PageScripts.CONNECTION}\n}\nbridge.post('$READY');\n</script>"
 
