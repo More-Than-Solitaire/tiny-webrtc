@@ -8,7 +8,7 @@ internal interface OwnPicture {
     /** The picture as a JPEG in base64, or null if it can't be one, which is up to the app to tell; takes a while */
     fun jpeg(): String?
 
-    /** Nothing needs it any more */
+    /** Nothing needs it any more. This can call the app, so whoever does it holds no lock. */
     fun release()
 }
 
@@ -44,21 +44,23 @@ internal class Drawing(private val source: RtcVideoSource, private val painter: 
     /** Whether the page has a picture of it, or gets one */
     val isDrawing: Boolean get() = lock.hold { next != null || isEncoding || ready != null || at != null }
 
-    /** Has the page show nothing of it any more, whatever is on its way, until the next picture */
-    fun clear() = lock.hold {
+    /** Has the page show nothing of it any more, whatever is on its way, until the next picture. Returns one that the caller has to release, or null. */
+    fun clear(): OwnPicture? = lock.hold {
         turn++
-        next?.release()
+        val before = next
         next = null
         ready = null
         at?.run("stopDrawing(${source.number})")
         at = null
+        before
     }
 
-    /** Draws [picture], or a later one, and lets go of it */
-    fun draw(picture: OwnPicture) = lock.hold {
-        next?.release()
+    /** Draws [picture], or a later one, and lets go of it. Returns the one whose place it takes, which the caller has to release, or null. */
+    fun draw(picture: OwnPicture): OwnPicture? = lock.hold {
+        val before = next
         next = picture
         goOn()
+        before
     }
 
     /** The page has room for the next */

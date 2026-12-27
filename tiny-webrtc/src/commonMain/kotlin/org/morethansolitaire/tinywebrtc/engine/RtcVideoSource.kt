@@ -86,9 +86,13 @@ internal class RtcVideoSource(
     }
 
     /** The app's own pictures come from now on, or none any more, and then the last one is gone at once */
-    fun draws(isOn: Boolean) = lock.hold {
-        draws = isOn
-        if (!isOn) drawing?.clear()
+    fun draws(isOn: Boolean) {
+        val before =
+            lock.hold {
+                draws = isOn
+                if (isOn) null else drawing?.clear()
+            }
+        before?.release()
     }
 
     /** Throws an [IllegalStateException] if a camera is on, with which there can't be a picture of the app's own */
@@ -102,18 +106,18 @@ internal class RtcVideoSource(
      * @throws IllegalStateException if a camera is on
      */
     fun draw(picture: OwnPicture, painter: EngineThread): Boolean {
-        var isTaken = false
+        // what's released once nothing is locked, as that can call the app
+        var over: OwnPicture? = picture
         try {
             lock.hold {
                 checkNotFilming()
                 if (!draws) return false
                 val drawing = drawing ?: Drawing(this, painter).also { drawing = it }
                 engine.follow(this, drawing)
-                isTaken = true
-                drawing.draw(picture)
+                over = drawing.draw(picture)
             }
         } finally {
-            if (!isTaken) picture.release()
+            over?.release()
         }
         return true
     }
@@ -166,20 +170,23 @@ internal class RtcVideoSource(
         val page = engine.page()
         // if this is a new page, as the one before is gone, the app's preview is there again with the camera
         for (it in tracks()) it.tell(page)
-        return lock.hold {
+        var before: OwnPicture? = null
+        val start = lock.hold {
             tell(page)
             // it's the same camera for the app, or one in a page that's gone
             if (starts[made]?.isStopping == false) starts.remove(made)
             starts[++made] = Start(listener, page)
             engine.follow(this)
             // a source has either a camera or the app's own pictures, which may go on once it's off
-            drawing?.clear()
+            before = drawing?.clear()
             page.run(
                 "startCamera($number, { start: $made, id: ${FactoryPage.quote(id)}, facing: '${if (isFront) "user" else "environment"}', " +
                     "width: $width, height: $height, frameRate: $frameRate })",
             )
             made
         }
+        before?.release()
+        return start
     }
 
     /** Closes the camera, which the listener hears of once it's done */

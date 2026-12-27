@@ -331,7 +331,7 @@ class EngineTest {
         assertFalse(source.draw(Picture("c"), painter), "One that's late would show a screen again")
         assertFalse(source.isDrawing)
         pages[0].posts("drawn 1\n")
-        assertEquals(listOf("b released", "1: stopDrawing(1)", "c released"), run())
+        assertEquals(listOf("1: stopDrawing(1)", "b released", "c released"), run())
         source.draws(true)
         assertTrue(source.draw(Picture("d"), painter))
         assertEquals("1: drawFrame(1, 90, 'd')", run().last())
