@@ -9,16 +9,17 @@ extension XCTestCase {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first!.windows.first!
     }
 
-    /// Fails unless `window` gets to show a picture with these `corners` at `place`
+    /// Fails unless `window` gets to show a picture with these `corners` at `place`, and says what `about` tells then
     @MainActor
-    func assertShows(_ window: UIWindow, _ place: CGRect, _ corners: String) async throws {
+    func assertShows(_ window: UIWindow, _ place: CGRect, _ corners: String, about: @escaping () -> String = { "" }) async throws {
         var seen = ""
         for _ in 0..<50 {
             seen = self.seen(window, place)
             if seen == corners { return }
             try await Task.sleep(nanoseconds: 200_000_000)
         }
-        XCTFail("The window shows \(seen) instead of \(corners)")
+        let more = about()
+        XCTFail("The window shows \(seen) instead of \(corners)" + (more.isEmpty ? "" : "; \(more)"))
     }
 
     /// The colors at the corners of `place` in `window`, as in VideoPage.CORNERS
