@@ -34,7 +34,7 @@ import kotlin.time.Duration.Companion.seconds
  * made-up sound and pictures are sent.
  */
 @OptIn(UnreviewedEncryption::class)
-class EncryptionTests(webRtc: TinyWebRtc) {
+class EncryptionTests(private val webRtc: TinyWebRtc) {
     /** Makes the web view's pages */
     private val newPage = (webRtc as PageWebRtc).newPage
 
@@ -156,7 +156,8 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         val server = ListeningServer(newPage())
         val picture = server.picture(3).also { server.close() }
         val offering = library().connect(sending(EncryptionConfig(key)))
-        val answering = library().connect(sending(EncryptionConfig(key)))
+        // the real one, as only its page can be shown
+        val answering = webRtc.connect(sending(EncryptionConfig(key)))
         try {
             offering.acceptAnswer(within("the answer") { answering.acceptOffer(offering.createOffer()) })
             val video = within("the video") { answering.remoteVideo.filterNotNull().first() }
