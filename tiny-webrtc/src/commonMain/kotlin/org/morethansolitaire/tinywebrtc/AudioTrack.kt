@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +20,8 @@ public class AudioTrack internal constructor(
     internal val decrypted: MutableStateFlow<Boolean>? = null,
     /** Backs [keyIndex] */
     internal val usedKey: MutableStateFlow<Int?>? = null,
+    /** Backs [samples], or null if the connection gives none */
+    private val listening: PageSamples? = null,
 ) {
     /** Whether this side can decrypt it, which starts with false, or null if the connection doesn't [encrypt][PeerConfig.encryption]; what it can't decrypt isn't played */
     @UnreviewedEncryption
@@ -41,4 +44,12 @@ public class AudioTrack internal constructor(
             field = value
             page.run(PeerPage.volume(name, value))
         }
+
+    /**
+     * Its sound, from when it's collected until the track ends, in blocks of 20 ms, whose [numbers][AudioBlock.number] tell if one is missing. It's as loud as it
+     * arrives, whatever the [volume] is, and there's silence while nothing comes. Each collector gets all of it; without one, it costs nothing. Collecting
+     * throws a [PeerConnectionException] if the web view can't do it, as before Chrome 66.
+     * @throws IllegalStateException if [PeerConfig.audio] doesn't have [samples][AudioConfig.samples]
+     */
+    public val samples: Flow<AudioBlock> get() = checkNotNull(listening) { PageSamples.MISSING }.of(name)
 }

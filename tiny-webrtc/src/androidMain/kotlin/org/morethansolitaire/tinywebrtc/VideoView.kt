@@ -61,8 +61,11 @@ constructor(context: Context, attrs: AttributeSet? = null) : FrameLayout(context
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean = true
 }
 
-/** A page that shows a video in the view it's made with, and its web view once there is one; only for the main thread */
-internal class VideoWindow(host: FrameLayout) {
+/**
+ * A page that shows a video in the view it's made with, and its web view once there is one, which is made with [context], or the app's if that's null; only for the
+ * main thread
+ */
+internal class VideoWindow @JvmOverloads constructor(host: FrameLayout, val context: Context? = null) {
     /** The view it's for, or null after [close], as the page it's from may live much longer, and with this the view's whole screen */
     private var host: FrameLayout? = host
 
@@ -94,6 +97,12 @@ internal class VideoWindow(host: FrameLayout) {
 
     /** A page that can open others */
     interface Opener {
+        /** The app */
+        val context: Context
+
+        /** What tells the app's developer about what's slow */
+        val warnings: Warnings
+
         /** Runs [script], which opens a page, in [window] */
         fun open(window: VideoWindow, script: String)
     }

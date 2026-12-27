@@ -70,7 +70,12 @@ const speak = (track) => {
   speaking = track;
   return transmit('audio', all);
 };
-const tellMicrophone = () => post('microphone', !microphone ? 'OFF' : silenced || microphone.muted ? 'SILENCED' : 'ON');
+// what samples.js does when the microphone's track may be another
+let onMicrophone = () => {};
+const tellMicrophone = () => {
+  onMicrophone();
+  post('microphone', !microphone ? 'OFF' : silenced || microphone.muted ? 'SILENCED' : 'ON');
+};
 function silence(is) {
   silenced = is;
   if (microphone) tellMicrophone();
