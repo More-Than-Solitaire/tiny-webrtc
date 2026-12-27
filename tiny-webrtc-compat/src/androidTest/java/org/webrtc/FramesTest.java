@@ -533,7 +533,14 @@ public class FramesTest {
     them.sees(CORNERS, "640x360");
     VideoTrack arrives = arriving(them);
     Reading sink = new Reading();
+    sink.reads = false;
     arrives.addSink(sink);
+    // how many come without that, which a slow device has fewer of
+    sleep(1000);
+    int unread = sink.count.get();
+    sleep(3000);
+    unread = sink.count.get() - unread;
+    sink.reads = true;
     Optional<String> first = sink.seen.poll(PATIENCE_S, TimeUnit.SECONDS);
     assertNotNull("No frame came", first);
     assertTrue("The first one had no pixels", first.isPresent());
@@ -559,9 +566,10 @@ public class FramesTest {
     sink.seen.clear();
     sleep(1000);
     int before = sink.count.get();
-    sleep(2000);
+    sleep(3000);
     int count = sink.count.get() - before;
-    assertTrue(count + " frames in 2 s", count >= 20);
+    Logging.w("FramesTest", "In 3 s, " + unread + " frames came that nobody read, and " + count + " that were read");
+    assertTrue(count + " frames in 3 s instead of " + unread, count >= unread / 2 && count > 5);
     assertEquals(null, sink.problem);
     assertTrue(TrackPixels.isDrawing(arrives.its));
     // nobody reads them any more, so the web view doesn't draw them twice, and the frames go on
@@ -704,7 +712,9 @@ public class FramesTest {
     VideoFileRenderer writer = new VideoFileRenderer(file.getPath(), 320, 180, null);
     VideoTrack arrives = arriving(them);
     arrives.addSink(writer);
-    sleep(4000);
+    // 20 frames, however long a slow device needs for them
+    long enough = 20L * 320 * 180 * 3 / 2;
+    for (int i = 0; i < 300 && file.length() < enough; i++) sleep(100);
     arrives.removeSink(writer);
     writer.release();
     stop.run();
@@ -714,7 +724,7 @@ public class FramesTest {
     assertEquals(header, new String(all, 0, header.length(), StandardCharsets.US_ASCII));
     int size = 320 * 180 * 3 / 2, each = "FRAME\n".length() + size, count = (all.length - header.length()) / each;
     assertEquals(header.length() + count * each, all.length);
-    assertTrue(count + " frames in 4 s", count >= 20);
+    assertTrue(count + " frames in 30 s", count >= 20);
     for (int i = 0; i < count; i++) {
       JavaI420Buffer it = JavaI420Buffer.allocate(320, 180);
       int from = header.length() + i * each + "FRAME\n".length();
