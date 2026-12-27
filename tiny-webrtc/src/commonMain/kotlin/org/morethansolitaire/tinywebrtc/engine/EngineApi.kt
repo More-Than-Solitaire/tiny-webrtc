@@ -6,5 +6,5 @@ package org.morethansolitaire.tinywebrtc.engine
  */
 @RequiresOptIn("The engine can change with any version of tiny-webrtc. Most apps should use TinyWebRtc instead.")
 @Retention(AnnotationRetention.BINARY)
-@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION, AnnotationTarget.TYPEALIAS)
+@Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY, AnnotationTarget.TYPEALIAS)
 public annotation class EngineApi

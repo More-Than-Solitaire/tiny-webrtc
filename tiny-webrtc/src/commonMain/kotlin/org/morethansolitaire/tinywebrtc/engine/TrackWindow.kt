@@ -4,14 +4,10 @@ import org.morethansolitaire.tinywebrtc.VideoWindow
 
 /**
  * The web view that shows a track in a view of the app's, while there's one. That view says when: [newWindow] makes a window for it, and [sizes] hears of each size on the
- * engine's thread. What doesn't fit is cut off, unless it's to be there [as a whole][isWhole]. Only for the main thread; after [close], nothing holds this or the view.
+ * engine's thread. What doesn't fit is cut off, unless it's to be there [as a whole][isWhole], which can change. Only for the main thread; after [close], nothing holds this or the view.
  */
 @EngineApi
-internal class TrackWindow(
-    private val isWhole: Boolean,
-    private val sizes: RtcEngine.SizeListener,
-    private val newWindow: () -> VideoWindow,
-) {
+internal class TrackWindow(isWhole: Boolean, private val sizes: RtcEngine.SizeListener, private val newWindow: () -> VideoWindow) {
     /** The window, or null before [show] and after [close] */
     var window: VideoWindow? = null
         private set
@@ -42,6 +38,14 @@ internal class TrackWindow(
             if (field == value) return
             field = value
             page?.run(Views.mirror(number, value))
+        }
+
+    /** Whether the picture is there as a whole, or fills the window */
+    var isWhole = isWhole
+        set(value) {
+            if (field == value) return
+            field = value
+            page?.run(Views.fit(number, value))
         }
 
     /** Shows [track], which is in [page], in the window that's there if that's from the same page */

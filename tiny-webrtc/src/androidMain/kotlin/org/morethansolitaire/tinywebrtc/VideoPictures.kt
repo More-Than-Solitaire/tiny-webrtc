@@ -128,7 +128,7 @@ private fun VideoTrack.warn(feature: String) = (page as VideoWindow.Opener).warn
 )
 
 /** What [block] returns on the main thread; it isn't cancelled, so that nothing stays open */
-private suspend fun <T> onMain(block: () -> T): T {
+internal suspend fun <T> onMain(block: () -> T): T {
     if (Looper.myLooper() == Looper.getMainLooper()) return block()
     return suspendCoroutine { waits -> Handler(Looper.getMainLooper()).post { waits.resumeWith(runCatching(block)) } }
 }

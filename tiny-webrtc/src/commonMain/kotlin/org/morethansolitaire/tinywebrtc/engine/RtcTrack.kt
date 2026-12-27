@@ -11,7 +11,7 @@ import kotlin.jvm.JvmName
 @EngineApi
 public class RtcTrack private constructor(
     /** What it's in */
-    internal val engine: RtcEngine,
+    @JvmField internal val engine: RtcEngine,
     /** `audio` or `video` */
     @JvmField public val kind: String,
     /** What the app calls it, or the other side */
@@ -57,6 +57,9 @@ public class RtcTrack private constructor(
 
         /** Isn't to show [track] any more */
         fun leave(track: RtcTrack)
+
+        /** [track] is over, so there's nothing more to show; [leave] doesn't come then. On any thread and with the track's lock held, so it mustn't wait for anything. */
+        fun onEnd(track: RtcTrack) {}
     }
 
     /** Guards everything below and [page] */
@@ -87,6 +90,10 @@ public class RtcTrack private constructor(
     @Volatile
     public var isEnded: Boolean = false
         private set
+
+    /** Whether what gave it pictures has stopped, so that there are none until something films for its source again; never for sound and the other side's */
+    @get:JvmName("isStopped")
+    internal val isStopped: Boolean get() = source?.isStopped == true
 
     /** Whether its frames are the app's own, which nobody needs the page to know of */
     internal val hasOwnFrames: Boolean get() = source?.isDrawing == true
@@ -128,15 +135,15 @@ public class RtcTrack private constructor(
      */
     public fun addSampleListener(listener: SampleListener): Unit = lock.hold { if (!isEnded) engine.sounds().add(feed, page(), listener) }
 
-    /** Has [listener] get nothing more */
+    /** Has [listener] get nothing more. A call that has already begun on the engine's thread goes on to its end, unless this is called there. */
     public fun removeSampleListener(listener: SampleListener) {
         engine.soundsOrNull()?.remove(feed, listener)
     }
 
-    /** Has [viewer] show it, also in the next page if this one goes, unless the track is over */
+    /** Has [viewer] show it, also in the next page if this one goes, or hear at once that the track is over */
     @JvmName("addViewer")
     internal fun addViewer(viewer: Viewer) = lock.hold {
-        if (isEnded) return@hold
+        if (isEnded) return@hold viewer.onEnd(this)
         viewer.show(this, page())
         viewers += viewer
     }
@@ -210,6 +217,7 @@ public class RtcTrack private constructor(
         // what listens and shows is often a whole screen
         if (listeners.isNotEmpty()) stopCounting()
         listeners = emptyList()
+        for (it in viewers) it.onEnd(this)
         viewers.clear()
         engine.soundsOrNull()?.end(feed)
         if (number == 0) return@hold

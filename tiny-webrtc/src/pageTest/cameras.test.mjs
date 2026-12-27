@@ -12,7 +12,7 @@ function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], 
     enumerateDevices: async () => names.map((it) => ({ kind: 'videoinput', label: isOpen ? it : '', deviceId: isOpen ? `the ${it}` : '' })),
     getUserMedia: (asks) => new Promise((give, refuse) => asked.push({ asks, refuse, give: () => {
       isOpen = true;
-      const label = asks.video.deviceId ? asks.video.deviceId.exact.slice(4) : names[0], it = Object.assign(new FakeTrack('camera'), { label, async applyConstraints(to) { it.limits = to; } });
+      const label = asks.video.deviceId ? asks.video.deviceId.exact.slice(4) : names[0], it = Object.assign(new FakeTrack('camera'), { label });
       opened.push(it);
       give(new FakeStream([it]));
     } })),
@@ -23,6 +23,20 @@ function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], 
   return Object.assign(it, { asked, opened, live: () => opened.filter((one) => !one.stopped), told: () => it.posts.filter((post) => post.startsWith('0 camera')).map((post) => post.split(' ')[1]) });
 }
 const START = "startCamera(1, { start: 4, id: '1', facing: 'user', width: 640, height: 480, frameRate: 30 })";
+
+test('limits count for the tracks that a camera has already, as each is a clone, and for those that come', async () => {
+  const it = filming();
+  it.js(START);
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  const limits = () => it.js("[sources.get(1).live].concat(Array.from(tracks.values()).map((one) => one.live)).map((one) => JSON.stringify(one.limits)).join(' ')");
+  it.js('limitSource(1, 320, 240, 0); newVideo(3, 1, true)');
+  const half = '{"width":{"max":320},"height":{"max":240}}';
+  assert.equal(limits(), [half, half, half].join(' '));
+  it.js('limitSource(1, 0, 0, 0)');
+  assert.equal(limits(), '{} {} {}');
+});
 
 test('the camera with the id that the app has is opened, also if the page learns the names only then', async () => {
   const known = filming();
@@ -357,6 +371,11 @@ test('a view cuts off what does not fit, or has the whole picture', () => {
   const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
   const fit = (more) => { it.js(`newView(7, '0/2', true, false${more}); openView(7); fill()`); return FakeElement.all.at(-1).style.objectFit; };
   assert.deepEqual([fit(''), fit(', false'), fit(', true')], ['cover', 'cover', 'contain']);
+  // and that can change while it's there
+  it.js('fitView(7, false)');
+  assert.equal(FakeElement.all.at(-1).style.objectFit, 'cover');
+  fit(", true, 'black'");
+  assert.equal(FakeElement.all.at(-1).style.background, 'black');
 });
 
 test('a view keeps the last picture when its feed ends, and goes on with the next one of that name', () => {

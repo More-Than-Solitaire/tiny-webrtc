@@ -11,7 +11,7 @@ import org.morethansolitaire.tinywebrtc.VideoWindow
  * Has the pictures of a track drawn on surfaces of the app's, for tiny-webrtc-compat: give it to [RtcTrack.addViewer]. Each picture is the right way up and as large as its surface. If they
  * change their size, there's none for some 0.2 seconds. Up to a few before that are as large as those before still, and cut off if they have another shape. A track that's turned off gives
  * black ones. With a first [width] and [height], if they aren't 0, it begins without waiting for the page to tell them, so that the engine's thread may wait for the first picture; if they're
- * wrong, that's another size. On emulators, the web view also paints up to four of one color when the size changes, which wasn't seen on a phone.
+ * wrong, that's another size. If they're to be there [as a whole][isWhole], they always have that first size, with a black rest. On emulators, the web view also paints up to four of one color when the size changes, which wasn't seen on a phone.
  */
 @EngineApi
 internal class TrackDrawing
@@ -21,14 +21,18 @@ constructor(
     private val target: Target,
     private val width: Int = 0,
     private val height: Int = 0,
+    private val isWhole: Boolean = false,
 ) : RtcTrack.Viewer {
-    /** Has the surfaces; called on the main thread */
+    /** Has the surfaces; all of it is called on the main thread, while no lock is held */
     interface Target {
         /** What to draw on from now on, which has to take pictures of this size; nothing comes on the one before any more */
         fun surface(width: Int, height: Int): Surface
 
         /** Android doesn't let anything be drawn, because of [reason] */
         fun onRefused(reason: String)
+
+        /** The track is over, and nothing is drawn any more */
+        fun onEnd() {}
     }
 
     /** The main thread, on which everything below is used */
@@ -61,13 +65,20 @@ constructor(
             if (isClosed) return@post
             this.page = page
             feed = checkNotNull(track.feed) { "Sound can't be drawn" }
-            page.run(Views.watch(watch, feed))
+            if (!isWhole) page.run(Views.watch(watch, feed))
             if (width > 0 && height > 0) resized(width, height)
         }
     }
 
     override fun leave(track: RtcTrack) {
         main.post(::end)
+    }
+
+    override fun onEnd(track: RtcTrack) {
+        main.post {
+            end()
+            if (!isClosed) target.onEnd()
+        }
     }
 
     /** The pictures have this size from now on */
@@ -78,8 +89,9 @@ constructor(
         endDisplay()
         size = VideoSize(width, height)
         var made: VideoDisplay? = null
-        shown = engine.hearSize { _, _ -> main.post { made?.hasPicture() } }
-        page.run(Views.add(shown, feed, isOn = true, isMirrored = false, isWhole = false))
+        // a page with a black rest covers the mark before its video is there, so black isn't the video's yet
+        shown = engine.hearSize { _, _ -> if (!isWhole) main.post { made?.hasPicture() } }
+        page.run(Views.add(shown, feed, isOn = true, isMirrored = false, isWhole, rest = if (isWhole) "black" else ""))
         made =
             VideoDisplay(
                 page.page as VideoWindow.Opener,

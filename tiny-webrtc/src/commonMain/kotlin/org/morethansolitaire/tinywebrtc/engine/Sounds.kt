@@ -50,11 +50,13 @@ internal class Sounds(private val engine: RtcEngine) {
         val it = Reader(value)
         when (type) {
             "samples" -> {
-                val all = lock.hold { listeners[it.word()] } ?: return true
+                val name = it.word()
+                val all = lock.hold { listeners[name] } ?: return true
                 val number = it.word().toLong()
                 val rate = it.number()
                 val data = decodeBase64(it.word())
-                for (one in all) one.onSamples(data, rate, number)
+                // One that was removed by now may have closed its file. Its last call can't be waited for with a lock, as the app may wait for this thread.
+                for (one in all) if (lock.hold { listeners[name]?.contains(one) } == true) one.onSamples(data, rate, number)
             }
 
             "unheard" -> {

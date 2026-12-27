@@ -37,6 +37,10 @@ abstract class SizeTask : DefaultTask() {
     @get:InputDirectory
     abstract val compat: DirectoryProperty
 
+    /** The folder with the APK of the app that films through tiny-webrtc-compat, without a `VideoProcessor` */
+    @get:InputDirectory
+    abstract val filmed: DirectoryProperty
+
     /** The folder with the APK of the app that also encrypts audio and video */
     @get:InputDirectory
     abstract val encrypted: DirectoryProperty
@@ -62,6 +66,7 @@ abstract class SizeTask : DefaultTask() {
             "chosen" to apk(chosen),
             "encrypted" to apk(encrypted),
             "compat" to apk(compat),
+            "filmed" to apk(filmed),
         )
         val now = apps.mapValues { (_, app) -> (app.length() - apk(without).length()) / 1000.0 }
         val file = sizes.get().asFile
@@ -98,6 +103,13 @@ abstract class SizeTask : DefaultTask() {
                 }
             }
         }
+        for (name in listOf("compat", "filmed")) {
+            val found = PIXELS.filter(code(apps.getValue(name))::contains)
+            if (found.isNotEmpty()) {
+                problems +=
+                    "An app that uses ${USES[name]} has code for pixels, though it wants none: ${found.joinToString()}"
+            }
+        }
         check(problems.isEmpty()) { problems.joinToString("\n") }
     }
 
@@ -124,6 +136,12 @@ abstract class SizeTask : DefaultTask() {
         /** How much more it can be without anyone deciding so, in KB */
         const val MARGIN_KB = 2.0
 
+        /**
+         * What the log has of the classes that give an app pixels: Google's that film in its process, for a `VideoProcessor` or a `CapturerObserver` of its own, and `TrackPixels`, for an
+         * app that calls `toI420()`. Nobody else may have them.
+         */
+        val PIXELS = listOf("Camera1Session", "Camera2Session", "The web view drew no picture")
+
         /** What the apps use, by their names in [sizes] */
         val USES = mapOf(
             "data" to "data channels only",
@@ -131,12 +149,15 @@ abstract class SizeTask : DefaultTask() {
             "chosen" to "what few calls need too",
             "encrypted" to "audio and video, encrypted",
             "compat" to "data channels only, through tiny-webrtc-compat",
+            "filmed" to "audio, video and the camera, through tiny-webrtc-compat",
         )
 
         /** The page's scripts that each of them has; copies.js is only for iOS */
         val SCRIPTS = run {
             val data = setOf("channels.js", "peer.js")
             val media = data + setOf("media.js", "audio.js", "video.js")
+            val engine =
+                setOf("channels.js", "clocks.js", "senders.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js")
             mapOf(
                 "data" to data,
                 "everything" to media,
@@ -157,8 +178,8 @@ abstract class SizeTask : DefaultTask() {
                         "servers.js",
                     ),
                 "encrypted" to media + setOf("cryptor.js", "encryption.js"),
-                "compat" to
-                    setOf("channels.js", "clocks.js", "senders.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js"),
+                "compat" to engine,
+                "filmed" to engine,
             )
         }
     }

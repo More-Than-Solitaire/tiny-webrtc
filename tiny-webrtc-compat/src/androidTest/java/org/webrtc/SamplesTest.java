@@ -16,9 +16,11 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.webrtc.audio.AudioRecordDataCallback;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 /** The sound of tracks and of the microphone as samples, and what both sides agreed on. The microphone is made up, a tone in the page, and nothing is played aloud. */
@@ -37,6 +39,9 @@ public class SamplesTest {
     /** How often it was called, and how loud the last piece was, from 0 to 1; guarded by this */
     private int count;
     private double level;
+
+    /** How loud the loudest piece was so far; guarded by this */
+    private double loudest;
 
     /** What isn't as it should be, or null; guarded by this */
     private String problem;
@@ -57,11 +62,26 @@ public class SamplesTest {
       int most = 0;
       while (samples.remaining() > 1) most = Math.max(most, Math.abs(samples.getShort()));
       level = most / 32768.0;
+      loudest = Math.max(loudest, level);
       count++;
     }
 
     synchronized int count() {
       return count;
+    }
+
+    synchronized double loudest() {
+      return loudest;
+    }
+
+    /** Waits until something is heard that isn't as loud as the microphone is */
+    void hearsQuietly() throws Exception {
+      for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S); System.nanoTime() < end; Thread.sleep(50)) {
+        synchronized (this) {
+          if (level > 0.02 && level < 0.2) return;
+        }
+      }
+      throw new AssertionError("Nothing arrived, after " + count() + " pieces");
     }
 
     /** Waits until it hears something, or has got nothing but silence for half a second */
@@ -189,6 +209,110 @@ public class SamplesTest {
     assertEquals(before, theirs.count());
     assertEquals(ourBefore, ours.count());
     assertTrue("The microphone goes on", microphone.count() > microphones);
+  }
+
+  /** Not even with the second half of the same 20 ms, as it may have closed its file */
+  @Test
+  public void aSinkThatRemovesItselfIsNeverCalledAgain() throws Exception {
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track);
+    Ear other = new Ear();
+    AtomicInteger count = new AtomicInteger();
+    track.addSink(new AudioTrackSink() {
+      @Override
+      public void onData(ByteBuffer audioData, int bitsPerSample, int sampleRate, int numberOfChannels, int numberOfFrames, long absoluteCaptureTimestampMs) {
+        count.incrementAndGet();
+        track.removeSink(this);
+      }
+    });
+    track.addSink(other);
+    negotiate(us, them);
+    other.waitFor(true);
+    assertEquals(1, count.get());
+  }
+
+  /** Takes a new factory whose microphone, which is as loud as it can be, is changed by {@code changer}, and returns what's heard of it here and there, after a while of listening */
+  private Ear[] heardThrough(AudioRecordDataCallback changer) throws Exception {
+    source.dispose();
+    factory.dispose();
+    JavaAudioDeviceModule module = JavaAudioDeviceModule.builder(InstrumentationRegistry.getInstrumentation().getTargetContext()).setAudioRecordDataCallback(changer)
+        .createAudioDeviceModule();
+    module.setSpeakerMute(true);
+    factory = PeerConnectionFactory.builder().setAudioDeviceModule(module).createPeerConnectionFactory();
+    source = factory.createAudioSource(new MediaConstraints());
+    track = factory.createAudioTrack("mic", source);
+    Side us = new Side(), them = new Side();
+    us.connection.addTrack(track);
+    Ear ours = new Ear(), theirs = new Ear();
+    track.addSink(ours);
+    them.receiver.thenAccept(it -> ((AudioTrack) it.track()).addSink(theirs));
+    negotiate(us, them);
+    return new Ear[] {ours, theirs};
+  }
+
+  /** Makes it a sixteenth as loud, wherever it's asked to in the buffer */
+  private static void hush(ByteBuffer sound) {
+    for (int i = 0; i + 1 < sound.limit(); i += 2) sound.putShort(i, (short) (sound.getShort(i) / 16));
+  }
+
+  /** From the first sample on, as whoever changes a voice may want to hide it */
+  @Test
+  public void onlyWhatTheAppMadeOfTheMicrophoneIsSent() throws Exception {
+    AtomicInteger count = new AtomicInteger();
+    CompletableFuture<String> got = new CompletableFuture<>();
+    Ear[] all = heardThrough((format, channels, rate, sound) -> {
+      count.incrementAndGet();
+      got.complete(format + " " + channels + " " + (sound.remaining() == rate / 100 * 2) + " " + sound.isDirect() + " " + Thread.currentThread().getName());
+      hush(sound);
+    });
+    for (Ear it : all) it.hearsQuietly();
+    assertEquals("2 1 true true AudioRecordJavaThread", got.get());
+    Thread.sleep(3000);
+    for (Ear it : all) assertTrue("The microphone went out as it was: " + it.loudest(), it.loudest() < 0.2);
+    assertTrue(count + " pieces in 3 s", count.get() > 200);
+    // muted, it's silent for the app too, which goes on
+    track.setEnabled(false);
+    for (Ear it : all) it.waitFor(false);
+    track.setEnabled(true);
+    for (Ear it : all) it.hearsQuietly();
+    for (Ear it : all) assertTrue(it.loudest() < 0.2);
+  }
+
+  /** It fails at first and now and then, and takes too long now and then */
+  @Test
+  public void anAppThatFailsOrIsLateSendsSilenceAndNotTheMicrophone() throws Exception {
+    AtomicInteger count = new AtomicInteger();
+    Ear[] all = heardThrough((format, channels, rate, sound) -> {
+      int number = count.incrementAndGet();
+      if (number < 100 || number % 50 == 0) throw new IllegalStateException("no model");
+      if (number % 120 == 0) sleep(700);
+      hush(sound);
+    });
+    for (Ear it : all) it.hearsQuietly();
+    Thread.sleep(5000);
+    for (Ear it : all) assertTrue("The microphone went out as it was: " + it.loudest(), it.loudest() < 0.2);
+  }
+
+  /** One that can't keep up at all gets silence sent, and doesn't hold up anything else */
+  @Test
+  public void anAppThatIsFarTooSlowSendsSilence() throws Exception {
+    AtomicInteger count = new AtomicInteger();
+    Ear[] all = heardThrough((format, channels, rate, sound) -> {
+      count.incrementAndGet();
+      sleep(400);
+    });
+    Thread.sleep(6000);
+    assertTrue(count.get() > 5);
+    for (Ear it : all) assertTrue("The microphone went out as it was: " + it.loudest(), it.loudest() < 0.005);
+    assertTrue("Our own side isn't heard", all[0].count() > 0);
+  }
+
+  private static void sleep(int ms) {
+    try {
+      Thread.sleep(ms);
+    } catch (InterruptedException e) {
+      throw new AssertionError(e);
+    }
   }
 
   @Test

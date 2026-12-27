@@ -581,6 +581,7 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcEncoding {
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine {
 	public final fun addMicrophoneListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack$SampleListener;)V
+	public final fun changeMicrophone (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$SoundChanger;Lorg/morethansolitaire/tinywebrtc/engine/EngineWorker;)V
 	public final fun close ()V
 	public final fun connect ()Lorg/morethansolitaire/tinywebrtc/engine/RtcConnection;
 	public final fun getCodecs ()Lorg/morethansolitaire/tinywebrtc/engine/RtcCodecs;
@@ -606,6 +607,10 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine$Events$Defa
 	public static fun onMicrophoneLost (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;)V
 	public static fun onMicrophoneRefused (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;)V
 	public static fun onProblem (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;Z)V
+}
+
+public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcEngine$SoundChanger {
+	public abstract fun change ([BI)V
 }
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcExtension {
@@ -735,5 +740,10 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcVideoView : androi
 	public fun onInterceptTouchEvent (Landroid/view/MotionEvent;)Z
 	public final fun setScale (Lorg/morethansolitaire/tinywebrtc/VideoScale;)V
 	public final fun setTrack (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;)V
+}
+
+public final class org/morethansolitaire/tinywebrtc/engine/TrackPictures {
+	public static final fun drawOn (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;Landroid/view/Surface;IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun getFrames (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;)Lkotlinx/coroutines/flow/Flow;
 }
 

@@ -1,6 +1,8 @@
 package org.webrtc;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -129,6 +131,203 @@ public class EmulatorCameraTest {
     });
     it.initialize(null, CONTEXT, source.getCapturerObserver());
     return it;
+  }
+
+  /** Hands on each frame as it is, and counts them by who asked for it */
+  private static class Passing implements VideoProcessor {
+    final AtomicInteger count = new AtomicInteger();
+    private volatile VideoSink sink;
+
+    @Override public void setSink(VideoSink it) { sink = it; }
+    @Override public void onCapturerStarted(boolean success) {}
+    @Override public void onCapturerStopped() {}
+    @Override public void onFrameCaptured(VideoFrame frame) {
+      count.incrementAndGet();
+      VideoSink to = sink;
+      if (to != null) to.onFrame(frame);
+    }
+
+    /** Waits for {@code more} frames */
+    void goesOn(int more) throws Exception {
+      int wanted = count.get() + more;
+      for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S); System.nanoTime() < end && count.get() < wanted; ) Thread.sleep(20);
+      assertTrue(count + " frames instead of " + wanted, count.get() >= wanted);
+    }
+  }
+
+  private void says(String wanted) throws Exception {
+    assertEquals(wanted, camera.poll(PATIENCE_S, TimeUnit.SECONDS));
+  }
+
+  /** Switches {@code capturer} to the camera {@code name}, and waits until that's done */
+  private static void change(CameraVideoCapturer capturer, String name) throws Exception {
+    CompletableFuture<String> done = new CompletableFuture<>();
+    capturer.switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
+      @Override public void onCameraSwitchDone(boolean isFrontCamera) { done.complete("done"); }
+      @Override public void onCameraSwitchError(String errorDescription) { done.complete(errorDescription); }
+    }, name);
+    assertEquals("done", done.get(PATIENCE_S, TimeUnit.SECONDS));
+  }
+
+  /** Whoever sets one has to get every picture from then on, and the web view films again without it */
+  private void aProcessorCanComeAndGo(CameraEnumerator cameras) throws Exception {
+    String[] names = cameras.getDeviceNames(), ids = manager.getCameraIdList();
+    CameraVideoCapturer capturer = capturer(cameras, names[0]);
+    capturer.startCapture(640, 480, 30);
+    says("films");
+    Passing processor = new Passing();
+    source.setVideoProcessor(processor);
+    assertFalse("The web view goes on filming", source.its.isFilming());
+    assertTrue(capturer.isCapturing());
+    says("closed");
+    says("films");
+    processor.goesOn(20);
+    assertOpen(ids[0]);
+    change(capturer, names[1]);
+    says("closed");
+    says("films");
+    processor.goesOn(20);
+    assertOpen(ids[1]);
+    capturer.changeCaptureFormat(320, 240, 30);
+    says("closed");
+    says("films");
+    processor.goesOn(20);
+    capturer.stopCapture();
+    assertFalse(capturer.isCapturing());
+    says("closed");
+    assertOpen();
+    // the same with the web view, which goes on with the camera that the other one was switched to
+    source.setVideoProcessor(null);
+    int before = processor.count.get();
+    capturer.startCapture(640, 480, 30);
+    says("films");
+    assertTrue(source.its.isFilming());
+    assertOpen(ids[1]);
+    assertEquals(before, processor.count.get());
+    capturer.stopCapture();
+    says("closed");
+    assertOpen();
+    // and from the start
+    source.setVideoProcessor(processor);
+    capturer.startCapture(640, 480, 30);
+    says("films");
+    processor.goesOn(20);
+    // at once, without waiting for the other one to close
+    capturer.stopCapture();
+    source.setVideoProcessor(null);
+    capturer.startCapture(640, 480, 30);
+    for (int i = 0; i < 2; i++) assertTrue(Arrays.asList("closed", "films").contains(camera.poll(PATIENCE_S, TimeUnit.SECONDS)));
+    assertTrue(source.its.isFilming());
+    // Android's own word on which are open can come in the wrong order here, as one use of the camera pushes the other out
+    AtomicInteger count = new AtomicInteger();
+    track.addSink(frame -> count.incrementAndGet());
+    for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S); System.nanoTime() < end && count.get() < 10; ) Thread.sleep(50);
+    assertTrue(count + " pictures", count.get() >= 10);
+    capturer.dispose();
+    says("closed");
+    assertOpen();
+    assertEquals(Collections.emptyList(), new ArrayList<>(camera));
+  }
+
+  @Test
+  public void aProcessorCanComeAndGoWithTheNewerCapturer() throws Exception {
+    aProcessorCanComeAndGo(new Camera2Enumerator(CONTEXT));
+  }
+
+  @Test
+  public void aProcessorCanComeAndGoWithTheOlderCapturer() throws Exception {
+    aProcessorCanComeAndGo(new Camera1Enumerator(true));
+  }
+
+  /** Whenever the app stops it, also between the web view's camera and the other one, no camera may be on after that */
+  @Test
+  public void nothingFilmsAfterAStopWhileTheProcessorTakesOver() throws Exception {
+    Camera2Enumerator cameras = new Camera2Enumerator(CONTEXT);
+    CameraVideoCapturer capturer = capturer(cameras, cameras.getDeviceNames()[0]);
+    for (int wait : new int[] {0, 5, 20, 50, 100, 200, 400}) {
+      source.setVideoProcessor(null);
+      capturer.startCapture(640, 480, 30);
+      says("films");
+      Passing processor = new Passing();
+      source.setVideoProcessor(processor);
+      Thread.sleep(wait);
+      capturer.stopCapture();
+      assertFalse(capturer.isCapturing());
+      Thread.sleep(1500);
+      assertOpen();
+      int before = processor.count.get();
+      Thread.sleep(300);
+      assertEquals("after " + wait + " ms", before, processor.count.get());
+      camera.clear();
+    }
+    capturer.dispose();
+  }
+
+  /** The app is told that the switch failed, and may take its time with that, while the other camera films already */
+  @Test
+  public void nothingGoesOutRawIfAProcessorComesWhileTheCameraIsSwitched() throws Exception {
+    Camera2Enumerator cameras = new Camera2Enumerator(CONTEXT);
+    String[] names = cameras.getDeviceNames();
+    CameraVideoCapturer capturer = capturer(cameras, names[0]);
+    capturer.startCapture(640, 480, 30);
+    says("films");
+    AtomicInteger raw = new AtomicInteger(), hidden = new AtomicInteger();
+    track.addSink(frame -> {
+      // those of the web view have none
+      if (((PageBuffer) frame.getBuffer()).hasPixels()) (frame.getBuffer().getWidth() == 64 ? hidden : raw).incrementAndGet();
+    });
+    CompletableFuture<Integer> whileTold = new CompletableFuture<>();
+    capturer.switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
+      @Override public void onCameraSwitchDone(boolean isFrontCamera) { whileTold.completeExceptionally(new AssertionError("It was switched before the processor came")); }
+      @Override public void onCameraSwitchError(String errorDescription) {
+        try {
+          Thread.sleep(4000);
+        } catch (InterruptedException e) {
+          throw new AssertionError(e);
+        }
+        whileTold.complete(raw.get() + hidden.get());
+      }
+    }, names[1]);
+    source.setVideoProcessor(new Passing() {
+      @Override public void onFrameCaptured(VideoFrame frame) {
+        VideoFrame black = new VideoFrame(JavaI420Buffer.black(64, 48), 0, frame.getTimestampNs());
+        super.onFrameCaptured(black);
+        black.release();
+      }
+    });
+    int count = whileTold.get(PATIENCE_S, TimeUnit.SECONDS);
+    assertEquals(0, raw.get());
+    assertTrue("The camera didn't film while the app was told", count > 0);
+    assertTrue(capturer.isCapturing());
+    capturer.stopCapture();
+    capturer.dispose();
+  }
+
+  /** Such as one that films without any connection, or hands on what it changed */
+  @Test
+  public void anObserverOfTheAppsOwnGetsTheFrames() throws Exception {
+    for (CameraEnumerator cameras : new CameraEnumerator[] {new Camera2Enumerator(CONTEXT), new Camera1Enumerator(true), new Camera1Enumerator(false)}) {
+      BlockingQueue<String> told = new LinkedBlockingQueue<>();
+      AtomicInteger count = new AtomicInteger();
+      CameraVideoCapturer capturer = cameras.createCapturer(cameras.getDeviceNames()[0], null);
+      SurfaceTextureHelper helper = SurfaceTextureHelper.create("own", null);
+      capturer.initialize(helper, CONTEXT, new CapturerObserver() {
+        @Override public void onCapturerStarted(boolean success) { told.add("started " + success); }
+        @Override public void onCapturerStopped() { told.add("stopped"); }
+        @Override public void onFrameCaptured(VideoFrame frame) {
+          VideoFrame.I420Buffer pixels = frame.getBuffer().toI420();
+          if (count.incrementAndGet() == 10) told.add(pixels.getWidth() + "x" + pixels.getHeight());
+          pixels.release();
+        }
+      });
+      capturer.startCapture(640, 480, 30);
+      for (String wanted : new String[] {"started true", "640x480"}) assertEquals(wanted, told.poll(PATIENCE_S, TimeUnit.SECONDS));
+      capturer.stopCapture();
+      assertEquals("stopped", told.poll(PATIENCE_S, TimeUnit.SECONDS));
+      assertOpen();
+      capturer.dispose();
+      helper.dispose();
+    }
   }
 
   /** Waits until Android says that these cameras are open, and no others */
@@ -295,7 +494,29 @@ public class EmulatorCameraTest {
   /** The app's own picture and what arrives at the other side, with the screen upright and turned to both sides */
   @Test
   public void picturesAreUprightHoweverTheDeviceIsHeld() throws Exception {
-    Camera2Enumerator cameras = new Camera2Enumerator(CONTEXT);
+    picturesAreUpright(new Camera2Enumerator(CONTEXT));
+  }
+
+  @Test
+  public void picturesOfTheNewerCapturerAreUprightWithAProcessor() throws Exception {
+    source.setVideoProcessor(new Passing());
+    picturesAreUpright(new Camera2Enumerator(CONTEXT));
+  }
+
+  @Test
+  public void picturesOfTheOlderCapturerAreUprightWithAProcessor() throws Exception {
+    source.setVideoProcessor(new Passing());
+    picturesAreUpright(new Camera1Enumerator(true));
+  }
+
+  @Test
+  public void picturesOfTheOlderCapturerWithoutTexturesAreUprightWithAProcessor() throws Exception {
+    source.setVideoProcessor(new Passing());
+    picturesAreUpright(new Camera1Enumerator(false));
+  }
+
+  /** The same for {@code cameras} */
+  private void picturesAreUpright(CameraEnumerator cameras) throws Exception {
     factory.page().run(LOOKING);
     Side us = new Side(), them = new Side();
     us.other = them;
@@ -303,11 +524,14 @@ public class EmulatorCameraTest {
     us.connection.addTrack(track, Collections.singletonList("me"));
     boolean isNegotiated = false;
     List<String> wrong = new ArrayList<>();
-    for (String name : cameras.getDeviceNames()) {
+    // both kinds have them in Android's order
+    String[] ids = manager.getCameraIdList();
+    for (int i = 0; i < ids.length; i++) {
+      String name = cameras.getDeviceNames()[i];
       DEVICE.getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_0);
-      double[] sensor = seenDirectly(name);
+      double[] sensor = seenDirectly(ids[i]);
       assertOpen();
-      int orientation = manager.getCameraCharacteristics(name).get(CameraCharacteristics.SENSOR_ORIENTATION);
+      int orientation = manager.getCameraCharacteristics(ids[i]).get(CameraCharacteristics.SENSOR_ORIENTATION);
       CameraVideoCapturer capturer = capturer(cameras, name);
       capturer.startCapture(640, 480, 30);
       assertEquals("films", camera.poll(PATIENCE_S, TimeUnit.SECONDS));

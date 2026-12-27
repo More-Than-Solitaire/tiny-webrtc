@@ -20,7 +20,7 @@
 - **Send dial tones** (DTMF), with `AudioConfig(tones = true)` and `PeerConnection.sendTones("1,4321#")`. They can't be encrypted, so they aren't there with encryption.
 - **Give a connection other STUN and TURN servers**, such as with a new password: `PeerConnection.setIceServers`. They count from the next ICE restart on.
 - **WebRTC as the web has it**, for apps that negotiate by themselves: `RtcEngine`, with connections, transceivers, senders and tracks. It's what `tiny-webrtc-compat` runs on, now also in
-  Kotlin and on iOS, where it has no cameras yet. `RtcVideoView` shows a track, and `RtcVideo` in Compose. It needs `@OptIn(EngineApi::class)`, as it can still change; [the README](README.md#webrtc-as-the-web-has-it) says what's there.
+  Kotlin and on iOS, where it has no cameras yet. `RtcVideoView` shows a track, and `RtcVideo` in Compose; on Android, `frames` and `drawOn` give its pictures. It needs `@OptIn(EngineApi::class)`, as it can still change; [the README](README.md#webrtc-as-the-web-has-it) says what's there.
 - `SurfaceViewRenderer` in `tiny-webrtc-compat` could miss `setMirror`, `pauseVideo` or another track right after several renderers came on the screen together. 0.9.0 and 0.10.0 have this.
 - What a connection does otherwise than asked is in the device's log, once for each thing.
 - `tiny-webrtc-compat` lets go of an app's own frames without holding a lock. An app whose release callback waits for another of its threads, which was giving a
@@ -30,6 +30,15 @@
 - `tiny-webrtc-compat` gives an app the sound: `AudioTrack.addSink(AudioTrackSink)` for any track, and `SamplesReadyCallback` for the microphone. Before, the first was missing and the second
   threw. Also new: `RtpReceiver.getParameters()`, the codecs and header extensions in `RtpSender.getParameters()`, `numTemporalLayers`, `ContextUtils`, and Google's and Stream's
   factories for codecs, which stand for the web view's own. The [README](tiny-webrtc-compat/README.md#what-stays-impossible) names what will never come.
+- **`tiny-webrtc-compat` takes a `VideoProcessor` for the camera,** such as one that blurs what's behind somebody, and a `CapturerObserver` of the app's own. Both threw before. Google's own
+  capturer films then instead of the web view, which takes far more work, as the log says once. Apps without them neither pay for it nor have the code. **It has
+  only filmed with the made-up cameras of emulators so far,** so nobody knows yet how it does on a real phone.
+- In `tiny-webrtc-compat`, `adaptOutputFormat` also counts for a camera that's already on. All versions so far ignored it then, and only took it into account when the camera opened. And
+  `VideoSource.state()` goes by its capturer, as with Google's library: `INITIALIZING`, `LIVE` or `ENDED`, and so does the `state()` of its tracks. Both were always `LIVE`.
+- **`tiny-webrtc-compat` gives an app the pixels of what arrives, and of its own camera,** such as to record or analyze them: `toI420()` of a frame, which threw before. The web view draws the
+  track a second time for that, for some half a processor core, as long as somebody reads them. An app that never does has no code for it. Frames of one track can be sent on in another.
+- **`tiny-webrtc-compat` lets an app change the microphone's sound** before it's sent, with the `AudioRecordDataCallback` of Stream's version. It was missing. The sound arrives some 110 ms
+  later on a mid-range phone, which the log says once. What the app didn't give back in time is silence, and never the sound as it was. `RtcEngine.changeMicrophone` does the same with the engine.
 - `RtcTrack.addSampleListener` and `RtcEngine.addMicrophoneListener` do the same with the engine, on iOS too, and `RtcTransceiver.parameters()` has what both sides agreed on.
 - Dial tones of `tiny-webrtc-compat` last as long as the app asked. Beside Opus, web views sent them for a sixth of that, and so does Google's library: 100 ms became some 17, which many
   gateways miss.

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -99,8 +100,10 @@ class RtcVideoViewTest {
         screens.assertShows(screen, VideoPage.CORNERS, middle)
         // the emulator of Android 12 has Chrome 91, which paints it white
         if (Build.VERSION.SDK_INT != 31) screens.assertShows(screen, "????", wide)
-        screens.onMain { view.scale = VideoScale.FILL }
+        val web = screens.onMain { view.getChildAt(0).also { view.scale = VideoScale.FILL } }
         screens.assertShows(screen, VideoPage.CORNERS, wide)
+        // in the same page, so that the picture isn't gone for a moment
+        assertSame(web, screens.onMain { view.getChildAt(0) })
     }
 
     @Test
