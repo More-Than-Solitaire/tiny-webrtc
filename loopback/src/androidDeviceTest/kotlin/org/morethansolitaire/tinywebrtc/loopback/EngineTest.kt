@@ -38,6 +38,12 @@ class EngineTest {
     }
 
     @Test
+    fun encryptsFromWithinCalls() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.encryptsFromWithinCalls() }
+    }
+
+    @Test
     fun showsNothingOfWhatIsEncrypted() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.showsNothingOfWhatIsEncrypted() }

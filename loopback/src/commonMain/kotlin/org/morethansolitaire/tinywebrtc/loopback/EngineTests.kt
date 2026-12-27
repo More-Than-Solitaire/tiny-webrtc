@@ -65,6 +65,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** The lines in which the other side sends */
         val received = MutableStateFlow(emptyList<RtcTransceiver>())
 
+        /** What to do right in the calls that say that an offer is needed, or that the other side has lines */
+        var onNeed: () -> Unit = {}
+        var onLines: () -> Unit = {}
+
+        override fun onNeeded() = onNeed()
+
         override fun onSignaling(state: String) {
             told.trySend("signaling $state")
         }
@@ -89,6 +95,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {
             received.value = received.value + added - removed.toSet()
+            if (added.isNotEmpty()) onLines()
         }
     }
 
@@ -414,11 +421,15 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** What it told, in order */
         val states = Channel<String>(Channel.UNLIMITED)
 
+        /** What to do right in the call that says so */
+        var onOk: () -> Unit = {}
+
         init {
             it.listener = this
         }
 
         override fun onState(state: String) {
+            if (state == "OK") onOk()
             states.trySend(state)
         }
     }
@@ -503,6 +514,11 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 ?: error("The page doesn't say what it got")
             numbers.forEach(engine::stopHearing)
             return Triple(between, after, last.value ?: 0)
+        }
+
+        /** Fails if any frame ever came as it was, or none that's encrypted did */
+        fun checkAll() = check(counts.value.first == 0 && counts.value.second > 0) {
+            "It got ${counts.value.first} plain and ${counts.value.second} encrypted frames in all"
         }
 
         /** Fails unless frames come [as they are][plain] now, or [encrypted][sealed], or not at all, once what was on its way is through */
@@ -619,6 +635,81 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             Crypt(toStranger.connection.transceivers().single().sender::encrypt)
             tap.check("of another cryptor that nobody switched on", plain = false, sealed = false)
             println("Encrypted between connections of the engine")
+        } finally {
+            for (it in sides) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
+     * Nothing goes out as it is if an app does everything right in the calls that it gets: the track before the cryptor, the key after that's switched on, another key, another cryptor and another
+     * track as soon as it hears that all is well
+     */
+    @Throws(Exception::class)
+    suspend fun encryptsFromWithinCalls() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        engine.encrypts()
+        val sides = listOf(Side(engine), Side(strangers), Side(engine), Side(engine))
+        val (toStranger, stranger, toFriend, friend) = sides
+        toStranger.other = stranger
+        stranger.other = toStranger
+        toFriend.other = friend
+        friend.other = toFriend
+        val (first, second) = listOf("a secret nobody may see", "another one").map { it.encodeToByteArray() }
+        // how many steps each sender is done with
+        val done = List(2) { MutableStateFlow(0) }
+        try {
+            val tap = Tap(strangers, stranger)
+            stranger.onLines = tap::begin
+            for (it in sides) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = toStranger.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            for ((i, side) in listOf(toStranger, toFriend).withIndex()) {
+                val give = "connections.forEach((it, n) => { const sender = it.senderOf(1); if (sender) gives(sender, drawn.track, n); })"
+                side.onNeed = {
+                    side.onNeed = {}
+                    val sender = side.connection.transceivers().single().sender
+                    page.run(give)
+                    val one = Crypt(sender::encrypt)
+                    one.it.turn(true)
+                    one.it.setKey(0, first)
+                    one.onOk = {
+                        one.onOk = {}
+                        one.it.setKey(1, second)
+                        one.it.use(1)
+                        val two = Crypt(sender::encrypt)
+                        two.it.setKey(1, second)
+                        two.it.use(1)
+                        two.it.turn(true)
+                        two.onOk = {
+                            two.onOk = { done[i].value = 2 }
+                            page.run(give.replace("drawn.track", "null"))
+                            page.run(give)
+                            two.it.turn(true)
+                            done[i].value = 1
+                        }
+                    }
+                }
+            }
+            friend.onLines = {
+                val reads = Crypt(friend.received.value.single()::decrypt)
+                reads.it.turn(true)
+                reads.it.setKey(0, first)
+                reads.it.setKey(1, second)
+            }
+            for (side in listOf(toStranger, toFriend)) {
+                side.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+                agree(side, side.other)
+                soon("connection") { side.other.state.first { it == "connected" } }
+            }
+            for ((i, it) in done.withIndex()) soon("OK of all steps of sender $i, which is at ${it.value}") { it.first { it == 2 } }
+            Eye(friend.received.value.single().remoteTrack).check("with the key")
+            tap.check("after all of that", plain = false, sealed = true)
+            tap.checkAll()
         } finally {
             for (it in sides) it.connection.release()
             engine.close()
