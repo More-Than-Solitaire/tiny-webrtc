@@ -57,6 +57,7 @@ What an app that moves from 0.10.0 will notice. It has to change nothing.
 - Several renderers that came on the screen together could miss `setMirror`, `pauseVideo` or another track. 0.9.0 and 0.10.0 have this.
 - An app could get stuck if its own frame's release callback waited for the thread that was sending the next one.
 - The thread of a `PeerConnectionFactory` stayed for good if the system ended its page right after `dispose()`.
+- `FileVideoCapturer` could end the app if it was disposed of while it read a frame. Google's own does that too.
 
 ## 0.10.0 (2026-12-26)
 
