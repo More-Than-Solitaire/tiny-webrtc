@@ -353,9 +353,13 @@ test('its worker has code that runs by itself', () => {
   assert.equal(JSON.stringify(said), '[["turned",1,true]]');
 });
 
+const functionOfOneLine = (name) => /^function later.*$/m.exec(own(name))[0];
+
 test('no two scripts that the engine runs in its page have a function or variable of the same name', () => {
   // one that takes the place of another isn't an error, and breaks that one without a word
   const all = ['factory', 'tracks', 'cameras', 'outputs', 'voice', 'taps', 'hearing', 'cryptor', 'cryptors'].flatMap(names);
   assert.ok(all.length > 60);
-  assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
+  // the sound's two scripts have that one word for word
+  assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), ['later']);
+  assert.equal(functionOfOneLine('hearing'), functionOfOneLine('voice'));
 });
