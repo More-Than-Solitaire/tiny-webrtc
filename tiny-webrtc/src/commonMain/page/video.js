@@ -131,8 +131,8 @@ function darken(like) {
   pen.canvas.width = size.width || 1280;
   pen.canvas.height = size.height || 720;
   const track = shade = pen.canvas.captureStream(30).getVideoTracks()[0], from = performance.now();
-  // when the other side's last report on it came, as of a second after the start, and when a later one did, which says that the network works
-  let last, heardAt = 0;
+  // what was heard of the other side as of a second after the start, and until when to go on, once there's more, which says that the network works
+  let heard, until = 60000;
   const end = () => {
     track.stop();
     if (shade === track) shade = null;
@@ -141,19 +141,20 @@ function darken(like) {
     // the camera or the app's pictures are sent again, or the connection is over
     if (sent.video !== track || pc.signalingState === 'closed') return end();
     const time = performance.now() - from;
-    if ((heardAt && time > heardAt + 500) || time > 60000 || !isReceived('video')) {
+    if (time > until || !isReceived('video')) {
       transmit('video', null).catch(() => {});
       return end();
     }
     pen.fillRect(0, 0, pen.canvas.width, pen.canvas.height);
-    // quickly at first, as iOS's encoder keeps up to 8 pictures back until more come
+    // quickly at first, as iOS shows a picture only once up to 8 more have come
     if (time < 1000) return void later(50).then(draw);
-    ask(media.video.sender).then((stats) => {
-      let report = 0;
-      stats.forEach((s) => { if (s.type === 'remote-inbound-rtp') report = Math.max(report, s.timestamp); });
-      if (last === undefined) last = report;
-      // web views from before 2020 don't have the reports
-      if (!heardAt && (report ? report > last : time > 2500 && linkState() === 'connected')) heardAt = time;
+    ask(pc).then((stats) => {
+      let now = '';
+      // the reports on what's sent, which web views from before 2020 don't have, and the answers to the checks of the way, which are rarer
+      stats.forEach((s) => { now += s.type === 'remote-inbound-rtp' ? s.timestamp + ' ' : s.responsesReceived ? s.responsesReceived + ' ' : ''; });
+      if (heard === undefined) heard = now;
+      // after an outage, the other side first asks for all it missed, which takes it 2 seconds or more
+      if (now !== heard && until === 60000) until = time + Math.min(4000, Math.max(500, time - 1000));
     }).catch(() => {}).then(() => later(time < 10000 ? 200 : 1000)).then(draw);
   };
   const sending = transmit('video', track);
@@ -193,7 +194,11 @@ function openCamera(constraints) {
       camera = track;
       wanted = constraints;
       // iOS does that while the app isn't on screen
-      track.onmute = track.onunmute = tellCamera;
+      track.onmute = track.onunmute = () => {
+        if (camera !== track) return;
+        (track.muted ? darken() : transmit('video', track)).catch(() => {});
+        tellCamera();
+      };
       // the system took it, which stop() doesn't tell
       track.onended = () => {
         if (camera !== track) return;

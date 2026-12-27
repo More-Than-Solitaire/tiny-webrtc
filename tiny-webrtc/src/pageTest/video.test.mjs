@@ -46,12 +46,17 @@ class Page {
       extras: { answered: [], closing: [] },
       ending: false,
       sent: {},
-      pc: { signalingState: 'stable' },
-      linkState: () => page.link,
+      pc: {
+        signalingState: 'stable',
+        // the other side reports once a second, but not to an old web view, and answers the checks of the way every 2.5 seconds
+        getStats: async () => {
+          const last = page.link === 'connected' ? page.now : page.lostAt;
+          return new Map([['way', { type: 'candidate-pair', responsesReceived: 1 + Math.floor(last / 2500) }]]
+            .concat(page.reports ? [['report', { type: 'remote-inbound-rtp', timestamp: 1 + Math.floor(last / 1000) }]] : []));
+        },
+      },
       media: { video: { sender: {
         replaceTrack: async (track) => { page.sent = track; },
-        // the other side reports once a second, or never to an old web view
-        getStats: async () => new Map(page.reports ? [['report', { type: 'remote-inbound-rtp', timestamp: Math.floor((page.link === 'connected' ? page.now : page.lostAt) / 1000) * 1000 + 1 }]] : []),
       } } },
       navigator: {
         mediaDevices: {
@@ -220,7 +225,7 @@ test('black is sent after the camera, as large as it was, and then nothing', asy
   assert.ok(page.isBlack);
   assert.equal(black.drawn[0], 'black 480x640');
   await page.run(1000, 0);
-  // more than the 8 that iOS's encoder keeps back
+  // more than the 8 that iOS waits for before it shows one
   assert.ok(black.drawn.length >= 10, String(black.drawn.length));
   // stopping again changes nothing
   page.js('stopCamera(); stopPictures(series)');
@@ -242,6 +247,9 @@ test('black goes on until the other side reports again, but not for good', async
   await page.run(20000, 0);
   assert.ok(page.isBlack);
   page.link = 'connected';
+  // the other side has to catch up first
+  await page.run(3000, 0);
+  assert.ok(page.isBlack);
   await page.run(3000, 0);
   assert.equal(page.sent, null);
   // one that never reports, though it takes the video
@@ -252,13 +260,13 @@ test('black goes on until the other side reports again, but not for good', async
   assert.equal(other.sent, null);
 });
 
-test('an old web view without reports sends black for some 3 seconds', async () => {
+test('an old web view without reports goes by the answers to the checks of the way', async () => {
   const { page } = await filming();
   page.reports = false;
   page.js('stopCamera()');
-  await page.run(2000, 0);
+  await page.run(1500, 0);
   assert.ok(page.isBlack);
-  await page.run(2000, 0);
+  await page.run(5000, 0);
   assert.equal(page.sent, null);
 });
 
@@ -431,9 +439,15 @@ test('the app hears when the system mutes the camera or takes it', async () => {
   track.muted = true;
   track.onmute();
   assert.equal(page.told.at(-1), 'camera PAUSED');
+  await settle();
+  assert.ok(page.isBlack);
+  await page.run(6000, 0);
+  assert.equal(page.sent, null);
   track.muted = false;
   track.onunmute();
   assert.equal(page.told.at(-1), 'camera ON');
+  await settle();
+  assert.equal(page.sent, track);
   track.onended();
   assert.equal(page.told.at(-1), 'camera OFF');
 });
