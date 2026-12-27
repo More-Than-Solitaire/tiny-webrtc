@@ -436,23 +436,62 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             seen.value += count
         }
 
-        /** Fails unless it sees frames now, or none if [sees] is false, once what was on its way is through */
-        suspend fun check(what: String, sees: Boolean) {
-            if (sees) {
-                val before = seen.value
-                withTimeoutOrNull(20.seconds) { seen.first { it > before + 5 } } ?: error("No frames $what")
-                return
-            }
-            delay(1.seconds)
+        /** Fails unless it sees frames now */
+        suspend fun check(what: String) {
             val before = seen.value
-            delay(2.seconds)
-            check(seen.value == before) { "It sees ${seen.value - before} frames $what" }
+            withTimeoutOrNull(20.seconds) { seen.first { it > before + 5 } } ?: error("No frames $what")
         }
     }
 
     /**
-     * Sends nothing that isn't encrypted unless the app said so: to somebody whose own engine encrypts nothing, who sees just what goes out as it is, and to somebody with the key, who sees
-     * it all. The picture is made all the while, so that a gap between two steps would show.
+     * Looks at each frame that [side], which has an engine of its own without encryption, gets from the other side, before any decoder does: that one can show an encrypted frame as noise, as its start is
+     * readable.
+     */
+    private class Tap(engine: RtcEngine, private val side: Side) {
+        /** How many frames were as they are, and how many encrypted */
+        private val counts = MutableStateFlow(0 to 0)
+
+        /** What the page tells it by */
+        private val number = engine.hearSize { plain, sealed -> counts.value = plain to sealed }
+
+        init {
+            // so that the web view lets the page have the frames; the engine itself doesn't know
+            side.connection.page.run("seals = true")
+        }
+
+        /** Begins, once the other side sends in a line here */
+        fun begin() = side.connection.page.run(
+            """
+            (() => {
+              const it = at(1).receiverOf(-1), streams = it.createEncodedStreams();
+              let plain = 0, sealed = 0;
+              streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
+                const data = new Uint8Array(frame.data);
+                // the length of its IV and one of the two keys
+                if (data.length > 0) if (data[data.length - 2] === 12 && data[data.length - 1] < 2) sealed++; else plain++;
+                to.enqueue(frame);
+              } })).pipeTo(streams.writable).catch(() => {});
+              setInterval(() => bridge.post('0 shown $number\n' + plain + ' ' + sealed), 100);
+            })()
+            """.trimIndent(),
+        )
+
+        /** Fails unless frames come [as they are][plain] now, or [encrypted][sealed], or not at all, once what was on its way is through */
+        suspend fun check(what: String, plain: Boolean, sealed: Boolean) {
+            delay(1.seconds)
+            val before = counts.value
+            delay(2.seconds)
+            val now = counts.value
+            val got = now.first - before.first to now.second - before.second
+            check(got.first > 0 == plain && got.second > 0 == sealed) {
+                "It got ${got.first} plain and ${got.second} encrypted frames $what"
+            }
+        }
+    }
+
+    /**
+     * Sends nothing that isn't encrypted unless the app said so: to somebody whose own engine encrypts nothing, where each frame is looked at, and to somebody with the key, who sees it all. The
+     * picture is made all the while, so that a gap between two steps would show.
      */
     @Throws(Exception::class)
     suspend fun sendsOnlyWhatIsEncrypted() {
@@ -467,59 +506,50 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         toFriend.other = friend
         friend.other = toFriend
         try {
+            val tap = Tap(strangers, stranger)
             for (it in sides) it.connection.start(RtcConfig(), rollsBack = false, it)
             val page = toStranger.connection.page
             page.run(PICTURES)
             page.run("drawn.size(320, 240, 0)")
-            val eyes =
+            val lines =
                 listOf(toStranger, toFriend).map { side ->
                     side.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
                     agree(side, side.other)
                     val line = soon("line") { side.other.received.first { it.isNotEmpty() }.single() }
                     soon("connection") { side.other.state.first { it == "connected" } }
-                    line to Eye(line.remoteTrack)
+                    line
                 }
             // the way that every track of the app goes
             page.run("connections.forEach((it, n) => { const sender = it.senderOf(1); if (sender) gives(sender, drawn.track, n); })")
-            val seesPlain = eyes[0].second
-            val seesAll = eyes[1].second
-            seesPlain.check("before there's a cryptor", sees = false)
+            val eye = Eye(lines[1].remoteTrack)
+            tap.begin()
+            tap.check("before there's a cryptor", plain = false, sealed = false)
             val crypts = listOf(toStranger, toFriend).map { Crypt(it.connection.transceivers().single().sender::encrypt) }
-            val reads = Crypt(eyes[1].first::decrypt)
-            seesPlain.check("of a cryptor that nobody switched on", sees = false)
+            val reads = Crypt(lines[1]::decrypt)
+            tap.check("of a cryptor that nobody switched on", plain = false, sealed = false)
             for (it in crypts + reads) it.it.turn(true)
             check(soon("news of the key") { crypts[0].states.receive() } == "MISSINGKEY") { "It doesn't miss the key" }
-            seesPlain.check("without a key", sees = false)
+            tap.check("without a key", plain = false, sealed = false)
             for (it in crypts + reads) it.it.setKey(0, "a secret nobody may see".encodeToByteArray())
             for (it in crypts + reads) while (soon("OK") { it.states.receive() } != "OK") continue
-            seesAll.check("with the key", sees = true)
-            seesPlain.check("that are encrypted", sees = false)
+            eye.check("with the key")
+            tap.check("with a key", plain = false, sealed = true)
             // another key, without a pause for who has it too
             for (it in listOf(reads) + crypts) {
                 it.it.setKey(1, "another one".encodeToByteArray())
                 it.it.use(1)
             }
-            seesAll.check("with another key", sees = true)
+            eye.check("with another key")
+            tap.check("with another key", plain = false, sealed = true)
             // the app asks for just this
             crypts[0].it.turn(false)
-            delay(500.milliseconds)
-            // a web view before Chrome 124 that got only what it can't read doesn't ask for a whole picture any more, and can't start without one
-            page.run(
-                """
-                (() => {
-                  const sender = at(1).senderOf(1);
-                  const is = (on) => { const all = sender.getParameters(); all.encodings[0].active = on; return sender.setParameters(all); };
-                  is(false).then(() => is(true));
-                })()
-                """.trimIndent(),
-            )
-            seesPlain.check("though it's switched off", sees = true)
+            tap.check("though it's switched off", plain = true, sealed = false)
             crypts[0].it.turn(true)
             while (soon("OK once it's on again") { crypts[0].states.receive() } != "OK") continue
-            seesPlain.check("since it's on again", sees = false)
+            tap.check("since it's on again", plain = false, sealed = true)
             // with a new one, it starts shut
             Crypt(toStranger.connection.transceivers().single().sender::encrypt)
-            seesPlain.check("of another cryptor that nobody switched on", sees = false)
+            tap.check("of another cryptor that nobody switched on", plain = false, sealed = false)
             println("Encrypted between connections of the engine")
         } finally {
             for (it in sides) it.connection.release()

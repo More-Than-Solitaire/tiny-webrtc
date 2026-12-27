@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { FakeMedia, own, page } from './engine.mjs';
-import { functionOf, script } from './script.mjs';
+import { functionOf, names, script } from './script.mjs';
 
 const soon = () => new Promise(setImmediate);
 const text = (it) => new TextEncoder().encode(it);
@@ -351,4 +351,11 @@ test('its worker has code that runs by itself', () => {
   scope.onmessage({ data: ['make', 1, RULES] });
   scope.onmessage({ data: ['turn', 1, true] });
   assert.equal(JSON.stringify(said), '[["turned",1,true]]');
+});
+
+test('no two scripts that the engine runs in its page have a function or variable of the same name', () => {
+  // one that takes the place of another isn't an error, and breaks that one without a word
+  const all = ['factory', 'tracks', 'cameras', 'outputs', 'voice', 'taps', 'hearing', 'cryptor', 'cryptors'].flatMap(names);
+  assert.ok(all.length > 60);
+  assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
 });

@@ -142,30 +142,30 @@ const tellSeal = (type, number, value) => bridge.post('0 seal ' + number + '\n' 
 // Whether what a sender gets now can go out as the app wants it. A phone's encoder whose first pictures are dropped never sends any more, so until then it gets nothing.
 // While the worker makes the next key, it goes on with the one before.
 const isReady = (it) => it.isTurned && (it.isOn ? it.keys.has(it.index) || (it.sends && it.given.has(it.index)) : it.isOn === false && !it.drops);
-function settle(sender) {
+function settleSender(sender) {
   const it = Array.from(cryptors.values()).filter((one) => one.sender === sender).pop();
   if (it) it.sends = isReady(it);
   return sender.replaceTrack(it && it.sends ? wanted.get(sender) || null : null);
 }
-const settleAll = (it) => { if (it.sender) settle(it.sender).catch(() => {}); };
+const settleOf = (it) => { if (it.sender) settleSender(it.sender).catch(() => {}); };
 // connections from before are the web view's to send with as always
 const gave = gives, before = new Set(connections.keys());
 gives = (sender, track, connection) => {
   if (before.has(connection)) return gave(sender, track);
   wanted.set(sender, track);
-  return settle(sender);
+  return settleSender(sender);
 };
 seal.onmessage = (e) => {
   const [type, number, value] = e.data, it = cryptors.get(number);
   if (type === 'key') {
     if (!it) return;
     it.keys.add(value);
-    settleAll(it);
+    settleOf(it);
   } else if (type === 'turned') {
     // unless the app changed its mind meanwhile
     if (!it || it.isOn !== value) return;
     it.isTurned = true;
-    settleAll(it);
+    settleOf(it);
   } else if (type === 'codecs') {
     const list = [];
     sealedLines.forEach((line, end) => end.getParameters().codecs.forEach((one) => list.push([one.payloadType, one.mimeType.replace(/^\w+\//, '')])));
@@ -185,7 +185,7 @@ function addCryptor(number, connection, key, sends, rules) {
     if (isNew) sealedLines.set(end, sealedLines.size + 1);
     const line = sealedLines.get(end);
     seal.postMessage(['bind', line, number]);
-    if (sends) settle(end).catch(() => {});
+    if (sends) settleSender(end).catch(() => {});
     if (!isNew) return;
     if (window.RTCRtpScriptTransform) end.transform = new RTCRtpScriptTransform(seal, [line, sends]);
     else {
@@ -208,7 +208,7 @@ function setCryptorIndex(number, index) {
   it.index = index;
   // what's under way with the one before is encrypted all the same
   seal.postMessage(['use', number, index]);
-  settleAll(it);
+  settleOf(it);
   tellMissing(number, it);
 }
 // says so if a sender has no key for what it should encrypt, not even one that's being made
@@ -219,7 +219,7 @@ function turnCryptor(number, is) {
   it.isOn = is;
   // nothing is sent until the worker says that it knows
   it.isTurned = false;
-  settleAll(it);
+  settleOf(it);
   seal.postMessage(['turn', number, is]);
   tellMissing(number, it);
 }
