@@ -22,6 +22,7 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -301,6 +302,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             page.notesDialTones()
             peer.sendTones("08", duration = 1.seconds)
             page.heardDialTones("08")
+            page.heardThemFor(2.seconds)
         }
         check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
     }
@@ -314,6 +316,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
                 page.notesDialTones()
                 peer.sendTones("59", duration = 1.seconds)
                 page.heardDialTones("59")
+                page.heardThemFor(2.seconds)
                 page.hears(1000)
                 check(peer.stats().audioCodec == AudioCodec.PCMU) { "It sends with ${peer.stats().audioCodec}" }
             }
@@ -323,6 +326,15 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
     private suspend fun WebPage.notesDialTones() {
         next("window.ear ? 'yes' : ''")
         runSoon(DIAL_TONES)
+    }
+
+    /** Fails unless the dial tones the page wrote down lasted [time] together, or nearly so, as a slow device can miss some */
+    private suspend fun WebPage.heardThemFor(time: Duration) {
+        // the last one may still be going on
+        delay(500.milliseconds)
+        val heard = runSoon("String(Math.round(lasted))").toInt().milliseconds
+        println("Dial tones of $time were heard for $heard")
+        check(heard in time * 0.6..time * 1.2) { "The page heard them for $heard instead of $time" }
     }
 
     /** Fails unless these are the dial tones the page wrote down, or get to be */
@@ -387,7 +399,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count */
         val DIAL_TONES =
             """
-            var digits = '', digit = '', before = '', hear = window.hear || ear.onaudioprocess;
+            var digits = '', digit = '', before = '', lasted = 0, hear = window.hear || ear.onaudioprocess;
             ear.onaudioprocess = (event) => {
               hear(event);
               var level = (hertz) => {
@@ -397,6 +409,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
               };
               var best = (all) => { var levels = all.map(level), most = Math.max.apply(null, levels); return most > 0.03 ? levels.indexOf(most) : NaN; };
               var now = '123A456B789C*0#D'[best([697, 770, 852, 941]) * 4 + best([1209, 1336, 1477, 1633])] || '';
+              if (now) lasted += kept.length / context.sampleRate * 1000;
               if (now === before && now !== digit) { digit = now; digits += now; }
               before = now;
             };

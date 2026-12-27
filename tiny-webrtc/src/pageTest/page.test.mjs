@@ -2628,8 +2628,9 @@ test('a page tells which codecs the web view has, also if it does not know the q
   assert.ok(old.posts.at(-1).value.endsWith('\nfalse'));
 });
 
-/** A page that can send dial tones, connected with a side that takes them, or not if `takes` says so; `chrome` sends them as WebRTC does. `heard` has what the other side got, and when */
-async function dialing({ takes = true, wants = SENDS } = {}) {
+/** A page that can send dial tones, connected with a side that takes them, or not if `takes` says so; `chrome` sends them as WebRTC does. `heard` has what the other side got, and when. Sound
+ * only goes out `late` ms after something makes it */
+async function dialing({ takes = true, wants = SENDS, late = 0 } = {}) {
   const page = new Page({ code: WITH_SOUND + '\n' + script('tones', 'PeerPage') });
   page.js(`wants = ${JSON.stringify({ audio: wants })}; offer({}, 'main', {})`);
   await page.run(20);
@@ -2637,6 +2638,15 @@ async function dialing({ takes = true, wants = SENDS } = {}) {
   await page.run(20);
   page.js("pc.connectionState = 'connected'; pc.lines[0].currentDirection = 'sendrecv'");
   const heard = [], beside = [];
+  let packets = 0, asked = page.now;
+  page.context.sentAudio = async () => {
+    const track = page.js('sent.audio'), player = page.players.find((it) => it.track === track);
+    const isSounding = track && (!player || player.currentTime > late / 1000);
+    if (isSounding) packets += (page.now - asked) / 20;
+    asked = page.now;
+    return new Map([['out', { type: 'outbound-rtp', kind: 'audio', packetsSent: Math.floor(packets) }], ['picture', { type: 'outbound-rtp', kind: 'video', packetsSent: page.now }]]);
+  };
+  page.js('pc.getStats = sentAudio');
   let left = '', series = 0;
   page.context.dtmf = {
     canInsertDTMF: takes, ontonechange: null,
@@ -2679,6 +2689,15 @@ test('dial tones are over once the web view says so, with silence beside them if
   page.js("sendTones(7, '4', 100, 70)");
   await page.run(12_000);
   assert.deepEqual([heard.join(''), page.types(7), page.posts.at(-1).value], ['12,#3', ['rejected'], 'The web view makes no sound now']);
+});
+
+test('dial tones wait until sound really goes out, however late', async () => {
+  const { page, heard } = await dialing({ late: 3000 });
+  page.js("sendTones(5, '08', 100, 70)");
+  await page.run(3100);
+  assert.deepEqual(heard, []);
+  await page.run(1500);
+  assert.deepEqual([heard.join(''), page.types(5)], ['08', ['accepted']]);
 });
 
 test('dial tones go on beside the microphone and the sound, whichever starts or stops meanwhile', async () => {
@@ -2752,6 +2771,21 @@ test('dial tones end when the app or the connection does, or if the web view for
   await page.run(1000);
   assert.equal(heard.join('').endsWith('0'), false);
   assert.ok(page.players.every((it) => it.closed));
+});
+
+test('dial tones only go by the clock of the codec beside them, as Chrome counts their length wrong otherwise', () => {
+  const page = new Page({ code: [SCRIPT, 'const without = /h265/i;', script('codecs', 'PeerPage'), script('tones', 'PeerPage')].join('\n') });
+  const line = (numbers, ...of) => ['v=0', `m=audio 9 X ${numbers}`, ...of, 'a=sendrecv', 'm=video 9 X 126', 'a=rtpmap:126 VP8/90000', ''].join('\r\n');
+  const opus = 'a=rtpmap:111 opus/48000/2', red = 'a=rtpmap:63 red/48000/2', pcmu = 'a=rtpmap:0 PCMU/8000', cn = 'a=rtpmap:13 CN/8000';
+  const fast = ['a=rtpmap:110 telephone-event/48000', 'a=fmtp:110 0-15'], slow = ['a=rtpmap:126 telephone-event/8000', 'a=fmtp:126 0-15'];
+  const seen = (sdp, codecs) => { page.js(`wants = { audio: { codecs: ${JSON.stringify(codecs)} } }`); return page.js(`prepare(${JSON.stringify(sdp)})`); };
+  const all = line('63 111 0 13 110 126', red, opus, pcmu, cn, ...fast, ...slow);
+  assert.equal(seen(all), line('63 111 0 13 110', red, opus, pcmu, cn, ...fast));
+  // whichever comes first in the end, and it may have no line of its own
+  assert.equal(seen(all, ['PCMU']), line('0 63 111 13 126', red, opus, pcmu, cn, ...slow));
+  assert.equal(seen(line('0 111 110 126', opus, ...fast, ...slow)), line('0 111 126', opus, ...slow));
+  // wrong ones are better than none
+  for (const it of [line('111 126', opus, ...slow), line('0 110', pcmu, ...fast), line('111 0', opus, pcmu)]) assert.equal(seen(it), it);
 });
 
 test('other servers replace the ones before, and what else the connection was made with stays', async () => {

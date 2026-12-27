@@ -145,12 +145,12 @@ internal object PeerPage {
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
             (if (needsLimits(config)) LIMITS else "") +
             (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
-            (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
             (if (config.video?.layers == null) "" else PageScripts.LAYERS + "\n") +
             (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
             (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
+            (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
             start,
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
         (if (config.video?.pictures == true) "; img-src data:" else "") +
