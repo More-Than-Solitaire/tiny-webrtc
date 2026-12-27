@@ -1,4 +1,4 @@
-// Goes after audio.js in the pages of connections that can send the app's own sound
+// Goes after audio.js and outputs.js in the pages of connections that can send the app's own sound
 extras.offering.push(keepTogether);
 extras.answering.push(keepTogether);
 extras.answered.push(() => { if (!isReceived('audio')) stopSound(sounds); });
@@ -55,8 +55,8 @@ function openPlayer() {
   player = it;
   played = 0;
   // the clock stands still at first, and what's played by it then would break off
-  const begin = () => (it === player && !it.currentTime ? later(10).then(begin) : null);
-  ready = Promise.resolve().then(begin);
+  ready = begun(it, () => it !== player, () => post('warn', 'sound\nThe web view gives this connection no sound output yet, so sendSound waits. All web views of an app have some 10 together: '
+    + 'each sendSound takes one, and so does an AudioContext in a page of the app. It goes on by itself once one is free'));
   mixing = mixVoice;
   speak(speaking).catch(() => {});
   // the network's rate has to be found first

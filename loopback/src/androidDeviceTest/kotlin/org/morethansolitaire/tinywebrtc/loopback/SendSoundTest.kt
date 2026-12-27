@@ -41,6 +41,9 @@ class SendSoundTest {
     fun sendsDialTonesBesideSound() = inWebPage { tests.sendsDialTonesBesideSound(it) }
 
     @Test
+    fun waitsForASoundOutput() = inWebPage { tests.waitsForASoundOutput(it) }
+
+    @Test
     fun sendsWithTheCodecItLikes() = inWebPage { tests.sendsWithTheCodecItLikes(it) }
 
     @Test

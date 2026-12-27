@@ -13,7 +13,7 @@ const DATA = ['channels', 'peer'].map((it) => script(it, 'PeerPage')).join('\n')
 const SCRIPT = [DATA, ...['media', 'senders', 'limits', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
 
 /** The same for a page that can also send the app's own sound */
-const WITH_SOUND = SCRIPT + '\n' + script('sound', 'PeerPage');
+const WITH_SOUND = [SCRIPT, ...['outputs', 'sound'].map((it) => script(it, 'PeerPage'))].join('\n');
 
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;
@@ -2053,6 +2053,36 @@ test('beside video, the sound only gets more bits if the network can take both',
   }
 });
 
+test('sound waits for an output, says so once, and goes on by itself when there is one', async () => {
+  const { page } = await sounding();
+  // as in Chrome: one that gets no output stays as it is, also once there are some again, until it's asked to go on
+  let isFree = false, asked = 0;
+  page.context.AudioContext = class extends page.context.AudioContext {
+    begins = Infinity;
+    async resume() { asked++; if (isFree) this.begins = Math.min(this.begins, page.now); }
+    get currentTime() { return Math.max(0, page.now - this.begins) / 1000; }
+  };
+  const warnings = () => page.posts.filter((it) => it.type === 'warn');
+  page.js(sound(5, 5, 100));
+  await page.run(4000);
+  assert.deepEqual([warnings(), page.types(5)], [[], []]);
+  await page.run(60_000);
+  assert.deepEqual([warnings().length, page.types(5), page.players.at(-1).blocks.length], [1, [], 0]);
+  assert.match(warnings()[0].value, /^sound\n.*no sound output/);
+  isFree = true;
+  await page.run(1200);
+  assert.deepEqual([page.types(5), page.players.at(-1).blocks.length], [['accepted'], 1]);
+  // one that ends meanwhile asks no more
+  isFree = false;
+  page.js(sound(6, 6, 100));
+  await page.run(8000);
+  page.js('stopSound(6)');
+  await page.run(1100);
+  const before = asked;
+  await page.run(10_000);
+  assert.deepEqual([asked, page.types(6)], [before, ['undone']]);
+});
+
 test('a web view that takes no bitrate plays the sound all the same', async () => {
   for (const refusal of ['() => { throw 1; }', "() => Promise.reject('No')"]) {
     const { page } = await sounding();
@@ -2143,7 +2173,7 @@ test('stats that fail are answered too', async () => {
 });
 
 test("no function of the page takes the name of another, or of one of the browser's that it uses", () => {
-  const all = ['channels', 'peer', 'media', 'audio', 'sound', 'video', 'pictures', 'cryptor', 'encryption'].flatMap(names);
+  const all = ['channels', 'peer', 'media', 'senders', 'limits', 'audio', 'outputs', 'sound', 'tones', 'video', 'pictures', 'cryptor', 'encryption', 'codecs'].flatMap(names);
   assert.ok(all.length > 80);
   // two of the same would keep the page from starting
   assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);

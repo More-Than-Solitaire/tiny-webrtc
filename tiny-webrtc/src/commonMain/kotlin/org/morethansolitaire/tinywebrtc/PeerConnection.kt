@@ -276,6 +276,9 @@ public interface PeerConnection {
      * as long as it likes, and there's silence meanwhile. Sound that's recorded should drop what's old then, or it stays late. Where the network has
      * room, the audio gets up to 128 kbit/s meanwhile, as music needs more than a voice.
      *
+     * All web views of an app have about ten sound outputs together, and each `sendSound` takes one until it ends, as does [sendTones] and any page of the app with an
+     * `AudioContext`. Beyond that it waits, without asking [next] for more, until another one ends, and then goes on by itself; after 5 seconds, the device's log says so.
+     *
      * It goes on until it's cancelled. It also returns once the connection closes, and at the next block if the other side takes no more audio or it was
      * called again.
      * @throws PeerConnectionException if the other side takes no audio, or the web view can't play it; the connection and the microphone go on

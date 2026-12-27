@@ -133,7 +133,7 @@ internal object PeerPage {
             (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
             (if (config.audio?.maxBitrate == null && config.video?.maxBitrate == null && config.audio?.sound != true) "" else LIMITS) +
-            (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
+            (if (config.audio?.sound == true) PageScripts.OUTPUTS + "\n" + PageScripts.SOUND + "\n" else "") +
             (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
