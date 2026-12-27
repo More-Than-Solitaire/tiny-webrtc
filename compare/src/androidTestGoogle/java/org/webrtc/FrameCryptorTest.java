@@ -104,6 +104,17 @@ public class FrameCryptorTest {
     return seen.get() > before + 5;
   }
 
+  /** Fails unless the other side sees pictures soon, once what was under way is through, saying {@code when}; an emulator can take seconds for a few. More than a second's, so that they aren't leftovers. */
+  private void assertSeen(String when) throws Exception {
+    Thread.sleep(1_000);
+    int before = seen.get();
+    long start = System.nanoTime();
+    while (seen.get() <= before + 20 && System.nanoTime() - start < 30_000_000_000L) Thread.sleep(50);
+    int more = seen.get() - before;
+    assertTrue("Only " + more + " pictures " + when + ", after " + before, more > 20);
+    System.out.println("FrameCryptorTest: " + more + " pictures " + when + " in " + (System.nanoTime() - start) / 1_000_000 + " ms");
+  }
+
   private FrameCryptorKeyProvider keys(boolean discards) {
     return FrameCryptorFactory.createFrameCryptorKeyProvider(true, SALT, 0, new byte[0], -1, 16, discards);
   }
@@ -117,18 +128,18 @@ public class FrameCryptorTest {
 
   @Test
   public void sendsAsItIsUntilItIsSwitchedOn() throws Exception {
-    assertTrue("before there's a cryptor", seesPictures());
+    assertSeen("before there's a cryptor");
     FrameCryptorKeyProvider keys = keys(false);
     keys.setSharedKey(0, KEY);
     FrameCryptor it = encrypts(keys);
     assertEquals("a new one is switched off", false, it.isEnabled());
-    assertTrue("with a cryptor that nobody switched on", seesPictures());
+    assertSeen("with a cryptor that nobody switched on");
     it.setEnabled(true);
     assertEquals("switched on", false, seesPictures());
     sender.setTrack(factory.createVideoTrack("another", source), false);
     assertEquals("with another track", false, seesPictures());
     it.setEnabled(false);
-    assertTrue("switched off again", seesPictures());
+    assertSeen("switched off again");
     it.setEnabled(true);
     assertEquals("and on", false, seesPictures());
     it.dispose();
@@ -150,7 +161,7 @@ public class FrameCryptorTest {
     FrameCryptorKeyProvider keys = keys(true);
     keys.setSharedKey(0, KEY);
     FrameCryptor it = encrypts(keys);
-    assertTrue("switched off", seesPictures());
+    assertSeen("switched off");
     it.setEnabled(true);
     assertEquals("switched on", false, seesPictures());
   }
@@ -162,7 +173,7 @@ public class FrameCryptorTest {
     encrypts(keys).setEnabled(true);
     FrameCryptor it = FrameCryptorFactory.createFrameCryptorForRtpReceiver(factory, to.getReceivers().get(0), "them", FrameCryptorAlgorithm.AES_GCM, keys);
     it.setEnabled(true);
-    assertTrue(seesPictures());
+    assertSeen("with the same key");
   }
 
   /** What a call with descriptions gives */
