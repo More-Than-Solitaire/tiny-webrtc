@@ -11,24 +11,17 @@ implementation("org.morethansolitaire:tiny-webrtc-compat:0.10.0")
 An app that also uses `tiny-webrtc` itself needs both in the same version. Gradle raises an older `tiny-webrtc` to it, and fails with "Cannot find a version …
 that satisfies the version constraints" if it's newer.
 
-**It has offers and answers, ICE, data channels, stats, audio, video, the camera, the screen, an app's own frames, the choice of codecs, and DTMF.** What isn't there is missing or
-throws, so an app hears of it when it's compiled or at once.
+**It has offers and answers, ICE, data channels, stats, audio, video, the camera, the screen, an app's own frames, the choice of codecs and DTMF,** and for apps that do more with them the
+sound as samples, a changed microphone, `VideoProcessor`, the pixels of frames, and Google's renderers. What isn't there is missing, so that an app doesn't compile, or throws, if the app
+would rely on it. What makes no such difference is ignored, and [the log says so once](#whats-different).
 
-**The camera hasn't been tried on a real phone yet,** only on emulators and with made-up pictures. There, the web view opens the camera that the app names, and pictures are upright
-however the device is held. Real phones have more lenses and other sensors, so try yours before you rely on it.
+**Our tests never used a real phone's camera, microphone or screen,** only those of emulators, and made-up pictures and tones on a phone. So try these on yours before you rely on them:
 
-**Nor has sharing the screen,** only on the emulators of Android 9, 10 and 15. An app's own frames, the choice of codecs and DTMF have been tried on a phone too, with made-up pictures
-and tones.
-
-**What arrives stays in the web view until an app reads it.** An app can show a track, send it and count its frames without that. The first `toI420()` of a frame has the web view draw the
-track a second time, and from then on each frame has its own pixels. That takes some half a processor core for each track, until nobody has read any for 5 seconds, and the log says it once.
-On the main thread, `toI420()` gives null for the first frames, as the web view needs that thread to draw them. Frames that the app makes itself, or gets of the screen, always have theirs.
-
-**With a `VideoProcessor`, or a `CapturerObserver` of the app's own, the camera's pictures are the app's:** Google's own capturer films then, in the app's process, and what the app
-sends of it goes into the web view as JPEG. That's much slower: a mid-range phone can do it 30 times a second at 720 by 1280, and 12 times at 1080 by 2400, so ask for a smaller picture. The
-log says so once. Without them, the web view films and nothing is copied, and the app doesn't even have the code for it: with them it's some 35 KB larger.
-This way of filming hasn't been tried on a real phone either, only with the made-up cameras of the emulators of Android 10 and 15. So nobody can say yet how it does with real ones: whether
-pictures are upright, how fast they come, or how the camera changes hands if you set a processor during a call.
+- **The camera.** The web view opens the one that the app names, and its pictures are upright however the device is held. Real phones have more lenses and other sensors.
+- **The camera with a `VideoProcessor` or a `CapturerObserver` of the app's own,** for which [the app films by itself](#what-takes-more-work). That was tried on Android 10 and 15, but never with a web view as old as
+  Android 9's (Chrome 69), as that emulator ends when its camera is used.
+- **Sharing the screen,** which was tried on Android 9, 10 and 15.
+- **The microphone,** for which the tests on a phone have a tone.
 
 ## Moving an app over
 
@@ -40,11 +33,12 @@ pictures are upright, how fast they come, or how the camera changes hands if you
    | If your app | then |
    |---|---|
    | waits on the main thread for an observer | move the waiting elsewhere, as nothing would ever come |
-   | calls `toI420()` on frames of the camera or the other side, to record, filter or analyze them | don't do it on the main thread, take null for an answer, and try it on a slow phone |
-   | has a `VideoProcessor` or a `CapturerObserver` of its own between the camera and WebRTC | try it on a slow phone, as this takes far more work here, and film smaller if it's too much |
+   | calls `toI420()` on frames of the camera or the other side, to record, filter or analyze them | don't do it on the main thread, take null for an answer, and see [what it takes](#what-takes-more-work) |
+   | has a `VideoProcessor` or a `CapturerObserver` of its own between the camera and WebRTC | see [what it takes](#what-takes-more-work), and film smaller if that's too much |
    | has a `VideoEncoderFactory` or `VideoDecoderFactory` of its own | leave it out, and choose among the web view's codecs with `setCodecPreferences` |
    | has a `FrameEncryptor` | keep Google's library: it's native code |
    | uses `PLAN_B` or certificates of its own | move to `UNIFIED_PLAN`, and to certificates that WebRTC makes |
+   | uses a library that was compiled with `stream-webrtc-android` | try what that does: `RtpTransceiver.setCodecPreferences` returns nothing there and an error in Google's and here, so a compiled call of it fails |
    | casts a `SurfaceViewRenderer` to `SurfaceView` | don't: here it's another kind of view |
 
 4. **Ask for the same permissions** as before: `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `CAMERA`, and for the screen what
@@ -64,8 +58,21 @@ library, that works.
 
 What tiny-webrtc's README has under [Good to know](../README.md#good-to-know) about web views on Android holds here too.
 
-It adds some 90 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
+It adds some 91 KB to an app, also to one that only uses data channels: with Google's library, an app gets the other side's audio and video without ever asking for them, so what
 plays them has to be in every app.
+
+### What takes more work
+
+These cost nothing, and aren't even in the app, unless it uses them. The log says each once, but for the last one. The figures for the processor and the delay are from one mid-range phone with Android 16.
+
+| If the app | then | which takes | and adds |
+|---|---|---|---|
+| calls `toI420()` on a track's frames | the web view draws the track a second time, and from then on each frame has its own pixels, until nobody has read any for 5 seconds | 0.8 of a processor core for each track at 640 by 360, 0.5 at 1280 by 720; no pictures are lost by it, in Chrome 69 and 74 neither | 25 KB |
+| has an `EglRenderer`, a `SurfaceEglRenderer` or a `VideoFileRenderer` | they read those pixels | the same, and what they do with them | 35 KB for an `EglRenderer` |
+| calls `SurfaceViewRenderer.addFrameListener` | the same, until the listener has its picture | the same for that long | 41 KB |
+| has a `VideoProcessor`, or a `CapturerObserver` of its own, for a camera | Google's own capturer films, in the app's process, and what the app sends of it goes into the web view as JPEG | so long for each picture that 30 a second are the most at 720 by 1280, and 12 at 1080 by 2400, so ask for a smaller one | 47 KB |
+| has an `AudioRecordDataCallback` of Stream's version | the microphone's sound goes from the web view to the app and back | 110 ms of delay; by its design it's never below 60 or above 200 | 8 KB |
+| has an `AudioTrackSink` or a `SamplesReadyCallback` | the web view hands out the sound | a tenth of a core for each, and one of the some ten sound outputs that all web views of an app have | 7 KB |
 
 ## What's different
 
@@ -80,21 +87,23 @@ plays them has to be in every app.
 | `SurfaceViewRenderer` | It's a `FrameLayout` with a web view in it, not a `SurfaceView`, but has the methods of one that apps call. `getHolder()` tells its callbacks when the renderer is there and how large it is; asking it for the surface throws, and so does `setSecure(true)` (`FLAG_SECURE` keeps a whole window out of screenshots) |
 | `onFirstFrameRendered` | Comes when the renderer's own web view shows a picture, once for each `init`. `onFrameResolutionChanged` has the size as it's seen, so the rotation is always 0 |
 | When a video ends | The last picture stays until `clearImage()`, `release()` or the renderer leaves its window, as with Google's library, also if the app only stops handing on the frames |
-| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once. Once it calls `toI420()`, each comes by itself, as it's drawn. That first call can take 2 seconds and gives null if there's no picture by then, such as in the background. Below 720p, strong colors are a little different, as a display shows them: a pure green has some red in it. When the pictures change their size, there are none for some 0.2 seconds, and a few can be cut off. On the emulator of Android 15, 3 of some 400 were black then; there were none on a phone with Android 16 or the emulators of Android 9 and 10. As many come as without reading them, in Chrome 69 and 74 too. It can hand them on to a renderer, which then shows their track. Frames that the app sends itself come to the sinks of their track at once and with their pixels |
-| `EglRenderer`, `SurfaceEglRenderer`, `VideoFileRenderer` and views of the app's own with one | They work, with the pixels of each frame, so what's said of `toI420()` holds for them: it's far more work than a `SurfaceViewRenderer`, which only shows what the web view has. A frame without pixels is left out, and the picture before it stays |
+| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once. It can hand them on to a renderer, which then shows their track. Frames that the app sends itself come to the sinks of their track at once, and always have their pixels |
+| The pixels of a frame, `toI420()` | The first call for a track waits for the web view to draw its next picture, 2 seconds at most, and gives null if there's none by then, such as in the background. On the main thread, the first ones give null at once, as the web view needs that thread to draw. After that, each frame comes by itself, with its own pixels. Below 720p, strong colors are a little different, as a display shows them: a pure green has some red in it. When the pictures change their size, there are none for some 0.2 seconds, and a few can be cut off. On the emulator of Android 15, 3 of some 400 were black then; there were none on a phone with Android 16 or the emulators of Android 9 and 10 |
+| `EglRenderer`, `SurfaceEglRenderer`, `VideoFileRenderer` and views of the app's own with one | They work, with the pixels of each frame, so what's said of those holds for them. A `SurfaceViewRenderer` only shows what the web view has, which is far less work. A frame without pixels is left out, and the picture before it stays |
 | `SurfaceViewRenderer.addFrameListener` | The web view draws the track a second time until the listener has its picture, so that isn't the one that was shown when it was added, but a moment later |
 | Frames of the app's own | `onFrameCaptured` takes every buffer of Google's library, and what's drawn on the texture of a `SurfaceTextureHelper`. Each goes to the web view as a JPEG, 30 a second at most. A mid-range phone sent 30 a second at 720 by 1280, and 12 at 1080 by 2400; those in between are left out, never the last one. So a slide or a screen that stands still arrives, and is sent again for whoever comes later |
 | The screen | `ScreenCapturerAndroid` is Google's own class. Its frames go the same way |
 | One `VideoSource` | Has either a camera of this library or the app's own frames, and `onFrameCaptured` throws while a camera is on |
 | Frames after `onCapturerStopped` | They aren't sent until `onCapturerStarted(true)`, as a late one would show a screen again; the log says so once. Google's library sends them. An app that never calls either can send at any time |
-| Codecs | `getRtpSenderCapabilities` and `getRtpReceiverCapabilities` ask the web view. On the main thread and in observers, which can't wait for it, they have only VP8, VP9 and Opus until it has answered, some moments after the app made its first source or connection. Payload types are 0 there. `setCodecPreferences` needs Chrome 76, and returns an error before |
+| Codecs | Which of Google's codec factories an app has makes no difference, as the web view chooses by itself; the log doesn't say so. `getRtpSenderCapabilities` and `getRtpReceiverCapabilities` ask the web view. On the main thread and in observers, which can't wait for it, they have only VP8, VP9 and Opus until it has answered, some moments after the app made its first source or connection. Payload types are 0 there. `setCodecPreferences` needs Chrome 76, and returns an error before |
 | `DtmfSender` | `canInsertDtmf` is true once both sides agreed that this one sends. A tone lasts as long as asked: beside Opus, Google's library cuts it to a sixth, so that 100 ms are some 17. While the track is turned off, tones go out here, and not with Google's library. **After `setTrack(null)`**, the first tones once there's a track again can be cut short or lost if it was a second or longer, as the web view sent no sound meanwhile; Google's library has that too, also after a track was turned off |
 | The camera | The app needs the permission `CAMERA`. While the app isn't on the screen, the camera is closed, as Android would take it away, and it opens again after that; the app only hears another `onFirstFrameAvailable`. `startCapture` and `stopCapture` don't wait: the `CameraEventsHandler` hears when the camera is on or closed, and why it couldn't be opened. If the system takes it, that's `onCameraDisconnected`, also if the web view goes. The next `startCapture` then brings the picture back, in renderers and sinks of the app's own track too |
+| The camera with a `VideoProcessor` or a `CapturerObserver` of the app's own | It behaves as with Google's library, as it's Google's capturer: `stopCapture` waits until a camera that's just being opened is open, `onCameraFreezed` comes if no pictures do, and when the app leaves the screen, it's Android that takes the camera away. `adaptOutputFormat` also cuts these pictures. If the processor is set while the web view films, that closes the camera first, and the app hears `onCameraClosed`, `onCameraOpening` and `onFirstFrameAvailable` once more; nothing is sent in between, and never a picture that the processor hasn't seen |
 | Which camera | The web view finds the one that `Camera1Enumerator` or `Camera2Enumerator` gave the app by its number. If it doesn't have that one, it's one that faces the same way |
 | The size of what's sent | As with Google's library, the first pictures can be smaller, until the network is known. For a camera, `adaptOutputFormat` is the most it gives, and cuts nothing off; the app's own frames are cut and scaled as with Google's library |
 | `RtpSender.setParameters` | Returns true if the parameters fit the sender. If the web view refuses them later, that's in the log. `getParameters` has what the app set, and the codecs and header extensions of the last answer. `numTemporalLayers` counts from Chrome 111 on |
-| `AudioTrackSink`, `SamplesReadyCallback` | They get the sound with one channel, 20 ms at a time in two calls, on the factory's thread. A sink of the app's own track hears the microphone, and nothing with Google's library. `SamplesReadyCallback` hears it after echo and noise were taken out, not before. When it was recorded isn't known, so that's 0. `removeSink` doesn't wait for a call that has already begun, unless it's called on the factory's thread, so an app that closes a file after it needs a lock of its own around writing and closing. Each takes a tenth of a processor core, and each factory with one needs one of the some ten sound outputs that all web views of an app have; without one, the log says so |
-| `AudioRecordDataCallback` of Stream's version | It changes the microphone's sound before it's sent, such as to disguise a voice, and has to be there before the factory. The sound goes from the web view to the app and back for that, so it arrives later: by some 110 ms on a mid-range phone, and by 60 to 200 elsewhere. The app gets it after echo and noise were taken out, and not before. **Only what the app gave back is ever sent.** If the callback throws or takes too long, that's silence, and if the web view can't do it, the microphone isn't opened. All tracks share one microphone, with the constraints of the first |
+| `AudioTrackSink`, `SamplesReadyCallback` | They get the sound with one channel, 20 ms at a time in two calls, on the factory's thread. A sink of the app's own track hears the microphone, and nothing with Google's library. `SamplesReadyCallback` hears it after echo and noise were taken out, not before. When it was recorded isn't known, so that's 0. `removeSink` doesn't wait for a call that has already begun, unless it's called on the factory's thread, so an app that closes a file after it needs a lock of its own around writing and closing. If there's no sound output left for them, they wait, and the log says so |
+| `AudioRecordDataCallback` of Stream's version | It changes the microphone's sound before it's sent, such as to disguise a voice, and has to be there before the factory. The app gets it after echo and noise were taken out, and not before. **Only what the app gave back is ever sent.** If the callback throws or takes too long, that's silence, and if the web view can't do it, the microphone isn't opened. All tracks share one microphone, with the constraints of the first |
 | Ids of the other side's tracks | As with Google's library, `id()` is the one the other side gave its track only if the line is new to this side. If this side sends there already, it's another one, so find people by the ids of the streams |
 | `RtpTransceiver.stop()` | Before Chrome 88, nothing goes through the line any more, but it stays there for the other side, and isn't used again |
 | `AudioTrack.setVolume` | More than 1 is 1, as a web view doesn't play louder |
@@ -116,7 +125,7 @@ plays them has to be in every app.
 - **Data channels:** `DataChannel.Init.id` without `negotiated`.
 - **Audio:** everything a `JavaAudioDeviceModule.Builder` has about rates, formats, sources and attributes, its callbacks for playing, and `setPreferredInputDevice`, as the web view
   records and plays as it wants to; `MediaConstraints` of an `AudioSource`, except those for echo cancellation, noise suppression and gain control.
-- **Video:** which of Google's codec factories it is, as the web view chooses by itself; `minBitrateBps` of an `Encoding`; `setFpsReduction` of a renderer, except 0;
+- **Video:** `minBitrateBps` of an `Encoding`; `setFpsReduction` of a renderer, except 0;
   `VideoTrack.setShouldReceive(false)`, as the web view goes on decoding.
 - **The rest:** `MediaConstraints` other than `IceRestart`, `OfferToReceiveAudio` and `OfferToReceiveVideo`; `setBitrate`; field trials, traces, dumps and event logs.
 
@@ -178,6 +187,16 @@ Android 9, 10 and 15. What's changed in them:
 | `RtpCapabilitiesTest` | It has Google's codec factories instead of its own, and looks for VP9 instead of H.264 | An app's own throw, and not every web view has H.264 |
 | | `testSetCodecPreferences` is skipped before Chrome 76 | The web view chooses the codecs there |
 | `VideoFrameBufferTest` | It loads no native library | There's none; what it asks of it is Java in `NativeStandIns` |
+| `FileVideoCapturerTest` | It writes its file by itself | It read it from a folder that apps can't use any more |
+| `SurfaceViewRendererOnMeasureTest` | It's told of a picture's size instead of getting a frame, and only of upright ones | The renderer only shows tracks, and the web view turns pictures by itself |
+
+These aren't here:
+
+| Test | Why |
+|---|---|
+| `HardwareVideoEncoderTest`, `AndroidVideoDecoderInstrumentationTest`, `SoftwareVideoEncoderFactoryTest`, `SoftwareVideoDecoderFactoryTest`, `DefaultVideoEncoderFactoryTest`, `BuiltinAudioCodecsFactoryFactoryTest` | They run codecs by hand, or put together what Google's own can do. The web view has the codecs |
+| `RtcCertificatePemTest` | Certificates of the app's own throw |
+| `NetworkMonitorTest`, `TimestampAlignerTest`, `WebRtcJniBootTest`, `LoggableTest` | They test classes that aren't here, how the native library starts, or what it logs |
 
 **Google's library passes the same tests,** with the same changes: `compare/` in this repository runs those of `PeerConnectionTest`, `PeerConnectionEndToEndTest` and
 `RtpTransceiverTest` with `stream-webrtc-android` 1.3.10 too, and the two with textures. The others need a newer version, or have nothing to do with it.

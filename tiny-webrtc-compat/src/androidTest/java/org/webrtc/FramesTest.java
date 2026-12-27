@@ -162,15 +162,29 @@ public class FramesTest {
       return report.get(PATIENCE_S, TimeUnit.SECONDS).getStatsMap().get("look").getMembers().get(what);
     }
 
-    /** Waits until this arrives */
+    /** Waits until this arrives, in this size or a smaller one; see {@link #isLike(String, String)} */
     void sees(String corners, String size) throws Exception {
       String now = null, wanted = size + " " + corners;
       for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S); System.nanoTime() < end; Thread.sleep(100)) {
         now = says("size") + " " + says("corners");
-        if (now.equals(wanted)) return;
+        if (isLike(now, wanted)) return;
       }
       assertEquals(wanted, now);
     }
+  }
+
+  /**
+   * Whether {@code seen}, a size and four colors, is {@code wanted} as it can arrive: with the same colors and shape, but maybe smaller, as WebRTC sends a video smaller if the device or the
+   * network is too slow. Every test of what arrives has to go by this, and not by the size alone.
+   */
+  private static boolean isLike(String seen, String wanted) {
+    if (seen.equals(wanted)) return true;
+    int end = seen.indexOf(' '), other = wanted.indexOf(' ');
+    if (!seen.substring(0, Math.max(0, end)).matches("[0-9]+x[0-9]+") || !seen.substring(end).equals(wanted.substring(other))) return false;
+    String[] is = seen.substring(0, end).split("x"), full = wanted.substring(0, other).split("x");
+    double width = Integer.parseInt(is[0]), height = Integer.parseInt(is[1]), most = Integer.parseInt(full[0]);
+    // to a pixel or two, as sizes are rounded
+    return width >= 64 && width <= most && Math.abs(height - width * Integer.parseInt(full[1]) / most) <= 2;
   }
 
   private interface Making { void run(SdpObserver observer); }
@@ -493,7 +507,7 @@ public class FramesTest {
     List<Object> all = new ArrayList<>();
     for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S / 3); System.nanoTime() < end; ) {
       Optional<String> now = seen.poll(1, TimeUnit.SECONDS);
-      if (now != null && now.equals(Optional.of(wanted))) return;
+      if (now != null && now.isPresent() && isLike(now.get(), wanted)) return;
       if (now != null && now.isPresent() && isPlain(now.get())) FLASHES.add(now.get());
       all.add(now);
     }
@@ -559,9 +573,18 @@ public class FramesTest {
     // and while nothing changes, for 2 seconds
     int still = sink.count.get();
     sleep(2000);
-    for (Optional<String> it; (it = sink.seen.poll()) != null; ) if (!it.equals(Optional.of("360x640 " + CORNERS))) FLASHES.add("among still ones, " + it);
+    for (Optional<String> it; (it = sink.seen.poll()) != null; ) if (!it.isPresent() || !isLike(it.get(), "360x640 " + CORNERS)) FLASHES.add("among still ones, " + it);
     assertTrue(sink.count.get() > still);
     countFlashes(sink.count.get());
+    // the pixels are as large as the video that the page has, whatever size WebRTC chose
+    String size = null, page = null;
+    for (int i = 0; i < 50 && (size == null || !size.equals(page)); i++, sleep(200)) {
+      Optional<String> last = null;
+      for (Optional<String> it; (it = sink.seen.poll()) != null; ) last = it;
+      if (last != null && last.isPresent()) size = last.get().split(" ")[0];
+      page = (String) them.says("size");
+    }
+    assertEquals(page, size);
     next.set(() -> JavaI420Buffer.black(360, 640));
     sink.seen.clear();
     sleep(1000);
@@ -601,9 +624,10 @@ public class FramesTest {
     them.sees(CORNERS, "640x360");
     CompletableFuture<String> seen = new CompletableFuture<>();
     arriving(them).addSink(frame -> {
-      if (seen.isDone() || frame.getBuffer().getWidth() != 640) return;
+      int width = frame.getBuffer().getWidth(), height = frame.getBuffer().getHeight();
+      if (seen.isDone() || width < height) return;
       // the lower half on the right, and of that the half on the left, so all of it is white
-      VideoFrame.Buffer half = frame.getBuffer().cropAndScale(320, 180, 320, 180, 160, 90), part = half.cropAndScale(0, 0, 80, 90, 80, 90);
+      VideoFrame.Buffer half = frame.getBuffer().cropAndScale(width / 2, height / 2, width / 2, height / 2, 160, 90), part = half.cropAndScale(0, 0, 80, 90, 80, 90);
       half.release();
       VideoFrame.I420Buffer it = part.toI420(), again = part.toI420();
       part.release();
