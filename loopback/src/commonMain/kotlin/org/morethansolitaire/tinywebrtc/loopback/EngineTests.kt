@@ -729,8 +729,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     /**
-     * Somebody without the key can see noise, as a decoder makes something of frames that it can't read, but nothing of the picture: once it's encrypted, the picture has another color altogether,
-     * which they mustn't see. Their decoder had a whole picture before, so that it has the most to go by.
+     * Somebody without the key can see noise, as a decoder makes something of frames that it can't read, but nothing of the picture: that's another pattern of squares each time, which was never
+     * sent in the clear. What they see is compared with it, and with patterns that were never sent at all, which says how alike noise gets by chance. Their decoder had a whole picture before,
+     * so that it has the most to go by.
      */
     @Throws(Exception::class)
     suspend fun showsNothingOfWhatIsEncrypted() {
@@ -755,9 +756,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
             crypt.it.turn(false)
             page.run("connections.forEach((it, n) => gives(it.senderOf(1), drawn.track, n))")
-            // how much of the picture is pink, in percent, and how many pictures there were
-            val pink = MutableStateFlow(0 to 0)
-            val number = strangers.hearSize { percent, count -> pink.value = percent to count }
+            // how much what they see is like the pattern that's sent, and like the most similar one that isn't, in percent
+            val alike = Channel<Pair<Int, Int>>(Channel.UNLIMITED)
+            val number = strangers.hearSize { sent, other -> alike.trySend(sent to other) }
             stranger.connection.page.run(
                 """
                 (() => {
@@ -765,48 +766,69 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   video.muted = true;
                   video.srcObject = new MediaStream([at(1).receiverOf(-1).track]);
                   video.play();
-                  let count = 0;
+                  window.patterns = [];
+                  const alike = (one, two) => {
+                    const mean = (all) => all.reduce((sum, it) => sum + it, 0) / all.length, a = mean(one), b = mean(two);
+                    let both = 0, first = 0, second = 0;
+                    one.forEach((it, i) => { both += (it - a) * (two[i] - b); first += (it - a) * (it - a); second += (two[i] - b) * (two[i] - b); });
+                    return first && second ? Math.round(100 * both / Math.sqrt(first * second)) : 0;
+                  };
                   const look = () => {
-                    pen.drawImage(video, 0, 0, 40, 30);
-                    const it = pen.getImageData(0, 0, 40, 30).data;
-                    let n = 0;
-                    for (let i = 0; i < it.length; i += 4) if (it[i] > 150 && it[i + 1] < 100 && it[i + 2] > 150) n++;
-                    bridge.post('0 shown $number\n' + Math.round(n / 12) + ' ' + ++count);
+                    pen.drawImage(video, 0, 0, 80, 60);
+                    const it = pen.getImageData(0, 0, 80, 60).data, seen = [];
+                    for (let i = 0; i < 48; i++) {
+                      const at = ((Math.floor(i / 8) * 10 + 5) * 80 + i % 8 * 10 + 5) * 4;
+                      seen.push(it[at] * 0.3 + it[at + 1] * 0.6 + it[at + 2] * 0.1);
+                    }
+                    const all = patterns.map((it) => alike(seen, it));
+                    if (all.length) bridge.post('0 shown $number\n' + Math.max(0, all[0]) + ' ' + Math.max(0, ...all.slice(1)));
                     video.requestVideoFrameCallback(look);
                   };
                   video.requestVideoFrameCallback(look);
                 })()
                 """.trimIndent(),
             )
-            // proves that it would be seen
-            page.run("drawn.all('#f0f')")
-            soon("pink while it's off") { pink.first { it.first > 80 } }
-            page.run("drawn.all(null)")
-            soon("the other picture") { pink.first { it.first < 5 } }
-            val seen = ArrayList<Int>()
-            for (i in 1..3) {
+
+            /** Has the picture be a new pattern, and the other side compare what it sees with that one and 20 others */
+            fun change() {
+                val patterns = List(21) { (List(24) { 0 } + List(24) { 1 }).shuffled() }
+                stranger.connection.page.run("patterns = $patterns")
+                while (alike.tryReceive().isSuccess) continue
+                page.run("drawn.pattern(${patterns[0]})")
+            }
+
+            /** Waits until the other side sees the pattern, which proves that this would be noticed */
+            suspend fun seesIt() {
+                soon("pattern while it's off") { while (alike.receive().first < 90) continue }
+            }
+            change()
+            seesIt()
+            val sent = ArrayList<Int>()
+            val others = ArrayList<Int>()
+            for (i in 1..6) {
                 while (crypt.states.tryReceive().isSuccess) continue
                 crypt.it.turn(true)
                 while (soon("OK") { crypt.states.receive() } != "OK") continue
                 // what was on its way is through
                 delay(500.milliseconds)
-                val before = pink.value.second
-                page.run("drawn.all('#f0f')")
-                var most = 0
-                withTimeoutOrNull(3.seconds) {
-                    pink.collect { most = maxOf(most, it.first) }
-                }
-                println("Without the key: ${pink.value.second - before} pictures, at most $most % pink")
-                seen += most
-                page.run("drawn.all(null)")
-                delay(500.milliseconds)
+                change()
+                // what the page posted of the picture before
+                delay(200.milliseconds)
+                val seen = ArrayList<Pair<Int, Int>>()
+                withTimeoutOrNull(2.seconds) { while (true) seen += alike.receive() }
+                println("Without the key: ${seen.size} pictures, like the one that's sent $seen")
+                sent += seen.map { it.first }
+                others += seen.map { it.second }
                 crypt.it.turn(false)
                 // another size has the encoder begin anew, as an old web view doesn't ask for that
                 page.run("drawn.size(${320 + i * 32}, 240, 0)")
-                val count = pink.value.second
-                soon("pictures again") { pink.first { it.second > count + 5 && it.first < 5 } }
+                change()
+                seesIt()
             }
-            check(seen.all { it < 30 }) { "Somebody without the key sees some of the picture: $seen % of it" }
+            println(
+                "Without the key, in all: ${sent.size} pictures, at most ${sent.maxOrNull()} % like what's sent, and ${others.maxOrNull()} % like what isn't",
+            )
+            check(sent.all { it < 70 }) { "Somebody without the key sees some of the picture: $sent" }
         } finally {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()
@@ -935,18 +957,23 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             """
             window.drawn = (() => {
               const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), colors = ['#f00', '#0f0', '#00f', '#fff'];
-              let turn = 0, n = 0, only = null;
+              let turn = 0, n = 0, squares = null;
               const draw = () => {
                 const w = canvas.width, h = canvas.height;
                 for (let i = 0; i < 4; i++) {
-                  pen.fillStyle = only || colors[(i + turn) % 4];
+                  pen.fillStyle = colors[(i + turn) % 4];
                   pen.fillRect(i % 2 * w / 2, Math.floor(i / 2) * h / 2, w / 2, h / 2);
                 }
+                // six rows of eight, dark or light
+                if (squares) squares.forEach((it, i) => {
+                  pen.fillStyle = it ? '#eee' : '#111';
+                  pen.fillRect(i % 8 * w / 8, Math.floor(i / 8) * h / 6, w / 8, h / 6);
+                });
                 pen.fillStyle = '#000';
                 pen.fillRect(w * 0.45, n++ * 4 % h, w * 0.1, h * 0.1);
               };
               setInterval(draw, 66);
-              return { all: (color) => { only = color; draw(); }, track: canvas.captureStream(15).getVideoTracks()[0], size: (w, h, t) => { canvas.width = w; canvas.height = h; turn = t; draw(); } };
+              return { pattern: (it) => { squares = it; draw(); }, track: canvas.captureStream(15).getVideoTracks()[0], size: (w, h, t) => { canvas.width = w; canvas.height = h; turn = t; draw(); } };
             })();
             """.trimIndent()
 
