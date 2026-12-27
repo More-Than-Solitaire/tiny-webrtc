@@ -20,21 +20,21 @@ final class EngineVideoTests: XCTestCase {
 
     func testShowsATrackWhereverItsViewsAre() async throws {
         let view = try await shown(at: place)
-        try await assertShows(window(), place, "rgbw")
+        try await assertShows(window(), place, "rgbw", about: { self.video.about(view: view) })
         let size = try await video.size(view: view, width: 160)
         XCTAssertEqual(size, "160 120")
         // a second one of the same track
         let below = place.offsetBy(dx: 0, dy: 150)
         let other = try await shown(at: below)
-        try await assertShows(window(), below, "rgbw")
+        try await assertShows(window(), below, "rgbw", about: { self.video.about(view: other) })
         try await video.draw(width: 320, height: 240, turn: 1)
-        try await assertShows(window(), below, "gbwr")
+        try await assertShows(window(), below, "gbwr", about: { self.video.about(view: other) })
         let larger = try await video.size(view: other, width: 320)
         XCTAssertEqual(larger, "320 240")
         view.removeFromSuperview()
         XCTAssertTrue(view.subviews.isEmpty)
         window().addSubview(view)
-        try await assertShows(window(), place, "gbwr")
+        try await assertShows(window(), place, "gbwr", about: { self.video.about(view: view) })
         video.clear(view: other)
         XCTAssertTrue(other.subviews.isEmpty)
     }
@@ -44,10 +44,10 @@ final class EngineVideoTests: XCTestCase {
         let wide = CGRect(x: 20, y: 100, width: 240, height: 90)
         let view = try await shown(at: wide)
         view.backgroundColor = .gray
-        try await assertShows(window(), CGRect(x: 80, y: 100, width: 120, height: 90), "rgbw")
-        try await assertShows(window(), wide, "????")
+        try await assertShows(window(), CGRect(x: 80, y: 100, width: 120, height: 90), "rgbw", about: { self.video.about(view: view) })
+        try await assertShows(window(), wide, "????", about: { self.video.about(view: view) })
         video.fill(view: view)
-        try await assertShows(window(), wide, "rgbw")
+        try await assertShows(window(), wide, "rgbw", about: { self.video.about(view: view) })
     }
 
     func testShowsATrackInCompose() async throws {
@@ -75,7 +75,7 @@ final class EngineVideoTests: XCTestCase {
     /// A view that showed the track and that nobody has any more, unless the library does
     private func shownAndRemoved() async throws -> Weak {
         let view = try await shown(at: place)
-        try await assertShows(window(), place, "rgbw")
+        try await assertShows(window(), place, "rgbw", about: { self.video.about(view: view) })
         view.removeFromSuperview()
         views.removeAll()
         return Weak(view)
