@@ -2,6 +2,7 @@ package org.webrtc;
 
 import androidx.annotation.Nullable;
 import java.util.regex.Pattern;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.webrtc.PeerConnection.IceServer;
 import org.webrtc.PeerConnection.RTCConfiguration;
 
@@ -48,13 +49,13 @@ final class ConnectionSettings {
       boolean relay = url.regionMatches(true, 0, "turn", 0, 4);
       relays |= relay;
       // Google's library skips what's after the ? of a STUN server, which web views don't allow
-      urls.append(HiddenPage.quote(relay || url.indexOf('?') < 0 ? url : url.substring(0, url.indexOf('?')))).append(", ");
+      urls.append(FactoryPage.quote(relay || url.indexOf('?') < 0 ? url : url.substring(0, url.indexOf('?')))).append(", ");
     }
     if (relays && (server.username.isEmpty() || server.password.isEmpty())) {
       Logging.e("tiny-webrtc", "A TURN server needs a username and a password");
       return null;
     }
-    String login = relays ? ", username: " + HiddenPage.quote(server.username) + ", credential: " + HiddenPage.quote(server.password) : "";
+    String login = relays ? ", username: " + FactoryPage.quote(server.username) + ", credential: " + FactoryPage.quote(server.password) : "";
     return "{ urls: [" + urls + "]" + login + " }";
   }
 

@@ -1,13 +1,13 @@
-// A page of tiny-webrtc-compat with a fake WebRTC, for the tests of its scripts
+// The engine's page with a fake WebRTC, for the tests of its scripts
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { script } from '../../../tiny-webrtc/src/pageTest/script.mjs';
+import { script } from './script.mjs';
 
-/** The script `page/${name}.js` of this artifact */
-export const own = (name) => readFileSync(new URL(`../main/page/${name}.js`, import.meta.url), 'utf8');
+/** The script `page/${name}.js` as it is, with its comments */
+export const own = (name) => readFileSync(new URL(`../commonMain/page/${name}.js`, import.meta.url), 'utf8');
 
-/** The page's script, as HiddenPage puts it together */
-export const SCRIPT = `${own('page')}\n${own('sound')}\n${own('video')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('media')}\n${own('connection')}\n}`;
+/** The page's script, as FactoryPage puts it together */
+export const SCRIPT = `${own('factory')}\n${own('tracks')}\n${own('cameras')}\nfunction make(number) {\n${script('channels', 'PeerPage')}\n${own('lines')}\n${own('connection')}\n}`;
 
 /** An SDP as far as the script reads it */
 export const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=application ${data} X webrtc-datachannel`, 'a=mid:data', ''].join('\r\n');

@@ -24,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 /**
@@ -67,7 +69,7 @@ public class AudioTest {
   private final List<Side> sides = new ArrayList<>();
 
   /** The page that has made-up microphones, and whether there are to be none */
-  private HiddenPage made;
+  private FactoryPage made;
   private boolean isReal;
 
   @Before
@@ -259,7 +261,7 @@ public class AudioTest {
     Side us = new Side(), them = new Side(), others = new Side();
     RtpSender sender = us.connection.addTrack(track);
     others.connection.addTrack(track);
-    TrackState its = track.its;
+    RtcTrack its = track.its;
     track.dispose();
     negotiate(us, them);
     them.waitFor(true);
@@ -657,7 +659,7 @@ public class AudioTest {
       negotiate(us, them);
       them.waitFor(true);
       assertEquals("start", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
-      HiddenPage page = us.connection.page();
+      FactoryPage page = us.connection.page();
       LostPage.lose(page);
       assertEquals("lost: The system ended the WebView", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));
       assertEquals("stop", microphone.poll(PATIENCE_S, TimeUnit.SECONDS));

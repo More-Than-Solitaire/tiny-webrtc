@@ -10,6 +10,8 @@
 
 package org.webrtc;
 
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
+
 /** A track of this app or of the other side. Several objects can stand for the same one. */
 public class MediaStreamTrack {
   /** What {@link #kind} says of sound */
@@ -37,7 +39,7 @@ public class MediaStreamTrack {
   }
 
   /** The track this stands for */
-  final TrackState its;
+  final RtcTrack its;
 
   /** Whether the app still may use this */
   final Handle handle = new Handle("MediaStreamTrack");
@@ -51,13 +53,13 @@ public class MediaStreamTrack {
   }
 
   /** Stands for {@code its}, which ends with this if it {@code isOwn} */
-  MediaStreamTrack(TrackState its, boolean isOwn) {
+  MediaStreamTrack(RtcTrack its, boolean isOwn) {
     this.its = its;
     this.isOwn = isOwn;
   }
 
   /** Another object for {@code its}, or null if that's null */
-  static MediaStreamTrack of(TrackState its) {
+  static MediaStreamTrack of(RtcTrack its) {
     if (its == null) return null;
     return its.kind.equals(AUDIO_TRACK_KIND) ? new AudioTrack(its, false) : new VideoTrack(its, false);
   }

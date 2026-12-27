@@ -1,9 +1,9 @@
-// Tests of the page's script (page/page.js and page/connection.js) for what only some web views do. The connection is fake. Run with
-// `node --test tiny-webrtc-compat/src/pageTest/connection.test.mjs`.
+// Tests of the engine's script (page/factory.js and page/connection.js) for what only some web views do. The connection is fake. Run with
+// `node --test tiny-webrtc/src/pageTest/connection.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { names, script } from '../../../tiny-webrtc/src/pageTest/script.mjs';
-import { own, page, sdp } from './fakes.mjs';
+import { names, script } from './script.mjs';
+import { own, page, sdp } from './engine.mjs';
 
 const description = (type, text = sdp('them')) => JSON.stringify({ type, sdp: text });
 
@@ -121,7 +121,7 @@ test('the app is told which step changed the signaling state', async () => {
 });
 
 test('no function or variable of the scripts has the name of another one that it would hide', () => {
-  const all = [...names('channels'), ...['page', 'sound', 'video', 'media', 'connection'].flatMap((script) =>
+  const all = [...names('channels'), ...['factory', 'tracks', 'cameras', 'lines', 'connection'].flatMap((script) =>
     Array.from(own(script).matchAll(/^(?:function (\w+)|(?:const|let) (.*))/gm), ([, name, rest]) => name ? [name] : Array.from(rest.matchAll(/(?:^|, )(\w+)(?= =|,|;)/g), ([, it]) => it)).flat())];
   assert.deepEqual(all.filter((it, i) => all.indexOf(it) !== i), []);
 });

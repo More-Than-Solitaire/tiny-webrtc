@@ -862,7 +862,11 @@ test('has a worker whose code runs by itself', async () => {
 
 test('no script sends a track in another way', () => {
   const folder = new URL('../commonMain/page/', import.meta.url);
-  for (const name of readdirSync(folder)) {
+  // The engine doesn't encrypt, and lets an app send its tracks as it likes. So none of its scripts may get into a page that encrypts.
+  const engine = ['factory', 'tracks', 'cameras', 'lines', 'connection'], pages = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
+  assert.match(pages, /PageScripts\.ENCRYPTION/);
+  engine.forEach((name) => assert.ok(!pages.includes(`PageScripts.${name.toUpperCase()}`), name));
+  for (const name of readdirSync(folder).filter((it) => !engine.includes(it.slice(0, -3)))) {
     const code = readFileSync(new URL(name, folder), 'utf8');
     // layers.js is never in a page that encrypts, as PeerConfig refuses both: nobody has checked that each size goes through what encrypts
     assert.doesNotMatch(code, name === 'layers.js' ? /addTrack|addStream/ : /addTrack|addStream|sendEncodings/, name);

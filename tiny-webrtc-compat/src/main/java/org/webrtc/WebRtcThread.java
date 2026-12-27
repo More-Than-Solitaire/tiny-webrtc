@@ -3,11 +3,12 @@ package org.webrtc;
 import android.os.Handler;
 import android.os.HandlerThread;
 import java.util.concurrent.CountDownLatch;
+import org.morethansolitaire.tinywebrtc.engine.EngineThread;
 
 /** The thread of a factory that calls every observer, one call at a time, as Google's signaling thread does. It never waits for the main thread. */
-final class WebRtcThread {
+final class WebRtcThread implements EngineThread {
   /** What runs it all */
-  private final HandlerThread thread = new HandlerThread("signaling_thread");
+  private final HandlerThread thread;
 
   /** Puts something on {@link #thread} */
   private final Handler handler;
@@ -15,8 +16,9 @@ final class WebRtcThread {
   /** Whether {@link #end} was called; after that, Android would log an error for whatever comes */
   private volatile boolean ended;
 
-  /** Starts the thread */
-  WebRtcThread() {
+  /** Starts the thread, which Android calls {@code name} */
+  WebRtcThread(String name) {
+    thread = new HandlerThread(name);
     thread.start();
     handler = new Handler(thread.getLooper());
   }
@@ -26,8 +28,8 @@ final class WebRtcThread {
     return Thread.currentThread() == thread;
   }
 
-  /** Runs {@code it} after everything before it; false if the thread has ended, and then it never runs */
-  boolean post(Runnable it) {
+  @Override
+  public boolean post(Runnable it) {
     return !ended && handler.post(it);
   }
 
@@ -68,8 +70,8 @@ final class WebRtcThread {
     for (StackTraceElement it : thread.getStackTrace()) Logging.w("PeerConnectionFactory", it.toString());
   }
 
-  /** Ends the thread once it has done what it was given so far */
-  void end() {
+  @Override
+  public void end() {
     ended = true;
     thread.quitSafely();
   }

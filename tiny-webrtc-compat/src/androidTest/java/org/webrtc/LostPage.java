@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.lang.reflect.Field;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** Ends a page as Android does when it takes a web view's process away, which nothing here can make it do */
 final class LostPage {
@@ -28,11 +29,9 @@ final class LostPage {
   }
 
   /** The web view of {@code page} right now; only on the main thread */
-  static WebView webView(HiddenPage page) {
+  static WebView webView(FactoryPage page) {
     try {
-      Field script = HiddenPage.class.getDeclaredField("page");
-      script.setAccessible(true);
-      Object its = script.get(page);
+      Object its = page.getPage();
       Field web = its.getClass().getDeclaredField("web");
       web.setAccessible(true);
       return (WebView) web.get(its);
@@ -46,7 +45,7 @@ final class LostPage {
    * each other take so much of an emulator's processor that later tests get stuck. As its process does live on here, it's emptied before that: it would still have the output that
    * the pages of a process share before Chrome 92, and the next one would be silent.
    */
-  static void lose(HiddenPage page) {
+  static void lose(FactoryPage page) {
     CountDownLatch gone = new CountDownLatch(1);
     InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
       WebView web = webView(page);

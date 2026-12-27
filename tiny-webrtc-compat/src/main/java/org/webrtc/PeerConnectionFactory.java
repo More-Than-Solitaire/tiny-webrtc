@@ -14,7 +14,11 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import androidx.annotation.Nullable;
 import java.util.List;
+import org.morethansolitaire.tinywebrtc.WebViewScriptPageKt;
+import org.morethansolitaire.tinywebrtc.engine.Engine;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.webrtc.audio.AudioDeviceModule;
+import org.webrtc.audio.AudioLink;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 /**
@@ -34,16 +38,19 @@ public class PeerConnectionFactory {
   private static volatile Context context;
 
   /** Calls the observers of this factory's connections */
-  private final WebRtcThread thread = new WebRtcThread();
+  private final WebRtcThread thread = new WebRtcThread("signaling_thread");
 
-  /** The microphone and what's played */
-  private final Sound sound;
+  /** Makes the app's own frames ready */
+  private final Painter painter = new Painter();
 
-  /** Cameras and what's seen */
-  private final Pictures pictures = new Pictures(this::page, thread);
+  /** The page of the connections, and all tracks that they can send */
+  private final Engine engine;
 
-  /** The page of the connections, or null before the first; guarded by this */
-  @Nullable private HiddenPage page;
+  /** What the web view can encode and decode */
+  private final Codecs codecs;
+
+  /** Follows what the app mutes; the {@link AudioLink} doesn't keep it from being freed */
+  private final AudioLink.Factory muting;
 
   /** Whether {@link #dispose()} was called; guarded by this */
   private boolean disposed;
@@ -251,13 +258,16 @@ public class PeerConnectionFactory {
         throw new IllegalStateException("PeerConnectionFactory.initialize was not called before creating a PeerConnectionFactory.");
       }
       if (nativePart != null) throw Unavailable.refuse(nativePart, reason);
-      return new PeerConnectionFactory(new Sound(audio));
+      return new PeerConnectionFactory(new FactoryEvents(audio));
     }
   }
 
   /** See {@link Builder#createPeerConnectionFactory} */
-  private PeerConnectionFactory(Sound sound) {
-    this.sound = sound;
+  private PeerConnectionFactory(FactoryEvents events) {
+    engine = new Engine(() -> WebViewScriptPageKt.newScriptPage(context), thread, events);
+    codecs = events.codecs = new Codecs(engine.getCodecs(), thread);
+    muting = engine::mute;
+    if (events.link != null) events.link.add(muting);
   }
 
   /** A builder with nothing set */
@@ -334,25 +344,19 @@ public class PeerConnectionFactory {
     String settings = ConnectionSettings.script(rtcConfig);
     if (settings == null) return null;
     // an app that only receives makes no source, and may want to know in its first observer
-    pictures.codecs.ask();
+    codecs.ask();
     synchronized (this) {
       if (disposed) throw new IllegalStateException("PeerConnectionFactory has been disposed.");
       PeerConnection it = null;
-      while (it == null) it = PeerConnection.create(page(), thread, pictures, rtcConfig, settings, observer);
+      while (it == null) it = PeerConnection.create(page(), thread, engine, codecs, rtcConfig, settings, observer);
       return it;
     }
   }
 
   /** The page, which opens if there's none; also without a connection, as an app can show its camera before it calls anybody */
-  synchronized HiddenPage page() {
-    // nobody would end it
+  FactoryPage page() {
     checkDisposed();
-    // the system can end a page at any time, for example to update the web view
-    if (page == null || !page.isAlive()) {
-      page = new HiddenPage(context, thread, sound, pictures);
-      sound.in(page);
-    }
-    return page;
+    return engine.page();
   }
 
   /** The same with {@code dependencies}, of which an {@link SSLCertificateVerifier} throws an {@link UnsupportedOperationException} */
@@ -373,7 +377,7 @@ public class PeerConnectionFactory {
   /** The microphone, with the echo cancellation, noise suppression and gain control that {@code constraints} ask for, or all three. It isn't opened by this. */
   public AudioSource createAudioSource(MediaConstraints constraints) {
     checkDisposed();
-    pictures.codecs.ask();
+    codecs.ask();
     return new AudioSource(constraints);
   }
 
@@ -381,7 +385,7 @@ public class PeerConnectionFactory {
   public AudioTrack createAudioTrack(String id, AudioSource source) {
     checkDisposed();
     source.handle.check();
-    return new AudioTrack(new TrackState(id, sound.number(), source.asks), true);
+    return new AudioTrack(engine.track(id, source.asks), true);
   }
 
   /** What gives tracks the pictures of a camera; {@code isScreencast} is whether they should stay sharp rather than smooth */
@@ -392,8 +396,8 @@ public class PeerConnectionFactory {
   /** The same; {@code alignTimestamps} does nothing */
   public VideoSource createVideoSource(boolean isScreencast, boolean alignTimestamps) {
     checkDisposed();
-    pictures.codecs.ask();
-    VideoSource it = new VideoSource(pictures.source());
+    codecs.ask();
+    VideoSource it = new VideoSource(engine.source(), painter);
     if (isScreencast) it.setIsScreencast(true);
     return it;
   }
@@ -402,13 +406,13 @@ public class PeerConnectionFactory {
   public VideoTrack createVideoTrack(String id, VideoSource source) {
     checkDisposed();
     source.handle.check();
-    return new VideoTrack(new TrackState(id, sound.number(), source.its, pictures), true);
+    return new VideoTrack(engine.track(id, source.its), true);
   }
 
   /** What the web view can send of {@code mediaType}; see {@link #getRtpReceiverCapabilities} */
   public RtpCapabilities getRtpSenderCapabilities(MediaStreamTrack.MediaType mediaType) {
     checkDisposed();
-    return pictures.codecs.get(true, mediaType);
+    return codecs.get(true, mediaType);
   }
 
   /**
@@ -417,7 +421,7 @@ public class PeerConnectionFactory {
    */
   public RtpCapabilities getRtpReceiverCapabilities(MediaStreamTrack.MediaType mediaType) {
     checkDisposed();
-    return pictures.codecs.get(false, mediaType);
+    return codecs.get(false, mediaType);
   }
 
   /** Throws an {@link IllegalStateException} if the app gave this up */
@@ -444,8 +448,8 @@ public class PeerConnectionFactory {
     synchronized (this) {
       if (disposed) return;
       disposed = true;
-      pictures.end();
-      if (page == null) thread.end(); else page.endAfterLast();
+      painter.end();
+      engine.close();
     }
   }
 

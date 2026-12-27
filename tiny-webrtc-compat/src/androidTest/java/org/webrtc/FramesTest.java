@@ -39,6 +39,7 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** Frames that an app makes itself, looked at where they arrive. Each has another color in each corner, so that a frame that's turned, mirrored or cut shows it. */
 public class FramesTest {
@@ -520,7 +521,7 @@ public class FramesTest {
     connect();
     send(corners(640, 360), 0);
     Thread.sleep(500);
-    HiddenPage before = factory.page();
+    FactoryPage before = factory.page();
     LostPage.lose(before);
     while (before.isAlive()) Thread.sleep(10);
     factory.page().run(LOOKING);
