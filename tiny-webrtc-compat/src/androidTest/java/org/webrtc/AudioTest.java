@@ -522,6 +522,9 @@ public class AudioTest {
     assertTrue(tones.canInsertDtmf());
     assertFalse("No key", tones.insertDtmf("x", 200, 50));
     assertFalse("Too short", tones.insertDtmf("1", 10, 50));
+    // Our offer has tones by both clocks. The other web view doesn't get to see one of them, as it would send tones that are too short, and so doesn't answer it.
+    assertTrue("The app has to see what it set", them.connection.getRemoteDescription().description.contains("telephone-event/8000"));
+    assertFalse(us.connection.getRemoteDescription().description.contains("telephone-event/8000"));
     assertTrue(tones.insertDtmf("159D#", 1000, 50));
     assertEquals(1000, tones.duration());
     assertEquals(50, tones.interToneGap());

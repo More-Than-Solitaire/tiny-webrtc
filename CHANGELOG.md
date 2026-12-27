@@ -24,6 +24,8 @@
   `VideoSource` a frame just then, could get stuck there in 0.10.0.
 - In `tiny-webrtc-compat`, `createDataChannel` returns null if the label and the protocol have over 65,524 bytes together, unless the channel is `negotiated`. Up to 65,535 were taken,
   and the other side never heard of such a channel if it had an old web view.
+- Dial tones of `tiny-webrtc-compat` last as long as the app asked. Beside Opus, web views sent them for a sixth of that, and so does Google's library: 100 ms became some 17, which many
+  gateways miss.
 - If the system ended the page of a `PeerConnectionFactory` that an app had just disposed of with its connections, the factory's thread stayed for good. Now it ends too.
 - **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo`,
   `limitAudio`, `sendTones`, `setIceServers` and `microphoneSamples`.

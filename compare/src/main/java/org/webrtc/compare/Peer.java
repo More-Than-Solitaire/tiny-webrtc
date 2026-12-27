@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.CRC32;
+import org.webrtc.AudioTrack;
 import org.webrtc.DataChannel;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
@@ -18,6 +19,7 @@ import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RTCStats;
 import org.webrtc.RTCStatsReport;
+import org.webrtc.RtpSender;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SoftwareVideoDecoderFactory;
@@ -57,6 +59,15 @@ public class Peer implements PeerConnection.Observer {
   /** What this side films, or null; only the last one */
   private VideoTrack film;
 
+  /** What sends what this side says, or null; only the last one */
+  private RtpSender speaker;
+
+  /** What the other side says, or null; only the last one */
+  private volatile AudioTrack theirs;
+
+  /** Measures {@link #theirs} */
+  private Ear ear;
+
   /** Any app's */
   private final Context app;
 
@@ -93,8 +104,18 @@ public class Peer implements PeerConnection.Observer {
       }
       case "speak":
         // a track with an id, in the streams that follow
-        connection.addTrack(factory.createAudioTrack(order[1], factory.createAudioSource(new MediaConstraints())),
-            Arrays.asList(order).subList(2, order.length));
+        AudioTrack voice = factory.createAudioTrack(order[1], factory.createAudioSource(new MediaConstraints()));
+        speaker = connection.addTrack(voice, Arrays.asList(order).subList(2, order.length));
+        break;
+      case "dial":
+        // tones, each so long with such a gap, both in ms
+        listener.onEvent("dialed", String.valueOf(speaker.dtmf().insertDtmf(order[1], Integer.parseInt(order[2]), Integer.parseInt(order[3]))));
+        break;
+      case "ear":
+        ear = new Ear(theirs);
+        break;
+      case "heard":
+        listener.onEvent("heard", ear.heard());
         break;
       case "draw":
       case "film": {
@@ -309,6 +330,7 @@ public class Peer implements PeerConnection.Observer {
     StringBuilder ids = new StringBuilder();
     for (org.webrtc.MediaStream it : mediaStreams) ids.append(' ').append(it.getId());
     listener.onEvent("speaker", receiver.track().id() + ids);
+    if (receiver.track() instanceof AudioTrack) theirs = (AudioTrack) receiver.track();
     if (receiver.track() instanceof VideoTrack) ((VideoTrack) receiver.track()).addSink(new Eye());
   }
 
