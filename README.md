@@ -692,6 +692,7 @@ Tests can't tell how these go, so try them yourself before you rely on them, and
   yet whether a real camera's pictures are upright then, or how fast they come.
 - **Sharing a real phone's screen**, with any of them.
 - **A phone that changes between Wi-Fi and mobile data.** The tests only simulate that.
+- **A phone call while your app plays or records** on Android: whether its sound comes back by itself afterwards.
 - **Two cameras at once** on Android.
 
 Messages, sound and pictures that an app makes itself, showing a video, reading its pictures, and encryption are tested on a phone with Android 16 as well.
