@@ -25,11 +25,14 @@ import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoSize
+import org.morethansolitaire.tinywebrtc.VideoWindow
 import org.morethansolitaire.tinywebrtc.compose.RtcVideo
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcVideoView
+import org.morethansolitaire.tinywebrtc.engine.TrackWindow
 import java.lang.ref.WeakReference
 
 /** The other side's track of an engine, whose pictures the page makes, in the views of an app */
@@ -98,6 +101,46 @@ class RtcVideoViewTest {
         if (Build.VERSION.SDK_INT != 31) screens.assertShows(screen, "????", wide)
         screens.onMain { view.scale = VideoScale.FILL }
         screens.assertShows(screen, VideoPage.CORNERS, wide)
+    }
+
+    @Test
+    fun aViewKnowsWhatItWasToldBeforeItWasOpen() = withPictures { track, _ ->
+        val screen = screens.activity()
+        val places =
+            List(6) { index ->
+                FrameLayout.LayoutParams(96, 72).apply {
+                    leftMargin = index % 3 * 104
+                    topMargin = Screens.BOX.topMargin + index / 3 * 80
+                }
+            }
+        // Android opens one after the other, so the last ones wait for a while
+        val windows =
+            screens.onMain {
+                places.map { place ->
+                    val view = FrameLayout(screen).also { screen.root.addView(it, place) }
+                    TrackWindow(isWhole = false, sizes = { _, _ -> }) { VideoWindow(view) }
+                }
+            }
+        val viewer =
+            object : RtcTrack.Viewer {
+                override fun show(track: RtcTrack, page: FactoryPage) {
+                    screen.root.post {
+                        for (window in windows) {
+                            window.show(track, page)
+                            window.isMirrored = true
+                        }
+                    }
+                }
+
+                override fun leave(track: RtcTrack) = Unit
+            }
+        track.addViewer(viewer)
+        try {
+            for (place in places) screens.assertShows(screen, "grwb", place)
+        } finally {
+            track.removeViewer(viewer)
+            screens.onMain { windows.forEach { it.close() } }
+        }
     }
 
     @Test

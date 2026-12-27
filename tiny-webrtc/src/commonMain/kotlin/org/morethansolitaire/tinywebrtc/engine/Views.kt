@@ -2,9 +2,12 @@ package org.morethansolitaire.tinywebrtc.engine
 
 /** The scripts for what shows a track in a page of its own, which the app calls by a number that no other one of its views has */
 internal object Views {
-    /** Opens a page that shows [feed], which goes on if it [isOn], and mirrored if it [isMirrored]; what doesn't fit is cut off, unless it's to be there [as a whole][isWhole] */
-    fun open(number: Int, feed: String, isOn: Boolean, isMirrored: Boolean, isWhole: Boolean) =
-        "openView($number, ${FactoryPage.quote(feed)}, $isOn, $isMirrored, $isWhole)"
+    /** Adds a view of [feed], which goes on if it [isOn], and mirrored if it [isMirrored]; what doesn't fit is cut off, unless it's to be there [as a whole][isWhole] */
+    fun add(number: Int, feed: String, isOn: Boolean, isMirrored: Boolean, isWhole: Boolean) =
+        "newView($number, ${FactoryPage.quote(feed)}, $isOn, $isMirrored, $isWhole)"
+
+    /** Opens the page of a view that was [added][add] at once, as this has to wait for others and the view would miss what it's told meanwhile */
+    fun open(number: Int) = "openView($number)"
 
     /** Has the page tell the size of [feed], once it has a picture and whenever it changes, which nobody sees */
     fun watch(number: Int, feed: String) = "watchSize($number, ${FactoryPage.quote(feed)})"

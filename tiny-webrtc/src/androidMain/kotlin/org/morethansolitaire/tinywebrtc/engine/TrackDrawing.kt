@@ -79,10 +79,11 @@ constructor(
         size = VideoSize(width, height)
         var made: VideoDisplay? = null
         shown = engine.hearSize { _, _ -> main.post { made?.hasPicture() } }
+        page.run(Views.add(shown, feed, isOn = true, isMirrored = false, isWhole = false))
         made =
             VideoDisplay(
                 page.page as VideoWindow.Opener,
-                Views.open(shown, feed, isOn = true, isMirrored = false, isWhole = false),
+                Views.open(shown),
                 target.surface(width, height),
                 width,
                 height,

@@ -53,7 +53,8 @@ internal class TrackWindow(
             close()
             number = track.engine.also { engine = it }.hearSize(sizes)
             this.page = page
-            window = newWindow().also { page.show(it, Views.open(number, feed, isOn, isMirrored, isWhole)) }
+            page.run(Views.add(number, feed, isOn, isMirrored, isWhole))
+            window = newWindow().also { page.show(it, Views.open(number)) }
         }
         this.track = track
     }

@@ -724,8 +724,10 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
+| Showing a track, its sound as samples | yes | yes, in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
+| The pictures of a track as data | not yet | not yet |
 
 ## What it can't do
 
