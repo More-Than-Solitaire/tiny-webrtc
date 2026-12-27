@@ -74,6 +74,9 @@ internal object PeerPage {
     /** How many WebRTC gives audio by itself, in kbit/s, of which 30 or so are used */
     const val VOICE_KBITS = 32
 
+    /** The most WebRTC gives video by itself, in kbit/s; it's less for small pictures */
+    const val VIDEO_KBITS = 2500
+
     /**
      * How many frames a connection encrypts with one key. NIST SP 800-38D allows 2^32 for all that have the key together, as with more, two could get the
      * same random IV, which would give both away; this leaves room for 16 people who send to a server, and is 38 days of sound and pictures.
@@ -101,33 +104,65 @@ internal object PeerPage {
      */
     class Event(val type: String, val channel: Int, val value: String)
 
+    /** The scripts for limits, which can run in a page again and again: it has them from the start only if there is one, or anything else that needs them */
+    private val LIMITS: String get() = "${PageScripts.SENDERS}\n${PageScripts.LIMITS}\n"
+
+    /** The page that only posts `support`, with what [support] reads */
+    val SUPPORT: String
+        get() = page("${PageScripts.SUPPORT}\ntellSupport()")
+
+    /** What the web view can do, from the [value] of a `support` event: the names of the codecs it sends and shows video with, and sends sound with */
+    fun support(value: String): MediaSupport {
+        val (sent, received, audio) = value.split('\n').map { it.split(' ') }
+        return MediaSupport(
+            VideoCodec.entries.filter { it.name in sent }.toSet(),
+            VideoCodec.entries.filter { it.name in received }.toSet(),
+            AudioCodec.entries.filter { it.name in audio }.toSet(),
+        )
+    }
+
+    /** The page that runs [script] and can load nothing, but for what [allowed] adds */
+    private fun page(script: String, allowed: String = "") = "<!doctype html>\n" +
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'$allowed\">\n" +
+        "<script>\n$script\n</script>"
+
     /** The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer] */
-    fun html(config: PeerConfig, start: String): String = "<!doctype html>\n" +
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'" +
+    fun html(config: PeerConfig, start: String): String = page(
+        PageScripts.CHANNELS + "\n" +
+            PageScripts.PEER + "\n" +
+            (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
+            (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
+            (if (config.audio?.maxBitrate == null && config.video?.maxBitrate == null && config.audio?.sound != true) "" else LIMITS) +
+            (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
+            (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
+            (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
+            (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
+            (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
+            (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
+            start,
         // the app's own pictures, which are part of the script that has them; still nothing from anywhere else
         (if (config.video?.pictures == true) "; img-src data:" else "") +
-        // what encrypts, which is part of the script too
-        (if (config.encryption == null) "" else "; worker-src blob:") + "\">\n" +
-        "<script>\n" +
-        PageScripts.CHANNELS + "\n" +
-        PageScripts.PEER + "\n" +
-        (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
-        (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
-        (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
-        (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
-        (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
-        (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
-        start + "\n</script>"
+            // what encrypts, which is part of the script too
+            (if (config.encryption == null) "" else "; worker-src blob:"),
+    )
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
-    fun offer(config: PeerConfig, agreed: Map<Int, ChannelConfig>): String {
+    fun offer(
+        config: PeerConfig,
+        agreed: Map<Int, ChannelConfig>,
+        settings: String = configuration(config.iceServers, config.iceTransportPolicy),
+    ): String {
         val main = config.channel?.let { "${quote(it.label)}, ${options(it)}" } ?: "null, null"
-        return start(config) + "offer(${configuration(config)}, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
+        return start(config) + "offer($settings, $main, ${quote("$IDS${ids(agreed)}\r\n")}, ${channels(agreed - MAIN)})"
     }
 
     /** The script that opens the [agreed] channels and answers the other side's offer [sdp] */
-    fun answer(config: PeerConfig, sdp: String, agreed: Map<Int, ChannelConfig>): String =
-        start(config) + "answer(${configuration(config)}, ${quote(sdp)}, ${channels(agreed)})"
+    fun answer(
+        config: PeerConfig,
+        sdp: String,
+        agreed: Map<Int, ChannelConfig>,
+        settings: String = configuration(config.iceServers, config.iceTransportPolicy),
+    ): String = start(config) + "answer($settings, ${quote(sdp)}, ${channels(agreed)})"
 
     /** What the page's script takes for the channels [agreed], by what the app calls them */
     private fun channels(agreed: Map<Int, ChannelConfig>): String =
@@ -254,11 +289,36 @@ internal object PeerPage {
         val patience = if (seconds > 0) "patience = ${ceil(seconds).toLong().coerceAtMost(Int.MAX_VALUE.toLong())}; " else ""
         val wants =
             listOfNotNull(
-                config.audio?.let { "audio: { most: ${it.maxIncoming}, sends: ${it.microphone || it.sound} }" },
-                config.video?.let { "video: { most: ${it.maxIncoming}, sends: ${it.camera || it.pictures} }" },
+                config.audio?.let {
+                    val sends = it.microphone || it.sound || it.tones
+                    "audio: { most: ${it.maxIncoming}, sends: $sends${codecs(it.codecs)}${limit(it.maxBitrate)} }"
+                },
+                config.video?.let {
+                    val sends = it.camera || it.pictures
+                    "video: { most: ${it.maxIncoming}, sends: $sends${codecs(it.codecs)}${limit(it.maxBitrate)} }"
+                },
             )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
     }
+
+    /** The [wanted] codecs of a kind of media, the best first, as the end of an object in the page's script; nothing if there are none */
+    private fun codecs(wanted: List<Enum<*>>?): String =
+        if (wanted == null) "" else wanted.distinct().joinToString(prefix = ", codecs: [", postfix = "]") { "'${it.name}'" }
+
+    /** The same for the most bits a second it's sent with; nothing if that's null */
+    private fun limit(most: Int?): String = if (most == null) "" else ", limit: $most"
+
+    /** The script that uses the [settings], as [configuration] gives them, from the next ICE restart on; it posts `accepted` or `rejected` for the step [number] */
+    fun servers(number: Int, settings: String): String = "${PageScripts.SERVERS}\nsetServers($number, $settings)"
+
+    /** The script that sends dial [tones] as the step [number], each for [duration] ms with [gap] ms after it; it posts `accepted` once they're over */
+    fun tones(number: Int, tones: String, duration: Long, gap: Long): String = "sendTones($number, ${quote(tones)}, $duration, $gap)"
+
+    /** The script that ends the dial tones of the step [number] */
+    fun endTones(number: Int): String = "endTones($number)"
+
+    /** The script that has this side send its [kind], `audio` or `video`, with at most [most] bits a second, or null for no limit; as [key] with the step [number] */
+    fun limit(number: Int, kind: String, most: Int?): String = "${LIMITS}limit($number, '$kind', $most)"
 
     /** How the connection is doing, from the [value] of a `stats` event, with [channels] by what the page calls them, and its [media] if any */
     fun stats(value: String, channels: Map<Int, DataChannel>, media: PageMedia?): ConnectionStats {
@@ -277,6 +337,7 @@ internal object PeerPage {
             }.toMap(),
             audio = audios.values.firstOrNull(),
             audioTracks = audios,
+            codecs = lines,
         )
     }
 
@@ -293,10 +354,10 @@ internal object PeerPage {
         else -> Route.DIRECT
     }
 
-    /** The `RTCConfiguration` of [config] */
-    private fun configuration(config: PeerConfig): String {
-        val policy = if (config.iceTransportPolicy == IceTransportPolicy.RELAY) ", iceTransportPolicy: \"relay\"" else ""
-        return config.iceServers.joinToString(prefix = "{ iceServers: [", postfix = "]$policy }") { server ->
+    /** The `RTCConfiguration` with these [servers] and this [way] to the other side */
+    fun configuration(servers: List<IceServer>, way: IceTransportPolicy): String {
+        val policy = ", iceTransportPolicy: \"${if (way == IceTransportPolicy.RELAY) "relay" else "all"}\""
+        return servers.joinToString(prefix = "{ iceServers: [", postfix = "]$policy }") { server ->
             listOfNotNull(
                 "urls: [${server.urls.joinToString { quote(it) }}]",
                 server.username?.let { "username: ${quote(it)}" },

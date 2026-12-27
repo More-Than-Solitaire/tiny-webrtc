@@ -322,6 +322,19 @@ launch { peer.sendSound { nextSamples() } } // 16-bit ones of one channel, 48,00
 - `sendSound` throws if the other side takes no audio. When the connection closes, it returns.
 - On Android, it goes on in the background.
 
+### Dial tones
+
+For a telephone menu behind a gateway, a connection can send dial tones (DTMF):
+
+```kotlin
+val config = PeerConfig(audio = AudioConfig(microphone = true, tones = true))
+…
+peer.sendTones("1,4321#") // returns once they're over; a comma waits for 2 seconds
+```
+
+The other side hears nothing else of this one meanwhile. They need no microphone, and `sendTones` throws if the other side takes none. **They can't be encrypted**, so a connection with
+[encryption](#encrypted-from-device-to-device) refuses them.
+
 ### Stats
 
 `peer.stats()` tells how the connection is doing at that moment:
@@ -339,6 +352,15 @@ stats.audio?.level                   // how loud the other side's audio is playe
 - It never throws because of the connection, and never waits longer than 10 seconds, so you can ask at any time.
 - `RELAYED` and `THROUGH_NAT` are certain. `DIRECT` means there's no sign of NAT, so it's mostly the same network; but with IPv6 it can be
   across the internet, and web views, above all on iOS, don't always notice NAT.
+
+### Other servers during a call
+
+A TURN password often runs out after some hours. Give the connection the new one, and restart ICE to use it at once:
+
+```kotlin
+peer.setIceServers(listOf(IceServer("turn:turn.example.com", user, newPassword)))
+peer.restartIce() // takes a new offer, see "When the network changes"; without it, the next restart uses them
+```
 
 ### Only TURN servers
 
@@ -529,6 +551,32 @@ doesn't know it, as it's another app's, which hasn't been tried. So use headphon
 On iOS an app can only send its own screen and sound, as the system stops the web view while another app is in front. To send the screen and the camera at once, use a
 connection for each.
 
+### Codecs and limits
+
+A connection can like some codecs better than others, and send no more than so many bits a second:
+
+```kotlin
+val config = PeerConfig(
+    audio = AudioConfig(microphone = true),
+    video = VideoConfig(camera = true, codecs = listOf(VideoCodec.VP9, VideoCodec.VP8), maxBitrate = 1_000_000),
+)
+…
+peer.limitVideo(300_000) // such as while the phone pays for its network; null for no limit
+```
+
+- **Most apps should leave `codecs` alone.** Without it, a web view sends VP8 and Opus, which every other one can play. Ask for another only with a reason:
+  - `H264` if calls are long and heat or battery matter, as most phones have a chip for it, or if the other side needs it.
+  - `VP9` if the network is slow and the phones are fast: it needs fewer bits for the same picture, and more work.
+  - `AV1` needs the fewest bits and by far the most work, and few web views can send it.
+  - For sound, `PCMU` or `PCMA` only for a telephone gateway that has no Opus. All but Opus sound worse and take more.
+- **It's a preference, and doesn't rule a codec out.** Each side sends with the first codec in its own list that the other side takes, or, without a list, by the other side's. All others come
+  after those, so a call never fails for it. `peer.stats().videoCodec` and `audioCodec` say what this side really sends with.
+- **An app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing.
+- `webRtc.mediaSupport()` tells which codecs the device's web view has. Every one has `VP8`, `VP9` and all of `AudioCodec`.
+- **If no picture comes out of the device's encoder**, this side goes on with the next codec after some seconds, and says so in the log. That was so for `H264` with small pictures on
+  Android 13's emulator.
+- A limit can change at any time and takes no new offer. The video gets there within some 2 seconds, and takes longer to go up again.
+
 ### Group calls
 
 In a call of several people, a server usually sends you everybody's video and sound on one connection. Say how many you want at most, up to 32 each:
@@ -580,11 +628,11 @@ peer.stats().audioTracks // how loud each one is
 
 **Not built, though a browser could do it:**
 
-- Changing the servers or other settings of a connection there already is. Make a new one instead.
+- Changing the settings of a connection there already is, other than its servers and limits. Make a new one instead.
 - Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
   answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
-- Choosing the codec or the most bits a video may take, sending one video in several sizes (simulcast), and dial tones (DTMF).
+- Sending one video in several sizes (simulcast).
 - Handing the other side's pictures and sound to your app as data. They're only shown and played.
 
 If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.

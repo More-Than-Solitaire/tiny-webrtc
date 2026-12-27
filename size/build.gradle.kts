@@ -25,8 +25,10 @@ android {
         create("without")
         // data channels only
         create("data")
-        // audio and video, and all they can do but encrypt
+        // audio and video, as most calls use them
         create("everything")
+        // the same, and what few calls need, each of which an app without it has no code for
+        create("chosen")
         // the same, encrypted
         create("encrypted")
         // data channels, with the API of Google's library
@@ -43,6 +45,7 @@ dependencies {
     implementation(libs.coroutines.android)
     "dataImplementation"(project(":tiny-webrtc"))
     "everythingImplementation"(project(":tiny-webrtc"))
+    "chosenImplementation"(project(":tiny-webrtc"))
     "compatImplementation"(project(":tiny-webrtc-compat"))
     "encryptedImplementation"(project(":tiny-webrtc"))
 }
@@ -69,6 +72,7 @@ androidComponents {
                 "without" -> without = apk
                 "data" -> data = apk
                 "everything" -> everything = apk
+                "chosen" -> chosen = apk
                 "compat" -> compat = apk
                 "encrypted" -> encrypted = apk
             }

@@ -104,8 +104,10 @@ function addEarly() {
   early = [];
   all.forEach((add) => add());
 }
+let settings;
 function connect(configuration) {
   each('connecting', configuration);
+  settings = configuration;
   pc = new RTCPeerConnection(configuration);
   pc.onicecandidate = (e) => { describe(); found(e.candidate); };
   pc.onicegatheringstatechange = () => {
@@ -169,13 +171,17 @@ function step(number, run) {
 let restart = false, asked = null;
 // this side's SDP from before the offer that waits for its answer, which web views only tell from Chrome 70 on
 let agreedOn = '';
+// notes it down, unless it's an offer, which leaves open who starts the encryption
+function remember() {
+  if (role(pc.localDescription.sdp)) agreedOn = pc.localDescription.sdp;
+}
 // Makes a new offer. One that waits for its answer goes out again as it is, as it may not have got there.
 function offerAgain(number) {
   step(number, () => {
     if (pc.signalingState === 'have-local-offer') return made(number, current);
     const restarts = restart;
     restart = false;
-    agreedOn = pc.localDescription.sdp;
+    remember();
     return pc.createOffer({ iceRestart: restarts }).then((it) => pc.setLocalDescription(it)).then(() => {
       asked = { restarts: restarts };
       made(number);

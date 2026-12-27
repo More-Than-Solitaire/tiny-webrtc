@@ -10,7 +10,7 @@ import { names, script } from './script.mjs';
 const DATA = ['channels', 'peer'].map((it) => script(it, 'PeerPage')).join('\n');
 
 /** The same with that for audio */
-const SCRIPT = [DATA, ...['media', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
+const SCRIPT = [DATA, ...['media', 'senders', 'limits', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
 
 /** The same for a page that can also send the app's own sound */
 const WITH_SOUND = SCRIPT + '\n' + script('sound', 'PeerPage');
@@ -142,6 +142,8 @@ class Page {
   reported = null;
   /** How many bits a second the network can take, as WebRTC guesses, if it does */
   room = undefined;
+  /** What `getStats` has besides, by id */
+  more = {};
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
    * the version, and before 125 the buffered amount leaves out what `HIDDEN` says; a timer takes
@@ -176,6 +178,7 @@ class Page {
           return new Map([
             ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0, availableOutgoingBitrate: page.room }],
             ...(page.reported === null ? [] : [['report', { type: 'remote-inbound-rtp', kind: 'audio', fractionLost: page.reported }], ['other', { type: 'remote-inbound-rtp', kind: 'video', fractionLost: 1 }]]),
+            ...Object.entries(page.more),
             ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
           ]);
         };
@@ -185,10 +188,10 @@ class Page {
       navigator: {
         userAgent: `Mozilla/5.0 AppleWebKit/537.36 Version/4.0 Chrome/${chrome}.0.0.0 Mobile Safari/537.36`,
         mediaDevices: {
-          getUserMedia: ({ audio }) => new Promise((done, refuse) => {
+          getUserMedia: ({ audio, video }) => new Promise((done, refuse) => {
             page.asked.push((reason) => {
-              const track = { ...audio, muted: false, live: true, stop() { this.live = false; } };
-              if (reason) refuse(reason); else done({ getAudioTracks: () => [track] });
+              const track = { ...audio, ...video, muted: false, live: true, stop() { this.live = false; } };
+              if (reason) refuse(reason); else done({ getAudioTracks: () => [track], getVideoTracks: () => [track] });
               return track;
             });
           }),
@@ -214,6 +217,8 @@ class Page {
         createMediaStreamSource({ tracks: [track] }) {
           return { connect: () => this.voices.push(track), disconnect: () => this.voices.splice(this.voices.indexOf(track), 1) };
         }
+        createOscillator() { return { connect() {}, start() {} }; }
+        createGain() { return { gain: {}, connect() {} }; }
         createBuffer(channels, length, rate) { const data = new Float32Array(length); return { rate, data, getChannelData: () => data }; }
         createBufferSource() {
           const player = this;
@@ -2360,3 +2365,402 @@ for (const chrome of [69, 74]) {
     });
   }
 }
+
+/** The page's script for connections that like some codecs better */
+const WITH_CODECS = [SCRIPT, 'const without = /h265/i;', script('codecs', 'PeerPage')].join('\n');
+
+/** A line of an SDP for video with VP8, VP9 and H.264, each with what repeats it, and the rest that Chrome has */
+const VIDEO = ['m=video 9 UDP/TLS/RTP/SAVPF 96 97 98 99 100 101 127 125', 'a=mid:0', 'a=rtpmap:96 VP8/90000', 'a=rtpmap:97 rtx/90000', 'a=fmtp:97 apt=96', 'a=rtpmap:98 VP9/90000',
+  'a=fmtp:98 profile-id=0', 'a=rtpmap:99 rtx/90000', 'a=fmtp:99 apt=98', 'a=rtpmap:100 H264/90000', 'a=rtpmap:101 rtx/90000', 'a=fmtp:101 apt=100', 'a=rtpmap:127 red/90000',
+  'a=rtpmap:125 H264/90000', ''].join('\r\n');
+const AUDIO = ['m=audio 9 UDP/TLS/RTP/SAVPF 111 63 9 0 8', 'a=rtpmap:111 opus/48000/2', 'a=rtpmap:63 red/48000/2', 'a=fmtp:63 111/111', 'a=rtpmap:9 G722/8000', 'a=rtpmap:0 PCMU/8000',
+  'a=rtpmap:8 PCMA/8000', ''].join('\r\n');
+
+test('the codecs an app likes come first in a description, with what repeats them, and nothing else changes', () => {
+  const page = new Page({ code: WITH_CODECS });
+  const inOrder = (sdp, kind, ...names) => page.js(`inOrder(${JSON.stringify(sdp)}, '${kind}', ${JSON.stringify(names)})`);
+  const sdp = 'v=0\r\n' + AUDIO + VIDEO;
+  const first = (text, kind) => new RegExp(`^m=${kind} \\S+ \\S+ (.*)\\r$`, 'm').exec(text)[1];
+  for (const [names, expected] of [
+    [['H264', 'VP9'], '100 101 125 98 99 96 97 127'], [['AV1', 'VP9'], '98 99 96 97 100 101 127 125'], [['AV1'], '96 97 98 99 100 101 127 125'], [[], '96 97 98 99 100 101 127 125'],
+  ]) {
+    const text = inOrder(sdp, 'video', ...names);
+    assert.equal(first(text, 'video'), expected);
+    assert.equal(text.replace(/^m=video.*$/m, ''), sdp.replace(/^m=video.*$/m, ''));
+  }
+  assert.equal(first(inOrder(sdp, 'audio', 'PCMA', 'OPUS'), 'audio'), '8 111 63 9 0'.replace('111 63', '111').replace('9 0', '63 9 0'));
+  // a line that ended, and one with other line ends
+  assert.equal(inOrder('v=0\r\nm=video 0 X 0\r\n', 'video', 'VP9'), 'v=0\r\nm=video 0 X 0\r\n');
+  assert.equal(first(inOrder(VIDEO.replaceAll('\r', ''), 'video', 'VP9').replaceAll('\n', '\r\n'), 'video'), '98 99 96 97 100 101 127 125');
+});
+
+/** A page that likes `codecs` for the video it sends, and is connected with a side that takes all of them, whose encoders are `encodes`: how many pictures come out of 30 */
+async function filming(codecs, encodes, { chrome = 124 } = {}) {
+  const page = new Page({ code: WITH_CODECS, chrome });
+  page.js(`players.video = { start() {}, end() {} }; wants = ${JSON.stringify({ video: { ...SENDS, codecs } })}; offer({}, 'main', {})`);
+  await page.run(20);
+  const theirs = description({ setup: 'passive' }) + VIDEO;
+  page.js(`accept(1, ${JSON.stringify(theirs)}); pc.iceGatheringState = 'complete'; pc.connectionState = 'connected'; sent.video = {}`);
+  await page.run(20);
+  const taken = [];
+  const counts = { taken: 0, encoded: 0 };
+  /** What WebRTC sends with: the first in the other side's description */
+  const used = () => {
+    const text = page.js('pc.remoteDescription.sdp'), number = /^m=video \S+ \S+ (\d+)/m.exec(text)[1];
+    return new RegExp(`^a=rtpmap:${number} (\\w+)`, 'm').exec(text)[1];
+  };
+  const run = (ms, limited = 'none') => page.run(ms, {
+    every: () => {
+      const codec = used();
+      if (taken.at(-1) !== codec) taken.push(codec);
+      if (page.now % 1000 === 0) { counts.taken += 30; counts.encoded += encodes[codec]; }
+      page.more = {
+        out: { type: 'outbound-rtp', kind: 'video', codecId: 'codec', framesEncoded: counts.encoded, qualityLimitationReason: limited, bytesSent: counts.encoded },
+        source: { type: 'media-source', kind: 'video', frames: counts.taken }, codec: { mimeType: 'video/' + codec },
+      };
+    },
+  });
+  await run(50);
+  return { page, taken, run, theirs };
+}
+
+test('a codec whose encoder gives no picture makes room for the next one, without the other side, and the log says so once', async () => {
+  const { page, taken, run } = await filming(['H264', 'VP9'], { H264: 0, VP9: 30, VP8: 30 });
+  const before = page.posts.length;
+  await run(20_000);
+  assert.deepEqual(taken, ['H264', 'VP9']);
+  const more = page.posts.slice(before).filter((it) => it.type !== 'link');
+  assert.deepEqual(more.map((it) => it.type), ['warn'], JSON.stringify(more));
+  assert.match(more[0].value, /^H264\nNo picture comes out of the encoder for H264, so the next codec is used$/);
+  assert.equal(page.js('pc.signalingState'), 'stable');
+  // the app's next offer and the other side's go on from there, with the same order
+  page.js('offerAgain(5)');
+  await run(20);
+  page.js(`accept(6, ${JSON.stringify(description({ version: 3, setup: 'passive' }) + VIDEO)})`);
+  await run(5000);
+  assert.ok(page.types(5).includes('described'));
+  assert.equal(page.types(6).at(-1), 'accepted');
+  assert.deepEqual(taken, ['H264', 'VP9']);
+});
+
+test('without another codec in the list, the web view goes on with one of its own, and gives up if none works', async () => {
+  const { taken, run, page } = await filming(['H264'], { H264: 0, VP9: 0, VP8: 0 });
+  await run(60_000);
+  assert.deepEqual(taken, ['H264', 'VP8', 'VP9', 'VP8']);
+  assert.deepEqual(page.posts.filter((it) => it.type === 'warn').map((it) => it.value.split('\n')[0]), ['H264', 'VP8', 'VP9', 'pictures']);
+  const looks = page.looks;
+  await run(10_000);
+  assert.equal(page.looks, looks);
+  assert.equal(page.js('pc.signalingState'), 'stable');
+});
+
+test('a codec stays if its pictures come out, are only few, wait for the network, or nobody can tell', async () => {
+  for (const [encodes, limited, change] of [[30, 'none'], [1, 'none']]) {
+    const { taken, run } = await filming(['H264'], { H264: encodes, VP8: 30 });
+    await run(20_000, limited);
+    assert.deepEqual(taken, ['H264']);
+  }
+  // it worked, and then the network has no room for any
+  const encoders = { H264: 30, VP8: 30 };
+  const paused = await filming(['H264'], encoders);
+  await paused.run(5000);
+  encoders.H264 = 0;
+  await paused.run(20_000, 'bandwidth');
+  assert.deepEqual(paused.taken, ['H264']);
+  // and one that breaks later is found out as well
+  await paused.run(30_000);
+  assert.deepEqual(paused.taken, ['H264', 'VP8']);
+});
+
+test('a codec stays while the other side takes no video, whose camera is off then, and is watched again after that', async () => {
+  // with the camera's own script, as it's what turns that off
+  const page = new Page({ code: [SCRIPT, script('video', 'VideoScript'), script('codecs', 'PeerPage')].join('\n') });
+  Object.assign(page.context.document, { createElement: () => ({ style: {}, setAttribute() {}, play: async () => {}, remove() {} }), body: { appendChild() {} } });
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS, codecs: ['H264'] } })}; offer({}, 'main', {})`);
+  await page.run(20);
+  const theirs = (version, direction) => JSON.stringify(description({ version, setup: version === 2 ? 'passive' : 'actpass' }) + VIDEO + `a=${direction}\r\n`);
+  const films = async (step) => {
+    page.js(`startCamera(${step}, { facingMode: 'user' })`);
+    const camera = page.asked.at(-1)();
+    await page.run(50);
+    assert.deepEqual([page.types(step).at(-1), page.js('sent.video')], ['accepted', camera]);
+    return camera;
+  };
+  page.js(`accept(1, ${theirs(2, 'recvonly')}); pc.iceGatheringState = 'complete'; pc.connectionState = 'connected'; media.video.currentDirection = 'sendonly'`);
+  await page.run(20);
+  const camera = await films(2);
+  let taken = 0, encoded = 0, works = true;
+  const run = (ms) => page.run(ms, {
+    every: () => {
+      // as WebRTC does: the source goes on as long as there's a track, and nothing is encoded for a side that doesn't take it
+      if (page.now % 1000 === 0 && page.js('sent.video')) { taken += 30; if (works && page.js("isReceived('video')")) encoded += 30; }
+      page.more = {
+        out: { type: 'outbound-rtp', kind: 'video', codecId: 'codec', framesEncoded: encoded, qualityLimitationReason: 'none' },
+        source: { type: 'media-source', kind: 'video', frames: taken }, codec: { mimeType: 'video/H264' },
+      };
+    },
+  });
+  const warnings = () => page.posts.filter((it) => it.type === 'warn').length;
+  await run(6000);
+  page.js(`media.video.currentDirection = 'inactive'; answerAgain(3, ${theirs(3, 'inactive')})`);
+  await run(100);
+  assert.deepEqual([page.types(3).at(-1), camera.live, page.js('sent.video')], ['described', false, null]);
+  // also if something were still sent
+  page.js('sent.video = {}');
+  await run(60_000);
+  assert.equal(warnings(), 0);
+  page.js(`sent.video = null; media.video.currentDirection = 'sendonly'; answerAgain(4, ${theirs(4, 'recvonly')})`);
+  await run(100);
+  await films(5);
+  await run(10_000);
+  assert.equal(warnings(), 0);
+  // and one that's stuck is still found out
+  works = false;
+  await run(40_000);
+  assert.deepEqual(page.posts.filter((it) => it.type === 'warn').map((it) => it.value.split('\n')[0]), ['H264', 'pictures']);
+});
+
+test('while an offer is on its way, the other codec waits for its answer', async () => {
+  const { page, taken, run } = await filming(['H264'], { H264: 0, VP8: 30 });
+  page.js('offerAgain(5)');
+  await run(20_000);
+  assert.deepEqual([taken, page.js('pc.signalingState')], [['H264'], 'have-local-offer']);
+  page.js(`accept(6, ${JSON.stringify(description({ version: 3, setup: 'passive' }) + VIDEO)})`);
+  await run(100);
+  assert.deepEqual([taken, page.types(6).at(-1)], [['H264', 'VP8'], 'accepted']);
+});
+
+test('the other side is asked for the same codecs, with what the web view has for it', async () => {
+  const page = new Page({ code: WITH_CODECS });
+  page.js(`wants = { audio: { most: 1, sends: true, codecs: ['PCMU'] }, video: { most: 1, sends: true, codecs: ['AV1', 'H264'] } }`);
+  const codecs = (kind, ...names) => JSON.stringify(names.map((it) => ({ mimeType: `${kind}/${it}` })));
+  const asks = (kind, all) => page.js(`inFavor('${kind}', ${all}).map((it) => it.mimeType).join(' ')`);
+  assert.equal(asks('video', codecs('video', 'VP8', 'rtx', 'VP9', 'H264', 'red', 'H264')), 'video/H264 video/H264 video/VP8 video/rtx video/VP9 video/red');
+  assert.equal(asks('audio', codecs('audio', 'opus', 'red', 'PCMU')), 'audio/PCMU audio/opus audio/red');
+  // Chrome 74, whose own description says it
+  page.js(`connect({}); pc.createOffer = async () => ({ type: 'offer', sdp: ${JSON.stringify('v=0\r\n' + AUDIO + VIDEO)} }); askFor(); askFor()`);
+  const sdp = await page.js("pc.createOffer().then((it) => it.sdp)");
+  assert.match(sdp, /^m=audio \S+ \S+ 0 111 63 9 8\r$/m);
+  assert.match(sdp, /^m=video \S+ \S+ 100 101 125 96 97 98 99 127\r$/m);
+});
+
+test('a limit counts at once and after each description, and without one the usual rate does', async () => {
+  for (const [isIos, free] of [[false, undefined], [true, 2_500_000]]) {
+    const page = new Page();
+    if (isIos) page.js('window.webkit = {}');
+    page.js(`wants = ${JSON.stringify({ audio: { ...SENDS, limit: 12_000 }, video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+    await page.run(20);
+    page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['audio', 'video'] }))})`);
+    await page.run(20);
+    // as WebRTC keeps them, with nothing left of what was there before
+    page.js('pc.lines.forEach(({ sender }) => { sender.setParameters = async ({ encodings }) => { sender.rate = encodings[0].maxBitrate; }; })');
+    const rates = () => page.js('[media.audio.sender.rate, media.video.sender.rate].join()');
+    assert.equal(rates(), '12000,300000');
+    page.js("limit(2, 'video', 150000); limit(3, 'audio', 500000)");
+    await page.run(20);
+    // no more than WebRTC gives a voice by itself
+    assert.equal(rates(), '32000,150000');
+    page.js("limit(4, 'video', null); limit(5, 'audio', null)");
+    await page.run(20);
+    assert.equal(rates(), `32000,${free ?? ''}`);
+    assert.deepEqual([2, 3, 4, 5].map((it) => page.types(it).join()), Array(4).fill('accepted'));
+  }
+});
+
+test('a page that has no limit gets the script for it with the first one, and again with each', async () => {
+  const page = new Page({ code: [DATA, script('media', 'PeerPage')].join('\n') });
+  page.js(`wants = ${JSON.stringify({ video: SENDS })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  // as the app sends them, one of them before there's an answer
+  const limits = (step, most) => page.js(`${script('senders', 'PeerPage')}\n${script('limits', 'PeerPage')}\nlimit(${step}, 'video', ${most})`);
+  limits(2, 300_000);
+  limits(3, 200_000);
+  page.js('media.video.sender.rate = null');
+  page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+  await page.run(20);
+  // the answer has it done again, once
+  assert.deepEqual([page.js('media.video.sender.rate'), page.types(2), page.types(3)], [200_000, ['accepted'], ['accepted']]);
+  assert.equal(page.js('extras.answered.length'), new Page({ code: [DATA, script('media', 'PeerPage')].join('\n') }).js('extras.answered.length') + 1);
+  limits(4, null);
+  await page.run(20);
+  assert.deepEqual(page.types(4), ['accepted']);
+});
+
+test('a limit the web view refuses for good leaves the one before, and one it refuses once counts', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js("let refusals = 1; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (refusals-- > 0) throw 'Not now'; return real(it); }");
+  page.js("limit(2, 'video', 150000)");
+  await page.run(1000);
+  assert.deepEqual([page.types(2), page.js('media.video.sender.rate')], [['accepted'], 150_000]);
+  page.js("refusals = Infinity; limit(3, 'video', 100000)");
+  await page.run(2000);
+  assert.deepEqual([page.types(3), page.js('wants.video.limit')], [['rejected'], 150_000]);
+  // before there's a step for it, nothing waits
+  page.js("limit(0, 'video', 100000)");
+  await page.run(2000);
+  assert.ok(!page.posts.some((it) => it.key === 0 && ['accepted', 'rejected'].includes(it.type)));
+  assert.equal(page.js('wants.video.limit'), 100_000);
+});
+
+test('stats say what this side sends with', async () => {
+  const page = await answers({ audio: SENDS }, 'audio');
+  page.more = {
+    a: { type: 'outbound-rtp', codecId: 'opus', bytesSent: 5 }, b: { type: 'outbound-rtp', codecId: 'vp8', bytesSent: 0 }, c: { type: 'outbound-rtp', codecId: 'vp8', bytesSent: 5, isRemote: true },
+    opus: { mimeType: 'audio/opus' }, vp8: { mimeType: 'video/VP8' },
+  };
+  page.js('stats(7)');
+  await page.run(20);
+  assert.deepEqual(page.posts.at(-1).value.split('\n').filter((it) => it.startsWith('codec')), ['codec AUDIO OPUS']);
+});
+
+test('a page tells which codecs the web view has, also if it does not know the question', () => {
+  const page = new Page({ code: script('support', 'PeerPage') });
+  page.js('tellSupport()');
+  assert.equal(page.posts.at(-1).value, '\n\n');
+  page.context.RTCRtpSender = { getCapabilities: (kind) => ({ codecs: [{ mimeType: kind === 'video' ? 'video/VP8' : 'audio/opus' }] }) };
+  page.context.RTCRtpReceiver = { getCapabilities: () => ({ codecs: [{ mimeType: 'video/VP8' }, { mimeType: 'video/AV1' }] }) };
+  page.js('tellSupport()');
+  assert.deepEqual(page.posts.at(-1), { type: 'support', key: 0, value: 'VP8\nVP8 AV1\nOPUS' });
+});
+
+/** A page that can send dial tones, connected with a side that takes them, or not if `takes` says so; `chrome` sends them as WebRTC does. `heard` has what the other side got, and when */
+async function dialing({ takes = true, wants = SENDS } = {}) {
+  const page = new Page({ code: WITH_SOUND + '\n' + script('tones', 'PeerPage') });
+  page.js(`wants = ${JSON.stringify({ audio: wants })}; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['audio'] }))})`);
+  await page.run(20);
+  page.js("pc.connectionState = 'connected'; pc.lines[0].currentDirection = 'sendrecv'");
+  const heard = [], beside = [];
+  let left = '', series = 0;
+  page.context.dtmf = {
+    canInsertDTMF: takes, ontonechange: null,
+    insertDTMF(tones, duration, gap) {
+      left = tones;
+      const its = ++series;
+      const next = () => {
+        if (its !== series) return;
+        const tone = left[0] ?? '';
+        left = left.slice(1);
+        if (tone) { heard.push(tone); beside.push(page.js('sent.audio')); }
+        this.ontonechange?.({ tone });
+        if (tone) page.timers.push({ at: page.now + (tone === ',' ? 2000 : duration + gap), block: next });
+      };
+      if (tones) page.timers.push({ at: page.now, block: next });
+    },
+  };
+  page.js('media.audio.sender.dtmf = dtmf');
+  return { page, heard, beside };
+}
+
+test('dial tones are over once the web view says so, with silence beside them if nothing else is sent', async () => {
+  const { page, heard, beside } = await dialing();
+  page.js("sendTones(5, '12,#', 100, 70)");
+  await page.run(300);
+  // the silence goes first
+  assert.deepEqual(heard, []);
+  await page.run(2500);
+  assert.deepEqual([heard.join(''), page.types(5)], ['12,#', []]);
+  await page.run(300);
+  assert.deepEqual(page.types(5), ['accepted']);
+  assert.ok(beside.every((it) => it && it === page.players[0].track));
+  // which ends with them
+  assert.deepEqual([page.js('sent.audio'), page.players[0].closed], [null, true]);
+  page.js("sendTones(6, '3', 100, 70)");
+  await page.run(1000);
+  assert.deepEqual([heard.join(''), page.types(6)], ['12,#3', ['accepted']]);
+  // a web view that plays nothing would say that it sent them
+  page.context.AudioContext = class extends page.context.AudioContext { get currentTime() { return 0; } };
+  page.js("sendTones(7, '4', 100, 70)");
+  await page.run(12_000);
+  assert.deepEqual([heard.join(''), page.types(7), page.posts.at(-1).value], ['12,#3', ['rejected'], 'The web view makes no sound now']);
+});
+
+test('dial tones go on beside the microphone and the sound, whichever starts or stops meanwhile', async () => {
+  const { page, heard } = await dialing();
+  page.js("sendTones(5, '1234567890', 100, 70)");
+  await page.run(300);
+  page.js('startMicrophone(6, true)');
+  const track = page.asked.at(-1)();
+  await page.run(100);
+  assert.equal(page.js('sent.audio'), track);
+  page.js('stopMicrophone()');
+  await page.run(100);
+  assert.equal(page.js('sent.audio'), page.players[0].track);
+  page.js("playSound(7, 7, 8000, '')");
+  await page.run(200);
+  assert.equal(page.js('sent.audio'), page.players[1].track);
+  // the silence isn't taken for the microphone
+  assert.equal(page.js('spoken'), null);
+  page.js('stopSound(7)');
+  await page.run(100);
+  assert.equal(page.js('sent.audio'), page.players[0].track);
+  await page.run(2000);
+  assert.deepEqual([heard.join(''), page.types(5), page.js('sent.audio'), page.players.map((it) => it.closed)], ['1234567890', ['accepted'], null, [true, true]]);
+  // the microphone stays as it is if it was on before
+  page.js('startMicrophone(8, true)');
+  const another = page.asked.at(-1)();
+  await page.run(50);
+  page.js("sendTones(9, '1', 100, 70)");
+  await page.run(1000);
+  assert.deepEqual([page.types(9), page.js('sent.audio')], [['accepted'], another]);
+});
+
+test('dial tones that nobody takes are refused, and those that wait for the connection are not', async () => {
+  const refused = await dialing({ takes: false });
+  refused.page.js("sendTones(5, '1', 100, 70)");
+  await refused.page.run(8000);
+  assert.deepEqual([refused.page.posts.at(-1).value, refused.page.types(5)], ['The other side takes no dial tones', ['rejected']]);
+  refused.page.js("pc.lines[0].currentDirection = 'inactive'; sendTones(6, '1', 100, 70)");
+  await refused.page.run(200);
+  assert.equal(refused.page.posts.at(-1).value, 'The other side takes no audio');
+  const { page, heard } = await dialing();
+  page.js("pc.connectionState = 'connecting'; dtmf.canInsertDTMF = false; sendTones(5, '1', 100, 70)");
+  await page.run(20_000);
+  assert.deepEqual([heard, page.types(5)], [[], []]);
+  page.js("pc.connectionState = 'connected'");
+  await page.run(1000);
+  page.js('dtmf.canInsertDTMF = true');
+  await page.run(1000);
+  assert.deepEqual([heard, page.types(5)], [['1'], ['accepted']]);
+});
+
+test('dial tones end when the app or the connection does, or if the web view forgets them', async () => {
+  const { page, heard } = await dialing();
+  page.js("sendTones(5, '1234', 100, 70)");
+  await page.run(650);
+  page.js('endTones(5)');
+  await page.run(2000);
+  assert.deepEqual([heard.join(''), page.js('sent.audio'), page.players[0].closed], ['12', null, true]);
+  // too late for the next one
+  page.js("sendTones(6, '56', 100, 70); endTones(5)");
+  await page.run(1000);
+  assert.deepEqual([heard.join(''), page.types(6)], ['1256', ['accepted']]);
+  page.js("sendTones(7, '78', 100, 70)");
+  await page.run(5000, { done: () => heard.at(-1) === '7' });
+  page.js('dtmf.ontonechange = null');
+  await page.run(12_000);
+  assert.deepEqual([page.types(7), page.posts.at(-1).value], [['rejected'], 'The web view stopped in the middle of the tones']);
+  page.js("sendTones(8, '90', 100, 70)");
+  await page.run(50);
+  page.js('shut()');
+  await page.run(1000);
+  assert.equal(heard.join('').endsWith('0'), false);
+  assert.ok(page.players.every((it) => it.closed));
+});
+
+test('other servers replace the ones before, and what else the connection was made with stays', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ audio: SENDS })}; offer({ iceServers: [1], iceTransportPolicy: 'all' }, 'main', {})`);
+  await page.run(20);
+  page.js("const had = []; pc.setConfiguration = (it) => { if (it.iceServers[0] === 3) throw 'SyntaxError'; had.push(it); }");
+  page.js(script('servers', 'PeerPage') + "\nsetServers(1, { iceServers: [2], iceTransportPolicy: 'relay' })");
+  page.js(script('servers', 'PeerPage') + "\nsetServers(2, { iceServers: [3], iceTransportPolicy: 'all' })");
+  page.js(script('servers', 'PeerPage') + "\nsetServers(3, { iceServers: [4] })");
+  assert.equal(page.js('JSON.stringify(had)'), JSON.stringify([
+    { iceServers: [2], iceTransportPolicy: 'relay', sdpSemantics: 'unified-plan' }, { iceServers: [4], iceTransportPolicy: 'relay', sdpSemantics: 'unified-plan' },
+  ]));
+  assert.deepEqual([1, 2, 3].map((it) => page.types(it).join()), ['accepted', 'rejected', 'accepted']);
+});
