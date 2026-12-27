@@ -76,6 +76,9 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** The page that {@link #shown} is in; only used on the main thread */
   @Nullable private FactoryPage page;
 
+  /** Gives pictures to whoever {@link #addFrameListener} added, or null before the first; written with the lock of {@link #holder} */
+  @Nullable private volatile Snapshots snapshots;
+
   /** Whether this is a sink of the track itself, and doesn't get its frames from another one; only used on the main thread */
   private boolean isSink;
 
@@ -119,10 +122,10 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     init(sharedContext, rendererEvents, EglBase.CONFIG_PLAIN, null);
   }
 
-  /** The same; a {@code drawer} throws an {@link UnsupportedOperationException} unless it's null or Google's own, as there are no pixels that it could draw */
+  /** The same; a {@code drawer} throws an {@link UnsupportedOperationException} unless it's null, as the web view draws; with one, use a {@link SurfaceEglRenderer} */
   public void init(EglBase.Context sharedContext, RendererCommon.RendererEvents rendererEvents, int[] configAttributes, RendererCommon.GlDrawer drawer) {
     checkThread();
-    if (drawer != null) throw Unavailable.refuse("GlDrawer of the app's own", "the pictures stay in the web view");
+    if (drawer != null) throw Unavailable.refuse("GlDrawer for a SurfaceViewRenderer", "the web view draws there; use a SurfaceEglRenderer with a SurfaceView, which reads the pixels");
     if (isReady) throw new IllegalStateException("Already initialized");
     events = rendererEvents;
     pictureWidth = pictureHeight = 0;
@@ -141,6 +144,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
       // it may be ready again by now
       if (isReady) return;
       close();
+      if (snapshots != null) snapshots.end();
       if (!isSink) forget();
       events = null;
     });
@@ -172,6 +176,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
       if (this.page != page) close();
       shown = track;
       this.page = page;
+      if (snapshots != null) snapshots.follow(track);
       open();
     });
   }
@@ -312,18 +317,34 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     checkThread();
   }
 
-  /** Throws an {@link UnsupportedOperationException}: an app would wait for a picture */
+  /** Has {@code listener} get the next picture once, {@code scale} times as large as it is; see the other one */
   public void addFrameListener(EglRenderer.FrameListener listener, float scale) {
     addFrameListener(listener, scale, null);
   }
 
-  /** Throws an {@link UnsupportedOperationException}: an app would wait for a picture */
+  /**
+   * The same, drawn by {@code drawerParam} unless that's null. It gets the next picture of the track that this shows, on a thread of its own, or the first one of the next track if it shows none.
+   * The web view has to draw it for that; see {@link PageBuffer#toI420}.
+   */
   public void addFrameListener(EglRenderer.FrameListener listener, float scale, RendererCommon.GlDrawer drawerParam) {
-    throw Unavailable.refuse("FrameListener", "the pictures stay in the web view");
+    if (!isReady) return;
+    Snapshots all;
+    synchronized (holder) {
+      if (snapshots == null) snapshots = new Snapshots();
+      all = snapshots;
+    }
+    Snapshots.Once it = all.expect(listener);
+    run(() -> {
+      all.follow(shown);
+      all.add(it, scale, drawerParam, window.isMirrored());
+    });
   }
 
-  /** Does nothing, as there can't be any */
-  public void removeFrameListener(EglRenderer.FrameListener listener) {}
+  /** Has {@code listener} get no picture any more, once this returns */
+  public void removeFrameListener(EglRenderer.FrameListener listener) {
+    Snapshots it = snapshots;
+    if (it != null) it.remove(listener);
+  }
 
   @Override
   protected void onMeasure(int widthSpec, int heightSpec) {

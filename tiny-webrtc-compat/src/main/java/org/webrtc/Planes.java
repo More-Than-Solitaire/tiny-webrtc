@@ -86,4 +86,122 @@ final class Planes {
     scale(v, strideV, step, cropX / 2, cropY / 2, width, height, to.getDataV(), to.getStrideV(), toWidth, toHeight);
     return to;
   }
+
+  /** All of {@code it} from its start, wherever it was read to, as native code has it */
+  private static ByteBuffer whole(ByteBuffer it) {
+    ByteBuffer all = it.duplicate();
+    all.clear();
+    return all;
+  }
+
+  /** Copies a part of {@code width} by {@code height} from the start */
+  static void copyPlane(ByteBuffer from, int stride, ByteBuffer to, int toStride, int width, int height) {
+    ByteBuffer source = whole(from), target = whole(to);
+    byte[] row = new byte[width];
+    for (int y = 0; y < height; y++) {
+      source.position(y * stride);
+      source.get(row);
+      target.position(y * toStride);
+      target.put(row);
+    }
+  }
+
+  /** The same with a picture's three parts */
+  static void i420Copy(ByteBuffer y, int strideY, ByteBuffer u, int strideU, ByteBuffer v, int strideV, ByteBuffer toY, int toStrideY, ByteBuffer toU, int toStrideU,
+      ByteBuffer toV, int toStrideV, int width, int height) {
+    int half = (width + 1) / 2, rows = (height + 1) / 2;
+    copyPlane(y, strideY, toY, toStrideY, width, height);
+    copyPlane(u, strideU, toU, toStrideU, half, rows);
+    copyPlane(v, strideV, toV, toStrideV, half, rows);
+  }
+
+  /** The same with both colors in one part, by turns */
+  static void i420ToNV12(ByteBuffer y, int strideY, ByteBuffer u, int strideU, ByteBuffer v, int strideV, ByteBuffer toY, int toStrideY, ByteBuffer toUV, int toStrideUV,
+      int width, int height) {
+    copyPlane(y, strideY, toY, toStrideY, width, height);
+    int half = (width + 1) / 2;
+    ByteBuffer sourceU = whole(u), sourceV = whole(v), target = whole(toUV);
+    byte[] rowU = new byte[half], rowV = new byte[half], both = new byte[2 * half];
+    for (int line = 0; line < (height + 1) / 2; line++) {
+      sourceU.position(line * strideU);
+      sourceU.get(rowU);
+      sourceV.position(line * strideV);
+      sourceV.get(rowV);
+      for (int i = 0; i < half; i++) {
+        both[2 * i] = rowU[i];
+        both[2 * i + 1] = rowV[i];
+      }
+      target.position(line * toStrideUV);
+      target.put(both);
+    }
+  }
+
+  /** Turns a picture of {@code width} by {@code height} to the right by {@code degrees}, which are 0, 90, 180 or 270 */
+  static void i420Rotate(ByteBuffer y, int strideY, ByteBuffer u, int strideU, ByteBuffer v, int strideV, ByteBuffer toY, int toStrideY, ByteBuffer toU, int toStrideU,
+      ByteBuffer toV, int toStrideV, int width, int height, int degrees) {
+    int half = (width + 1) / 2, rows = (height + 1) / 2;
+    rotate(y, strideY, toY, toStrideY, width, height, degrees);
+    rotate(u, strideU, toU, toStrideU, half, rows, degrees);
+    rotate(v, strideV, toV, toStrideV, half, rows, degrees);
+  }
+
+  /** The same with one part of it */
+  private static void rotate(ByteBuffer from, int stride, ByteBuffer to, int toStride, int width, int height, int degrees) {
+    if (degrees == 0) {
+      copyPlane(from, stride, to, toStride, width, height);
+      return;
+    }
+    if (degrees != 90 && degrees != 180 && degrees != 270) throw new IllegalArgumentException("Not a rotation: " + degrees);
+    // from an array, as each of a buffer's values by itself takes far longer
+    byte[] all = new byte[width * height];
+    ByteBuffer source = whole(from), target = whole(to);
+    for (int line = 0; line < height; line++) {
+      source.position(line * stride);
+      source.get(all, line * width, width);
+    }
+    boolean isTurned = degrees != 180;
+    int toWidth = isTurned ? height : width, toHeight = isTurned ? width : height;
+    byte[] row = new byte[toWidth];
+    for (int line = 0; line < toHeight; line++) {
+      for (int i = 0; i < toWidth; i++) {
+        row[i] = degrees == 90 ? all[(height - 1 - i) * width + line] : degrees == 180 ? all[(height - 1 - line) * width + width - 1 - i] : all[i * width + width - 1 - line];
+      }
+      target.position(line * toStride);
+      target.put(row);
+    }
+  }
+
+  /** Makes a picture of one that has red, green, blue and a value that doesn't count for each point, by the older BT.601 as Google's library does. Four points share a color. */
+  static void abgrToI420(ByteBuffer from, int stride, ByteBuffer toY, int toStrideY, ByteBuffer toU, int toStrideU, ByteBuffer toV, int toStrideV, int width, int height) {
+    int half = (width + 1) / 2;
+    ByteBuffer source = whole(from), y = whole(toY), u = whole(toU), v = whole(toV);
+    byte[] row = new byte[4 * width], light = new byte[width], blue = new byte[half], red = new byte[half];
+    int[] sums = new int[3 * half];
+    for (int line = 0; line < height; line++) {
+      source.position(line * stride);
+      source.get(row);
+      // the last line counts twice if there's no other for it, and so does the last point of each
+      int times = line % 2 == 0 && line == height - 1 ? 2 : 1;
+      for (int i = 0; i < width; i++) {
+        int r = row[4 * i] & 255, g = row[4 * i + 1] & 255, b = row[4 * i + 2] & 255, all = i % 2 == 0 && i == width - 1 ? 2 * times : times, k = 3 * (i / 2);
+        light[i] = (byte) ((66 * r + 129 * g + 25 * b + 0x1080) >> 8);
+        sums[k] += r * all;
+        sums[k + 1] += g * all;
+        sums[k + 2] += b * all;
+      }
+      y.position(line * toStrideY);
+      y.put(light);
+      if (line % 2 == 0 && line != height - 1) continue;
+      for (int i = 0; i < half; i++) {
+        int r = (sums[3 * i] + 2) >> 2, g = (sums[3 * i + 1] + 2) >> 2, b = (sums[3 * i + 2] + 2) >> 2;
+        blue[i] = (byte) ((112 * b - 74 * g - 38 * r + 0x8080) >> 8);
+        red[i] = (byte) ((112 * r - 94 * g - 18 * b + 0x8080) >> 8);
+      }
+      java.util.Arrays.fill(sums, 0);
+      u.position(line / 2 * toStrideU);
+      u.put(blue);
+      v.position(line / 2 * toStrideV);
+      v.put(red);
+    }
+  }
 }

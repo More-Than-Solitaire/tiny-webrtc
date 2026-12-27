@@ -138,9 +138,9 @@ abstract class SizeTask : DefaultTask() {
 
         /**
          * What the log has of the classes that give an app pixels: Google's that film in its process, for a `VideoProcessor` or a `CapturerObserver` of its own, and `TrackPixels`, for an
-         * app that calls `toI420()`. Nobody else may have them.
+         * app that calls `toI420()`, and the renderers that read pixels. Nobody else may have them.
          */
-        val PIXELS = listOf("Camera1Session", "Camera2Session", "The web view drew no picture")
+        val PIXELS = listOf("Camera1Session", "Camera2Session", "The web view drew no picture", "Initializing EglRenderer")
 
         /** What the apps use, by their names in [sizes] */
         val USES = mapOf(

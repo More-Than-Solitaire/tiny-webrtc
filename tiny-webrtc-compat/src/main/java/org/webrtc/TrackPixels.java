@@ -32,6 +32,9 @@ final class TrackPixels implements TrackDrawing.Target {
   /** The main thread, where the web view draws, and where everything about {@link #drawing} and {@link #surface} happens */
   private final Handler main = new Handler(Looper.getMainLooper());
 
+  /** See {@link #look()}; one object, so that it can be taken back */
+  private final Runnable look = this::look;
+
   /** Whose pictures they are */
   private final RtcTrack track;
 
@@ -71,7 +74,7 @@ final class TrackPixels implements TrackDrawing.Target {
     if (helper == null) return;
     helper.startListening(this::onDrawn);
     track.addViewer(drawing);
-    main.postDelayed(this::look, IDLE_MS);
+    main.postDelayed(look, IDLE_MS);
   }
 
   /** What draws {@code track} now, or null if nobody reads its pixels */
@@ -179,16 +182,36 @@ final class TrackPixels implements TrackDrawing.Target {
     }
   }
 
-  /** Ends it if nobody needs it any more, and looks again if somebody does; on the main thread */
+  /** Ends it if nobody has read any pixels for long enough, and looks again once that could be; on the main thread */
   private void look() {
+    long left;
     synchronized (all) {
-      if (!track.isEnded() && SystemClock.uptimeMillis() - lastRead < IDLE_MS) {
-        main.postDelayed(this::look, 1000);
-        return;
-      }
-      all.remove(track);
+      left = lastRead + IDLE_MS - SystemClock.uptimeMillis();
+      // whoever reads one from here on begins anew
+      if (left <= 0) forget();
     }
+    if (left <= 0) end(); else main.postDelayed(look, left);
+  }
+
+  /** Is none of {@link #all} any more, unless the next one took its place already; needs the lock of that */
+  private void forget() {
+    if (all.get(track) == this) all.remove(track);
+  }
+
+  /** The track is over */
+  @Override
+  public void onEnd() {
+    synchronized (all) {
+      forget();
+    }
+    end();
+  }
+
+  /** Ends it; whoever waits for a picture gets none. On the main thread. */
+  private void end() {
+    main.removeCallbacks(look);
     synchronized (this) {
+      if (isClosed) return;
       isClosed = true;
       isDrawing = false;
       notifyAll();

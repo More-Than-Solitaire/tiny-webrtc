@@ -217,6 +217,11 @@ public class VideoFrameDrawer {
       if (frame != lastI420Frame) {
         lastI420Frame = frame;
         final VideoFrame.I420Buffer i420Buffer = frame.getBuffer().toI420();
+        // tiny-webrtc: a frame of a track can have no pixels, and then nothing is drawn
+        if (i420Buffer == null) {
+          lastI420Frame = null;
+          return;
+        }
         yuvUploader.uploadFromBuffer(i420Buffer);
         i420Buffer.release();
       }
