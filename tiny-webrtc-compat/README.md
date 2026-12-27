@@ -81,7 +81,9 @@ plays them has to be in every app.
 | `SurfaceViewRenderer` | It's a `FrameLayout` with a web view in it, not a `SurfaceView`, but has the methods of one that apps call. `getHolder()` tells its callbacks when the renderer is there and how large it is; asking it for the surface throws, and so does `setSecure(true)` (`FLAG_SECURE` keeps a whole window out of screenshots) |
 | `onFirstFrameRendered` | Comes when the renderer's own web view shows a picture, once for each `init`. `onFrameResolutionChanged` has the size as it's seen, so the rotation is always 0 |
 | When a video ends | The last picture stays until `clearImage()`, `release()` or the renderer leaves its window, as with Google's library, also if the app only stops handing on the frames |
-| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once. Once it calls `toI420()`, each comes by itself, as it's drawn. That first call can take 2 seconds and gives null if there's no picture by then, such as in the background. Below 720p, strong colors are a little different, as a display shows them: a pure green has some red in it. When the pictures change their size, there are none for some 0.2 seconds, and a few can be cut off. On the emulator of Android 15, 2 of 110 were black then; there were none on a phone with Android 16 or the emulators of Android 9 and 10. It can hand them on to a renderer, which then shows their track. Frames that the app sends itself come to the sinks of their track at once and with their pixels |
+| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once. Once it calls `toI420()`, each comes by itself, as it's drawn. That first call can take 2 seconds and gives null if there's no picture by then, such as in the background. Below 720p, strong colors are a little different, as a display shows them: a pure green has some red in it. When the pictures change their size, there are none for some 0.2 seconds, and a few can be cut off. On the emulator of Android 15, 3 of some 400 were black then; there were none on a phone with Android 16 or the emulators of Android 9 and 10. As many come as without reading them, in Chrome 69 and 74 too. It can hand them on to a renderer, which then shows their track. Frames that the app sends itself come to the sinks of their track at once and with their pixels |
+| `EglRenderer`, `SurfaceEglRenderer`, `VideoFileRenderer` and views of the app's own with one | They work, with the pixels of each frame, so what's said of `toI420()` holds for them: it's far more work than a `SurfaceViewRenderer`, which only shows what the web view has. A frame without pixels is left out, and the picture before it stays |
+| `SurfaceViewRenderer.addFrameListener` | The web view draws the track a second time until the listener has its picture, so that isn't the one that was shown when it was added, but a moment later |
 | Frames of the app's own | `onFrameCaptured` takes every buffer of Google's library, and what's drawn on the texture of a `SurfaceTextureHelper`. Each goes to the web view as a JPEG, 30 a second at most. A mid-range phone sent 30 a second at 720 by 1280, and 12 at 1080 by 2400; those in between are left out, never the last one. So a slide or a screen that stands still arrives, and is sent again for whoever comes later |
 | The screen | `ScreenCapturerAndroid` is Google's own class. Its frames go the same way |
 | One `VideoSource` | Has either a camera of this library or the app's own frames, and `onFrameCaptured` throws while a camera is on |
@@ -157,8 +159,8 @@ What goes out in each case; the middle column is what we measured with `stream-w
 keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertificateVerifier`; and everything that's a pointer to native code, which a web view can't
 run. That includes a `FrameEncryptor`, and so `CryptoOptions.SFrame.requireFrameEncryption`, and an `AudioDeviceModule` of the app's own.
 
-For video, that's what would draw or code by itself: a `GlDrawer`,
-`VideoEncoderFactory` or `VideoDecoderFactory` of the app's own; a `FrameListener`, an `EglRenderer`, and frames of the app's own that it hands to a renderer. `EglBase` works, as apps make one for the renderers, but nothing needs it.
+For video, that's a `VideoEncoderFactory` or `VideoDecoderFactory` of the app's own, and with a `SurfaceViewRenderer`, a `GlDrawer` and frames of the app's own that it hands on. A
+`SurfaceEglRenderer` takes both.
 
 ### What stays impossible
 
@@ -202,6 +204,9 @@ Android 9, 10 and 15. What's changed in them:
 | `RtpSenderTest`, `RtpTransceiverTest`, `VideoTrackTest`, `RendererCommonTest` | None | |
 | `Camera1CapturerUsingByteBufferTest`, `Camera1CapturerUsingTextureTest`, `Camera2CapturerTest` | They only run on the emulators of Android 10 and 15, and may take two minutes each | Nothing real may be filmed for a test, and the emulator of Android 9 ends itself when its camera is used |
 | | `testCropCameraOutput` has a `VideoProcessor`, which changes nothing | Without one, the web view films, and that cuts nothing off |
+| `EglRendererTest` | None | |
+| `YuvHelperTest` | It loads no native library | There's none; the same is written in Java |
+| `VideoFileRendererTest` | The same, and the file is in the app's own folder | Android has no folder any more that every app may write to |
 | `SurfaceTextureHelperTest`, `GlRectDrawerTest` | Three are skipped on the emulator of Android 15 | They fail there with Google's own library too, as the emulator gives black instead of a texture |
 | `RtpCapabilitiesTest` | It has Google's codec factories instead of its own, and looks for VP9 instead of H.264 | An app's own throw, and not every web view has H.264 |
 | | `testSetCodecPreferences` is skipped before Chrome 76 | The web view chooses the codecs there |

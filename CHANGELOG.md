@@ -37,6 +37,8 @@
   `VideoSource.state()` goes by its capturer, as with Google's library: `INITIALIZING`, `LIVE` or `ENDED`, and so does the `state()` of its tracks. Both were always `LIVE`.
 - **`tiny-webrtc-compat` gives an app the pixels of what arrives, and of its own camera,** such as to record or analyze them: `toI420()` of a frame, which threw before. The web view draws the
   track a second time for that, for some half a processor core, as long as somebody reads them. An app that never does has no code for it. Frames of one track can be sent on in another.
+- `tiny-webrtc-compat` has Google's renderers for views of the app's own (`EglRenderer`, `SurfaceEglRenderer`), its `VideoFileRenderer` and `YuvHelper`, and `SurfaceViewRenderer.addFrameListener`
+  gives still pictures. They were missing or threw.
 - **`tiny-webrtc-compat` lets an app change the microphone's sound** before it's sent, with the `AudioRecordDataCallback` of Stream's version. It was missing. The sound arrives some 110 ms
   later on a mid-range phone, which the log says once. What the app didn't give back in time is silence, and never the sound as it was. `RtcEngine.changeMicrophone` does the same with the engine.
 - **`tiny-webrtc-compat` has `FrameCryptor` of Stream's version,** which encrypts audio and video from device to device in LiveKit's format. It takes Chrome 109, and **nobody independent has
