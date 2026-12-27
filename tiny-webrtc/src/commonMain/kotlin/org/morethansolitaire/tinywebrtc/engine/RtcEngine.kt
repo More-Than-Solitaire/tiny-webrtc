@@ -55,6 +55,15 @@ public class RtcEngine internal constructor(
         fun onSize(width: Int, height: Int)
     }
 
+    /** Changes the microphone's sound, such as to disguise a voice */
+    public fun interface SoundChanger {
+        /**
+         * Changes [data] in place, 20 ms of it, as 16-bit samples of one channel with the lower byte first, [rate] of them a second. If this throws, silence is sent instead. Called on the
+         * worker that [changeMicrophone] got.
+         */
+        public fun change(data: ByteArray, rate: Int)
+    }
+
     /** What pages tell, which is nothing for the app */
     private val shared =
         object : FactoryPage.Shared {
@@ -104,6 +113,10 @@ public class RtcEngine internal constructor(
     @Volatile
     private var sounds: Sounds? = null
 
+    /** Changes the microphone's sound, or null if it's sent as it is; written before the first page */
+    @Volatile
+    private var voice: Voice? = null
+
     /** The page that has the microphone open, or null; only used on the engine's thread */
     private var recording: FactoryPage? = null
 
@@ -126,6 +139,7 @@ public class RtcEngine internal constructor(
         val next = FactoryPage(pages.make(), thread, shared)
         page = next
         tellMuted(next)
+        voice?.start(next)
         sounds?.follow(Sounds.MICROPHONE, next)
         next
     }
@@ -153,6 +167,18 @@ public class RtcEngine internal constructor(
     /** Has [listener] get nothing more. A call that has already begun on the engine's thread goes on to its end, unless this is called there. */
     public fun removeMicrophoneListener(listener: RtcTrack.SampleListener) {
         sounds?.remove(Sounds.MICROPHONE, listener)
+    }
+
+    /**
+     * Has [changer] change the sound of every microphone on [worker] before it's sent, for as long as this is open; [worker] ends with it. The sound is never sent as it was: whatever comes
+     * back too late, or not at all, is silence. It comes after echo and noise were taken out, and costs some 60 ms of delay, up to 200 if the app or the device needs longer.
+     * @throws IllegalStateException if there's a page already, as with a track or a connection, or a changer
+     */
+    public fun changeMicrophone(changer: SoundChanger, worker: EngineWorker): Unit = lock.hold {
+        check(page == null && voice == null && !isClosed) {
+            "The microphone's sound can only be changed by one, from before the first track and connection on."
+        }
+        voice = Voice(this, changer, worker)
     }
 
     /** What gives sound as samples */
@@ -205,7 +231,12 @@ public class RtcEngine internal constructor(
                 isClosed = true
                 page
             }
-        if (page == null) thread.end() else page.endAfterLast()
+        if (page == null) {
+            voice?.end()
+            thread.end()
+        } else {
+            page.endAfterLast()
+        }
     }
 
     /** Tells [source] of its camera, until [stopFollowing] */
@@ -310,7 +341,7 @@ public class RtcEngine internal constructor(
             "limitRefused" -> events.onProblem("The camera's pictures weren't limited: $value", false)
 
             else -> {
-                if (sounds?.onPosted(type, value) == true) return
+                if (sounds?.onPosted(type, value) == true || voice?.onPosted(page, type, value) == true) return
                 check(type.startsWith(CAMERA)) { type }
                 lock.hold { filming[key] }?.onPosted(page, type.substring(CAMERA.length), value)
             }
@@ -349,6 +380,8 @@ public class RtcEngine internal constructor(
         if (codecs.gone(page)) events.onCodecs()
         for (it in lock.hold { ArrayList(drawings.values) }) it.gone(page)
         for (it in lock.hold { ArrayList(filming.values) }) it.gone(page, reason)
+        // there's no next page
+        if (lock.hold { isClosed }) voice?.end()
     }
 
     private companion object {

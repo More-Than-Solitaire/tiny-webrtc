@@ -6,6 +6,8 @@ const tracks = new Map();
 let mutes = false, noOutput = false, recording = false, context = null;
 // the microphone was opened or closed, which hearing.js wants to know once somebody listens
 let soundChanged = () => {};
+// what's sent of a microphone's track, which is another one if the app changes its sound; see voice.js
+let sentOf = (microphone) => microphone;
 const tellFactory = (type, value, number) => bridge.post('0 ' + type + ' ' + (number || 0) + '\n' + (value === undefined ? '' : value));
 function newTrack(number, asks, isOn) {
   tracks.set(number, { number: number, asks: asks, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null });
@@ -26,10 +28,12 @@ function settle(it) {
   if (it.live || it.opening) return;
   const turn = ++it.turns;
   it.opening = true;
+  let microphone = null;
   new Promise((done) => done(navigator.mediaDevices.getUserMedia({ audio: it.asks }))).then((stream) => {
-    const live = stream.getAudioTracks()[0];
+    microphone = stream.getAudioTracks()[0];
     // whatever the app did meanwhile, nothing may go on recording that it doesn't know of
-    if (turn !== it.turns) return live.stop();
+    if (turn !== it.turns) return microphone.stop();
+    const live = sentOf(microphone);
     it.opening = false;
     it.live = live;
     adjust(it);
@@ -43,6 +47,8 @@ function settle(it) {
     soundChanged();
     tellRecording();
   }).catch((e) => {
+    // it's open, but its sound can't be sent
+    if (microphone && !it.live) microphone.stop();
     if (turn !== it.turns) return;
     it.opening = false;
     tellFactory('refused', e, it.number);

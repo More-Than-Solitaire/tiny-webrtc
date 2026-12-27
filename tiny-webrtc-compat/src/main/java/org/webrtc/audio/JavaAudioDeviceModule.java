@@ -41,6 +41,12 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
     /** See {@link #setAudioRecordStateCallback} */
     private AudioRecordStateCallback states;
 
+    /** Whether the log says that changing the microphone's sound is slow, which is once enough */
+    private static volatile boolean hasWarned;
+
+    /** See {@link #setAudioRecordDataCallback} */
+    private AudioLink.Listener changer;
+
     /** See {@link #setSamplesReadyCallback} */
     private AudioLink.Listener samples;
 
@@ -113,6 +119,24 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
       return this;
     }
 
+    /**
+     * Has {@code audioRecordDataCallback} change what the microphone records before it's sent, as in Stream's version of Google's library. What it changed is all that's ever sent: if it
+     * throws, or takes too long, that's silence. Unlike there, it gets the sound after the web view took out echo and noise, which comes some 60 ms later to the other side then, or up to 200
+     * on a slow device. The {@link SamplesReadyCallback} hears the changed sound.
+     */
+    public Builder setAudioRecordDataCallback(AudioRecordDataCallback audioRecordDataCallback) {
+      changer = audioRecordDataCallback == null ? null : engine -> {
+        if (!hasWarned) {
+            Logging.w(TAG, "Slower than in Stream's library: with an AudioRecordDataCallback, the sound goes from the web view to the app and back, so it arrives some 60 to 200 ms later. The app "
+                + "gets it after echo and noise were taken out.");
+        }
+        hasWarned = true;
+        VoiceChanger it = new VoiceChanger(audioRecordDataCallback);
+        engine.changeMicrophone(it, it);
+      };
+      return this;
+    }
+
     /** Never called: there's nothing that hears of what's played */
     public Builder setAudioTrackStateCallback(AudioTrackStateCallback audioTrackStateCallback) {
       return audioTrackStateCallback == null ? this : ignore("setAudioTrackStateCallback");
@@ -162,7 +186,7 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
     /** The module */
     public JavaAudioDeviceModule createAudioDeviceModule() {
       if (ignored != null) Logging.w(TAG, "Not as in Google's library: JavaAudioDeviceModule.Builder." + ignored + ": the web view records and plays as it wants to");
-      return new JavaAudioDeviceModule(new AudioLink(errors, states, samples));
+      return new JavaAudioDeviceModule(new AudioLink(errors, states, samples, changer));
     }
   }
 

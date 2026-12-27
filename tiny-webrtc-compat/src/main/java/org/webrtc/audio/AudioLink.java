@@ -24,6 +24,9 @@ public final class AudioLink {
   /** Hears what's recorded, or null; an interface, so that an app without it gets no code for that */
   private final Listener listener;
 
+  /** Changes what's recorded, or null; an interface for the same reason */
+  private final Listener changer;
+
   /** Hears of problems with the microphone, or null */
   private final AudioRecordErrorCallback errors;
 
@@ -37,10 +40,11 @@ public final class AudioLink {
   private boolean microphone, speaker;
 
   /** For a module with these callbacks */
-  AudioLink(AudioRecordErrorCallback errors, AudioRecordStateCallback states, Listener listener) {
+  AudioLink(AudioRecordErrorCallback errors, AudioRecordStateCallback states, Listener listener, Listener changer) {
     this.errors = errors;
     this.states = states;
     this.listener = listener;
+    this.changer = changer;
   }
 
   /** That of {@code module} */
@@ -50,6 +54,7 @@ public final class AudioLink {
 
   /** Has {@code factory} follow what the app mutes, and the app hear what the microphone of its {@code engine} does, from now on */
   public synchronized void add(Factory factory, RtcEngine engine) {
+    if (changer != null) changer.listenTo(engine);
     if (listener != null) listener.listenTo(engine);
     factories.add(factory);
     factory.mute(microphone, speaker);

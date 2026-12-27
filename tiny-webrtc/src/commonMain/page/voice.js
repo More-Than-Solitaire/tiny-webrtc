@@ -1,0 +1,112 @@
+// Has the app change the microphone's sound before it's sent. An engine's page gets this after tracks.js and before any microphone is opened. What's sent hangs on a node that gives
+// nothing but what came back from the app. The microphone leads into that node, and nowhere else. So whatever is late, missing or went wrong is silence, and never the sound as it was.
+// Runs in an AudioWorklet, on a thread of its own. It hands out 20 ms at a time by their numbers, and gives each back some time after it came, always the same time, so that nothing
+// is faster or slower. If one comes too late for that, it waits longer from then on, up to 200 ms.
+function changer() {
+  const size = Math.round(sampleRate / 50);
+  registerProcessor('change', class extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.block = new Int16Array(size);
+      // how many samples came in, and how far behind them is what goes out, up to which one that has come
+      this.now = 0;
+      this.behind = 3 * size;
+      this.last = -1;
+      // what came back, by its number, and how many blocks the app still has
+      this.back = new Map();
+      this.waiting = 0;
+      this.port.onmessage = (e) => {
+        if (!e.data) {
+          this.isOver = true;
+          return;
+        }
+        this.waiting--;
+        const sound = e.data.sound, due = e.data.number * size;
+        if (sound.length !== size) return;
+        const late = this.now - due - this.behind;
+        if (late > 0) this.behind = Math.min(10 * size, this.behind + late + size / 2);
+        // else its time is over altogether
+        if (due + size + this.behind > this.now) this.back.set(e.data.number, sound);
+      };
+    }
+    process(inputs, outputs) {
+      const sound = inputs[0][0], out = outputs[0][0];
+      for (let i = 0; i < out.length; i++, this.now++) {
+        const filled = this.now % size;
+        this.block[filled] = sound ? Math.max(-32768, Math.min(32767, Math.round(sound[i] * 32768))) : 0;
+        // an app that's too slow for all of it doesn't get what it couldn't give back in time anyway
+        if (filled === size - 1 && this.waiting < 25) {
+          this.waiting++;
+          this.port.postMessage({ number: (this.now - filled) / size, sound: this.block.buffer }, [this.block.buffer]);
+          this.block = new Int16Array(size);
+        }
+        const at = this.now - this.behind, number = Math.floor(at / size), block = this.back.get(number);
+        // not again what was there before it had to wait longer
+        out[i] = block && at > this.last ? block[at - number * size] / 32768 : 0;
+        this.last = Math.max(this.last, at);
+        if (block && at - number * size === size - 1) this.back.delete(number);
+      }
+      return !this.isOver;
+    }
+  });
+}
+// The microphone that's open, or null: what it goes through, the tracks that are sent of it, each with where it comes from, and its number. There's one for all tracks, as Google's
+// library has one, and an app's filter would be confused by two.
+let voice = null, voices = 0;
+function openVoice(microphone) {
+  const context = new (window.AudioContext || window.webkitAudioContext)(), it = voice = { number: ++voices, context: context, node: null, sent: new Map() };
+  context.resume().catch(() => {});
+  const fail = (why) => {
+    if (voice === it) tellFactory('voiceless', why);
+  };
+  // without an output, it never starts, and there's no error; see taps.js
+  setTimeout(() => {
+    if (!context.currentTime) fail('The web view has no sound output left, and all web views of an app have some ten together');
+  }, $OUTPUT_MS);
+  // in pieces, as a function can't take all of a block's bytes at once in every web view
+  const encode = (block) => btoa(Array.from(new Uint8Array(block), (byte) => String.fromCharCode(byte)).join(''));
+  new Promise((done) => {
+    if (!context.audioWorklet) throw 'That takes Chrome 66 or iOS 14.5';
+    done(context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + changer + ')()'], { type: 'text/javascript' }))));
+  }).then(() => {
+    if (voice !== it) return;
+    it.node = new AudioWorkletNode(context, 'change', { channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1] });
+    it.node.port.onmessage = (e) => {
+      // the app hears silence, too, while all tracks are off
+      const isOn = Array.from(it.sent.keys()).some((track) => track.enabled);
+      tellFactory('voice', [it.number, e.data.number, context.sampleRate, isOn ? encode(e.data.sound) : ''].join(' '));
+    };
+    it.sent.forEach((to) => it.node.connect(to));
+    context.createMediaStreamSource(new MediaStream([microphone])).connect(it.node);
+  }).catch(fail);
+  // the system took it
+  microphone.onended = () => it.sent.forEach((to, track) => { if (track.onended) track.onended(); });
+  it.close = () => {
+    voice = null;
+    microphone.stop();
+    if (it.node) it.node.port.postMessage(null);
+    context.close().catch(() => {});
+  };
+}
+sentOf = (microphone) => {
+  // the one that's open does for this track too
+  if (voice) microphone.stop(); else openVoice(microphone);
+  const it = voice, to = it.context.createMediaStreamDestination(), track = to.stream.getAudioTracks()[0], stop = track.stop;
+  it.sent.set(track, to);
+  if (it.node) it.node.connect(to);
+  track.stop = () => {
+    stop.call(track);
+    if (!it.sent.delete(track)) return;
+    if (it.node) it.node.disconnect(to);
+    if (!it.sent.size) it.close();
+  };
+  return track;
+};
+// The app gives back the block [number] of the microphone [its], 16-bit samples in base64, or nothing for silence.
+function giveVoice(its, number, data) {
+  if (!voice || voice.number !== its || !voice.node) return;
+  const bytes = Uint8Array.from(atob(data), (it) => it.charCodeAt(0));
+  voice.node.port.postMessage({ number: number, sound: new Int16Array(bytes.buffer) });
+}
+// iOS can stop it while the app isn't on screen
+document.addEventListener('visibilitychange', () => { if (voice && !document.hidden) voice.context.resume().catch(() => {}); });

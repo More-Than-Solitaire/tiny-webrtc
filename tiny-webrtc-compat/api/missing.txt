@@ -109,11 +109,9 @@ public class org.webrtc.NativeExternalAudioProcessingFactory implements org.webr
 public final class org.webrtc.WebRTCException extends java.lang.RuntimeException
 public final class org.webrtc.voiceengine.BuildInfo
 
-# What changes the microphone's sound, and Google's old classes for sound, only in Stream's version
+# Google's old classes for sound, and what the module is made of, only in Stream's version
 public final org.webrtc.audio.WebRtcAudioRecord org.webrtc.audio.JavaAudioDeviceModule.audioInput
 public final org.webrtc.audio.WebRtcAudioTrack org.webrtc.audio.JavaAudioDeviceModule.audioOutput
-public org.webrtc.audio.JavaAudioDeviceModule$Builder org.webrtc.audio.JavaAudioDeviceModule$Builder.setAudioRecordDataCallback(org.webrtc.audio.AudioRecordDataCallback)
-public abstract interface org.webrtc.audio.AudioRecordDataCallback
 public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordErrorCallback
 public abstract static interface org.webrtc.voiceengine.WebRtcAudioRecord$WebRtcAudioRecordSamplesReadyCallback
 public abstract static interface org.webrtc.voiceengine.WebRtcAudioTrack$ErrorCallback
