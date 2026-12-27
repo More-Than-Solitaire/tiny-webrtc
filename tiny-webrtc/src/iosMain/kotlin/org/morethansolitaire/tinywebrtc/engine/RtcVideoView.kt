@@ -30,9 +30,8 @@ public class RtcVideoView : UIView(frame = CGRectZero.readValue()) {
     /** How a picture of another shape than this view is shown */
     public var scale: VideoScale = VideoScale.FIT
         set(value) {
-            if (field == value) return
             field = value
-            update()
+            showing?.scale = value
         }
 
     /** Backs [size] */

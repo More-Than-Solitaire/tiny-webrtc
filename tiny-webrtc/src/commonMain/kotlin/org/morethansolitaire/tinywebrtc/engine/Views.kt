@@ -21,6 +21,9 @@ internal object Views {
     /** Mirrors the picture, or doesn't any more */
     fun mirror(number: Int, isMirrored: Boolean) = "dressView($number, $isMirrored)"
 
+    /** Has the picture be there as a whole, or fill the view, which cuts off what doesn't fit */
+    fun fit(number: Int, isWhole: Boolean) = "fitView($number, $isWhole)"
+
     /** Takes the picture away until there's another one */
     fun clear(number: Int) = "clearView($number)"
 

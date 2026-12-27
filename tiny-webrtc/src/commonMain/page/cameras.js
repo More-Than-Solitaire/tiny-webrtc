@@ -350,9 +350,10 @@ function fill() {
     // it would play as soon as there's a stream
     if (!it.isOn) it.element.pause();
     // Google's renderer cuts off what doesn't fit, and has the picture's shape if it may choose
-    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: it.isWhole ? 'contain' : 'cover', background: it.rest || '' });
+    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', background: it.rest || '' });
     tellSize(it);
     dressView(it.number, it.isMirrored);
+    fitView(it.number, it.isWhole);
     fillView(it);
   };
   put();
@@ -396,6 +397,12 @@ function dressView(number, isMirrored) {
   if (!it) return;
   it.isMirrored = isMirrored;
   if (it.element) it.element.style.transform = isMirrored ? 'scaleX(-1)' : '';
+}
+function fitView(number, isWhole) {
+  const it = views.get(number);
+  if (!it) return;
+  it.isWhole = isWhole;
+  if (it.element) it.element.style.objectFit = isWhole ? 'contain' : 'cover';
 }
 // takes the picture away until there's another one
 function clearView(number) {
