@@ -20,6 +20,12 @@ final class SendSoundWebRtcTests: XCTestCase {
         try await inWebPage { try await tests.sendsDialTonesOfTheRightLength(page: $0) }
     }
 
+    @MainActor
+    func testSendsDialTonesAfterAPause() async throws {
+        try await inWebPage { try await tests.sendsDialTonesAfterAPause(page: $0) }
+    }
+
+    @MainActor
     func testSendsDialTonesBesideSound() async throws {
         try await inWebPage { try await tests.sendsDialTonesBesideSound(page: $0) }
     }

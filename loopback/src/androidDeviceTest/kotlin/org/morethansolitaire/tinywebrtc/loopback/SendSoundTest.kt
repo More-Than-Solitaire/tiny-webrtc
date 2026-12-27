@@ -41,6 +41,9 @@ class SendSoundTest {
     fun sendsDialTonesOfTheRightLength() = inWebPage { tests.sendsDialTonesOfTheRightLength(it) }
 
     @Test
+    fun sendsDialTonesAfterAPause() = inWebPage { tests.sendsDialTonesAfterAPause(it) }
+
+    @Test
     fun sendsDialTonesBesideSound() = inWebPage { tests.sendsDialTonesBesideSound(it) }
 
     @Test
