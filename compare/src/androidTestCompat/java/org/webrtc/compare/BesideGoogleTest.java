@@ -3,6 +3,7 @@ package org.webrtc.compare;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -338,12 +339,60 @@ public class BesideGoogleTest {
     googles.waitFor("cryptor receives video KEYRATCHETED", "cryptor receives video OK");
     ours.run("cover");
     googles.waitFor("sees black 4:3");
+    googles.run("ratchet", "1");
+    ours.waitFor("cryptor receives video KEYRATCHETED", "cryptor receives video OK");
+    // ours works out the same key by itself, which takes a moment
+    Thread.sleep(2_000);
+    for (Side it : new Side[] {ours, googles}) it.run("export", "1");
+    String key = keyOf(googles);
+    assertEquals(key, keyOf(ours));
     // a key that nobody has
     ours.run("use", "7");
     ours.waitFor("cryptor sends video MISSINGKEY");
     ours.run("uncover");
     Thread.sleep(2_000);
     assertTrue(googles.events.toString(), googles.events.stream().noneMatch(it -> it.startsWith("sees")));
+  }
+
+  /** What {@code side} tells of the key it was asked for */
+  private static String keyOf(Side side) throws Exception {
+    String it;
+    do it = side.next(); while (!it.startsWith("key "));
+    return it;
+  }
+
+  /** Pictures both ways in {@code codec}, each side's encrypted, for as long as it takes to see another one */
+  private void encryptsPictures(String codec) throws Exception {
+    for (Side it : new Side[] {ours, googles}) {
+      it.run("encrypt", "0", "device");
+      it.run("key", "0", "a secret nobody may see");
+    }
+    ours.run("draw", "our-frames", "ours");
+    googles.run("draw", "their-frames", "theirs");
+    googles.run("prefer", codec);
+    ours.run("prefer", codec);
+    String has = googles.next();
+    assumeTrue("This device has no " + codec, has.equals("prefers true") && ours.next().equals("prefers true"));
+    for (Side it : new Side[] {ours, googles}) it.run("seal");
+    ours.run("start");
+    googles.waitFor("connection CONNECTED");
+    for (Side it : new Side[] {ours, googles}) it.run("unseal");
+    googles.waitFor("cryptor receives video OK", "sees green 4:3");
+    ours.waitFor("cryptor receives video OK", "sees something 4:3");
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+    ours.run("uncover");
+    googles.waitFor("sees green 4:3");
+  }
+
+  @Test
+  public void encryptsVp9() throws Exception {
+    encryptsPictures("VP9");
+  }
+
+  @Test
+  public void encryptsH264() throws Exception {
+    encryptsPictures("H264");
   }
 
   @Test

@@ -14,18 +14,23 @@ import java.util.zip.CRC32;
 import org.webrtc.AudioTrack;
 import org.webrtc.CapturerObserver;
 import org.webrtc.DataChannel;
+import org.webrtc.DefaultVideoDecoderFactory;
+import org.webrtc.DefaultVideoEncoderFactory;
 import org.webrtc.FrameCryptor;
 import org.webrtc.FrameCryptorAlgorithm;
 import org.webrtc.FrameCryptorFactory;
 import org.webrtc.FrameCryptorKeyProvider;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
+import org.webrtc.MediaStreamTrack;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RTCStats;
 import org.webrtc.RTCStatsReport;
+import org.webrtc.RtpCapabilities;
 import org.webrtc.RtpReceiver;
 import org.webrtc.RtpSender;
+import org.webrtc.RtpTransceiver;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SoftwareVideoDecoderFactory;
@@ -48,7 +53,7 @@ public class Peer implements PeerConnection.Observer {
   }
 
   /** Makes {@link #connection} */
-  private final PeerConnectionFactory factory;
+  private PeerConnectionFactory factory;
 
   /** The connection */
   private PeerConnection connection;
@@ -118,6 +123,12 @@ public class Peer implements PeerConnection.Observer {
       case "encrypt":
         // with one key for everybody, following the other side so many steps; with tiny-webrtc-compat, only connections from after that encrypt
         connection.dispose();
+        if (order.length > 2) {
+          // the device's own codecs too, as Google's library has no H.264 itself
+          factory.dispose();
+          factory = PeerConnectionFactory.builder().setVideoEncoderFactory(new DefaultVideoEncoderFactory(null, true, true))
+              .setVideoDecoderFactory(new DefaultVideoDecoderFactory(null)).createPeerConnectionFactory();
+        }
         keys = FrameCryptorFactory.createFrameCryptorKeyProvider(true, SALT, Integer.parseInt(order[1]), new byte[0], -1, 16, false);
         connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), this);
         break;
@@ -140,6 +151,15 @@ public class Peer implements PeerConnection.Observer {
         for (RtpReceiver it : connection.getReceivers()) {
           seal(FrameCryptorFactory.createFrameCryptorForRtpReceiver(factory, it, "receives " + it.track().kind(), FrameCryptorAlgorithm.AES_GCM, keys));
         }
+        break;
+      case "prefer":
+        // a codec for the pictures it sends; says whether there is one
+        List<RtpCapabilities.CodecCapability> all = new ArrayList<>();
+        for (RtpCapabilities.CodecCapability it : factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs) if (it.name.equals(order[1])) all.add(it);
+        for (RtpTransceiver it : connection.getTransceivers()) {
+          if (!all.isEmpty() && it.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) it.setCodecPreferences(all);
+        }
+        listener.onEvent("prefers", String.valueOf(!all.isEmpty()));
         break;
       case "use":
         for (FrameCryptor it : cryptors) it.setKeyIndex(Integer.parseInt(order[1]));
