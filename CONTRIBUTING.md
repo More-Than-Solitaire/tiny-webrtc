@@ -22,6 +22,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
 - `compare/`: an app that's either tiny-webrtc-compat or Google's own library, `stream-webrtc-android`. It runs the same tests of Google's with both, and connects one to
   the other, as two apps on one device. Not published, and the only place that may have a WebRTC library: it's never part of an artifact.
 - `servers/`: what lets `CallServerTest` in `loopback/` use real call servers, Janus and LiveKit, next to an emulator. Chrome plays the others in the call.
+  `await-calm.sh` waits until an emulator has done what takes its processor after the start, which old web views can't bear.
   Some have LiveKit's own client, whose folder is in `LIVEKIT_CLIENT`.
   `pages.mjs` there gives `OtherVersionTest` a side in today's Chrome on this computer, as all other tests have the same web view on both sides.
   `ci.yml` shows how to run both.

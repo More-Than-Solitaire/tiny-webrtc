@@ -37,6 +37,9 @@ jobs:
           grep -m1 "Cannot find a version of 'org.morethansolitaire:tiny-webrtc' that satisfies" beside.txt
       - run: node --test tiny-webrtc/src/pageTest/*.test.mjs
         if: ${{ !cancelled() }}
+      # by the shell that runs them here, which doesn't take all that others do
+      - run: for script in servers/*.sh; do sh -n "$script"; done
+        if: ${{ !cancelled() }}
 
   android:
     name: Android ${{ matrix.api-level }}
@@ -79,6 +82,7 @@ jobs:
           script: |
             adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
             adb shell dumpsys package com.google.android.webview | grep -m1 versionName
+            sh servers/await-calm.sh
             ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level != 33 }} ${{ matrix.tests }}
       - name: Say how many tests ran, and which ones were skipped
         if: always()
@@ -126,6 +130,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
           script: |
             adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
+            sh servers/await-calm.sh
             ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -167,6 +172,7 @@ jobs:
           disable-animations: true
           # Google's tests on its own library, and then that library, in an app of its own, connected to tiny-webrtc-compat
           script: |
+            sh servers/await-calm.sh
             ./gradlew :compare:connectedGoogleDebugAndroidTest --console=plain
             ./gradlew :compare:installGoogleDebug --console=plain
             ./gradlew :compare:connectedCompatDebugAndroidTest --console=plain
@@ -225,6 +231,7 @@ jobs:
           script: |
             adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
             sh servers/await-network.sh
+            sh servers/await-calm.sh
             ./gradlew :loopback:connectedAndroidDeviceTest --console=plain '-Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.CallServerTest' '-Pandroid.testInstrumentationRunnerArguments.callServers=true'
       - if: always()
         run: grep NOTE bridge.log

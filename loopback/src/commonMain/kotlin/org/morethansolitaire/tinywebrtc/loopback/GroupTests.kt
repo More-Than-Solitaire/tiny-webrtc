@@ -138,9 +138,19 @@ class GroupTests(private val webRtc: TinyWebRtc) {
             }
         }
 
-    /** Shows the videos of so many [people], nine at most, and plays their voices, all at once */
+    /**
+     * Shows the videos of so many [people], nine at most, and plays their voices, all at once. If that fails, it says how many pictures [page] got to send, as old web
+     * views stop for a while if the processor is too busy for them.
+     */
     @Throws(Exception::class)
-    suspend fun takesAWholeCall(page: WebPage, stage: Stage, people: Int = 9) = inACall(page, people) { peer ->
+    suspend fun takesAWholeCall(page: WebPage, stage: Stage, people: Int = 9) = try {
+        showsAWholeCall(page, stage, people)
+    } catch (ex: IllegalStateException) {
+        throw IllegalStateException("${ex.message}; ${page.progress()}", ex)
+    }
+
+    /** Does that */
+    private suspend fun showsAWholeCall(page: WebPage, stage: Stage, people: Int) = inACall(page, people) { peer ->
         page.runSoon("for (var i = 0; i < $people; i++) sit(i, 'person ' + i, i, 0.1); ''")
         page.negotiate(peer)
         check(peer.remoteVideos.value.size == people && peer.remoteAudios.value.size == people) {
@@ -210,6 +220,28 @@ class GroupTests(private val webRtc: TinyWebRtc) {
     private suspend fun WebPage.sends(): String {
         runSoon("count(); ''")
         return next("voices")
+    }
+
+    /** How many pictures the page sent of how many it drew meanwhile, and what follows from that */
+    private suspend fun WebPage.progress(): String {
+        val pictures = try {
+            within("the page to say what it sent", limit = 30.seconds) {
+                run("pictures = ''; progress(); ''")
+                next("pictures")
+            }
+        } catch (_: IllegalStateException) {
+            return "and the page that sends doesn't answer in 30 seconds either (see ROADMAP.md, \"makes every call wait\")"
+        }
+        val (drawn, sent) = pictures.split(' ').let { it.first().toInt() to it.drop(1).map(String::toInt) }
+        // whoever receives can't have more than that, whatever is wrong with them
+        val behind = if (sent.min() * 3 <
+            drawn
+        ) {
+            ", so it was behind itself, as on a slow machine (see ROADMAP.md, \"makes every call wait\")"
+        } else {
+            ""
+        }
+        return "the page sent $sent pictures of the $drawn it should have$behind"
     }
 
     /** Fails unless so [many] voices play */
@@ -292,6 +324,15 @@ class GroupTests(private val webRtc: TinyWebRtc) {
             }
             function start(seat) { seats[seat].lines.forEach((line, i) => line.sender.replaceTrack(seats[seat].tracks[i]).catch(failed)); }
             function leave(seat) { seats[seat].lines.forEach((line) => { line.direction = 'inactive'; line.sender.replaceTrack(null); }); }
+            var pictures = '', since = Date.now();
+            // how many pictures of each person there should be by now, at 10 a second, and how many were encoded for each
+            function progress() {
+              Promise.all(seats.map((it) => it.lines[1].sender.getStats().then((stats) => {
+                var encoded = 0;
+                stats.forEach((s) => { if (s.type === 'outbound-rtp') encoded = s.framesEncoded || 0; });
+                return encoded;
+              }))).then((all) => { pictures = [Math.round((Date.now() - since) / 100)].concat(all).join(' '); }).catch(failed);
+            }
             function count() {
               voices = '';
               Promise.all(seats.map((it) => it.lines[0].sender.getStats().then((stats) => {
