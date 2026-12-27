@@ -364,8 +364,8 @@ launch { peer.microphoneSamples.collect { … } } // while the microphone is on,
 - `volume` changes nothing about them, so an app can mute a voice and still record it. While nothing arrives, there's silence, and the blocks go on.
 - **It takes Chrome 66 or iOS 14.5.** In an older web view, collecting throws a `PeerConnectionException` that says so, and the call goes on. The oldest it was tried in is
   Chrome 69, which Android 9 came with.
-- **On Android, only a few connections of an app can do this at once**, as its web view has some ten sound outputs in all. Each connection takes one for samples and one for `sendSound`, however many
-  voices it has. With twelve pairs of connections on a phone, three had sound. If there's none left for samples, the log says so.
+- **It takes one of the app's ten or so sound outputs** while anybody collects, however many voices the connection has; [sending sound](#the-apps-own-sound) and dial tones take others. With twelve pairs
+  of connections on a phone, three had sound. If there's none left, nothing comes until another one ends, and then it goes on by itself; after 6 seconds, the log says so.
 - Tell people before you record them. The law asks for it in many places.
 
 ### Stats

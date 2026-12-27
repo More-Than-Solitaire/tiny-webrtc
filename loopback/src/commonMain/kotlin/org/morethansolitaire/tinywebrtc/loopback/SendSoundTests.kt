@@ -468,7 +468,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         }
     }
 
-    private companion object {
+    internal companion object {
         /** What a page needs to take all the sound outputs there are: `fill` opens one after the other until one doesn't start, or there are 40, and `filled` says which */
         val OUTPUTS_PAGE =
             """
