@@ -34,6 +34,7 @@ public class FrameCryptorFactory {
     int version = version();
     if (version < FIRST) throw Unavailable.refuse("FrameCryptor", "it takes a web view with Chrome " + FIRST + ", and this one has " + (version == 0 ? "an unknown one" : version));
     isAskedFor = true;
+    Unavailable.ignore("Encryption with a FrameCryptor", "connections made from now on send and play nothing that doesn't go through one, switched on or off");
     return new FrameCryptorKeyProvider(sharedKey, ratchetSalt, ratchetWindowSize, uncryptedMagicBytes, failureTolerance, keyRingSize, discardFrameWhenCryptorNotReady);
   }
 

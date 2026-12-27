@@ -90,6 +90,7 @@ public class FrameCryptor {
   public void setEnabled(boolean enabled) {
     handle.check();
     isEnabled = enabled;
+    if (!enabled && !keys.drops) Unavailable.warn("A FrameCryptor was switched off, so what it sends isn't encrypted");
     its.turn(enabled);
   }
 

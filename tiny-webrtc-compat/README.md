@@ -11,7 +11,7 @@ implementation("org.morethansolitaire:tiny-webrtc-compat:0.10.0")
 An app that also uses `tiny-webrtc` itself needs both in the same version. Gradle raises an older `tiny-webrtc` to it, and fails with "Cannot find a version …
 that satisfies the version constraints" if it's newer.
 
-**It has offers and answers, ICE, data channels, stats, audio, video, the camera, the screen, an app's own frames, the choice of codecs, and DTMF.** What isn't there is missing or
+**It has offers and answers, ICE, data channels, stats, audio, video, the camera, the screen, an app's own frames, the choice of codecs, DTMF, and Stream's `FrameCryptor`.** What isn't there is missing or
 throws, so an app hears of it when it's compiled or at once.
 
 **The camera hasn't been tried on a real phone yet,** only on emulators and with made-up pictures. There, the web view opens the camera that the app names, and pictures are upright
@@ -43,6 +43,7 @@ pictures are upright, how fast they come, or how the camera changes hands if you
    | has a `VideoProcessor` or a `CapturerObserver` of its own between the camera and WebRTC | try it on a slow phone, as this takes far more work here, and film smaller if it's too much |
    | has a `VideoEncoderFactory` or `VideoDecoderFactory` of its own | leave it out, and choose among the web view's codecs with `setCodecPreferences` |
    | has a `FrameEncryptor` | keep Google's library: it's native code |
+   | has a `FrameCryptor` | make its key provider before the first connection, and read [what's different](#encryption-with-framecryptor) |
    | uses `PLAN_B` or certificates of its own | move to `UNIFIED_PLAN`, and to certificates that WebRTC makes |
    | casts a `SurfaceViewRenderer` to `SurfaceView` | don't: here it's another kind of view |
 
@@ -102,6 +103,34 @@ plays them has to be in every app.
 | Old `getStats(StatsObserver, …)` | Has the standard names as the new one does, and none that start with `goog` |
 | `onRenegotiationNeeded` | In web views from around 2019, it can come once more than with Google's library if the app adds several tracks and makes its offer or answer right after that. It's never one too few, so an app only makes an offer that it didn't need |
 | Rollback | Needs Chrome 80; before, `onSetFailure` is called |
+
+### Encryption with `FrameCryptor`
+
+`FrameCryptorFactory`, `FrameCryptorKeyProvider` and `FrameCryptor` of Stream's version encrypt audio and video from device to device, in LiveKit's format, so that a server in between can't
+hear or see them. **Nobody independent has reviewed this,** nor how safe the format is. It takes a web view with Chrome 109: before, `createFrameCryptorKeyProvider` throws an `UnsupportedOperationException`. Messages in data channels aren't covered.
+
+**Make the key provider first.** Every connection that any factory makes after that sends and plays only what goes through a `FrameCryptor`; for one from before, `createFrameCryptorForRtpSender` and
+`…ForRtpReceiver` throw. So a track that should go out as it is, or that arrives so, needs a `FrameCryptor` too, with `setEnabled(false)`.
+
+What goes out in each case; the middle column is what we measured with `stream-webrtc-android` 1.3.10 on a phone, with a receiver that has no key (`FrameCryptorTest` in `compare/`):
+
+| | `stream-webrtc-android` 1.3.10 | Here |
+|---|---|---|
+| The sender has no `FrameCryptor` | As it is | Nothing |
+| It has one, and `setEnabled` wasn't called yet | As it is, also with `discardFrameWhenCryptorNotReady` | Nothing |
+| `setEnabled(true)` | Encrypted | Encrypted |
+| It gets another track | Encrypted | Encrypted |
+| There's no key with its index | Nothing, and `MISSINGKEY` | Nothing, and `MISSINGKEY` |
+| After `setEnabled(false)` | As it is | As it is, which the log says once; nothing with `discardFrameWhenCryptorNotReady` |
+| After `dispose()` | Encrypted, as before | Encrypted, as before |
+
+- **Switching on again after `setEnabled(false)` takes a moment:** pictures and sound that were already on their way still go out as they are, until the observer hears `OK`. At the start of a call there's
+  no such gap.
+- **Fewer codecs:** VP8, VP9 and H.264, and for sound Opus. Anything else, such as AV1 and H.265, isn't sent, and the observer hears `ENCRYPTIONFAILED`.
+- **`uncryptedMagicBytes` and `setSifTrailer`** let whoever is in between play something of their own: what arrives with these bytes at its end is played as it is. They're for the silence of LiveKit's server.
+  Give none if you don't need that.
+- How large each frame is, when it came and whether it's a key frame stay readable, and so do its first bytes, as WebRTC needs them: 3 in VP8 and 10 in a key frame, with the size of the picture; the
+  headers in H.264; 1 of sound.
 
 **Ignored, and logged once:**
 

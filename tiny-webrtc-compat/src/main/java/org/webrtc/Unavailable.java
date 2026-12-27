@@ -20,6 +20,11 @@ final class Unavailable {
     return new UnsupportedOperationException("tiny-webrtc-compat has no " + what + ": " + why);
   }
 
+  /** Logs {@code what}, the first time only */
+  static void warn(String what) {
+    if (told.add(what)) Logging.w(TAG, what);
+  }
+
   /** Logs, the first time only, that {@code what} isn't as in Google's library; {@code instead} says what happens */
   static void ignore(String what, String instead) {
     if (told.add(what)) Logging.w(TAG, "Not as in Google's library: " + what + ": " + instead);

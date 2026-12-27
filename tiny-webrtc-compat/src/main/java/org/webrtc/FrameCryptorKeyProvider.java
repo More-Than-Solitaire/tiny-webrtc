@@ -40,7 +40,11 @@ public class FrameCryptorKeyProvider {
   private final int window;
   private final int tolerance;
   private final int size;
-  private final boolean drops;
+
+  /** Whether nothing goes through a cryptor that's switched off */
+  final boolean drops;
+
+  /** What frames end with that aren't encrypted and are played all the same */
   private byte[] trailer;
 
   /** Whether the app still may use this */
