@@ -520,6 +520,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             return Triple(between, after, last.value ?: 0)
         }
 
+        override fun toString(): String = "${counts.value.first} plain and ${counts.value.second} encrypted"
+
         /** Fails unless some more encrypted frames come, which can take a slow device a while */
         suspend fun checkMore(what: String) {
             val before = counts.value.second
@@ -885,9 +887,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val stranger = Side(strangers)
         sender.other = stranger
         stranger.other = sender
+        val sizes = listOf("f", "h", "q")
+        val taps = sizes.map { Tap(strangers, stranger) }
         try {
-            val sizes = listOf("f", "h", "q")
-            val taps = sizes.map { Tap(strangers, stranger) }
             stranger.onLines = { for ((i, it) in taps.withIndex()) it.begin(-1 - i) }
             // all go one way, whose line has another name there
             stranger.rename = { RtcCandidate(it.sdp, sender.connection.transceivers().single().mid, 0) }
@@ -926,6 +928,22 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             check(line.sender.setParameters(encodings(true), null)) { "It can't switch sizes on" }
             for ((i, it) in taps.withIndex()) it.checkMore("of size ${sizes[i]} once it's on again")
             for (it in taps) it.checkAll()
+        } catch (ex: IllegalStateException) {
+            // whether it's the encryption, or the web view doesn't send that size
+            val sent = sender.connection.stats().split("},{").filter { "\"rid\"" in it && "\"framesEncoded\"" in it }.map { size ->
+                listOf(
+                    "rid",
+                    "framesEncoded",
+                    "framesSent",
+                    "packetsSent",
+                    "frameWidth",
+                    "qualityLimitationReason",
+                    "targetBitrate",
+                ).joinToString {
+                    "$it ${size.substringAfter("\"$it\":", "none").substringBefore(',')}"
+                }
+            }
+            throw IllegalStateException("${ex.message}; arrived ${taps.map { it.toString() }}; sent $sent", ex)
         } finally {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()
