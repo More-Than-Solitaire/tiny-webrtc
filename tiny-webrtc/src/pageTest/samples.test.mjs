@@ -42,7 +42,7 @@ class Page {
     this.context.window = this.context;
     vm.createContext(this.context);
     vm.runInContext(`let microphone = null, onMicrophone = () => {}; const voices = new Map([[1, { line: { receiver: { track: 'one' } } }], [2, { line: { receiver: { track: 'two' } } }]]);
-      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('output', 'PeerPage')}\n${script('taps', 'PeerPage')}\n${script('samples', 'PeerPage')}`, this.context);
+      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('taps', 'PeerPage')}\n${script('samples', 'PeerPage')}`, this.context);
   }
 
   js(code) { return vm.runInContext(code, this.context); }
@@ -143,7 +143,7 @@ test('an output that never starts is in the log, unless nobody listens any more'
   page.contexts[1].currentTime = 0;
   await page.pass();
   assert.equal(page.posts.length, 1);
-  assert.match(page.posts[0], /^warn undefined output\n.*no sound output/);
+  assert.match(page.posts[0], /^warn undefined samples\n.*no sound output/);
   page.js('stopListening(2); listen(3, 1); stopListening(3)');
   page.contexts[2].currentTime = 0;
   await page.pass();

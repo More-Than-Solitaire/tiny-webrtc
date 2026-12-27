@@ -142,7 +142,6 @@ abstract class SizeTask : DefaultTask() {
                 "everything" to media,
                 "chosen" to
                     media + setOf(
-                        "output.js",
                         "sound.js",
                         "taps.js",
                         "samples.js",

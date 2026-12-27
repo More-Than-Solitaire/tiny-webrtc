@@ -356,7 +356,7 @@ launch { peer.microphoneSamples.collect { … } } // while the microphone is on,
 - **It takes Chrome 66 or iOS 14.5.** In an older web view, collecting throws a `PeerConnectionException` that says so, and the call goes on. The oldest it was tried in is
   Chrome 69, which Android 9 came with.
 - **On Android, only a few connections of an app can do this at once**, as its web view has some ten sound outputs in all. Each connection takes one for samples and one for `sendSound`, however many
-  voices it has. With twelve pairs of connections on a phone, three had sound. The log says so if there's none left.
+  voices it has. With twelve pairs of connections on a phone, three had sound. If there's none left for samples, the log says so.
 - Tell people before you record them. The law asks for it in many places.
 
 ### Stats
