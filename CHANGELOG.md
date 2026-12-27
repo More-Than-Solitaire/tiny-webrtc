@@ -29,6 +29,13 @@
 - `tiny-webrtc-compat` gives an app the sound: `AudioTrack.addSink(AudioTrackSink)` for any track, and `SamplesReadyCallback` for the microphone. Before, the first was missing and the second
   threw. Also new: `RtpReceiver.getParameters()`, the codecs and header extensions in `RtpSender.getParameters()`, `numTemporalLayers`, `ContextUtils`, and Google's and Stream's
   factories for codecs, which stand for the web view's own. The [README](tiny-webrtc-compat/README.md#what-stays-impossible) names what will never come.
+- **`tiny-webrtc-compat` takes a `VideoProcessor` for the camera,** such as one that blurs what's behind somebody, and a `CapturerObserver` of the app's own. Both threw before. Google's own
+  capturer films then instead of the web view, which takes far more work, as the log says once. Apps without them neither pay for it nor have the code. **It has
+  only filmed with the made-up cameras of emulators so far,** so nobody knows yet how it does on a real phone.
+- In `tiny-webrtc-compat`, `adaptOutputFormat` also counts for a camera that's already on. All versions so far ignored it then, and only took it into account when the camera opened. And
+  `VideoSource.state()` goes by its capturer, as with Google's library: `INITIALIZING`, `LIVE` or `ENDED`, and so does the `state()` of its tracks. Both were always `LIVE`.
+- **`tiny-webrtc-compat` lets an app change the microphone's sound** before it's sent, with the `AudioRecordDataCallback` of Stream's version. It was missing. The sound arrives some 110 ms
+  later on a mid-range phone, which the log says once. What the app didn't give back in time is silence, and never the sound as it was. `RtcEngine.changeMicrophone` does the same with the engine.
 - `RtcTrack.addSampleListener` and `RtcEngine.addMicrophoneListener` do the same with the engine, on iOS too, and `RtcTransceiver.parameters()` has what both sides agreed on.
 - Dial tones of `tiny-webrtc-compat` last as long as the app asked. Beside Opus, web views sent them for a sixth of that, and so does Google's library: 100 ms became some 17, which many
   gateways miss.

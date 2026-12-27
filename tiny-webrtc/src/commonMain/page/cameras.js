@@ -213,7 +213,10 @@ function limitSource(number, width, height, frameRate) {
   if (!it.live || it.pen) return;
   const most = {};
   Object.keys(it.limits).forEach((name) => { if (it.limits[name]) most[name] = { max: it.limits[name] }; });
-  it.live.applyConstraints(most).catch((e) => tellFactory('limitRefused', e, number));
+  // each track has limits of its own, as it's a clone, and one that comes later gets those of the camera's
+  const all = [it.live];
+  it.tracks.forEach((track) => { if (track.live) all.push(track.live); });
+  Promise.all(all.map((live) => live.applyConstraints(most))).catch((e) => tellFactory('limitRefused', e, number));
 }
 // whether a source's pictures are a screen's, which should stay sharp rather than smooth
 function hintSource(number, isScreen) {

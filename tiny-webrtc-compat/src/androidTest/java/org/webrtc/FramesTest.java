@@ -29,6 +29,8 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -408,6 +410,109 @@ public class FramesTest {
     source.setVideoProcessor(null);
     assertNull(sink[0]);
     assertEquals("[started true, stopped]", told.toString());
+  }
+
+  /** Hides everything: gives a small black frame for each. What it's told to do in between is the test's. */
+  private static class Hiding implements VideoProcessor {
+    final AtomicInteger count = new AtomicInteger();
+    private volatile VideoSink sink;
+
+    @Override public void setSink(VideoSink it) { sink = it; }
+    @Override public void onCapturerStarted(boolean success) {}
+    @Override public void onCapturerStopped() {}
+    @Override public void onFrameCaptured(VideoFrame frame) {
+      count.incrementAndGet();
+      VideoSink to = sink;
+      if (to == null) return;
+      VideoFrame black = new VideoFrame(JavaI420Buffer.black(320, 180), 0, frame.getTimestampNs());
+      to.onFrame(black);
+      black.release();
+    }
+  }
+
+  /** A camera that the web view has, until a processor is set: then there are frames at once, before that is done, and again when the app is told that switching cameras failed */
+  private class Early extends CameraCapturer {
+    boolean isDone;
+
+    Early() {
+      super("made up", null, new CameraEnumerator() {
+        @Override public String[] getDeviceNames() { return new String[] {"made up"}; }
+        @Override public boolean isFrontFacing(String deviceName) { return true; }
+        @Override public boolean isBackFacing(String deviceName) { return false; }
+        @Override public List<CameraEnumerationAndroid.CaptureFormat> getSupportedFormats(String deviceName) { return Collections.emptyList(); }
+        @Override public CameraVideoCapturer createCapturer(String deviceName, CameraVideoCapturer.CameraEventsHandler eventsHandler) { return null; }
+      });
+    }
+
+    @Override String idOf(String name) { return name; }
+    @Override boolean isTexture() { return true; }
+    @Override Runnable goOwn(OwnCapturer.Maker maker) {
+      send(corners(640, 360), 0);
+      return () -> {
+        send(corners(640, 360), 0);
+        isDone = true;
+      };
+    }
+  }
+
+  /** Whoever hides something with it relies on that, whatever the order in which things happen */
+  @Test
+  public void nothingGoesOutThatAProcessorHasntSeen() throws Exception {
+    List<Integer> seen = Collections.synchronizedList(new ArrayList<>());
+    track.addSink(frame -> seen.add(frame.getBuffer().getWidth()));
+    Early camera = new Early();
+    source.films(camera);
+    Hiding first = new Hiding();
+    source.setVideoProcessor(first);
+    assertTrue(camera.isDone);
+    assertEquals("Only the second one came after it was there", 1, first.count.get());
+    assertEquals("[320]", seen.toString());
+
+    // another one in its place, which doesn't get ready
+    seen.clear();
+    Hiding broken = new Hiding() {
+      @Override public void setSink(VideoSink it) {
+        if (it != null) throw new IllegalStateException("no model");
+      }
+    };
+    assertThrows(IllegalStateException.class, () -> source.setVideoProcessor(broken));
+    send(corners(640, 360), 0);
+    // the camera's early frame went to the first one, which was still there, and the two after that to this one
+    assertEquals("[320]", seen.toString());
+    assertEquals(2, broken.count.get());
+
+    // and one that takes long to get ready, and to let go
+    CountDownLatch letsGo = new CountDownLatch(2);
+    Hiding slow = new Hiding() {
+      @Override public void setSink(VideoSink it) {
+        letsGo.countDown();
+        sleep(500);
+        super.setSink(it);
+      }
+    };
+    AtomicBoolean isOver = new AtomicBoolean();
+    Thread films = new Thread(() -> {
+      while (!isOver.get()) send(corners(640, 360), 0);
+    });
+    films.start();
+    source.setVideoProcessor(slow);
+    sleep(200);
+    // while frames wait for it
+    source.dispose();
+    sleep(200);
+    isOver.set(true);
+    films.join();
+    assertEquals(0, letsGo.getCount());
+    assertTrue(slow.count.get() > 0);
+    assertEquals(seen.toString(), Collections.nCopies(seen.size(), 320), new ArrayList<>(seen));
+  }
+
+  private static void sleep(int ms) {
+    try {
+      Thread.sleep(ms);
+    } catch (InterruptedException e) {
+      throw new AssertionError(e);
+    }
   }
 
   /** Draws {@link #CORNERS} */

@@ -735,22 +735,10 @@ public class VideoTest {
     assertEquals(Collections.emptyList(), left);
   }
 
-  /** Frames of the app's own, filters and codecs would be lost without a word */
+  /** Frames beside a camera's and codecs would be lost without a word */
   @Test
   public void whatHasPixelsThrows() throws Exception {
-    // with a camera, whichever comes last
-    VideoProcessor processor = new VideoProcessor() {
-      @Override public void setSink(VideoSink sink) {}
-      @Override public void onCapturerStarted(boolean success) {}
-      @Override public void onCapturerStopped() {}
-      @Override public void onFrameCaptured(VideoFrame frame) {}
-    };
-    source.setVideoProcessor(processor);
-    assertThrows(UnsupportedOperationException.class, () -> capturer.startCapture(640, 480, 20));
-    assertFalse(capturer.isCapturing());
-    source.setVideoProcessor(null);
     start();
-    assertThrows(UnsupportedOperationException.class, () -> source.setVideoProcessor(processor));
     // a source has a camera or the app's own frames
     VideoFrame frame = new VideoFrame(JavaI420Buffer.black(64, 36), 0, 0);
     assertThrows(IllegalStateException.class, () -> source.getCapturerObserver().onFrameCaptured(frame));
@@ -758,12 +746,6 @@ public class VideoTest {
     capturer.stopCapture();
     VideoFrame empty = new VideoFrame(new PageBuffer(track.its, 2, 2), 0, 0);
     assertThrows(UnsupportedOperationException.class, () -> source.getCapturerObserver().onFrameCaptured(empty));
-    CapturerObserver own = new CapturerObserver() {
-      @Override public void onCapturerStarted(boolean success) {}
-      @Override public void onCapturerStopped() {}
-      @Override public void onFrameCaptured(VideoFrame frame) {}
-    };
-    assertThrows(UnsupportedOperationException.class, () -> new Camera2Enumerator(CONTEXT).createCapturer(names[0], null).initialize(helper, CONTEXT, own));
     assertThrows(UnsupportedOperationException.class, () -> PeerConnectionFactory.builder().setVideoEncoderFactory(new VideoEncoderFactory() {
       @Override public VideoEncoder createEncoder(VideoCodecInfo info) { return null; }
       @Override public VideoCodecInfo[] getSupportedCodecs() { return new VideoCodecInfo[0]; }

@@ -245,6 +245,21 @@ class EngineTest {
     }
 
     @Test
+    fun whoeverIsRemovedWhileOthersHearABlockDoesntGetIt() {
+        open()
+        val track = engine.microphone("mic")
+        val late = ear("late")
+        track.addSampleListener { _, _, number ->
+            events += "first $number"
+            track.removeSampleListener(late)
+        }
+        track.addSampleListener(late)
+        run()
+        pages[0].posts("samples 0\n0/1 0 48000 AQID")
+        assertEquals(listOf("first 0"), run())
+    }
+
+    @Test
     fun soundGoesOnInTheNextPageAndEndsWithItsTrack() {
         open()
         val track = engine.microphone("mic")
@@ -271,6 +286,67 @@ class EngineTest {
         track.end()
         track.addSampleListener(ear("late"))
         assertEquals(listOf("2: unlisten($first)", "2: endTrack(1)"), run())
+    }
+
+    @Test
+    fun onlyWhatTheAppMadeOfTheMicrophoneGoesBackToThePage() {
+        var failure: Throwable? = null
+        val changer =
+            RtcEngine.SoundChanger { data, rate ->
+                events += "got ${data.toList().take(3)} of ${data.size} at $rate"
+                data[0] = 9
+                failure?.let { throw it }
+            }
+        engine.changeMicrophone(changer, painter)
+        assertFailsWith<IllegalStateException> { engine.changeMicrophone(changer, painter) }
+        engine.page()
+        // before anything that could open one
+        assertEquals(
+            listOf(
+                "1: muteMicrophone(false); mutePlaying(false)",
+                "1: beforeMicrophone = sentOf = null",
+                "1: ${PageScripts.OUTPUTS}\n${PageScripts.VOICE}",
+            ),
+            run().filter {
+                "HTML" !in
+                    it
+            },
+        )
+        pages[0].posts("voice 0\n1 5 8000 AQID")
+        assertEquals(listOf("got [1, 2, 3] of 3 at 8000", "1: giveVoice(1, 5, ${FactoryPage.quote("CQID")})"), run())
+        // muted, so it's silence, which the app hears too
+        pages[0].posts("voice 0\n1 6 100 ")
+        assertEquals(listOf("got [0, 0, 0] of 4 at 100", "1: giveVoice(1, 6, ${FactoryPage.quote("CQAAAA==")})"), run())
+        failure = IllegalStateException("no model")
+        for (number in 7..8) pages[0].posts("voice 0\n1 $number 8000 AQID")
+        val problem = "problem: The app's code to change the microphone's sound failed, so silence is sent meanwhile: $failure"
+        val nothing = FactoryPage.quote("")
+        assertEquals(
+            listOf(
+                "got [1, 2, 3] of 3 at 8000",
+                problem,
+                "1: giveVoice(1, 7, $nothing)",
+                "got [1, 2, 3] of 3 at 8000",
+                "1: giveVoice(1, 8, $nothing)",
+            ),
+            run(),
+        )
+        pages[0].posts("voiceless 0\nNo output")
+        assertEquals(listOf("problem: No output"), run())
+        // the next page has it as well
+        pages[0].dies()
+        run()
+        engine.page()
+        assertEquals("2: beforeMicrophone = sentOf = null", run()[1])
+        pages[1].dies()
+        engine.close()
+        assertTrue("painter ended" in run())
+    }
+
+    @Test
+    fun theMicrophoneCantBeChangedOnceThereIsAPage() {
+        open()
+        assertFailsWith<IllegalStateException> { engine.changeMicrophone({ _, _ -> }, painter) }
     }
 
     @Test

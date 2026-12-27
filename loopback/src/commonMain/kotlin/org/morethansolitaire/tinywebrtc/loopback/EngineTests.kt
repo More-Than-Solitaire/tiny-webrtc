@@ -21,6 +21,7 @@ import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
 import org.morethansolitaire.tinywebrtc.engine.addIceCandidate
 import org.morethansolitaire.tinywebrtc.engine.createAnswer
 import org.morethansolitaire.tinywebrtc.engine.createOffer
+import org.morethansolitaire.tinywebrtc.engine.mainThread
 import org.morethansolitaire.tinywebrtc.engine.setLocalDescription
 import org.morethansolitaire.tinywebrtc.engine.setRemoteDescription
 import org.morethansolitaire.tinywebrtc.engine.stats
@@ -113,8 +114,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     /** Does [block] with an engine and two of its connections, which it closes after that */
-    private suspend fun withTwo(events: RtcEngine.Events = object : RtcEngine.Events {}, block: suspend (RtcEngine, Side, Side) -> Unit) {
+    private suspend fun withTwo(
+        events: RtcEngine.Events = object : RtcEngine.Events {},
+        prepare: (RtcEngine) -> Unit = {},
+        block: suspend (RtcEngine, Side, Side) -> Unit,
+    ) {
         val engine = newEngine(events)
+        prepare(engine)
         val (one, two) = listOf(Side(engine), Side(engine))
         one.other = two
         two.other = one
@@ -282,6 +288,34 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         for (it in listOf(recorded, arrived)) check(it.problem == null) { it.problem!! }
     }
 
+    /** What's sent of the microphone is only what the app made of it, a far quieter tone, and nothing before that and while it fails */
+    @Throws(Exception::class)
+    suspend fun theMicrophonesSoundCanBeChanged() {
+        var count = 0
+        val changer =
+            RtcEngine.SoundChanger { data, _ ->
+                check(++count > 50) { "Not yet" }
+                // of 500 Hz or so
+                for (at in 1 until data.size step 2) data[at] = if (at / 100 % 2 == 0) QUIET else (-QUIET).toByte()
+            }
+        withTwo(prepare = { it.changeMicrophone(changer, mainThread()) }) { engine, one, two ->
+            engine.mute(microphone = false, playing = true)
+            one.connection.page.run(MADE_UP)
+            one.connection.addTrack(engine.microphone("a-tone"), emptyList())
+            val (recorded, arrived) = listOf(Blocks(), Blocks())
+            engine.addMicrophoneListener(recorded)
+            agree(one, two)
+            soon("line") { two.received.first { it.isNotEmpty() }.single() }.remoteTrack.addSampleListener(arrived)
+            soon("the changed sound") { while (minOf(recorded.loudest, arrived.loudest) < 2) delay(20.milliseconds) }
+            delay(3.seconds)
+            // what arrives was coded meanwhile, which makes edges louder; the tone as it was has 127
+            check(recorded.loudest <= QUIET && arrived.loudest < 40) {
+                "Not only the changed sound went out: ${recorded.loudest} and ${arrived.loudest} instead of $QUIET"
+            }
+        }
+        check(count > 100) { "It only got $count blocks" }
+    }
+
     /** Counts blocks of sound */
     private class Blocks : RtcTrack.SampleListener {
         /** How many there were */
@@ -292,12 +326,17 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         @Volatile
         var problem: String? = null
 
+        /** The higher byte of the loudest sample so far */
+        @Volatile
+        var loudest = 0
+
         /** How many of them weren't silent */
         val loud = MutableStateFlow(0)
 
         override fun onSamples(data: ByteArray, rate: Int, number: Long) {
             if (number != count || data.size != rate / 50 * 2) problem = "Block $number after $count, with ${data.size} bytes at $rate"
             count = number + 1
+            loudest = maxOf(loudest, (1 until data.size step 2).maxOf { data[it] }.toInt())
             // the higher byte of a sample comes second
             if ((1 until data.size step 2).any { data[it] > 10 }) loud.value++
         }
@@ -378,6 +417,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     private companion object {
+        /** The higher byte of the samples that a changed microphone has */
+        const val QUIET: Byte = 5
+
         /** Draws a picture that moves, 15 a second */
         val PICTURES =
             """

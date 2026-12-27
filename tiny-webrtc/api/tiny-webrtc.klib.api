@@ -475,6 +475,7 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcEngine { // org.morethans
         final fun <get-codecs>(): org.morethansolitaire.tinywebrtc.engine/RtcCodecs // org.morethansolitaire.tinywebrtc.engine/RtcEngine.codecs.<get-codecs>|<get-codecs>(){}[0]
 
     final fun addMicrophoneListener(org.morethansolitaire.tinywebrtc.engine/RtcTrack.SampleListener) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.addMicrophoneListener|addMicrophoneListener(org.morethansolitaire.tinywebrtc.engine.RtcTrack.SampleListener){}[0]
+    final fun changeMicrophone(org.morethansolitaire.tinywebrtc.engine/RtcEngine.SoundChanger, org.morethansolitaire.tinywebrtc.engine/EngineWorker) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.changeMicrophone|changeMicrophone(org.morethansolitaire.tinywebrtc.engine.RtcEngine.SoundChanger;org.morethansolitaire.tinywebrtc.engine.EngineWorker){}[0]
     final fun close() // org.morethansolitaire.tinywebrtc.engine/RtcEngine.close|close(){}[0]
     final fun connect(): org.morethansolitaire.tinywebrtc.engine/RtcConnection // org.morethansolitaire.tinywebrtc.engine/RtcEngine.connect|connect(){}[0]
     final fun microphone(kotlin/String, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): org.morethansolitaire.tinywebrtc.engine/RtcTrack // org.morethansolitaire.tinywebrtc.engine/RtcEngine.microphone|microphone(kotlin.String;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
@@ -482,6 +483,10 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcEngine { // org.morethans
     final fun removeMicrophoneListener(org.morethansolitaire.tinywebrtc.engine/RtcTrack.SampleListener) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.removeMicrophoneListener|removeMicrophoneListener(org.morethansolitaire.tinywebrtc.engine.RtcTrack.SampleListener){}[0]
     final fun source(): org.morethansolitaire.tinywebrtc.engine/RtcVideoSource // org.morethansolitaire.tinywebrtc.engine/RtcEngine.source|source(){}[0]
     final fun video(kotlin/String, org.morethansolitaire.tinywebrtc.engine/RtcVideoSource): org.morethansolitaire.tinywebrtc.engine/RtcTrack // org.morethansolitaire.tinywebrtc.engine/RtcEngine.video|video(kotlin.String;org.morethansolitaire.tinywebrtc.engine.RtcVideoSource){}[0]
+
+    abstract fun interface SoundChanger { // org.morethansolitaire.tinywebrtc.engine/RtcEngine.SoundChanger|null[0]
+        abstract fun change(kotlin/ByteArray, kotlin/Int) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.SoundChanger.change|change(kotlin.ByteArray;kotlin.Int){}[0]
+    }
 
     abstract interface Events { // org.morethansolitaire.tinywebrtc.engine/RtcEngine.Events|null[0]
         open fun onCodecs() // org.morethansolitaire.tinywebrtc.engine/RtcEngine.Events.onCodecs|onCodecs(){}[0]
