@@ -39,7 +39,7 @@ function start(configuration, rollsBack) {
   if (chromium < 100) post('losesEmpty');
   // Chrome 69 has the old kind of SDP otherwise; newer ones don't know this any more
   configuration.sdpSemantics = 'unified-plan';
-  if (sealed.has(number)) {
+  if (isSealed) {
     // Chrome 86 is the first that knows the rule below, and others ignore it, so there it would be sent and played as it is. Up to 108, frames can get lost on their way back from a worker.
     if (!(chromium >= 109) || !window.isSecureContext || !window.crypto || !crypto.subtle || !(window.RTCRtpScriptTransform || RTCRtpSender.prototype.createEncodedStreams)) {
       return fail(new Error("This web view can't encrypt audio and video"));

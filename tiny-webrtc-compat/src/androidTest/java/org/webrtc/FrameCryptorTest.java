@@ -109,7 +109,7 @@ public class FrameCryptorTest {
     // nor does a third one that comes and goes
     keys().dispose();
     Side another = new Side();
-    sender.sendTo(viewer);
+    sender.sendTo(viewer, true);
     another.sendTo(plain);
     Thread.sleep(6_000);
     assertEquals("Pictures went out as they are", 0, viewer.seen.get() + plain.seen.get());
@@ -174,7 +174,13 @@ public class FrameCryptorTest {
 
     /** Sends {@link #source} to {@code them} from now on */
     void sendTo(Side them) throws Exception {
-      connection.addTrack(factory.createVideoTrack("gray", source));
+      sendTo(them, false);
+    }
+
+    /** The same, in a line that's made for it if {@code inOwnLine} */
+    void sendTo(Side them, boolean inOwnLine) throws Exception {
+      VideoTrack track = factory.createVideoTrack("gray", source);
+      if (inOwnLine) connection.addTransceiver(track); else connection.addTrack(track);
       SessionDescription offer = made(it -> connection.createOffer(it, new MediaConstraints()));
       made(it -> connection.setLocalDescription(it, offer));
       made(it -> them.connection.setRemoteDescription(it, offer));

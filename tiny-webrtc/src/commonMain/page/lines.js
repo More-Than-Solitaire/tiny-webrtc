@@ -16,6 +16,8 @@ const settled = (key) => { moved.delete(key); };
 const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
 const isStopped = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
+// whether all that this connection sends and plays has to go through cryptors.js, which is so before it's made; functions here call tracks [number] too
+const isSealed = sealed.has(number);
 function addLine(key, t, stream, ids) {
   const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false, dtmf: null };
   // gives the sender the microphone's track, or what it has without one
@@ -62,7 +64,7 @@ function addTransceiver(key, kind, number, id, streams, direction, encodings) {
   it.track = number === null ? null : tracks.get(number);
   settleLine(it);
   // the web view has it already, past what gives tracks
-  if (sealed.has(number) && silent && (!it.uses || !it.uses.live)) it.give(null);
+  if (isSealed && silent && (!it.uses || !it.uses.live)) it.give(null);
 }
 // puts the app's track [number] into a line in place of the one before, or none if it's null
 function setTrack(key, number) {
