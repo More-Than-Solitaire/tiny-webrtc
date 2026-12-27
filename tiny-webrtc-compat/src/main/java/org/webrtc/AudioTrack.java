@@ -10,6 +10,8 @@
 
 package org.webrtc;
 
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
+
 /** The microphone, as {@link PeerConnectionFactory#createAudioTrack} gives it, or sound of the other side, which is played by itself */
 public class AudioTrack extends MediaStreamTrack {
   /** Throws an {@link UnsupportedOperationException} */
@@ -17,8 +19,8 @@ public class AudioTrack extends MediaStreamTrack {
     super(nativeTrack);
   }
 
-  /** See {@link MediaStreamTrack#MediaStreamTrack(TrackState, boolean)} */
-  AudioTrack(TrackState its, boolean isOwn) {
+  /** See {@link MediaStreamTrack#MediaStreamTrack(RtcTrack, boolean)} */
+  AudioTrack(RtcTrack its, boolean isOwn) {
     super(its, isOwn);
   }
 

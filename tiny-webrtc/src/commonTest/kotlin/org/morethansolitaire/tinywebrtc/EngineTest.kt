@@ -1,0 +1,429 @@
+package org.morethansolitaire.tinywebrtc
+
+import kotlinx.coroutines.Runnable
+import org.morethansolitaire.tinywebrtc.engine.Engine
+import org.morethansolitaire.tinywebrtc.engine.EngineThread
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage
+import org.morethansolitaire.tinywebrtc.engine.OwnPicture
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack
+import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Tests of what the connections of an engine share, with the test posting as a page's script does, and running what's for the app's threads */
+class EngineTest {
+    /** Whatever happened since the last [run], in order; scripts with the number of their page before them */
+    private val events = mutableListOf<String>()
+
+    /** A thread that runs only when [run] is called */
+    private inner class FakeThread(private val name: String) : EngineThread {
+        /** What waits for it */
+        val waiting = mutableListOf<Runnable>()
+
+        override fun post(block: Runnable): Boolean = waiting.add(block)
+
+        override fun end() {
+            waiting += Runnable { events += "$name ended" }
+        }
+    }
+
+    /** Where the app hears of everything */
+    private val thread = FakeThread("thread")
+
+    /** Where the app's own pictures are made ready */
+    private val painter = FakeThread("painter")
+
+    /** A page whose script is the test, the [number]th of its engine */
+    private inner class FakePage(private val number: Int) : ScriptPage {
+        /** What [load] was given */
+        private lateinit var listener: ScriptPageListener
+
+        override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) {
+            this.listener = listener
+            listener.onPosted("ready")
+        }
+
+        /** Has it post [text], about what's shared by all connections */
+        fun posts(text: String) = listener.onPosted("0 $text")
+
+        /** Has the system end it */
+        fun dies() = listener.onGone("It died")
+
+        override fun refusal(device: Device): String? = null
+
+        override fun run(script: String) {
+            events += "$number: $script"
+        }
+
+        override fun close(afterMs: Long) {
+            events += "$number closed"
+        }
+    }
+
+    /** All pages there were */
+    private val pages = mutableListOf<FakePage>()
+
+    /** The engine under test */
+    private val engine =
+        Engine(
+            { FakePage(pages.size + 1).also { pages += it } },
+            thread,
+            object : Engine.Events {
+                override fun onMicrophone(isOpen: Boolean) {
+                    events += "microphone $isOpen"
+                }
+
+                override fun onMicrophoneRefused(reason: String) {
+                    events += "microphone refused"
+                }
+
+                override fun onMicrophoneLost(reason: String) {
+                    events += "microphone lost: $reason"
+                }
+
+                override fun onShown(number: Int, width: Int, height: Int) {
+                    events += "view $number shows $width x $height"
+                }
+
+                override fun onCodecs() {
+                    events += "codecs"
+                }
+
+                override fun onProblem(text: String, isError: Boolean) {
+                    events += "problem: $text"
+                }
+            },
+        )
+
+    /** Hears of a camera */
+    private inner class Camera(private val name: String) : RtcVideoSource.CameraListener {
+        override fun onOpen(start: Int) {
+            events += "$name open $start"
+        }
+
+        override fun onFrames(start: Int) {
+            events += "$name has frames $start"
+        }
+
+        override fun onRefused(start: Int, reason: String) {
+            events += "$name refused $start: $reason"
+        }
+
+        override fun onLost(start: Int, reason: String) {
+            events += "$name lost $start: $reason"
+        }
+
+        override fun onClosed() {
+            events += "$name closed"
+        }
+    }
+
+    /** A picture that the app calls [name] */
+    private inner class Picture(private val name: String) : OwnPicture {
+        override val rotation = 90
+
+        override fun jpeg(): String {
+            events += "$name encoded"
+            return name
+        }
+
+        override fun release() {
+            events += "$name released"
+        }
+    }
+
+    /** Runs what waits for both threads, and returns what happened since the last time */
+    private fun run(): List<String> {
+        while (true) (thread.waiting.removeFirstOrNull() ?: painter.waiting.removeFirstOrNull() ?: break).run()
+        return events.toList().also { events.clear() }
+    }
+
+    /** Opens the page, and forgets what that ran */
+    private fun open(): FactoryPage = engine.page().also { run() }
+
+    @Test
+    fun aTrackIsOverOnceTheAppAndItsLastSenderGaveItUp() {
+        val page = open()
+        val track = engine.track("mic", "{ echo: true }")
+        assertEquals(emptyList(), run())
+        assertTrue(track.hold(page) && track.hold(page))
+        assertEquals(listOf("1: newTrack(1, { echo: true }, true)"), run())
+        track.release()
+        track.letGo()
+        assertFalse(track.isEnded)
+        track.letGo()
+        assertTrue(track.isEnded)
+        assertEquals(listOf("1: endTrack(1)"), run())
+        assertFalse(track.hold(page))
+    }
+
+    @Test
+    fun aTrackNobodySendsIsOverAtOnce() {
+        val track = engine.track("mic", "{}")
+        track.release()
+        assertTrue(track.isEnded)
+        assertEquals(emptyList(), run())
+    }
+
+    @Test
+    fun theNextPageGetsTheAppsTracksAsTheyAre() {
+        val track = engine.track("mic", "{}")
+        engine.mute(microphone = true, playing = false)
+        val before = track.page()
+        assertFalse(track.enable(true))
+        assertTrue(track.enable(false))
+        assertEquals(
+            listOf(
+                "1: muteMicrophone(true); mutePlaying(false)",
+                "1: newTrack(1, {}, true)",
+                "1: turnTrack(1, true)",
+                "1: turnTrack(1, false)",
+            ),
+            run(),
+        )
+        pages[0].dies()
+        run()
+        assertNotSame(before, track.page())
+        assertEquals(listOf("2: muteMicrophone(true); mutePlaying(false)", "2: newTrack(1, {}, false)"), run())
+    }
+
+    @Test
+    fun theOtherSidesTrackIsPlayedAsTheAppWantsIt() {
+        val page = open()
+        val track = RtcTrack.ofOtherSide(engine, RtcTrack.AUDIO, "theirs", { isOn, volume -> events += "hear $isOn $volume" }, null, page)
+        track.setVolume(0.5)
+        track.enable(false)
+        assertFalse(track.hold(page), "A web view can't send it on")
+        track.end()
+        track.setVolume(1.0)
+        assertEquals(listOf("hear true 0.5", "hear false 0.5"), run())
+    }
+
+    @Test
+    fun framesAreCountedWhileSomebodyListens() {
+        open()
+        val source = engine.source()
+        val track = engine.track("cam", source)
+        val one = RtcTrack.FrameListener { count, width, height -> events += "one: $count of $width x $height" }
+        val two = RtcTrack.FrameListener { count, _, _ -> events += "two: $count" }
+        track.addFrameListener(one)
+        track.addFrameListener(two)
+        assertEquals(
+            listOf("1: newSource(1); limitSource(1, 0, 0, 0); hintSource(1, false)", "1: newVideo(1, 1, true)", "1: countFrames(\"0/1\")"),
+            run(),
+        )
+        pages[0].posts("frames 0\n0/1 3 640 480")
+        assertEquals(listOf("one: 3 of 640 x 480", "two: 3"), run())
+        track.removeFrameListener(one)
+        track.removeFrameListener(two)
+        pages[0].posts("frames 0\n0/1 1 640 480")
+        assertEquals(listOf("1: stopCounting(\"0/1\")"), run())
+    }
+
+    @Test
+    fun viewersFollowATrackIntoTheNextPage() {
+        open()
+        val track = engine.track("cam", engine.source())
+        val viewer =
+            object : RtcTrack.Viewer {
+                override fun show(track: RtcTrack, page: FactoryPage) {
+                    events += "shows ${track.feed} of page ${pages.indexOfFirst { it === page.page } + 1}"
+                }
+
+                override fun leave(track: RtcTrack) {
+                    events += "leaves ${track.feed}"
+                }
+            }
+        track.addViewer(viewer)
+        pages[0].dies()
+        run()
+        track.page()
+        track.removeViewer(viewer)
+        assertEquals(listOf("shows 0/1 of page 2", "leaves 0/1"), run().filter { it.startsWith("shows") || it.startsWith("leaves") })
+        pages[1].posts("shown 7\n640 480")
+        assertEquals(listOf("view 7 shows 640 x 480"), run())
+    }
+
+    @Test
+    fun aCameraThatIsChangedOrStoppedTellsOnlyWhatCounts() {
+        open()
+        val source = engine.source()
+        assertEquals(1, source.start("0", isFront = false, 640, 480, 30, Camera("back")))
+        assertTrue(source.isFilming)
+        assertEquals(2, source.start("1", isFront = true, 640, 480, 30, Camera("front")))
+        assertEquals(
+            listOf(
+                "1: newSource(1); limitSource(1, 0, 0, 0); hintSource(1, false)",
+                "1: startCamera(1, { start: 1, id: \"0\", facing: 'environment', width: 640, height: 480, frameRate: 30 })",
+                "1: startCamera(1, { start: 2, id: \"1\", facing: 'user', width: 640, height: 480, frameRate: 30 })",
+            ),
+            run(),
+        )
+        // the page said it before it knew of the second
+        pages[0].posts("cameraOpen 1\n1")
+        pages[0].posts("cameraOpen 1\n2")
+        pages[0].posts("cameraFrames 1\n2")
+        assertEquals(listOf("front open 2", "front has frames 2"), run())
+        source.stop()
+        assertFalse(source.isFilming)
+        pages[0].posts("cameraClosed 1\n2")
+        assertEquals(listOf("1: stopCamera(1, 2)", "front closed"), run())
+    }
+
+    @Test
+    fun aCameraThatDoesNotOpenIsOffAndInTheLog() {
+        open()
+        val source = engine.source()
+        source.start("0", isFront = false, 640, 480, 30, Camera("back"))
+        run()
+        pages[0].posts("cameraRefused 1\n1 NotReadableError: It's in use")
+        val reason = "The camera couldn't be opened: NotReadableError: It's in use"
+        assertEquals(listOf("problem: $reason", "back refused 1: $reason"), run())
+        assertFalse(source.isFilming)
+    }
+
+    @Test
+    fun aLostPageTakesItsCamerasAlong() {
+        open()
+        val filming = engine.source()
+        val stopping = engine.source()
+        filming.start("0", isFront = false, 640, 480, 30, Camera("one"))
+        stopping.start("1", isFront = false, 640, 480, 30, Camera("two"))
+        stopping.stop()
+        run()
+        pages[0].dies()
+        assertEquals(listOf("one lost 1: It died", "two lost 1: It died", "two closed"), run())
+        assertFalse(filming.isFilming)
+    }
+
+    @Test
+    fun ofTheAppsPicturesOneIsReadyAndTheLastOneIsKept() {
+        open()
+        val source = engine.source()
+        val track = engine.track("own", source)
+        track.page()
+        run()
+        assertFalse(source.isDrawing)
+        assertTrue(source.draw(Picture("a"), painter))
+        assertEquals(listOf("a encoded", "a released", "1: drawFrame(1, 90, 'a')"), run())
+        for (it in listOf("b", "c")) source.draw(Picture(it), painter)
+        // b is replaced before anybody made it ready, and c is ready while the page still draws a
+        assertEquals(listOf("b released", "c encoded", "c released"), run())
+        assertTrue(track.hasOwnFrames)
+        pages[0].posts("drawn 1\n")
+        assertEquals(listOf("1: drawFrame(1, 90, 'c')"), run())
+    }
+
+    @Test
+    fun nothingOfTheAppsPicturesIsLeftOnceTheyStop() {
+        open()
+        val source = engine.source()
+        source.draw(Picture("a"), painter)
+        run()
+        source.draw(Picture("b"), painter)
+        source.draws(false)
+        assertFalse(source.draw(Picture("c"), painter), "One that's late would show a screen again")
+        assertFalse(source.isDrawing)
+        pages[0].posts("drawn 1\n")
+        assertEquals(listOf("b released", "1: stopDrawing(1)", "c released"), run())
+        source.draws(true)
+        assertTrue(source.draw(Picture("d"), painter))
+        assertEquals("1: drawFrame(1, 90, 'd')", run().last())
+    }
+
+    @Test
+    fun aSourceHasACameraOrTheAppsPictures() {
+        open()
+        val source = engine.source()
+        source.draw(Picture("a"), painter)
+        run()
+        source.start("0", isFront = false, 640, 480, 30, Camera("back"))
+        assertEquals("1: stopDrawing(1)", run().first())
+        assertFailsWith<IllegalStateException> { source.draw(Picture("b"), painter) }
+        assertEquals(listOf("b released"), run())
+        source.stop()
+        assertTrue(source.draw(Picture("c"), painter), "The app never said that its pictures stopped")
+    }
+
+    @Test
+    fun aPictureForALostPageGoesToTheNext() {
+        open()
+        val source = engine.source()
+        val track = engine.track("own", source)
+        source.draw(Picture("a"), painter)
+        run()
+        source.draw(Picture("b"), painter)
+        run()
+        pages[0].dies()
+        assertEquals(
+            listOf(
+                "2: muteMicrophone(false); mutePlaying(false)",
+                "2: newSource(1); limitSource(1, 0, 0, 0); hintSource(1, false)",
+                "2: newVideo(${track.number}, 1, true)",
+                "2: drawFrame(1, 90, 'b')",
+            ),
+            run(),
+        )
+    }
+
+    @Test
+    fun theMicrophoneOfALostPageIsLostAndClosed() {
+        open()
+        pages[0].posts("recording 0\ntrue")
+        assertEquals(listOf("microphone true"), run())
+        pages[0].dies()
+        assertEquals(listOf("microphone lost: It died", "microphone false"), run())
+        engine.page()
+        pages[1].posts("refused 0\nNotAllowedError")
+        assertEquals(listOf("problem: The microphone couldn't be opened: NotAllowedError", "microphone refused"), run().takeLast(2))
+    }
+
+    @Test
+    fun codecsAreAskedForOnceAndOfTheNextPageIfTheFirstOneDies() {
+        val codecs = engine.codecs
+        codecs.ask()
+        codecs.ask()
+        assertTrue(codecs.isAsked)
+        assertEquals(listOf("1: muteMicrophone(false); mutePlaying(false)", "1: tellCodecs()"), run())
+        pages[0].dies()
+        assertEquals(listOf("codecs"), run())
+        assertFalse(codecs.isAsked || codecs.isKnown)
+        codecs.ask()
+        pages[1].posts(
+            "codecs 0\ntrue\nsend-audio codec 48000 2 audio/opus minptime=10;useinbandfec=1\nsend-audio extension urn:level\n" +
+                "receive-video codec 90000 0 video/VP8 ",
+        )
+        assertEquals("codecs", run().last())
+        assertTrue(codecs.isKnown && codecs.canPrefer)
+        val audio = assertNotNull(codecs.of(sends = true, isAudio = true))
+        assertEquals(
+            listOf("audio/opus 48000 2 minptime=10;useinbandfec=1"),
+            audio.codecs.map {
+                "${it.mimeType} ${it.clockRate} ${it.channels} ${it.parameters}"
+            },
+        )
+        assertEquals(listOf("urn:level"), audio.extensions.toList())
+        val video = assertNotNull(codecs.of(sends = false, isAudio = false))
+        assertEquals(listOf("video/VP8 90000 0 "), video.codecs.map { "${it.mimeType} ${it.clockRate} ${it.channels} ${it.parameters}" })
+        assertEquals(0, codecs.of(sends = true, isAudio = false)?.codecs?.size)
+        codecs.ask()
+        assertEquals(emptyList(), run())
+    }
+
+    @Test
+    fun aClosedEngineOpensNothingMore() {
+        val track = engine.track("own", engine.source())
+        engine.close()
+        engine.close()
+        assertEquals(listOf("thread ended"), run())
+        assertNull(engine.pageOrNull())
+        assertFailsWith<IllegalStateException> { track.page() }
+        assertEquals(0, pages.size)
+    }
+}

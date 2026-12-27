@@ -323,3 +323,14 @@ test('a view shows what its feed has, and keeps the last picture until the app t
   element.onresize();
   assert.equal(it.posts.filter((post) => post.startsWith('0 shown')).length, 1);
 });
+
+test('the app hears of each codec and header extension in a line of its own', () => {
+  const it = page(), of = (codecs, headerExtensions = []) => ({ codecs, headerExtensions });
+  const said = { audio: of([{ mimeType: 'audio/opus', clockRate: 48000, channels: 2, sdpFmtpLine: 'minptime=10;useinbandfec=1' }], [{ uri: 'urn:level' }]), video: of([{ mimeType: 'video/VP8', clockRate: 90000 }]) };
+  it.context.RTCRtpSender = { getCapabilities: (kind) => said[kind] };
+  // Chrome 69's doesn't know what it can receive of a kind now and then
+  it.context.RTCRtpReceiver = { getCapabilities: () => null };
+  it.context.RTCRtpTransceiver = class { setCodecPreferences() {} };
+  it.js('tellCodecs()');
+  assert.equal(it.posts.pop(), '0 codecs 0\ntrue\nsend-audio codec 48000 2 audio/opus minptime=10;useinbandfec=1\nsend-audio extension urn:level\nsend-video codec 90000 0 video/VP8 ');
+});

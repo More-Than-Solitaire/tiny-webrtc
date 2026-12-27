@@ -25,6 +25,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 /**
@@ -260,7 +261,7 @@ public class AudioTest {
     Side us = new Side(), them = new Side(), others = new Side();
     RtpSender sender = us.connection.addTrack(track);
     others.connection.addTrack(track);
-    TrackState its = track.its;
+    RtcTrack its = track.its;
     track.dispose();
     negotiate(us, them);
     them.waitFor(true);
