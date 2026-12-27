@@ -51,6 +51,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 
 /** Frames that an app makes itself, looked at where they arrive. Each has another color in each corner, so that a frame that's turned, mirrored or cut shows it. */
 public class FramesTest {
@@ -750,6 +751,29 @@ public class FramesTest {
     } catch (InterruptedException e) {
       throw new AssertionError(e);
     }
+  }
+
+  /** Such as those of a track that's over, or that has no picture yet: they're left out without a word to the app, and what comes after them is sent */
+  @Test
+  public void framesWithoutPixelsAreLeftOutAndTheNextOnesSent() throws Exception {
+    Unavailable.told.clear();
+    Side them = connect();
+    VideoSource silent = factory.createVideoSource(false);
+    VideoTrack over = factory.createVideoTrack("over", silent), empty = factory.createVideoTrack("empty", silent);
+    RtcTrack ended = over.its;
+    over.dispose();
+    assertTrue(ended.isEnded());
+    for (int round = 0; round < 2; round++) {
+      for (RtcTrack it : new RtcTrack[] {ended, empty.its}) for (int i = 0; i < 5; i++) send(new PageBuffer(it, 640, 360), 0);
+      // longer than a first picture is waited for
+      sleep(3000);
+      assertEquals("nothing", them.says("size"));
+    }
+    assertEquals(1, Collections.frequency(new ArrayList<>(Unavailable.told), "Frames of a track sent on in another"));
+    send(corners(640, 360), 0);
+    them.sees(CORNERS, "640x360");
+    empty.dispose();
+    silent.dispose();
   }
 
   /** Draws {@link #CORNERS} */
