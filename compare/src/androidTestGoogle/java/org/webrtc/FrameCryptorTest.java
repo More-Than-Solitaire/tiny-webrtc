@@ -7,6 +7,7 @@ import android.os.Build;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -56,11 +57,13 @@ public class FrameCryptorTest {
     PeerConnection.RTCConfiguration config = new PeerConnection.RTCConfiguration(List.of());
     config.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
     CountDownLatch connected = new CountDownLatch(2);
+    // a side that doesn't know the other's description yet throws candidates away
+    CompletableFuture<Void> agreed = new CompletableFuture<>();
     from = factory.createPeerConnection(config, new Observer(connected) {
-      @Override public void onIceCandidate(IceCandidate it) { to.addIceCandidate(it); }
+      @Override public void onIceCandidate(IceCandidate it) { agreed.thenRun(() -> to.addIceCandidate(it)); }
     });
     to = factory.createPeerConnection(config, new Observer(connected) {
-      @Override public void onIceCandidate(IceCandidate it) { from.addIceCandidate(it); }
+      @Override public void onIceCandidate(IceCandidate it) { agreed.thenRun(() -> from.addIceCandidate(it)); }
       @Override public void onTrack(RtpTransceiver it) { ((VideoTrack) it.getReceiver().track()).addSink(frame -> seen.incrementAndGet()); }
     });
     sender = from.addTrack(factory.createVideoTrack("gray", source), List.of("stream"));
@@ -71,7 +74,8 @@ public class FrameCryptorTest {
     SessionDescription answer = Description.of(it -> to.createAnswer(it, new MediaConstraints()));
     Description.of(it -> to.setLocalDescription(it, answer));
     Description.of(it -> from.setRemoteDescription(it, answer));
-    assertTrue(connected.await(20, TimeUnit.SECONDS));
+    agreed.complete(null);
+    assertTrue("They didn't connect", connected.await(20, TimeUnit.SECONDS));
   }
 
   @After
