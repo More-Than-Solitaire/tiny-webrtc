@@ -315,6 +315,8 @@ public class BesideGoogleTest {
       it.run("key", "0", "a secret nobody may see");
     }
     ours.run("speak", "our-voice", "ours");
+    // so that its offer has a line for sound; it may not record
+    googles.run("speak", "their-voice", "theirs");
     ours.run("draw", "our-frames", "ours");
     googles.run("draw", "their-frames", "theirs");
     for (Side it : new Side[] {ours, googles}) it.run("seal");
