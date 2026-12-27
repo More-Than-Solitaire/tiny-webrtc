@@ -647,7 +647,7 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
     val offer = connection.createOffer()
     connection.setLocalDescription(offer)
     sendToOtherSide(offer)
-    return connection // connection.setRemoteDescription(answer) once that's here, and in the end connection.release {} and engine.close()
+    return connection // connection.setRemoteDescription(answer) once that's here, and in the end connection.release() and engine.close()
 }
 ```
 

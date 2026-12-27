@@ -511,7 +511,7 @@ public class RtcConnection internal constructor(
     }
 
     /** Closes it and gives it up, and runs [last] on the engine's thread, after which nothing of it is told any more */
-    public fun release(last: Runnable) {
+    public fun release(last: Runnable = Runnable {}) {
         close()
         lock.hold {
             if (isReleased) return

@@ -120,7 +120,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             for (it in listOf(one, two)) it.connection.start(RtcConfig(), rollsBack = false, it)
             block(engine, one, two)
         } finally {
-            for (it in listOf(one, two)) it.connection.release {}
+            for (it in listOf(one, two)) it.connection.release()
             engine.close()
         }
     }

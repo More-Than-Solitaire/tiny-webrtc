@@ -392,7 +392,7 @@ class RtcConnectionTest {
 
     @Test
     fun aPageThatDiesUnderAReleasedConnectionLetsTheThreadEnd() {
-        connection.release {}
+        connection.release()
         engine.close()
         told()
         pages.last().listener.onGone("It died")
@@ -473,7 +473,7 @@ class RtcConnectionTest {
         connection.close()
         posts("stats", "[1]", 1)
         assertEquals(listOf("ice closed", "state closed", "signaling closed", "sender [2]", "all [1]"), told())
-        connection.release {}
+        connection.release()
         posts("stats", "[3]", 3)
         assertEquals(emptyList(), told())
     }
