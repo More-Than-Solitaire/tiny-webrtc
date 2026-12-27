@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** A track, whichever {@link MediaStreamTrack}s the app has for it */
 final class TrackState {
@@ -35,7 +36,7 @@ final class TrackState {
   private final Pictures pictures;
 
   /** The page that has the other side's track, or null if it's the app's own, which every page can have */
-  private final HiddenPage home;
+  private final FactoryPage home;
 
   /** Who hears of each frame */
   private final List<VideoSink> sinks = new CopyOnWriteArrayList<>();
@@ -47,7 +48,7 @@ final class TrackState {
   private final Ear ear;
 
   /** The pages that know the app's own track; guarded by this */
-  private final Set<HiddenPage> pages = Collections.newSetFromMap(new WeakHashMap<>());
+  private final Set<FactoryPage> pages = Collections.newSetFromMap(new WeakHashMap<>());
 
   /** Whether the app has it turned on; written while holding this */
   private volatile boolean enabled = true;
@@ -92,7 +93,7 @@ final class TrackState {
   }
 
   /** The other side's track {@code id}, which {@code ear} plays if it's sound; {@code home}, the page it's in, calls its pictures {@code feed} */
-  TrackState(String kind, String id, Ear ear, String feed, Pictures pictures, HiddenPage home) {
+  TrackState(String kind, String id, Ear ear, String feed, Pictures pictures, FactoryPage home) {
     this.kind = kind;
     this.id = id;
     this.number = 0;
@@ -105,9 +106,9 @@ final class TrackState {
   }
 
   /** The page that has it, or gets it now */
-  HiddenPage page() {
+  FactoryPage page() {
     if (home != null) return home;
-    HiddenPage page = pictures.page();
+    FactoryPage page = pictures.page();
     tell(page);
     return page;
   }
@@ -140,7 +141,7 @@ final class TrackState {
   /** Has no page tell of its frames any more, only where it is, as this mustn't open one */
   private void stopCounting() {
     if (home != null) pictures.stopCounting(this, home);
-    for (HiddenPage it : pages) pictures.stopCounting(this, it);
+    for (FactoryPage it : pages) pictures.stopCounting(this, it);
   }
 
   /** There were {@code count} more frames of this size; on the factory's thread */
@@ -168,7 +169,7 @@ final class TrackState {
   }
 
   /** Has {@code page} know the app's own track, before a connection there sends it; false if it's over */
-  synchronized boolean tell(HiddenPage page) {
+  synchronized boolean tell(FactoryPage page) {
     if (ended) return false;
     if (!pages.add(page)) return true;
     if (source == null) {
@@ -183,7 +184,7 @@ final class TrackState {
   }
 
   /** One more sender has it, which tells {@code page} of it; false if it's over. Each needs a {@link #letGo}. */
-  synchronized boolean hold(HiddenPage page) {
+  synchronized boolean hold(FactoryPage page) {
     if (!tell(page)) return false;
     senders++;
     return true;
@@ -212,7 +213,7 @@ final class TrackState {
     if (ended) return changes;
     if (ear != null) ear.hear(isOn, volume);
     // also if it was on, as the app may have got the permission for the microphone meanwhile
-    for (HiddenPage it : pages) it.run("turnTrack(" + number + ", " + isOn + ")");
+    for (FactoryPage it : pages) it.run("turnTrack(" + number + ", " + isOn + ")");
     return changes;
   }
 
@@ -236,7 +237,7 @@ final class TrackState {
     sinks.clear();
     renderers.clear();
     if (source != null) source.remove(this);
-    for (HiddenPage it : pages) it.run("endTrack(" + number + ")");
+    for (FactoryPage it : pages) it.run("endTrack(" + number + ")");
     pages.clear();
   }
 }

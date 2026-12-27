@@ -12,12 +12,14 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.morethansolitaire.tinywebrtc.Device;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** The cameras, what sinks hear of frames, and what renderers show, for all connections of a factory */
 final class Pictures {
   /** Gives the factory's page, which opens if there's none: an app can show its camera before it connects */
   interface Pages {
-    HiddenPage get();
+    FactoryPage get();
   }
 
   /** What the web view can encode and decode */
@@ -72,7 +74,7 @@ final class Pictures {
   }
 
   /** The factory's page */
-  HiddenPage page() {
+  FactoryPage page() {
     return pages.get();
   }
 
@@ -99,7 +101,7 @@ final class Pictures {
     final int number = made.incrementAndGet();
 
     /** The pages that know it; guarded by this */
-    private final Set<HiddenPage> known = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Set<FactoryPage> known = Collections.newSetFromMap(new WeakHashMap<>());
 
     /** See {@link #limit}, as a part of a script; guarded by this */
     private String limits = "0, 0, 0";
@@ -202,8 +204,8 @@ final class Pictures {
 
     /** The factory's page, which knows this and its tracks then, or null if the factory is given up */
     @Nullable
-    HiddenPage open() {
-      HiddenPage page;
+    FactoryPage open() {
+      FactoryPage page;
       try {
         page = page();
       } catch (IllegalStateException e) {
@@ -227,13 +229,13 @@ final class Pictures {
       final CameraListener listener;
 
       /** The page that the camera is in */
-      final HiddenPage page;
+      final FactoryPage page;
 
       /** Whether the app closed it, so that the listener has to hear when that's done; guarded by the {@link Source} */
       boolean isStopping;
 
       /** One in {@code page}, which {@code listener} hears of */
-      Start(CameraListener listener, HiddenPage page) {
+      Start(CameraListener listener, FactoryPage page) {
         this.listener = listener;
         this.page = page;
       }
@@ -279,7 +281,7 @@ final class Pictures {
     }
 
     /** Has {@code page} know it, before anything about it */
-    synchronized void in(HiddenPage page) {
+    synchronized void in(FactoryPage page) {
       if (!known.add(page)) return;
       page.run("newSource(" + number + "); limitSource(" + number + ", " + limits + "); hintSource(" + number + ", " + isScreen + ")");
       if (isDropped) page.run("dropSource(" + number + ")");
@@ -287,7 +289,7 @@ final class Pictures {
 
     /** Runs {@code script} in all pages that know it */
     private void run(String script) {
-      for (HiddenPage it : known) it.run(script);
+      for (FactoryPage it : known) it.run(script);
     }
 
     /** See {@link VideoSource#adaptOutputFormat(int, int, int)}; 0 is no limit */
@@ -305,7 +307,7 @@ final class Pictures {
     /** Opens the camera with Android's {@code id}, or another one in place of the one that's on, and tells {@code listener}; returns the number that it's told with */
     int start(String id, boolean isFront, int width, int height, int frameRate, CameraListener listener) {
       // before the lock, as that takes the factory's
-      HiddenPage page = page();
+      FactoryPage page = page();
       // if this is a new page, as the one before is gone, the app's preview is there again with the camera
       for (TrackState it : tracks()) it.tell(page);
       synchronized (this) {
@@ -317,7 +319,7 @@ final class Pictures {
         sources.put(number, this);
         // a source has either a camera or the app's own frames, which may go on once it's off
         if (drawing != null) drawing.clear();
-        page.run("startCamera(" + number + ", { start: " + start + ", id: " + HiddenPage.quote(id) + ", facing: '" + (isFront ? "user" : "environment") + "', width: " + width
+        page.run("startCamera(" + number + ", { start: " + start + ", id: " + FactoryPage.quote(id) + ", facing: '" + (isFront ? "user" : "environment") + "', width: " + width
             + ", height: " + height + ", frameRate: " + frameRate + " })");
         return start;
       }
@@ -338,15 +340,15 @@ final class Pictures {
   }
 
   /** Has the page tell {@code track} of its frames */
-  void count(TrackState track, HiddenPage page) {
+  void count(TrackState track, FactoryPage page) {
     counted.put(track.feed, track);
-    page.run("countFrames(" + HiddenPage.quote(track.feed) + ")");
+    page.run("countFrames(" + FactoryPage.quote(track.feed) + ")");
   }
 
   /** Has the page not count the frames of {@code track} any more */
-  void stopCounting(TrackState track, HiddenPage page) {
+  void stopCounting(TrackState track, FactoryPage page) {
     counted.remove(track.feed);
-    page.run("stopCounting(" + HiddenPage.quote(track.feed) + ")");
+    page.run("stopCounting(" + FactoryPage.quote(track.feed) + ")");
   }
 
   /** Whether {@code type} is something that {@link #onPosted} knows */
@@ -355,7 +357,7 @@ final class Pictures {
   }
 
   /** Follows what the page says of {@code key}, a source or a view, or of a feed; on the factory's thread */
-  void onPosted(HiddenPage from, String type, int key, String value) {
+  void onPosted(FactoryPage from, String type, int key, String value) {
     if (type.equals("frames")) {
       String[] it = value.split(" ");
       TrackState track = counted.get(it[0]);
@@ -394,7 +396,7 @@ final class Pictures {
         start.listener.onFrames(number);
         break;
       case "cameraRefused": {
-        String why = from.refusesCamera();
+        String why = from.refusal(Device.CAMERA);
         String reason = "The camera couldn't be opened: " + (why == null ? it[1] : why);
         Logging.e(TAG, reason);
         start.listener.onRefused(number, reason);
@@ -415,7 +417,7 @@ final class Pictures {
   }
 
   /** {@code page} is gone because of {@code reason}, or ends, and with it every camera that was on in it; on the factory's thread */
-  void gone(HiddenPage page, String reason) {
+  void gone(FactoryPage page, String reason) {
     codecs.gone(page);
     for (Drawing it : drawings.values()) it.gone(page);
     for (Source source : new ArrayList<>(sources.values())) {

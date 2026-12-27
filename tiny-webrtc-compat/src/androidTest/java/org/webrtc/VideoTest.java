@@ -34,6 +34,7 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /**
  * Pictures, with cameras that are made up in the page: the first one is red, and the second one green. What a renderer tells has to be so, and whatever turns a camera off
@@ -85,7 +86,7 @@ public class VideoTest {
   private VideoSource source;
   private VideoTrack track;
   private CameraVideoCapturer capturer;
-  private HiddenPage made;
+  private FactoryPage made;
 
   @Before
   public void setUp() {
@@ -126,7 +127,7 @@ public class VideoTest {
 
   /** Has the page that the factory has now make up its cameras */
   private void makeUp() {
-    HiddenPage page = track.its.page();
+    FactoryPage page = track.its.page();
     if (page != made) page.run(madeUp());
     made = page;
   }
@@ -615,7 +616,7 @@ public class VideoTest {
     track.addSink(renderer);
     start();
     told.expect("first", "640x480 0");
-    HiddenPage before = made;
+    FactoryPage before = made;
     LostPage.lose(before);
     assertEquals("disconnected", camera.poll(PATIENCE_S, TimeUnit.SECONDS));
     assertEquals("closed", camera.poll(PATIENCE_S, TimeUnit.SECONDS));

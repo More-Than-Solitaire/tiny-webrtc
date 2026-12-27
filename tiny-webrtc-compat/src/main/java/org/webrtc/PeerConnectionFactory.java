@@ -14,6 +14,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import androidx.annotation.Nullable;
 import java.util.List;
+import org.morethansolitaire.tinywebrtc.WebViewScriptPageKt;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.webrtc.audio.AudioDeviceModule;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
@@ -42,8 +44,28 @@ public class PeerConnectionFactory {
   /** Cameras and what's seen */
   private final Pictures pictures = new Pictures(this::page, thread);
 
+  /** Hears what the page says of the microphone, and of cameras, views and codecs */
+  private final FactoryPage.Shared shared = new FactoryPage.Shared() {
+    @Override
+    public void onPosted(FactoryPage from, String type, int key, String value) {
+      if (Pictures.knows(type)) pictures.onPosted(from, type, key, value); else sound.onPosted(from, type, value);
+    }
+
+    @Override
+    public void onGone(FactoryPage gone, String reason) {
+      sound.gone(gone, reason);
+      pictures.gone(gone, reason);
+    }
+
+    @Override
+    public void onEnded(FactoryPage ended) {
+      sound.stopped(ended);
+      pictures.gone(ended, "The factory was disposed");
+    }
+  };
+
   /** The page of the connections, or null before the first; guarded by this */
-  @Nullable private HiddenPage page;
+  @Nullable private FactoryPage page;
 
   /** Whether {@link #dispose()} was called; guarded by this */
   private boolean disposed;
@@ -344,12 +366,12 @@ public class PeerConnectionFactory {
   }
 
   /** The page, which opens if there's none; also without a connection, as an app can show its camera before it calls anybody */
-  synchronized HiddenPage page() {
+  synchronized FactoryPage page() {
     // nobody would end it
     checkDisposed();
     // the system can end a page at any time, for example to update the web view
     if (page == null || !page.isAlive()) {
-      page = new HiddenPage(context, thread, sound, pictures);
+      page = new FactoryPage(WebViewScriptPageKt.newScriptPage(context), thread, shared);
       sound.in(page);
     }
     return page;

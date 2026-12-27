@@ -31,6 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.morethansolitaire.tinywebrtc.VideoWindow;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.Windows;
 
 /**
  * Shows a {@link VideoTrack}, in a web view of its own. With Google's library, this is a {@code SurfaceView}, which can't have a web view in it; here it's another view with the
@@ -81,7 +83,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   @Nullable private volatile TrackState shown;
 
   /** The page that {@link #shown} is in; only used on the main thread */
-  @Nullable private HiddenPage page;
+  @Nullable private FactoryPage page;
 
   /** The web view, or null while there's none; only used on the main thread */
   @Nullable private VideoWindow window;
@@ -168,7 +170,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   }
 
   /** Shows {@code track}, which is in {@code page}; {@code isSink} is whether this is a sink of it */
-  void show(TrackState track, HiddenPage page, boolean isSink) {
+  void show(TrackState track, FactoryPage page, boolean isSink) {
     run(() -> {
       // frames that come too late
       if (!isReady && !isSink) return;
@@ -182,7 +184,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
       shown = track;
       this.page = page;
       if (isSamePage) {
-        page.run("turnView(" + number + ", " + HiddenPage.quote(track.feed) + ")");
+        page.run("turnView(" + number + ", " + FactoryPage.quote(track.feed) + ")");
         go();
       } else {
         open();
@@ -207,7 +209,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     if (!isSink && SystemClock.uptimeMillis() - lastFrame > STILL_MS) return;
     isOn = !isPaused;
     window = new VideoWindow(this);
-    page.show(window, "openView(" + number + ", " + HiddenPage.quote(track.feed) + ", " + isOn + ", " + isMirrored + ")");
+    Windows.show(page, window, "openView(" + number + ", " + FactoryPage.quote(track.feed) + ", " + isOn + ", " + isMirrored + ")");
     if (!isSink) look();
   }
 

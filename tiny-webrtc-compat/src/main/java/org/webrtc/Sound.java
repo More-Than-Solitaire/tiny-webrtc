@@ -1,6 +1,8 @@
 package org.webrtc;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import org.morethansolitaire.tinywebrtc.Device;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.webrtc.audio.AudioDeviceModule;
 import org.webrtc.audio.AudioLink;
 import org.webrtc.audio.JavaAudioDeviceModule;
@@ -17,10 +19,10 @@ final class Sound implements AudioLink.Factory {
   private final AtomicInteger made = new AtomicInteger();
 
   /** The factory's page, or null before the first connection; guarded by this */
-  private HiddenPage page;
+  private FactoryPage page;
 
   /** The page that has the microphone open, or null; only used on the factory's thread */
-  private HiddenPage recording;
+  private FactoryPage recording;
 
   /** Whether the app muted the microphone, and what's played; guarded by this */
   private boolean microphone, speaker;
@@ -37,7 +39,7 @@ final class Sound implements AudioLink.Factory {
   }
 
   /** The factory has {@code page} from now on */
-  synchronized void in(HiddenPage page) {
+  synchronized void in(FactoryPage page) {
     this.page = page;
     tellMuted();
   }
@@ -55,21 +57,21 @@ final class Sound implements AudioLink.Factory {
   }
 
   /** Tells the app that the microphone is closed, if {@code page} had it open; on the factory's thread */
-  void stopped(HiddenPage page) {
+  void stopped(FactoryPage page) {
     if (recording != page) return;
     recording = null;
     if (link != null) link.recording(false);
   }
 
   /** {@code page} is gone because of {@code reason}, which it can't say itself, and with it the microphone if that was open; on the factory's thread */
-  void gone(HiddenPage page, String reason) {
+  void gone(FactoryPage page, String reason) {
     if (recording != page) return;
     if (link != null) link.lost(reason);
     stopped(page);
   }
 
   /** Follows what {@code from} says of the microphone; on the factory's thread */
-  void onPosted(HiddenPage from, String type, String value) {
+  void onPosted(FactoryPage from, String type, String value) {
     switch (type) {
       case "recording":
         if (Boolean.parseBoolean(value)) {
@@ -80,7 +82,7 @@ final class Sound implements AudioLink.Factory {
         }
         break;
       case "refused": {
-        String why = from.refusesMicrophone();
+        String why = from.refusal(Device.MICROPHONE);
         String reason = "The microphone couldn't be opened: " + (why == null ? value : why);
         Logging.e(TAG, reason);
         if (link != null) link.refused(reason);

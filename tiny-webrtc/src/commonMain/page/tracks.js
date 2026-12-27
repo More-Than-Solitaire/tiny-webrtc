@@ -1,5 +1,5 @@
-// The app's own tracks, after page.js, as each can be sent in any of the page's connections. For those of the microphone, that's only open while one is sent; those of a camera
-// have a source, and video.js has what's different for them.
+// The app's own tracks, after factory.js, as each can be sent in any of the page's connections. For those of the microphone, that's only open while one is sent; those of a camera
+// have a source, and cameras.js has what's different for them.
 // Each by the app's number: what it asks of the microphone, whether it's on, what gives it to each sender that sends it now, how often it was opened
 // or closed, whether it's being opened, and the microphone's track, or null. What's in here is seen by the connections too, whose scripts have other names.
 const tracks = new Map();

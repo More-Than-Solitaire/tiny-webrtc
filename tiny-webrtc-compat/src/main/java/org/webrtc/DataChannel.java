@@ -16,6 +16,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Queue;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** A channel for messages between both sides of a {@link PeerConnection} */
 public class DataChannel {
@@ -209,7 +210,7 @@ public class DataChannel {
       data = "'" + Base64.encodeToString(bytes, Base64.NO_WRAP) + "'";
     } else {
       try {
-        data = HiddenPage.quote(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+        data = FactoryPage.quote(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
       } catch (CharacterCodingException e) {
         Logging.e(TAG, "Not sent, as it isn't UTF-8; a message of anything else has to be binary");
         return false;

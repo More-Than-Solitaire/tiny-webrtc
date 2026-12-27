@@ -4,7 +4,7 @@ function tellCodecs() {
   const of = (type) => ({ audio: codecsOf(type, 'audio'), video: codecsOf(type, 'video') });
   tellFactory('codecs', JSON.stringify({ prefers: 'setCodecPreferences' in RTCRtpTransceiver.prototype, send: of(RTCRtpSender), receive: of(RTCRtpReceiver) }));
 }
-// Pictures, for all connections of the page, after sound.js: the app's cameras, what's shown in its views, and how many frames there are.
+// Pictures, for all connections of the page, after tracks.js: the app's cameras, what's shown in its views, and how many frames there are.
 // The app's sources by its numbers: what each wants of a camera, or null while it's off, how often it was turned on or off, the camera's track while it's open, and the app's
 // tracks of it. While the app isn't on screen, all are closed.
 const sources = new Map();

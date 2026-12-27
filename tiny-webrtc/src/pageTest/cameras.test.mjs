@@ -1,8 +1,8 @@
-// Tests of page/video.js: which camera is open and when, what's told of it, and what the app's views and sinks have. Cameras, elements and WebRTC are fake. Run with
-// `node --test tiny-webrtc-compat/src/pageTest/video.test.mjs`.
+// Tests of page/cameras.js, for the engine: which camera is open and when, what's told of it, and what the app's views and sinks have. Cameras, elements and WebRTC are fake. Run with
+// `node --test tiny-webrtc/src/pageTest/cameras.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FakeElement, FakeImage, FakeStream, FakeTrack, fakeDocument, page } from './fakes.mjs';
+import { FakeElement, FakeImage, FakeStream, FakeTrack, fakeDocument, page } from './engine.mjs';
 
 /** A page with a source, 1, that has a track, 2, on a phone with these cameras. The page only knows their names once it used one, unless it `isKnown`. */
 function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], isKnown = true) {

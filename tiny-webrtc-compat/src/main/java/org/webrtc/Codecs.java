@@ -10,6 +10,7 @@ import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** What the web view can encode and decode. A page is asked before the app wants to know, as Google's getters have to answer at once. */
 final class Codecs {
@@ -23,7 +24,7 @@ final class Codecs {
   private final WebRtcThread thread;
 
   /** The page that was asked, or null if there's none or it's gone; guarded by this */
-  @Nullable private HiddenPage asked;
+  @Nullable private FactoryPage asked;
 
   /** What a page said: `send` and `receive`, each with what the web has of `audio` and `video`, and whether a line `prefers` codecs, or null before; written once, holding this */
   @Nullable private volatile JSONObject all;
@@ -38,7 +39,7 @@ final class Codecs {
   void ask() {
     if (all != null) return;
     // before the lock, as that takes the factory's
-    HiddenPage page = pages.get();
+    FactoryPage page = pages.get();
     synchronized (this) {
       if (asked == page) return;
       asked = page;
@@ -57,7 +58,7 @@ final class Codecs {
   }
 
   /** {@code page} is gone, so whoever waits for its answer asks the next one */
-  synchronized void gone(HiddenPage page) {
+  synchronized void gone(FactoryPage page) {
     if (asked != page) return;
     asked = null;
     notifyAll();
@@ -68,7 +69,7 @@ final class Codecs {
     while (all == null) {
       ask();
       synchronized (this) {
-        HiddenPage page = asked;
+        FactoryPage page = asked;
         long end = System.nanoTime() + PATIENCE_MS * 1_000_000;
         // it may have gone before it was noted as asked, and then nobody tells
         while (all == null && page != null && asked == page && page.isAlive()) {
@@ -176,6 +177,6 @@ final class Codecs {
         throw new IllegalArgumentException(e);
       }
     }
-    return "JSON.parse(" + HiddenPage.quote(all.toString()) + ")";
+    return "JSON.parse(" + FactoryPage.quote(all.toString()) + ")";
   }
 }
