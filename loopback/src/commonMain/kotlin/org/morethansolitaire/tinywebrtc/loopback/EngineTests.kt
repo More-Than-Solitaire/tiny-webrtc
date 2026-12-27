@@ -478,13 +478,25 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         fun begin(key: Int = -1) = side.connection.page.run(
             """
             (() => {
-              const it = at(1).receiverOf($key), streams = it.createEncodedStreams();
+              const it = at(1).receiverOf($key), streams = it.createEncodedStreams(), text = new TextEncoder();
+              const keys = Promise.all(['a secret nobody may see', 'another one'].map((secret) =>
+                crypto.subtle.importKey('raw', text.encode(secret), 'PBKDF2', false, ['deriveKey']).then((it) => crypto.subtle.deriveKey(
+                  { name: 'PBKDF2', salt: text.encode('a salt'), hash: 'SHA-256', iterations: 100000 }, it, { name: 'AES-GCM', length: 128 }, false, ['decrypt']))));
+              // whether a frame of VP8 can be decrypted, which nothing else can by chance
+              const isSealed = async (data, head) => {
+                const end = data.length - 14, key = (await keys)[data[data.length - 1]];
+                if (end <= head || data[data.length - 2] !== 12 || !key) return false;
+                const how = { name: 'AES-GCM', iv: data.slice(end, end + 12), additionalData: data.slice(0, head) };
+                return crypto.subtle.decrypt(how, key, data.slice(head, end)).then(() => true, () => false);
+              };
               let plain = 0, sealed = 0;
-              window.plains = [];
+              window.came = [];
               streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
-                const data = new Uint8Array(frame.data);
-                // the length of its IV and one of the two keys
-                if (data.length > 0) if (data[data.length - 2] === 12 && data[data.length - 1] < 2) sealed++; else { plain++; plains.push(Date.now()); }
+                if (frame.data.byteLength > 0) {
+                  const one = { at: Date.now() % 1e9, isSealed: null };
+                  came.push(one);
+                  isSealed(new Uint8Array(frame.data.slice(0)), frame.type === 'key' ? 10 : 3).then((is) => { one.isSealed = is; if (is) sealed++; else plain++; });
+                }
                 to.enqueue(frame);
               } })).pipeTo(streams.writable).catch(() => {});
               setInterval(() => bridge.post('0 shown $number\n' + plain + ' ' + sealed), 100);
@@ -492,32 +504,34 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             """.trimIndent(),
         )
 
-        /**
-         * How many frames came as they are from [on] to [ok], how many after that, and how long after that the last one, in ms; both are times of day in ms, without their first
-         * digits
-         */
-        suspend fun late(engine: RtcEngine, on: Int, ok: Int): Triple<Int, Int, Int> {
+        /** What came as it was in a round: [between] switching on and `OK`, [after] that, for how many [ms], and how many [behind] the first encrypted one */
+        class Late(val between: Int, val after: Int, val ms: Int, val behind: Int)
+
+        /** What came as it was since [on], and since [ok], both times of day in ms without their first digits */
+        suspend fun late(engine: RtcEngine, on: Int, ok: Int): Late {
             val counted = MutableStateFlow<Pair<Int, Int>?>(null)
-            val last = MutableStateFlow<Int?>(null)
+            val last = MutableStateFlow<Pair<Int, Int>?>(null)
             val numbers =
                 listOf(
                     engine.hearSize { between, after -> counted.value = between to after },
-                    engine.hearSize { ms, _ -> last.value = ms },
+                    engine.hearSize { ms, behind -> last.value = ms to behind },
                 )
             side.connection.page.run(
                 """
                 (() => {
-                  const all = plains.map((it) => it % 1e9), after = all.filter((it) => it > $ok).map((it) => it - $ok);
-                  bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after) + ' 0');
-                  bridge.post('0 shown ${numbers[0]}\n' + all.filter((it) => it > $on && it <= $ok).length + ' ' + after.length);
-                  plains = [];
+                  const since = came.filter((it) => it.at > $on), plain = since.filter((it) => !it.isSealed), after = plain.filter((it) => it.at > $ok);
+                  const first = since.findIndex((it) => it.isSealed), behind = first < 0 ? [] : since.slice(first).filter((it) => !it.isSealed);
+                  bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after.map((it) => it.at - $ok)) + ' ' + behind.length);
+                  bridge.post('0 shown ${numbers[0]}\n' + (plain.length - after.length) + ' ' + after.length);
+                  came = [];
                 })()
                 """.trimIndent(),
             )
             val (between, after) = withTimeoutOrNull(20.seconds) { counted.first { it != null } }
                 ?: error("The page doesn't say what it got")
+            val (ms, behind) = checkNotNull(last.value)
             numbers.forEach(engine::stopHearing)
-            return Triple(between, after, last.value ?: 0)
+            return Late(between, after, ms, behind)
         }
 
         /** How many encrypted frames there were */
@@ -623,7 +637,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 })()
                 """.trimIndent(),
             )
-            val late = ArrayList<Triple<Int, Int, Int>>()
+            val late = ArrayList<Tap.Late>()
             for (i in 1..20) {
                 crypts[0].it.turn(false)
                 // not in step with the pictures
@@ -636,12 +650,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
             println(
                 "Plain frames in ${late.size} rounds: ${late.sumOf {
-                    it.first
-                }} from switching on to OK, at most ${late.maxOf { it.first }} at once; " +
-                    "${late.sumOf { it.second }} after OK, the last one ${late.maxOf { it.third }} ms later",
+                    it.between
+                }} from switching on to OK, at most ${late.maxOf { it.between }} at once; " +
+                    "${late.sumOf { it.after }} arrived after OK, the last one ${late.maxOf { it.ms }} ms later; " +
+                    "${late.sumOf { it.behind }} behind the first encrypted one",
             )
-            // on their way already: those that WebRTC had before the first encrypted one, which is what OK is told for
-            check(late.all { it.third < 200 }) { "Plain frames came long after OK: $late" }
+            // they arrive in the order in which they were sent, and OK is told once the first encrypted one is
+            check(late.all { it.behind == 0 }) { "Plain frames were sent after encrypted ones" }
+            check(late.all { it.ms < 200 }) { "Plain frames arrived long after OK" }
             while (crypts[0].states.tryReceive().isSuccess) continue
             // with a new one, it starts shut
             Crypt(toStranger.connection.transceivers().single().sender::encrypt)
