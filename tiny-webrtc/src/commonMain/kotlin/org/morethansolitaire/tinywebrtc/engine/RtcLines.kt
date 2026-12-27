@@ -4,7 +4,13 @@ package org.morethansolitaire.tinywebrtc.engine
  * The lines of the connection that [page] calls [number]. What the app does changes them at once, as with WebRTC itself, and the page tells after each
  * description what the web view made of it. Any thread may call this.
  */
-internal class RtcLines(private val engine: RtcEngine, private val page: FactoryPage, private val number: Int, private val events: Events) {
+internal class RtcLines(
+    private val engine: RtcEngine,
+    private val page: FactoryPage,
+    private val number: Int,
+    private val answered: () -> RtcDescription?,
+    private val events: Events,
+) {
     /** Hears what changes; called on the engine's thread, with nothing locked */
     fun interface Events {
         /** Something about the lines changed: the other side sends in those [added] now, and no more in those [removed]. The streams of any can be others, see [RtcTransceiver.remoteStreams]. */
@@ -88,7 +94,7 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
     private fun line(key: Int, kind: String, id: String, direction: RtcDirection): RtcTransceiver {
         // not with the lock of this, as whoever turns a track on holds that of the track
         val ear = RtcTrack.Ear { isOn, volume -> run("hear($key, $isOn, $volume)") }
-        val theirs = RtcTrack.ofOtherSide(engine, kind, id, ear, if (kind == RtcTrack.VIDEO) "$number/$key" else null, page)
+        val theirs = RtcTrack.ofOtherSide(engine, kind, id, ear, "$number/$key", page)
         return RtcTransceiver(this, key, theirs, direction)
     }
 
@@ -119,6 +125,9 @@ internal class RtcLines(private val engine: RtcEngine, private val page: Factory
         sender.streams = streams
         if (!isOver) run("setStreams(${sender.transceiver.key}, ${FactoryPage.quote(streams)})")
     }
+
+    /** What both sides agreed on for [line] */
+    fun parameters(line: RtcTransceiver): RtcParameters = RtcParameters.of(answered(), line.mid)
 
     /** Has the next description use [line] this way; false if it's over */
     fun setDirection(line: RtcTransceiver, direction: RtcDirection): Boolean = lock.hold {

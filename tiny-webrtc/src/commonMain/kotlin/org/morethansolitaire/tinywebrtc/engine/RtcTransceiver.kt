@@ -203,6 +203,9 @@ public class RtcTransceiver internal constructor(
     /** Whether it's for sound, and otherwise for pictures */
     public val isAudio: Boolean get() = remoteTrack.kind == RtcTrack.AUDIO
 
+    /** The codecs and the rest that both sides agreed on for it, the one that's sent first; empty before an answer */
+    public fun parameters(): RtcParameters = lines.parameters(this)
+
     /** Has the next description use it this way; false if it has ended */
     public fun setDirection(direction: RtcDirection): Boolean = lines.setDirection(this, direction)
 

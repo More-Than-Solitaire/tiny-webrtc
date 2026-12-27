@@ -12,6 +12,8 @@ package org.webrtc;
 
 import androidx.annotation.Nullable;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -35,11 +37,19 @@ public class VideoCodecInfo {
   public final String name;
   public final Map<String, String> params;
   @Deprecated public final int payload;
+  /** The layers it can have, by the web's names for them, such as L1T3; empty if they aren't known */
+  public final List<String> scalabilityModes;
 
   public VideoCodecInfo(String name, Map<String, String> params) {
+    this(name, params, Collections.emptyList());
+  }
+
+  /** One with these layers */
+  public VideoCodecInfo(String name, Map<String, String> params, List<String> scalabilityModes) {
     this.payload = 0;
     this.name = name;
     this.params = params;
+    this.scalabilityModes = scalabilityModes;
   }
 
   @Deprecated
@@ -47,6 +57,7 @@ public class VideoCodecInfo {
     this.payload = payload;
     this.name = name;
     this.params = params;
+    this.scalabilityModes = Collections.emptyList();
   }
 
   @Override

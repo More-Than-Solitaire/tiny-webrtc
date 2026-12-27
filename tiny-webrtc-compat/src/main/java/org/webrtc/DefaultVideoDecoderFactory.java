@@ -1,7 +1,7 @@
 package org.webrtc;
 
 /** Stands for the decoders of the web view, which chooses by itself */
-public class DefaultVideoDecoderFactory implements VideoDecoderFactory {
+public class DefaultVideoDecoderFactory implements VideoDecoderFactory, WebCodecs.Own {
   /** The context doesn't count */
   public DefaultVideoDecoderFactory(EglBase.Context eglContext) {}
 
@@ -15,5 +15,10 @@ public class DefaultVideoDecoderFactory implements VideoDecoderFactory {
   @Override
   public VideoDecoder createDecoder(VideoCodecInfo info) {
     throw WebCodecs.refusal();
+  }
+
+  @Override
+  public Class<?> itself() {
+    return DefaultVideoDecoderFactory.class;
   }
 }

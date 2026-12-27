@@ -83,7 +83,7 @@ public class RtcConnection internal constructor(
     }
 
     /** Its lines for audio and video */
-    internal val lines = RtcLines(engine, page, number) { added, removed -> events!!.onTransceivers(added, removed) }
+    internal val lines = RtcLines(engine, page, number, { answered }) { added, removed -> events!!.onTransceivers(added, removed) }
 
     /** Guards the collections, [made] and that states change one at a time */
     private val lock = Lock()
@@ -159,6 +159,10 @@ public class RtcConnection internal constructor(
     @Volatile
     public var gathering: String = NEW
         private set
+
+    /** The last answer of either side, which has what both agreed on */
+    @Volatile
+    private var answered: RtcDescription? = null
 
     /** Whether the app ever set the other side's description, so that candidates can follow */
     @Volatile
@@ -376,9 +380,9 @@ public class RtcConnection internal constructor(
         val channel = lock.hold { channels[key] }
         val it = Reader(value)
         when (type) {
-            "local" -> local = description(it)
+            "local" -> local = description(it)?.also(::remember)
 
-            "remote" -> remote = description(it)
+            "remote" -> remote = description(it)?.also(::remember)
 
             "signaling" -> {
                 effective = key
@@ -448,6 +452,11 @@ public class RtcConnection internal constructor(
 
             else -> check(lines.onPosted(type, key, value)) { type }
         }
+    }
+
+    /** Keeps [it] if it's an answer */
+    private fun remember(it: RtcDescription) {
+        if (it.type == "answer") answered = it
     }
 
     /** The description in [text], whose first line is its type, or null if there's none */
