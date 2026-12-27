@@ -15,6 +15,9 @@ final class EngineWebRtcTests: XCTestCase {
     func testSoundGoesBothWays() async throws { try await tests.soundGoesBothWays() }
 
     @MainActor
+    func testLeavesOutH265() async throws { try await tests.leavesOutH265() }
+
+    @MainActor
     func testCountsTheFramesOfTheOtherSide() async throws { try await tests.countsTheFramesOfTheOtherSide() }
 
     @MainActor

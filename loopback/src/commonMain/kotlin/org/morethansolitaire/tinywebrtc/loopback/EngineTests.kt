@@ -360,6 +360,28 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(isDone == true) { "It should be ${if (isLoud) "loud" else "silent"}, and hears $last" }
     }
 
+    /** On iOS, a line for video has no H.265 unless the app asks for it, whichever side made the line */
+    @Throws(Exception::class)
+    suspend fun leavesOutH265() = withTwo { engine, one, two ->
+        val h265 = "H265/90000"
+        engine.codecs.ask()
+        soon("codecs") { while (!engine.codecs.isKnown) delay(50.milliseconds) }
+        val its = engine.codecs.of(sends = false, isAudio = false)!!.codecs.filter { it.mimeType.equals("video/H265", ignoreCase = true) }
+        check(its.isNotEmpty()) { "This web view has no H.265 to leave out" }
+        val line = one.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_RECV, emptyList(), emptyList())
+        val without = one.connection.createOffer()
+        check(h265 !in without.sdp && "H264/90000" in without.sdp && "VP8/90000" in without.sdp) { "It offers ${without.sdp}" }
+        // the app can ask for it
+        check(line.prefer(its)) { "The line has ended" }
+        val offer = one.connection.createOffer()
+        check(h265 in offer.sdp && "H264/90000" !in offer.sdp) { "The app asked for H.265, and it offers ${offer.sdp}" }
+        // the other side doesn't take it in a line that the offer makes, though it's all there is
+        one.connection.setLocalDescription(offer)
+        two.connection.setRemoteDescription(offer)
+        val answer = two.connection.createAnswer()
+        check(h265 !in answer.sdp) { "It answers ${answer.sdp}" }
+    }
+
     /** Tells how many frames the other side sends, and how large they are, also after they have another size, until nobody wants to know */
     @Throws(Exception::class)
     suspend fun countsTheFramesOfTheOtherSide() = withPictures { track, draw ->
