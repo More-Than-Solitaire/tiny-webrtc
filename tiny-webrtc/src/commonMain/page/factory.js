@@ -2,6 +2,11 @@
 // and connection.js in a function, so that each connection has its own of everything in them.
 const connections = new Map();
 const at = (number) => connections.get(number);
+// Whether what new connections send and play has to go through cryptors.js, so that nothing goes out or is played before it does. The engine sets it before that script is there: if
+// that never comes, they stay silent.
+let seals = false;
+// gives a sender of the connection [number] a track, or none if it's null; all of the app's go this way, so that cryptors.js can keep one that couldn't be encrypted yet
+let gives = (sender, track, number) => sender.replaceTrack(track);
 // makes a connection, which the app calls [number]
 function begin(number, configuration, rollsBack) {
   const it = make(number);

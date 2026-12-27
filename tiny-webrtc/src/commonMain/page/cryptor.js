@@ -1,6 +1,7 @@
 // What encrypts and decrypts frames, in LiveKit's format: a few bytes that stay readable, the rest with AES-GCM, the IV, its length and the
-// number of the key. It runs in a worker of its own (encryption.js), so it uses nothing of the other scripts, and tells the page with [report].
-function cryptor(report) {
+// number of the key. It runs in a worker of its own (encryption.js, cryptors.js), so it uses nothing of the other scripts, and tells the page with [report]. Keys are derived with
+// [own], as bytes, or with LiveKit's salt.
+function cryptor(report, own) {
   // the keys by their numbers, as the key itself and what its secret is known by here; how many frames each secret encrypted, also one that comes
   // back; which key is in use, or -1 for none; the codecs by their numbers in the SDP; and what each line does with its frame now
   const keys = [], counts = {}, states = {}, codecs = {}, doing = {}, salt = crypto.getRandomValues(new Uint8Array(16));
@@ -118,12 +119,17 @@ function cryptor(report) {
   // once the frames that are being encrypted or decrypted now are done
   const settled = () => Promise.all(Object.keys(doing).map((it) => doing[it].catch(() => {})));
   return {
+    // for cryptors.js, which has rules of its own for when to do which
+    encrypt: encrypt,
+    decrypt: decrypt,
+    // encrypts with the key [index] from now on
+    use: (index) => { current = index; },
     // Makes the key [index] from [secret], and forgets the one before it, and that text. As the step [number], it's done once nothing goes on with
     // another key any more.
     key: (number, index, secret, isUsed) => {
       const salted = join([salt, secret]);
       return Promise.all([crypto.subtle.importKey('raw', secret, 'PBKDF2', false, ['deriveKey']), crypto.subtle.digest('SHA-256', salted)])
-        .then(([it, digest]) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 }, it,
+        .then(([it, digest]) => crypto.subtle.deriveKey({ name: 'PBKDF2', salt: own || new TextEncoder().encode('LKFrameEncryptionKey'), hash: 'SHA-256', iterations: 100000 }, it,
           { name: 'AES-GCM', length: 128 }, false, ['encrypt', 'decrypt']).then((itself) => ({ itself: itself, id: new Uint8Array(digest).join() })))
         .then((it) => {
           secret.fill(0);

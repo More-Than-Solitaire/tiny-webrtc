@@ -1,0 +1,354 @@
+// Tests of the engine's encryption (page/cryptors.js): what its worker lets through, with the runtime's own crypto, and what its page lets the senders of a fake connection have. Real
+// web views, and Google's library as Stream has it, are tried in compare/. Run with `node --test tiny-webrtc/src/pageTest/cryptors.test.mjs`.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { FakeMedia, own, page } from './engine.mjs';
+import { functionOf, script } from './script.mjs';
+
+const soon = () => new Promise(setImmediate);
+const text = (it) => new TextEncoder().encode(it);
+const hex = (it) => it && Buffer.from(it).toString('hex');
+const SALT = text('a salt'), KEY = text('a secret nobody may see'), OTHER = text('another one'), PICTURE = new Uint8Array(60).map((_, i) => i * 7);
+const RULES = { salt: SALT, window: 0, tolerance: -1, trailer: [], drops: false };
+
+/** An encoded picture or, with `opus`, sound; `number` stands for the codec in old web views, whose frames don't say its name */
+function frame(data = PICTURE, codec = 'VP8', number) {
+  const it = { data: data.slice().buffer, getMetadata: () => (number ? { payloadType: number } : { mimeType: `${codec === 'opus' ? 'audio' : 'video'}/${codec}` }) };
+  if (codec !== 'opus') it.type = 'delta';
+  return it;
+}
+
+/** The part in the worker, whose lines take frames one by one */
+class Sealer {
+  reports = [];
+  lines = new Map();
+  /** What deriving a key waits for */
+  hold = null;
+
+  constructor() {
+    const subtle = {};
+    for (const name of ['importKey', 'deriveBits', 'digest', 'decrypt', 'encrypt']) subtle[name] = crypto.subtle[name].bind(crypto.subtle);
+    subtle.deriveKey = async (...all) => { await this.hold; return crypto.subtle.deriveKey(...all); };
+    this.now = 100_000;
+    const context = { crypto: { subtle, getRandomValues: crypto.getRandomValues.bind(crypto) }, TransformStream, TextEncoder, Uint8Array, Date: { now: () => this.now } };
+    this.it = vm.runInNewContext(`${script('cryptor', 'PeerPage')}\n${functionOf('cryptors', 'sealer')}; sealer`, context)((...all) => this.reports.push(all));
+  }
+
+  /** What the app hears of the cryptor `number` */
+  states(number) { return this.reports.filter(([what, its]) => what === 'state' && its === number).map(([, , state]) => state); }
+
+  /** Makes the cryptor `number` for the line `line` that sends or receives, on, with KEY as its key 0, unless told otherwise */
+  async add(number, line, encrypts, { keys = { 0: KEY }, is = true, ...rules } = {}) {
+    this.it.make(number, { ...RULES, ...rules });
+    this.it.bind(line, number);
+    for (const [index, key] of Object.entries(keys)) await this.it.key(number, Number(index), key);
+    if (is !== null) this.it.turn(number, is);
+    if (this.lines.has(line)) return;
+    const its = { out: [] };
+    this.it.run(line, encrypts, { readable: new ReadableStream({ start: (to) => { its.in = to; } }), writable: new WritableStream({ write: (it) => { its.out.push(new Uint8Array(it.data)); } }) });
+    this.lines.set(line, its);
+  }
+
+  /** What comes out of the line for `it`, or null if that's nothing */
+  async through(line, it) {
+    const its = this.lines.get(line);
+    its.in.enqueue(it);
+    // an empty one always comes through, so what was before it is done by then
+    its.in.enqueue({ data: new ArrayBuffer(0) });
+    for (const end = Date.now() + 5000; Date.now() < end && !its.out.some((one) => one.length === 0);) await soon();
+    return its.out.splice(0).find((one) => one.length > 0) ?? null;
+  }
+}
+
+test('nothing goes out of a new cryptor before the app switched it on or off', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true, { is: null });
+  assert.equal(await it.through(1, frame()), null);
+  it.it.turn(1, true);
+  const got = await it.through(1, frame());
+  // the start of a picture of VP8 stays readable, and nothing else
+  assert.deepEqual([hex(got.slice(0, 3)), got.length, hex(got).includes(hex(PICTURE.slice(3, 20)))], [hex(PICTURE.slice(0, 3)), PICTURE.length + 16 + 14, false]);
+  assert.deepEqual(it.states(1), ['OK']);
+});
+
+test('what is switched off goes out as it is, as the app asked for that, unless it said to drop it', async () => {
+  for (const drops of [false, true]) {
+    const it = new Sealer();
+    await it.add(1, 1, true, { drops });
+    it.it.turn(1, false);
+    assert.equal(hex(await it.through(1, frame())), drops ? null : hex(PICTURE));
+    it.it.turn(1, true);
+    assert.notEqual(hex(await it.through(1, frame())), hex(PICTURE));
+  }
+});
+
+test('nothing goes out without the key in use, nor of a codec that can not be encrypted, and the app hears of each once', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true, { keys: { 0: KEY, 2: OTHER } });
+  it.it.use(1, 1);
+  assert.deepEqual([await it.through(1, frame()), await it.through(1, frame())], [null, null]);
+  it.it.use(1, 2);
+  assert.equal((await it.through(1, frame())).at(-1), 2);
+  assert.deepEqual([await it.through(1, frame(PICTURE, 'AV1')), await it.through(1, frame(PICTURE, 'H265'))], [null, null]);
+  // and it goes on after that
+  assert.ok(await it.through(1, frame()));
+  assert.deepEqual(it.states(1), ['MISSINGKEY', 'OK', 'ENCRYPTIONFAILED', 'OK']);
+});
+
+test('a side with the same key gets everything back, and one with another or none gets nothing', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true);
+  await it.add(2, 2, false);
+  await it.add(3, 3, false, { keys: { 0: OTHER }, tolerance: 2 });
+  await it.add(4, 4, false, { keys: {} });
+  for (const codec of ['VP8', 'VP9', 'opus']) {
+    const sealed = await it.through(1, frame(PICTURE, codec));
+    assert.equal(hex(await it.through(2, frame(sealed, codec))), hex(PICTURE));
+    assert.deepEqual([await it.through(3, frame(sealed, codec)), await it.through(4, frame(sealed, codec))], [null, null]);
+  }
+  // only after as many failures as the app takes
+  assert.deepEqual([it.states(2), it.states(3), it.states(4)], [['OK'], ['DECRYPTIONFAILED'], ['MISSINGKEY']]);
+});
+
+test('what arrives as it is is not played, unless it ends as the app said', async () => {
+  const it = new Sealer();
+  const trailer = Array.from(text('LK-ROCKS'));
+  await it.add(1, 1, false);
+  await it.add(2, 2, false, { trailer });
+  const marked = new Uint8Array([...PICTURE, ...trailer]);
+  assert.deepEqual([await it.through(1, frame()), await it.through(1, frame(marked)), await it.through(2, frame())], [null, null, null]);
+  assert.equal(hex(await it.through(2, frame(marked))), hex(PICTURE));
+});
+
+test('a key the other side went on to is found, and used from then on, as many steps away as the app allows', async () => {
+  // what both sides make of a key
+  const next = async (key) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: SALT, hash: 'SHA-256', iterations: 100000 }, await crypto.subtle.importKey('raw', key, 'PBKDF2', false, ['deriveBits']), 256));
+  const second = await next(await next(KEY)), fourth = await next(await next(second));
+  const it = new Sealer();
+  await it.add(1, 1, true, { keys: { 0: second } });
+  await it.add(2, 2, false, { window: 2 });
+  await it.add(3, 3, false, { window: 1 });
+  const sealed = await it.through(1, frame());
+  assert.equal(hex(await it.through(2, frame(sealed))), hex(PICTURE));
+  assert.equal(await it.through(3, frame(sealed)), null);
+  assert.deepEqual([it.states(2), it.reports.filter(([what]) => what === 'ratcheted')], [['KEYRATCHETED', 'OK'], [['ratcheted', 2, '0 2']]]);
+  // it goes on from there
+  await it.it.key(1, 0, fourth);
+  const after = await it.through(1, frame());
+  assert.equal(await it.through(2, frame(after)), null, 'it looks for one only once a second');
+  it.now += 1000;
+  assert.equal(hex(await it.through(2, frame(after))), hex(PICTURE));
+});
+
+test('switching it on counts at once, also while a key is being made', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true, { is: false });
+  let go;
+  it.hold = new Promise((done) => { go = done; });
+  const making = it.it.key(1, 0, OTHER);
+  it.it.turn(1, true);
+  assert.notEqual(hex(await it.through(1, frame())), hex(PICTURE));
+  go();
+  await making;
+});
+
+test('frames that only have a number for their codec wait until its name is known', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true);
+  const going = it.through(1, frame(PICTURE, '', 96));
+  for (let i = 0; i < 20; i++) await soon();
+  assert.deepEqual([it.reports.filter(([what]) => what === 'codecs').length, it.lines.get(1).out], [1, []]);
+  it.it.codecs([[96, 'VP8'], [97, 'rtx']]);
+  assert.equal((await going).length, PICTURE.length + 30);
+});
+
+test('a line goes on through another cryptor if it gets one', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true);
+  await it.add(2, 1, true, { is: null });
+  assert.equal(await it.through(1, frame()), null);
+  it.it.turn(2, false);
+  assert.equal(hex(await it.through(1, frame())), hex(PICTURE));
+});
+
+/** The engine's page with an old connection, 1, and one from after the app asked for encryption, 2; `standard` web views have a transform for each line, and the others streams */
+function sealed({ standard = true, loads = true } = {}) {
+  const messages = [], configurations = [], transforms = [];
+  const it = page({ connection: FakeMedia });
+  it.js('newTrack(7, {}, true); newTrack(8, {}, true)');
+  const make = it.context.RTCPeerConnection;
+  let worker = null;
+  Object.assign(it.context, {
+    RTCPeerConnection: function (configuration) { configurations.push(configuration); return make(); },
+    Worker: class { constructor() { worker = this; } postMessage(message) { messages.push(message); } },
+    Blob: class {}, URL: { createObjectURL: () => 'blob:' },
+  });
+  if (standard) it.context.window.RTCRtpScriptTransform = it.context.RTCRtpScriptTransform = class { constructor(_, options) { transforms.push(options); } };
+  it.js('seals = true');
+  if (loads) it.js(`${script('cryptor', 'PeerPage')}\n${own('cryptors')}`);
+  it.js('begin(2, {}, false)');
+  return Object.assign(it, {
+    messages, configurations, transforms,
+    /** What the worker was told, without what belongs to it, since the last time */
+    told: () => messages.splice(0).map(([what, ...rest]) => [what, ...rest.filter((one) => typeof one !== 'object')].join(' ')),
+    says: async (...message) => { worker.onmessage({ data: message }); await it.settled(); },
+    breaks: () => worker.onerror(),
+    /** The track that the first line of the connection has now */
+    sends: () => it.pc.lines[0].sender.track,
+  });
+}
+const cryptor = (it, number = 5, more = '') => it.js(`addCryptor(${number}, 2, 1, true, { salt: [], window: 0, tolerance: -1, trailer: [], drops: false${more} })`);
+const KEY64 = Buffer.from(KEY).toString('base64');
+
+test('a connection from after the app asked for encryption sends nothing before its cryptor, the key and the switch', async () => {
+  const it = sealed();
+  assert.deepEqual(it.configurations.map((one) => one.encodedInsertableStreams), [true]);
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  await it.settled();
+  assert.equal(it.sends(), null);
+  cryptor(it);
+  assert.deepEqual([it.told(), it.transforms.map(([line, sends]) => [line, sends])], [['make 5', 'bind 1 5'], [[1, true]]]);
+  it.js(`setCryptorKey(5, 0, '${KEY64}'); turnCryptor(5, true)`);
+  assert.deepEqual(it.told(), ['key 5 0', 'turn 5 true']);
+  await it.settled();
+  assert.equal(it.sends(), null);
+  // whichever comes first
+  await it.says('turned', 5, true);
+  assert.equal(it.sends(), null);
+  await it.says('key', 5, 0);
+  assert.ok(it.sends());
+});
+
+test('it sends nothing either if what encrypts never loads', async () => {
+  const it = sealed({ loads: false });
+  // the web view's own rule, as nothing takes its frames
+  assert.deepEqual(it.configurations.map((one) => one.encodedInsertableStreams), [true]);
+});
+
+test('switched on after it was off, nothing is sent until the worker knows', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  cryptor(it);
+  it.js('turnCryptor(5, false)');
+  await it.says('turned', 5, false);
+  assert.ok(it.sends());
+  it.js(`setCryptorKey(5, 0, '${KEY64}')`);
+  await it.says('key', 5, 0);
+  it.js('turnCryptor(5, true)');
+  await it.settled();
+  assert.equal(it.sends(), null);
+  // an answer to what it was before counts for nothing
+  await it.says('turned', 5, false);
+  assert.equal(it.sends(), null);
+  await it.says('turned', 5, true);
+  assert.ok(it.sends());
+});
+
+test('switched off, it still sends nothing if the app said so', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  cryptor(it, 5, ', drops: true');
+  it.js('turnCryptor(5, false)');
+  await it.says('turned', 5, false);
+  assert.equal(it.sends(), null);
+});
+
+test('it goes on while the next key is made, and stops for one that nobody gave, which the app hears', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  cryptor(it);
+  it.js(`setCryptorKey(5, 0, '${KEY64}'); turnCryptor(5, true)`);
+  await it.says('turned', 5, true);
+  await it.says('key', 5, 0);
+  it.told();
+  it.js(`setCryptorKey(5, 1, '${KEY64}'); setCryptorIndex(5, 1)`);
+  await it.settled();
+  assert.deepEqual([!!it.sends(), it.told()], [true, ['key 5 1', 'use 5 1']]);
+  await it.says('key', 5, 1);
+  assert.ok(it.sends());
+  it.js('setCryptorIndex(5, 2)');
+  await it.settled();
+  assert.deepEqual([it.sends(), it.told()], [null, ['use 5 2', 'miss 5']]);
+  await it.says('state', 5, 'MISSINGKEY');
+  assert.equal(it.posts.at(-1), '0 state 5\nMISSINGKEY');
+});
+
+test('another track goes the same way, and one that is taken out leaves nothing', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me']); at(2).setTrack(1, 8)");
+  await it.settled();
+  assert.equal(it.sends(), null);
+  cryptor(it);
+  it.js(`setCryptorKey(5, 0, '${KEY64}'); turnCryptor(5, true)`);
+  await it.says('turned', 5, true);
+  await it.says('key', 5, 0);
+  assert.ok(it.sends());
+  it.js('at(2).setTrack(1, null)');
+  await it.settled();
+  assert.equal(it.sends(), null);
+  it.js('at(2).setTrack(1, 7)');
+  await it.settled();
+  assert.ok(it.sends());
+});
+
+test('another cryptor for the same sender takes its place, and starts shut', async () => {
+  const it = sealed();
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  cryptor(it);
+  it.js('turnCryptor(5, false)');
+  await it.says('turned', 5, false);
+  assert.ok(it.sends());
+  it.told();
+  cryptor(it, 6);
+  await it.settled();
+  // the web view gives out a line's frames only once
+  assert.deepEqual([it.sends(), it.told(), it.transforms.length], [null, ['make 6', 'bind 1 6'], 1]);
+  // the one before has no say any more
+  it.js('turnCryptor(5, false)');
+  await it.says('turned', 5, false);
+  assert.equal(it.sends(), null);
+});
+
+test('a connection from before sends as always, and takes no cryptor', async () => {
+  const it = sealed();
+  const old = it.js('at(1)');
+  assert.ok(old);
+  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  await it.settled();
+  it.js('addCryptor(5, 1, 1, true, { salt: [], drops: false })');
+  assert.match(it.posts.at(-1), /^0 failed 5\n.*made before encryption/);
+  assert.deepEqual(it.told(), []);
+});
+
+test('old web views hand their streams over, and are told the names of their codecs', async () => {
+  const it = sealed({ standard: false });
+  it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
+  let made = 0;
+  Object.assign(it.pc.lines[0].sender, {
+    createEncodedStreams: () => { made++; return { readable: {}, writable: {} }; },
+    getParameters: () => ({ codecs: [{ payloadType: 111, mimeType: 'audio/opus' }] }),
+  });
+  cryptor(it);
+  assert.deepEqual([made, it.told()], [1, ['make 5', 'bind 1 5', 'run 1 true']]);
+  await it.says('codecs', 0);
+  assert.equal(JSON.stringify(it.messages.pop()), '["codecs",[[111,"opus"]]]');
+});
+
+test('the app hears if the worker is gone', () => {
+  const it = sealed();
+  it.breaks();
+  assert.match(it.posts.at(-1), /^0 failed 0\n/);
+});
+
+test('its worker has code that runs by itself', () => {
+  const it = page({ connection: FakeMedia });
+  let code = '';
+  Object.assign(it.context, { Worker: class { postMessage() {} }, Blob: class { constructor([text]) { code = text; } }, URL: { createObjectURL: () => 'blob:' } });
+  it.js(`${script('cryptor', 'PeerPage')}\n${script('cryptors', 'PeerPage')}`);
+  const said = [], scope = vm.createContext({ postMessage: (one) => said.push(one), crypto, TransformStream, TextEncoder, Uint8Array });
+  vm.runInContext(code, scope);
+  scope.onmessage({ data: ['make', 1, RULES] });
+  scope.onmessage({ data: ['turn', 1, true] });
+  assert.equal(JSON.stringify(said), '[["turned",1,true]]');
+});

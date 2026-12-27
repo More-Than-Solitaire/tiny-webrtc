@@ -39,6 +39,8 @@ function start(configuration, rollsBack) {
   if (chromium < 100) post('losesEmpty');
   // Chrome 69 has the old kind of SDP otherwise; newer ones don't know this any more
   configuration.sdpSemantics = 'unified-plan';
+  // the web view's own rule: nothing is sent or played of a line before its frames go through a script
+  if (seals) configuration.encodedInsertableStreams = true;
   try { pc = new RTCPeerConnection(configuration); } catch (e) { return fail(e); }
   pc.onsignalingstatechange = () => { isNeeded = false; describe(); post('signaling', pc.signalingState, running); };
   pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));

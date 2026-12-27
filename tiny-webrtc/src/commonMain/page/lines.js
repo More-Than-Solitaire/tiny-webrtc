@@ -21,7 +21,7 @@ function addLine(key, t, stream, ids) {
   // gives the sender the microphone's track, or what it has without one
   it.give = (live) => {
     const track = live || (it.track ? it.silent = it.silent || placeholder(kindOf(t)) : null);
-    t.sender.replaceTrack(track).catch(() => {
+    gives(t.sender, track, number).catch(() => {
       // the line ended just now, so nothing may be recorded for it
       if (live && it.uses && it.uses.live === live) leave(it);
     });
@@ -61,6 +61,8 @@ function addTransceiver(key, kind, number, id, streams, direction, encodings) {
   it.silent = silent;
   it.track = number === null ? null : tracks.get(number);
   settleLine(it);
+  // the web view has it already, past what gives tracks
+  if (seals && silent && (!it.uses || !it.uses.live)) it.give(null);
 }
 // puts the app's track [number] into a line in place of the one before, or none if it's null
 function setTrack(key, number) {
