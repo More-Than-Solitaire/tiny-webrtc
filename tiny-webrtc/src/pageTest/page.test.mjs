@@ -13,7 +13,7 @@ const DATA = ['channels', 'peer'].map((it) => script(it, 'PeerPage')).join('\n')
 const SCRIPT = [DATA, ...['media', 'senders', 'limits', 'audio'].map((it) => script(it, 'PeerPage'))].join('\n');
 
 /** The same for a page that can also send the app's own sound */
-const WITH_SOUND = SCRIPT + '\n' + script('sound', 'PeerPage');
+const WITH_SOUND = SCRIPT + '\n' + script('output', 'PeerPage') + '\n' + script('sound', 'PeerPage');
 
 /** What an old web view takes from a channel without counting it in `bufferedAmount`, up to a message more */
 const HIDDEN = 2_000_000;

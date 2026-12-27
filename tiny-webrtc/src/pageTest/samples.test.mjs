@@ -10,6 +10,8 @@ const soon = async () => { for (let i = 0; i < 10; i++) await new Promise(setImm
 /** The script in a page whose voices are 1 and 2 */
 class Page {
   posts = [];
+  /** What goes on after a while */
+  waits = [];
   contexts = [];
   /** The nodes that take sound, with their tracks */
   taps = [];
@@ -17,7 +19,7 @@ class Page {
   constructor({ hasWorklet = true } = {}) {
     const page = this;
     class AudioContext {
-      state = 'running'; sampleRate = 48000; resumed = 0;
+      state = 'running'; sampleRate = 48000; resumed = 0; currentTime = 1;
       audioWorklet = hasWorklet ? { addModule: async (url) => { this.module = url; await page.hold; } } : undefined;
       constructor() { page.contexts.push(this); }
       resume() { this.resumed++; return Promise.resolve(); }
@@ -34,15 +36,18 @@ class Page {
     this.context = {
       AudioContext, AudioWorkletNode, Blob: class { constructor(parts) { this.text = parts.join(''); } }, URL: { createObjectURL: (blob) => blob.text }, MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
       document: { hidden: false, addEventListener: (name, it) => this.listeners.push(it) },
+      later: () => new Promise((done) => this.waits.push(done)),
       post: (type, value, key) => this.posts.push(`${type} ${key} ${value}`), encode: (it) => `<${it}>`, extras: { closing: [] }, ended: [],
     };
     this.context.window = this.context;
     vm.createContext(this.context);
     vm.runInContext(`let microphone = null, onMicrophone = () => {}; const voices = new Map([[1, { line: { receiver: { track: 'one' } } }], [2, { line: { receiver: { track: 'two' } } }]]);
-      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('taps', 'PeerPage')}\n${script('samples', 'PeerPage')}`, this.context);
+      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('output', 'PeerPage')}\n${script('taps', 'PeerPage')}\n${script('samples', 'PeerPage')}`, this.context);
   }
 
   js(code) { return vm.runInContext(code, this.context); }
+  /** Lets the time pass that the script waits */
+  pass() { this.waits.splice(0).forEach((it) => it()); return soon(); }
   /** The nodes that still take sound */
   get open() { return this.taps.filter((it) => it.to); }
 }
@@ -127,6 +132,22 @@ test('a web view that is too old says so, and closing ends it all', async () => 
   await soon();
   page.js('extras.closing.forEach((it) => it())');
   assert.equal(page.contexts[0].state, 'closed');
+});
+
+test('an output that never starts is in the log, unless nobody listens any more', async () => {
+  const page = new Page();
+  page.js('listen(1, 1)');
+  await page.pass();
+  assert.deepEqual(page.posts, []);
+  page.js('stopListening(1); listen(2, 1)');
+  page.contexts[1].currentTime = 0;
+  await page.pass();
+  assert.equal(page.posts.length, 1);
+  assert.match(page.posts[0], /^warn undefined output\n.*no sound output/);
+  page.js('stopListening(2); listen(3, 1); stopListening(3)');
+  page.contexts[2].currentTime = 0;
+  await page.pass();
+  assert.equal(page.posts.length, 1);
 });
 
 test('the audio context goes on when the app is back on screen', async () => {

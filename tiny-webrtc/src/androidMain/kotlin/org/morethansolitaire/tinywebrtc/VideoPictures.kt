@@ -11,7 +11,6 @@ import android.view.Surface
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -45,7 +44,11 @@ public val VideoTrack.frames: Flow<Image>
         coroutineScope {
             // something may have changed, or there's a picture
             val news = Channel<Unit>(Channel.CONFLATED)
-            val following = launch { combine(size, hasEnded) { _, _ -> }.collect { news.trySend(Unit) } }
+            // not combine(), which adds 7 KB to an app
+            val following = launch {
+                launch { size.collect { news.trySend(Unit) } }
+                hasEnded.collect { news.trySend(Unit) }
+            }
             var now: Pictures? = null
             var next: Pictures? = null
             try {

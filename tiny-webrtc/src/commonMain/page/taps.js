@@ -1,4 +1,4 @@
-// Gives the sound of any track as samples. It knows nothing of a connection, so any page can have it.
+// Goes after output.js. Gives the sound of any track as samples. It knows nothing of a connection, so any page can have it.
 // how many tracks are tapped, what their sound goes through meanwhile, and a promise of it once it can take any
 let taps = 0, hearing = null, ears = null;
 // Runs in an AudioWorklet, on a thread of its own, so a page that's busy loses nothing. It collects 20 ms at a time, and takes nothing for
@@ -28,6 +28,7 @@ function tapper() {
 function openEars() {
   const it = hearing = new (window.AudioContext || window.webkitAudioContext)();
   it.resume().catch(() => {});
+  watchOutput(it);
   ears = new Promise((done) => {
     if (!it.audioWorklet) throw 'The web view gives no samples: that takes Chrome 66 or iOS 14.5';
     done(it.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + tapper + ')()'], { type: 'text/javascript' }))));

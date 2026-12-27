@@ -52,6 +52,7 @@ function openPlayer() {
   const it = new (window.AudioContext || window.webkitAudioContext)();
   out = it.createMediaStreamDestination();
   it.resume().catch(() => {});
+  watchOutput(it);
   player = it;
   played = 0;
   // the clock stands still at first, and what's played by it then would break off
