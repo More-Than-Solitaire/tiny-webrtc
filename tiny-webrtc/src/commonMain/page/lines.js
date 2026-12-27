@@ -29,7 +29,14 @@ function addLine(key, t, stream, ids) {
     });
   };
   lines.set(key, it);
+  leaveOut(t);
   return it;
+}
+// Leaves out H.265 on iOS, for both sides, unless the app asks for it with preferCodecs. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a
+// whole picture, without which the others can't be shown; see video.js.
+function leaveOut(t) {
+  if (chromium || kindOf(t) !== 'video' || !t.setCodecPreferences) return;
+  t.setCodecPreferences(codecsOf(RTCRtpReceiver, 'video').codecs.filter((one) => !/h265/i.test(one.mimeType)));
 }
 // The app's track [number] in a line for it: one that's free, or a new one. The web view decides which, as Google's library does, and the app is told
 // if it took another, and whether there's one by the name of [key] at all.
@@ -342,6 +349,7 @@ function preferCodecs(key, wants) {
   new Promise((done) => {
     if (chosen.some((one) => !one)) throw new Error('There is no such codec');
     done(it.t.setCodecPreferences(chosen));
+    if (chosen.length === 0) leaveOut(it.t);
   }).catch((e) => post('preferences', e, key));
 }
 // Sends tones in a line for audio, and says which still wait after each.

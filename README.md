@@ -727,7 +727,7 @@ On Android, `track.frames` and `track.drawOn(surface, width, height)` give an ap
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
-| Showing a track, its sound as samples | yes | yes, in the simulator |
+| Showing a track, its sound as samples | yes | yes, in the simulator. H.265 is left out unless your app asks for it with `prefer`, as its pictures never came there |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
 | The pictures of a track as data, `frames` | yes, also `drawOn` a surface | not yet |
