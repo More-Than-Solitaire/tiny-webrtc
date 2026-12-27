@@ -54,6 +54,12 @@ class RtcLinesTest {
                     return true
                 }
 
+                override fun call(block: Runnable) = block.run()
+
+                override fun postDelayed(block: Runnable, delayMs: Long) = Unit
+
+                override fun cancel(block: Runnable) = Unit
+
                 override fun end() = Unit
             },
             object : Engine.Events {

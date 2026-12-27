@@ -44,7 +44,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
             line.sender.streams = streams
             line.direction = RtcDirection.of(sends = true, receives = line.direction.receives)
         }
-        run("addTrack(${line.key}, ${track.number}, ${FactoryPage.quote(line.sender.id)}, ${list(streams)})")
+        run("addTrack(${line.key}, ${track.number}, ${FactoryPage.quote(line.sender.id)}, ${FactoryPage.quote(streams)})")
         line.sender
     }
 
@@ -59,7 +59,9 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
             val line = make(kind, track, direction, streams)
             line.sender.encodings = encodings
             run(
-                "addTransceiver(${line.key}, '$kind', ${track?.number}, ${FactoryPage.quote(line.sender.id)}, ${list(streams)}, " +
+                "addTransceiver(${line.key}, '$kind', ${track?.number}, ${FactoryPage.quote(
+                    line.sender.id,
+                )}, ${FactoryPage.quote(streams)}, " +
                     "'${direction.web}', ${script(encodings)})",
             )
             line
@@ -115,7 +117,7 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
     /** Has the other side see the track of [sender] in [streams], once there's a new offer */
     fun setStreams(sender: RtcSender, streams: List<String>) = lock.hold {
         sender.streams = streams
-        if (!isOver) run("setStreams(${sender.line.key}, ${list(streams)})")
+        if (!isOver) run("setStreams(${sender.line.key}, ${FactoryPage.quote(streams)})")
     }
 
     /** Has the next description use [line] this way; false if it's over */
@@ -318,13 +320,6 @@ internal class RtcLines(private val engine: Engine, private val page: FactoryPag
 
         /** How often the page tries again to set parameters, 200 ms apart, as WebRTC refuses them while there's a new description */
         const val TRIES = 25
-
-        /** [texts] as a list in a script */
-        fun list(texts: List<String>): String {
-            val it = StringBuilder("[")
-            for (text in texts) it.append(FactoryPage.quote(text)).append(", ")
-            return it.append("]").toString()
-        }
 
         /** [encodings] as a list in a script */
         fun script(encodings: List<RtcEncoding>): String {

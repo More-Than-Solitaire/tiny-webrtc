@@ -105,7 +105,7 @@ internal class RtcVideoSource(
      * as [draws] said.
      * @throws IllegalStateException if a camera is on
      */
-    fun draw(picture: OwnPicture, painter: EngineThread): Boolean {
+    fun draw(picture: OwnPicture, painter: EngineWorker): Boolean {
         // what's released once nothing is locked, as that can call the app
         var over: OwnPicture? = picture
         try {

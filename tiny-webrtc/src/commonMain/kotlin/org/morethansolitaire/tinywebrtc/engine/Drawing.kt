@@ -16,7 +16,7 @@ internal interface OwnPicture {
  * Has the page draw the pictures that an app gives a [source], so that its tracks have them. While the page draws one, the next is made ready on [painter]. Of those that
  * come meanwhile only the last one is kept: the others would be late, but a screen that stands still has no other than the last.
  */
-internal class Drawing(private val source: RtcVideoSource, private val painter: EngineThread) {
+internal class Drawing(private val source: RtcVideoSource, private val painter: EngineWorker) {
     /** Guards everything below */
     private val lock = Lock()
 

@@ -14,6 +14,7 @@
 - What a connection does otherwise than asked is in the device's log, once for each thing.
 - `tiny-webrtc-compat` lets go of an app's own frames without holding a lock. An app whose release callback waits for another of its threads, which was giving a
   `VideoSource` a frame just then, could get stuck there in 0.10.0.
+- If the system ended the page of a `PeerConnectionFactory` that an app had just disposed of with its connections, the factory's thread stayed for good. Now it ends too.
 - **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo`,
   `limitAudio`, `sendTones` and `setIceServers`.
 

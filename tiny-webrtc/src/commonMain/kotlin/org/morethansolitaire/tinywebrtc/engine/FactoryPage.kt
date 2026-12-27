@@ -80,13 +80,10 @@ internal class FactoryPage(
     /** Runs [script] in the page, after those before it, once it's there */
     fun run(script: String) = whenThere { page.run(script) }
 
-    /** Adds [connection], and returns the number the page knows it by, or 0 if the page is gone */
-    fun add(connection: Connection): Int {
-        lock.hold {
-            if (isGone) return 0
-            connections[++made] = connection
-            return made
-        }
+    /** Adds the connection that [make] makes, given the number the page knows it by, and returns it, or null if the page is gone. [make] mustn't use this. */
+    fun <C : Connection> add(make: (Int) -> C): C? = lock.hold {
+        if (isGone) return null
+        make(++made).also { connections[made] = it }
     }
 
     /** Lets go of the connection [number], which has ended in the page */
@@ -170,5 +167,12 @@ internal class FactoryPage(
         /** [text] as a part of a script that can't be anything but a text */
         @JvmStatic
         fun quote(text: String): String = PeerPage.quote(text)
+
+        /** [texts] as a list in a script */
+        fun quote(texts: List<String>): String {
+            val it = StringBuilder("[")
+            for (text in texts) it.append(quote(text)).append(", ")
+            return it.append("]").toString()
+        }
     }
 }

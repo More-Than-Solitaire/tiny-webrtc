@@ -6,8 +6,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.morethansolitaire.tinywebrtc.engine.Engine;
-import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection;
 import org.morethansolitaire.tinywebrtc.engine.RtcLine;
 import org.morethansolitaire.tinywebrtc.engine.RtcLines;
@@ -40,11 +38,11 @@ final class Lines {
   /** See {@link #senders} */
   private List<RtpTransceiver> transceivers = new ArrayList<>();
 
-  /** The lines of the connection {@code number} in {@code page}, whose {@code observer} hears of them */
-  Lines(Engine engine, FactoryPage page, int number, Codecs codecs, PeerConnection.Observer observer) {
+  /** Those of {@code its} for the app, whose {@code observer} hears of them */
+  Lines(RtcLines its, Codecs codecs, PeerConnection.Observer observer) {
+    this.its = its;
     this.codecs = codecs;
     this.observer = observer;
-    its = new RtcLines(engine, page, number, this::tell);
   }
 
   /** What Google calls {@code direction}, whose order is the same; null for null */
@@ -110,7 +108,7 @@ final class Lines {
   }
 
   /** Tells the app what the other side sends now, in the order of Google's library: it sends in the lines {@code started}, and doesn't any more in {@code ended} */
-  private void tell(List<RtcLine> started, List<RtcLine> ended) {
+  void tell(List<RtcLine> started, List<RtcLine> ended) {
     Map<RtcLine, List<String>> now = new LinkedHashMap<>();
     for (RtcLine it : its.all()) if (it.getStreams() != null) now.put(it, it.getStreams());
     List<MediaStream> added = new ArrayList<>(), removed = new ArrayList<>();

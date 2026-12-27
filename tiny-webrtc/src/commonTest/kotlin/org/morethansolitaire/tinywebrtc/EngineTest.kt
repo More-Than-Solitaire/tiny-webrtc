@@ -28,6 +28,12 @@ class EngineTest {
 
         override fun post(block: Runnable): Boolean = waiting.add(block)
 
+        override fun call(block: Runnable) = block.run()
+
+        override fun postDelayed(block: Runnable, delayMs: Long) = Unit
+
+        override fun cancel(block: Runnable) = Unit
+
         override fun end() {
             waiting += Runnable { events += "$name ended" }
         }

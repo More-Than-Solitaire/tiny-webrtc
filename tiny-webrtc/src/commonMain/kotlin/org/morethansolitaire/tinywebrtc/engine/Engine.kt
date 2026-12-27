@@ -8,7 +8,8 @@ import org.morethansolitaire.tinywebrtc.ScriptPage
  * ends it. Any thread may call this; what happens is told on [thread].
  *
  * **Locks.** Whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines ([RtcLines]), a
- * track, a source, its [Drawing], [RtcCodecs], the engine, its page. A source's list of tracks has one of its own, with which nothing else is taken.
+ * track, a source, its [Drawing], [RtcCodecs], the engine, a channel ([RtcChannel]), its page. A source's list of tracks and an [RtcConnection] have one each
+ * with which nothing else is taken.
  * Nothing calls the app while it holds one, not even to release a picture, but for [RtcTrack.Viewer], which mustn't wait.
  */
 internal class Engine(private val pages: Pages, private val thread: EngineThread, private val events: Events) : FactoryPage.Shared {
@@ -101,6 +102,18 @@ internal class Engine(private val pages: Pages, private val thread: EngineThread
 
     /** A source without a camera or pictures */
     fun source(): RtcVideoSource = RtcVideoSource(this, lock.hold { ++sources })
+
+    /**
+     * A new connection, which [RtcConnection.start] opens
+     * @throws IllegalStateException if this is closed
+     */
+    fun connect(): RtcConnection {
+        while (true) {
+            val page = page()
+            // the page can go right now, and then there's a new one
+            return page.add { RtcConnection(this, page, thread, it) } ?: continue
+        }
+    }
 
     /** Has all connections send silence instead of the [microphone], and play nothing, or not any more */
     fun mute(microphone: Boolean, playing: Boolean) = lock.hold {

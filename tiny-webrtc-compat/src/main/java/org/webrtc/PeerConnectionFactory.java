@@ -17,6 +17,7 @@ import java.util.List;
 import org.morethansolitaire.tinywebrtc.WebViewScriptPageKt;
 import org.morethansolitaire.tinywebrtc.engine.Engine;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcConfig;
 import org.webrtc.audio.AudioDeviceModule;
 import org.webrtc.audio.AudioLink;
 import org.webrtc.audio.JavaAudioDeviceModule;
@@ -341,15 +342,13 @@ public class PeerConnectionFactory {
    */
   @Nullable
   public PeerConnection createPeerConnection(PeerConnection.RTCConfiguration rtcConfig, PeerConnection.Observer observer) {
-    String settings = ConnectionSettings.script(rtcConfig);
+    RtcConfig settings = ConnectionSettings.of(rtcConfig);
     if (settings == null) return null;
     // an app that only receives makes no source, and may want to know in its first observer
     codecs.ask();
     synchronized (this) {
       if (disposed) throw new IllegalStateException("PeerConnectionFactory has been disposed.");
-      PeerConnection it = null;
-      while (it == null) it = PeerConnection.create(page(), thread, engine, codecs, rtcConfig, settings, observer);
-      return it;
+      return new PeerConnection(engine.connect(), thread, codecs, rtcConfig, settings, observer);
     }
   }
 

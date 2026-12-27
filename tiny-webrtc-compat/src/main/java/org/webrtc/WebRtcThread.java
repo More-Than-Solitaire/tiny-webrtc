@@ -33,18 +33,18 @@ final class WebRtcThread implements EngineThread {
     return !ended && handler.post(it);
   }
 
-  /** Runs {@code it} in {@code delayMs}, unless it's {@link #cancel}led before */
-  void postDelayed(Runnable it, long delayMs) {
+  @Override
+  public void postDelayed(Runnable it, long delayMs) {
     handler.postDelayed(it, delayMs);
   }
 
-  /** Takes back every {@code it} that hasn't run yet */
-  void cancel(Runnable it) {
+  @Override
+  public void cancel(Runnable it) {
     handler.removeCallbacks(it);
   }
 
-  /** Runs {@code it}, and returns when it's done: at once on this thread itself, and after everything before it on any other */
-  void call(Runnable it) {
+  @Override
+  public void call(Runnable it) {
     if (isCurrent()) {
       it.run();
       return;

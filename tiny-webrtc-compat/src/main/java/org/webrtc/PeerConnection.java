@@ -11,26 +11,24 @@
 package org.webrtc;
 
 import android.os.ParcelFileDescriptor;
-import android.util.Base64;
 import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.morethansolitaire.tinywebrtc.engine.Engine;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcCandidate;
+import org.morethansolitaire.tinywebrtc.engine.RtcChannel;
+import org.morethansolitaire.tinywebrtc.engine.RtcChannelConfig;
+import org.morethansolitaire.tinywebrtc.engine.RtcConfig;
+import org.morethansolitaire.tinywebrtc.engine.RtcConnection;
+import org.morethansolitaire.tinywebrtc.engine.RtcDescription;
+import org.morethansolitaire.tinywebrtc.engine.RtcLine;
 
 /**
  * A connection to another device, with the API of Google's library and the WebRTC of the system's web view. What the app reads, such as
@@ -567,35 +565,14 @@ public class PeerConnection {
   /** What the log says for a connection */
   private static final String TAG = "PeerConnection";
 
-  /** How long a closed connection goes on without anything going out, in ms, as something may still wait for the network */
-  private static final long LINGER_MS = 30_000;
-
-  /** The highest id a channel can have, as many as Google's library has */
-  private static final int HIGHEST_ID = 1023;
-
-  /** The most bytes a channel's label and its protocol have together, as old web views lose the channel with more */
-  private static final int LONGEST_LABEL = 65_535;
-
-  /** The highest number of an SDP's line, time and retransmits, which are 16-bit numbers */
+  /** The highest number of an SDP's line, which is a 16-bit number */
   private static final int HIGHEST_SHORT = 65_535;
 
-  /** How a step went */
-  private interface Step {
-    /** It's done, with the description it made or an empty text */
-    void done(String value);
-
-    /** It failed, because of {@code reason} */
-    void failed(String reason);
-  }
+  /** The connection itself */
+  private final RtcConnection its;
 
   /** Calls the observers */
-  final WebRtcThread thread;
-
-  /** Has the connection */
-  private final FactoryPage page;
-
-  /** What the page calls it */
-  private final int number;
+  private final WebRtcThread thread;
 
   /** What the app wants to be told */
   private final Observer observer;
@@ -606,268 +583,74 @@ public class PeerConnection {
   /** Who sends and receives sound and pictures */
   private final Lines lines;
 
-  /** The channels there are, by what the page calls them */
-  private final Map<Integer, DataChannel> channels = new ConcurrentHashMap<>();
-
-  /** The ids of the channels that aren't announced; guarded by this */
-  private final Set<Integer> agreedIds = new HashSet<>();
-
-  /** The steps under way, by their numbers, in order; guarded by itself */
-  private final Map<Integer, Step> steps = new TreeMap<>();
-
-  /** Who asked for stats, by the number of the question; guarded by itself */
-  private final Map<Integer, RTCStatsCollectorCallback> questions = new TreeMap<>();
-
-  /** How many channels, steps and questions there were */
-  private final AtomicInteger made = new AtomicInteger();
-
-  /** The id of the other side's next channel, which the page tells first; only used on the factory's thread */
-  private int nextId = -1;
-
-  /** Each description, or null while there's none */
-  private volatile SessionDescription local, remote;
-
-  /** What the app was told last, or {@code CLOSED} as soon as it closes the connection; written while holding this */
-  private volatile SignalingState signaling = SignalingState.STABLE;
-
-  /** See {@link #signaling} */
-  private volatile IceConnectionState ice = IceConnectionState.NEW;
-
-  /** See {@link #signaling} */
-  private volatile PeerConnectionState state = PeerConnectionState.NEW;
-
-  /** What the app was told last */
-  private volatile IceGatheringState gathering = IceGatheringState.NEW;
-
-  /** Whether the app ever set the other side's description, so that candidates can follow */
-  private volatile boolean hasRemote;
-
-  /** Whether the web view loses messages with nothing in them, which is known before a channel opens */
-  volatile boolean losesEmpty;
-
-  /** Whether the app closed the connection; written while holding this */
-  private volatile boolean closed;
-
-  /** Whether {@link #dispose()} was called; written while holding this */
-  private volatile boolean disposed;
-
-  /** Why the page has no connection, or null if it has one; only used on the factory's thread */
-  private String broken;
-
-  /** The step whose description took effect last, though it may not have been told yet that it's done; only used on the factory's thread */
-  private int effective;
-
-  /** Whether the connection has ended in the page; only used on the factory's thread */
-  private boolean shut;
-
-  /** Ends a closed connection though something may still wait; one object, so that it can be put off */
-  private final Runnable giveUp = this::giveUp;
-
   /** Throws an {@link UnsupportedOperationException}, as only native code can make {@code factory} */
   public PeerConnection(NativePeerConnectionFactory factory) {
     throw Unavailable.refuse("NativePeerConnectionFactory", "it's native code");
   }
 
-  /** A connection that {@code page} knows of, but hasn't made yet */
-  private PeerConnection(FactoryPage page, WebRtcThread thread, Engine engine, Codecs codecs, RTCConfiguration config, Observer observer) {
-    this.page = page;
+  /** The connection {@code its}, which this starts with {@code settings} from {@link ConnectionSettings#of} */
+  PeerConnection(RtcConnection its, WebRtcThread thread, Codecs codecs, RTCConfiguration config, RtcConfig settings, Observer observer) {
+    this.its = its;
     this.thread = thread;
     this.observer = observer;
     bundlePolicy = config.bundlePolicy;
-    number = page.add(new FactoryPage.Connection() {
-      @Override
-      public void onPosted(String type, int key, String value) {
-        PeerConnection.this.onPosted(type, key, value);
-      }
-
-      @Override
-      public void onGone(String reason) {
-        shut = true;
-        fail(reason);
-        answerAll();
-      }
-    });
-    lines = new Lines(engine, page, number, codecs, observer);
+    lines = new Lines(its.lines, codecs, observer);
+    its.start(settings, config.enableImplicitRollback, new Events());
   }
 
-  /** A new connection in {@code page}, with {@code settings} from {@link ConnectionSettings#script}, or null if the page is gone */
-  @Nullable
-  static PeerConnection create(FactoryPage page, WebRtcThread thread, Engine engine, Codecs codecs, RTCConfiguration config, String settings, Observer observer) {
-    PeerConnection it = new PeerConnection(page, thread, engine, codecs, config, observer);
-    if (it.number == 0) return null;
-    page.run("begin(" + it.number + ", " + settings + ", " + config.enableImplicitRollback + ")");
-    return it;
+  /** Tells the observer what happens, in Google's words */
+  private final class Events implements RtcConnection.Events {
+    @Override
+    public void onSignaling(String state) {
+      observer.onSignalingChange(SignalingState.valueOf(constant(state)));
+    }
+
+    @Override
+    public void onIce(String state) {
+      IceConnectionState now = IceConnectionState.valueOf(constant(state));
+      observer.onIceConnectionChange(now);
+      observer.onStandardizedIceConnectionChange(now);
+    }
+
+    @Override
+    public void onState(String state) {
+      observer.onConnectionChange(PeerConnectionState.valueOf(constant(state)));
+    }
+
+    @Override
+    public void onGathering(String state) {
+      observer.onIceGatheringChange(IceGatheringState.valueOf(constant(state)));
+    }
+
+    @Override
+    public void onCandidate(RtcCandidate it) {
+      observer.onIceCandidate(new IceCandidate(it.mid, it.line, it.sdp, it.url, AdapterType.UNKNOWN));
+    }
+
+    @Override
+    public void onUnreachable(String address, int port, int code, String url, String reason) {
+      observer.onIceCandidateError(new IceCandidateErrorEvent(address, port, url, code, reason));
+    }
+
+    @Override
+    public void onNeeded() {
+      observer.onRenegotiationNeeded();
+    }
+
+    @Override
+    public void onChannel(RtcChannel channel) {
+      observer.onDataChannel(new DataChannel(channel, thread));
+    }
+
+    @Override
+    public void onLines(List<RtcLine> added, List<RtcLine> removed) {
+      lines.tell(added, removed);
+    }
   }
 
   /** The page it's in, for tests */
   FactoryPage page() {
-    return page;
-  }
-
-  /** Runs {@code script} on the connection in the page, after everything before it */
-  void run(String script) {
-    page.run("at(" + number + ")." + script);
-  }
-
-  /** Has the page do {@code script} once everything before it is done, and tells {@code step} how it went */
-  private void step(String script, Step step) {
-    int id = made.incrementAndGet();
-    synchronized (steps) {
-      steps.put(id, step);
-    }
-    run("step(" + id + ", () => at(" + number + ")." + script + ")");
-    // it may have broken or closed before it could see this step
-    thread.post(() -> {
-      if (broken != null) end(id, broken); else if (closed) end(id, "The connection is closed");
-    });
-  }
-
-  /** Tells the step {@code id} that it failed, if it doesn't know yet how it went */
-  private void end(int id, String reason) {
-    Step it;
-    synchronized (steps) {
-      it = steps.remove(id);
-    }
-    if (it != null) it.failed(reason);
-  }
-
-  /** Tells every step that doesn't know yet how it went that it failed */
-  private void endAll(String reason) {
-    List<Integer> all;
-    synchronized (steps) {
-      all = new ArrayList<>(steps.keySet());
-    }
-    for (int id : all) {
-      if (id != effective) {
-        end(id, reason);
-        continue;
-      }
-      // the app only heard of the change, and closed the connection for that
-      Step it;
-      synchronized (steps) {
-        it = steps.remove(id);
-      }
-      if (it != null) it.done("");
-    }
-  }
-
-  /** Follows the page; on the factory's thread */
-  private void onPosted(String type, int key, String value) {
-    switch (type) {
-      case "shut":
-        ended();
-        return;
-      case "sending":
-        if (closed && !shut) lingerOn();
-        return;
-      case "stats":
-        answer(key, WebStats.report(value));
-        return;
-      default:
-        // the app knows how a closed connection is, or one that failed, and expects to hear nothing more of it
-        if (!closed && broken == null) onEvent(type, key, value);
-    }
-  }
-
-  /** Follows the page while the connection is open; on the factory's thread */
-  private void onEvent(String type, int key, String value) {
-    DataChannel channel = channels.get(key);
-    switch (type) {
-      case "local":
-        local = description(value);
-        break;
-      case "remote":
-        remote = description(value);
-        break;
-      case "signaling": {
-        SignalingState now = SignalingState.valueOf(constant(value));
-        effective = key;
-        synchronized (this) {
-          if (closed) return;
-          signaling = now;
-        }
-        observer.onSignalingChange(now);
-        break;
-      }
-      case "losesEmpty":
-        losesEmpty = true;
-        break;
-      case "ice":
-        changeIce(IceConnectionState.valueOf(constant(value)));
-        break;
-      case "connection":
-        change(PeerConnectionState.valueOf(constant(value)));
-        break;
-      case "gathering":
-        gathering = IceGatheringState.valueOf(constant(value));
-        observer.onIceGatheringChange(gathering);
-        break;
-      case "candidate": {
-        String[] it = value.split("\n", 4);
-        int line = it[0].isEmpty() ? 0 : Integer.parseInt(it[0]);
-        observer.onIceCandidate(new IceCandidate(it[1], line, it[3], it[2], AdapterType.UNKNOWN));
-        break;
-      }
-      case "unreachable": {
-        String[] it = value.split("\n", 5);
-        observer.onIceCandidateError(new IceCandidateErrorEvent(it[0], Integer.parseInt(it[1]), it[3], Integer.parseInt(it[2]), it[4]));
-        break;
-      }
-      case "needed":
-        observer.onRenegotiationNeeded();
-        break;
-      case "id":
-        if (channel == null) nextId = Integer.parseInt(value); else channel.identify(Integer.parseInt(value));
-        break;
-      case "channel": {
-        // ordered, both limits, the label's length, and then the label and the protocol, which can have any character in them
-        String[] it = value.split("\n", 5);
-        DataChannel arrived = new DataChannel(this, key, it[4].substring(0, Integer.parseInt(it[3])), -1);
-        arrived.identify(nextId);
-        channels.put(key, arrived);
-        observer.onDataChannel(arrived);
-        break;
-      }
-      case "open":
-        // a script writes Infinity for no limit
-        if (channel != null) channel.open(value.equals("Infinity") ? Long.MAX_VALUE : Long.parseLong(value));
-        break;
-      case "sent":
-        if (channel != null) channel.sent(Long.parseLong(value));
-        break;
-      case "text":
-        if (channel != null) channel.received(value.getBytes(StandardCharsets.UTF_8), false);
-        break;
-      case "bytes":
-        if (channel != null) channel.received(Base64.decode(value, Base64.DEFAULT), true);
-        break;
-      case "closing":
-        if (channel != null) channel.closingThere();
-        break;
-      case "refused":
-        Logging.e(TAG, "A channel was closed: " + value);
-        // falls through
-      case "closed":
-        channels.remove(key);
-        if (channel != null) channel.closed();
-        break;
-      case "done": {
-        Step step;
-        synchronized (steps) {
-          step = steps.remove(key);
-        }
-        if (step != null) step.done(value);
-        break;
-      }
-      case "undone":
-        end(key, value);
-        break;
-      case "failed":
-        fail(value);
-        break;
-      default:
-        if (!lines.its.onPosted(type, key, value)) throw new IllegalStateException(type);
-    }
+    return its.page;
   }
 
   /** The name of a constant for the web's {@code value} */
@@ -875,73 +658,25 @@ public class PeerConnection {
     return value.replace('-', '_').toUpperCase(Locale.ROOT);
   }
 
-  /** The description in {@code value}, whose first line is its type, or null if there's none */
+  /** Google's class for {@code it}; null for null */
   @Nullable
-  private static SessionDescription description(String value) {
-    int line = value.indexOf('\n');
-    if (line < 0) return null;
-    return new SessionDescription(SessionDescription.Type.fromCanonicalForm(value.substring(0, line)), value.substring(line + 1));
+  private static SessionDescription of(@Nullable RtcDescription it) {
+    return it == null ? null : new SessionDescription(SessionDescription.Type.fromCanonicalForm(it.type), it.sdp);
   }
 
-  /** {@code it} as a part of a script */
-  private static String script(SessionDescription it) {
-    return "{ type: '" + it.type.canonicalForm() + "', sdp: " + FactoryPage.quote(it.description) + " }";
-  }
-
-  /** Makes the state of ICE {@code now}, and tells the app; on the factory's thread */
-  private void changeIce(IceConnectionState now) {
-    synchronized (this) {
-      if (closed && now != IceConnectionState.CLOSED) return;
-      ice = now;
-    }
-    observer.onIceConnectionChange(now);
-    observer.onStandardizedIceConnectionChange(now);
-  }
-
-  /** Makes the state of the connection {@code now}, and tells the app; on the factory's thread */
-  private void change(PeerConnectionState now) {
-    synchronized (this) {
-      if (closed && now != PeerConnectionState.CLOSED) return;
-      state = now;
-    }
-    observer.onConnectionChange(now);
-  }
-
-  /** Ends what there is of the connection because of {@code reason}, and leaves it to the app to close it; on the factory's thread */
-  private void fail(String reason) {
-    if (broken != null) return;
-    broken = reason;
-    Logging.e(TAG, "The connection failed: " + reason);
-    // so that the other side doesn't go on sending
-    run("cut()");
-    if (closed) return;
-    lines.its.end();
-    endChannels();
-    endAll(reason);
-    changeIce(IceConnectionState.FAILED);
-    change(PeerConnectionState.FAILED);
-  }
-
-  /** Tells every channel that it has ended; on the factory's thread */
-  private void endChannels() {
-    List<DataChannel> all = new ArrayList<>(channels.values());
-    channels.clear();
-    for (DataChannel it : all) it.closed();
-  }
-
-  /** Takes {@code id} back from a channel that has ended */
-  synchronized void release(int id) {
-    agreedIds.remove(id);
+  /** The other way round */
+  private static RtcDescription of(SessionDescription it) {
+    return new RtcDescription(it.type.canonicalForm(), it.description);
   }
 
   /** This side's description with the candidates found so far, or null before there's one */
   public SessionDescription getLocalDescription() {
-    return disposed ? null : local;
+    return its.isReleased() ? null : of(its.getLocal());
   }
 
   /** The other side's description with its candidates, or null before there's one */
   public SessionDescription getRemoteDescription() {
-    return disposed ? null : remote;
+    return its.isReleased() ? null : of(its.getRemote());
   }
 
   /** Throws an {@link UnsupportedOperationException} */
@@ -954,27 +689,13 @@ public class PeerConnection {
    * negotiated; otherwise WebRTC chooses one.
    */
   public DataChannel createDataChannel(String label, DataChannel.Init init) {
-    boolean limitsBoth = init.maxRetransmits >= 0 && init.maxRetransmitTimeMs >= 0;
-    boolean isTooLong = label.getBytes(StandardCharsets.UTF_8).length + init.protocol.getBytes(StandardCharsets.UTF_8).length > LONGEST_LABEL;
-    if (limitsBoth || isTooLong || init.maxRetransmits < -1 || init.maxRetransmitTimeMs < -1) return null;
-    if (init.negotiated && (init.id < 0 || init.id > HIGHEST_ID)) return null;
-    synchronized (this) {
-      if (closed || (init.negotiated && !agreedIds.add(init.id))) return null;
-    }
+    if (init.maxRetransmits < -1 || init.maxRetransmitTimeMs < -1 || (init.negotiated && init.id < 0)) return null;
+    Integer id = init.negotiated ? init.id : null, times = init.maxRetransmits < 0 ? null : init.maxRetransmits;
+    Integer timeMs = init.maxRetransmitTimeMs < 0 ? null : init.maxRetransmitTimeMs;
+    RtcChannel channel = its.openChannel(new RtcChannelConfig(label, init.ordered, times, timeMs, init.protocol, id));
+    if (channel == null) return null;
     if (!init.negotiated && init.id >= 0) Unavailable.ignore("DataChannel.Init.id without negotiated", "the web view chooses the id");
-    int key = made.incrementAndGet();
-    DataChannel channel = new DataChannel(this, key, label, init.negotiated ? init.id : -1);
-    channels.put(key, channel);
-    StringBuilder options = new StringBuilder("{ ordered: " + init.ordered + ", protocol: " + FactoryPage.quote(init.protocol));
-    if (init.maxRetransmits >= 0) options.append(", maxRetransmits: ").append(Math.min(init.maxRetransmits, HIGHEST_SHORT));
-    if (init.maxRetransmitTimeMs >= 0) options.append(", maxPacketLifeTime: ").append(Math.min(init.maxRetransmitTimeMs, HIGHEST_SHORT));
-    if (init.negotiated) options.append(", negotiated: true, id: ").append(init.id);
-    run("openChannel(" + key + ", " + FactoryPage.quote(label) + ", " + options + " })");
-    // it may have broken or closed before it could see this channel
-    thread.post(() -> {
-      if (broken != null || closed) endChannels();
-    });
-    return channel;
+    return new DataChannel(channel, thread);
   }
 
   /**
@@ -1057,35 +778,37 @@ public class PeerConnection {
 
   /** Throws an {@link IllegalStateException} if the app gave this up */
   private void checkDisposed() {
-    if (disposed) throw new IllegalStateException("PeerConnection has been disposed.");
+    if (its.isReleased()) throw new IllegalStateException("PeerConnection has been disposed.");
   }
 
   /** Turns all that this connection plays on or off; Google removed it since */
   public void setAudioPlayout(boolean playout) {
-    if (!closed) run("setPlayout(" + playout + ")");
+    its.setPlayout(playout);
   }
 
   /** Turns all that this connection records on or off; Google removed it since */
   public void setAudioRecording(boolean recording) {
-    if (!closed) run("setRecording(" + recording + ")");
+    its.setRecording(recording);
   }
 
   /** Makes an offer, for {@link #setLocalDescription} and the other side; of {@code constraints}, IceRestart, OfferToReceiveAudio and OfferToReceiveVideo count */
   public void createOffer(SdpObserver observer, MediaConstraints constraints) {
     ignoreOthers(constraints);
-    StringBuilder receives = new StringBuilder();
-    for (String it : new String[] {"Audio", "Video"}) {
-      String wanted = value(constraints, "OfferToReceive" + it);
-      // left out, only what this side sends and has lines for counts, and that's not the same as false
-      if (wanted != null) receives.append(", offerToReceive").append(it).append(": ").append(wanted.equals("true"));
-    }
-    create("offer({ iceRestart: " + "true".equals(value(constraints, "IceRestart")) + receives + " })", observer);
+    if (its.isReleased()) return;
+    boolean restarts = "true".equals(value(constraints, "IceRestart"));
+    its.offer(restarts, truth(value(constraints, "OfferToReceiveAudio")), truth(value(constraints, "OfferToReceiveVideo")), created(observer));
+  }
+
+  /** Whether {@code text} says true, or null if it's null: left out, only what this side sends and has lines for counts, and that's not the same as false */
+  @Nullable
+  private static Boolean truth(@Nullable String text) {
+    return text == null ? null : text.equals("true");
   }
 
   /** Makes an answer to the other side's offer, for {@link #setLocalDescription} and the other side; it takes audio and video, as with Google's library */
   public void createAnswer(SdpObserver observer, MediaConstraints constraints) {
     ignoreOthers(constraints);
-    create("answer()", observer);
+    if (!its.isReleased()) its.answer(created(observer));
   }
 
   /** What {@code constraints} say for {@code key}, or null for nothing */
@@ -1108,57 +831,54 @@ public class PeerConnection {
     }
   }
 
-  /** Has the page make a description with {@code script}, and tells {@code to} */
-  private void create(String script, SdpObserver to) {
-    if (disposed) return;
-    step(script, new Step() {
+  /** Tells {@code to} of a description that's made */
+  private static RtcConnection.Done created(SdpObserver to) {
+    return new RtcConnection.Done() {
       @Override
-      public void done(String value) {
-        to.onCreateSuccess(description(value));
+      public void onDone(@Nullable RtcDescription made) {
+        to.onCreateSuccess(of(made));
       }
 
       @Override
-      public void failed(String reason) {
+      public void onFailed(String reason) {
         to.onCreateFailure(reason);
       }
-    });
+    };
   }
 
-  /** Has the page set a description with {@code script}, and tells {@code to} */
-  private void set(String script, SdpObserver to) {
-    if (disposed) return;
-    step(script, new Step() {
+  /** Tells {@code to} of a description that's set */
+  private static RtcConnection.Done set(SdpObserver to) {
+    return new RtcConnection.Done() {
       @Override
-      public void done(String value) {
+      public void onDone(@Nullable RtcDescription made) {
         to.onSetSuccess();
       }
 
       @Override
-      public void failed(String reason) {
+      public void onFailed(String reason) {
         to.onSetFailure(reason);
       }
-    });
+    };
   }
 
   /** Makes an offer or an answer, whichever is due, and sets it as this side's description */
   public void setLocalDescription(SdpObserver observer) {
-    set("setLocal(null)", observer);
+    if (!its.isReleased()) its.setLocal(null, set(observer));
   }
 
   /** Sets this side's description, and starts looking for candidates */
   public void setLocalDescription(SdpObserver observer, SessionDescription sdp) {
-    set("setLocal(" + script(sdp) + ")", observer);
+    if (!its.isReleased()) its.setLocal(of(sdp), set(observer));
   }
 
   /** Sets the other side's description */
   public void setRemoteDescription(SdpObserver observer, SessionDescription sdp) {
-    if (sdp.type != SessionDescription.Type.ROLLBACK) hasRemote = true;
-    set("setRemote(" + script(sdp) + ")", observer);
+    if (!its.isReleased()) its.setRemote(of(sdp), set(observer));
   }
 
   /** Has the next offer look for new candidates, and calls {@link Observer#onRenegotiationNeeded} */
   public void restartIce() {
-    if (!closed) run("restart()");
+    its.restartIce();
   }
 
   /**
@@ -1168,30 +888,16 @@ public class PeerConnection {
    * @throws UnsupportedOperationException for what {@link PeerConnectionFactory#createPeerConnection} throws one for
    */
   public boolean setConfiguration(RTCConfiguration config) {
-    if (closed) return false;
-    String settings = ConnectionSettings.script(config);
+    if (its.isClosed()) return false;
+    RtcConfig settings = ConnectionSettings.of(config);
     if (settings == null || config.bundlePolicy != bundlePolicy) return false;
-    log("configure(" + settings + ")", "The configuration wasn't changed: ");
+    its.configure(settings);
     return true;
   }
 
-  /** Has the page do {@code script}, and logs {@code problem} and the reason if that fails */
-  private void log(String script, String problem) {
-    step(script, new Step() {
-      @Override
-      public void done(String value) {}
-
-      @Override
-      public void failed(String reason) {
-        Logging.e(TAG, problem + reason);
-      }
-    });
-  }
-
-  /** The script that adds {@code it} */
-  private static String script(IceCandidate it) {
-    return "addCandidate({ candidate: " + FactoryPage.quote(it.sdp) + ", sdpMid: " + (it.sdpMid == null ? "null" : FactoryPage.quote(it.sdpMid))
-        + ", sdpMLineIndex: " + Math.max(0, Math.min(HIGHEST_SHORT, it.sdpMLineIndex)) + " })";
+  /** The engine's class for {@code it} */
+  private static RtcCandidate of(IceCandidate it) {
+    return new RtcCandidate(it.sdp, it.sdpMid, Math.max(0, Math.min(HIGHEST_SHORT, it.sdpMLineIndex)), "");
   }
 
   /**
@@ -1199,22 +905,22 @@ public class PeerConnection {
    * later, that's only logged; {@link #addIceCandidate(IceCandidate, AddIceObserver)} tells the app.
    */
   public boolean addIceCandidate(IceCandidate candidate) {
-    if (closed || !hasRemote) return false;
-    log(script(candidate), "A candidate was refused: ");
+    if (its.isClosed() || !its.getHasRemote()) return false;
+    its.addCandidate(of(candidate), null);
     return true;
   }
 
   /** Adds a candidate of the other side, and tells {@code observer} */
   public void addIceCandidate(IceCandidate candidate, AddIceObserver observer) {
-    if (disposed) return;
-    step(script(candidate), new Step() {
+    if (its.isReleased()) return;
+    its.addCandidate(of(candidate), new RtcConnection.Done() {
       @Override
-      public void done(String value) {
+      public void onDone(@Nullable RtcDescription made) {
         observer.onAddSuccess();
       }
 
       @Override
-      public void failed(String reason) {
+      public void onFailed(String reason) {
         observer.onAddFailure(reason);
       }
     });
@@ -1229,64 +935,36 @@ public class PeerConnection {
   /** Asks for the stats as the web has them today, by their standard names and as texts; false if the connection is disposed */
   @Deprecated
   public boolean getStats(StatsObserver observer, @Nullable MediaStreamTrack track) {
-    if (disposed) return false;
+    if (its.isReleased()) return false;
     Unavailable.ignore("The old getStats", "it has the same stats as the new one, and none of the old names that start with goog");
     if (track != null && track.handle.isDisposed()) return false;
-    RTCStatsCollectorCallback to = report -> observer.onComplete(WebStats.old(report));
-    int id = question(to);
-    if (track == null || !lines.its.askStats(id, track.its)) run("tellStats(" + id + ")");
+    RtcConnection.Report to = json -> observer.onComplete(WebStats.old(WebStats.report(json)));
+    if (track == null) its.askStats(to); else its.askStats(track.its, to);
     return true;
   }
 
   /** Asks for the stats, which are how it was before if the connection is closed */
   public void getStats(RTCStatsCollectorCallback callback) {
-    if (disposed) return;
-    run("tellStats(" + question(callback) + ")");
+    if (!its.isReleased()) its.askStats(to(callback));
   }
 
   /** Asks for the stats of what {@code sender} sends; none if the connection is closed */
   public void getStats(RtpSender sender, RTCStatsCollectorCallback callback) {
-    if (disposed) return;
+    if (its.isReleased()) return;
     sender.handle.check();
-    lines.its.askStats(question(callback), sender.its);
+    its.askStats(sender.its, to(callback));
   }
 
   /** Asks for the stats of what {@code receiver} receives; none if the connection is closed */
   public void getStats(RtpReceiver receiver, RTCStatsCollectorCallback callback) {
-    if (disposed) return;
+    if (its.isReleased()) return;
     receiver.handle.check();
-    lines.its.askStats(question(callback), receiver.its);
+    its.askStats(receiver.its, to(callback));
   }
 
-  /** The number of a question that {@code callback} gets the answer to */
-  private int question(RTCStatsCollectorCallback callback) {
-    int id = made.incrementAndGet();
-    synchronized (questions) {
-      questions.put(id, callback);
-    }
-    // the page may have ended before it could see this question
-    thread.post(() -> {
-      if (!page.isAlive()) answer(id, WebStats.report("[]"));
-    });
-    return id;
-  }
-
-  /** Gives {@code report} to who asked the question {@code id}, unless they have it; on the factory's thread */
-  private void answer(int id, RTCStatsReport report) {
-    RTCStatsCollectorCallback it;
-    synchronized (questions) {
-      it = questions.remove(id);
-    }
-    if (it != null && !disposed) it.onStatsDelivered(report);
-  }
-
-  /** Gives an empty report to everybody who still waits for one; on the factory's thread */
-  private void answerAll() {
-    List<Integer> all;
-    synchronized (questions) {
-      all = new ArrayList<>(questions.keySet());
-    }
-    for (int id : all) answer(id, WebStats.report("[]"));
+  /** Gives {@code callback} the stats with Google's types */
+  private static RtcConnection.Report to(RTCStatsCollectorCallback callback) {
+    return json -> callback.onStatsDelivered(WebStats.report(json));
   }
 
   /** Does nothing, as a web view finds out by itself what the network can take; false if the limits, in bits a second, make no sense */
@@ -1294,7 +972,7 @@ public class PeerConnection {
     Unavailable.ignore("setBitrate", "the web view finds out by itself what the network can take");
     int least = min == null ? 0 : min;
     int most = max == null ? Integer.MAX_VALUE : max;
-    return !closed && least >= 0 && least <= most && (current == null || (current >= least && current <= most));
+    return !its.isClosed() && least >= 0 && least <= most && (current == null || (current >= least && current <= most));
   }
 
   /** Closes the file and returns false: a web view keeps its log to itself */
@@ -1318,22 +996,22 @@ public class PeerConnection {
 
   /** Where the two sides are with their offers and answers */
   public SignalingState signalingState() {
-    return signaling;
+    return SignalingState.valueOf(constant(its.getSignaling()));
   }
 
   /** How ICE is doing */
   public IceConnectionState iceConnectionState() {
-    return ice;
+    return IceConnectionState.valueOf(constant(its.getIce()));
   }
 
   /** How the connection is doing */
   public PeerConnectionState connectionState() {
-    return state;
+    return PeerConnectionState.valueOf(constant(its.getState()));
   }
 
   /** Whether it looks for candidates */
   public IceGatheringState iceGatheringState() {
-    return disposed ? IceGatheringState.COMPLETE : gathering;
+    return its.isReleased() ? IceGatheringState.COMPLETE : IceGatheringState.valueOf(constant(its.getGathering()));
   }
 
   /**
@@ -1341,57 +1019,12 @@ public class PeerConnection {
    * goes out, for as long as the other side takes it.
    */
   public void close() {
-    synchronized (this) {
-      if (closed) return;
-      closed = true;
-      signaling = SignalingState.CLOSED;
-      ice = IceConnectionState.CLOSED;
-      state = PeerConnectionState.CLOSED;
-    }
-    run("close()");
-    lines.its.end();
-    thread.call(() -> {
-      endChannels();
-      endAll("The connection was closed");
-      changeIce(IceConnectionState.CLOSED);
-      change(PeerConnectionState.CLOSED);
-      observer.onSignalingChange(SignalingState.CLOSED);
-      if (!shut) lingerOn();
-    });
-  }
-
-  /** Gives a closed connection {@link #LINGER_MS} more; on the factory's thread */
-  private void lingerOn() {
-    thread.cancel(giveUp);
-    thread.postDelayed(giveUp, LINGER_MS);
-  }
-
-  /** Ends the connection in the page, where nothing goes out any more; on the factory's thread */
-  private void giveUp() {
-    if (shut) return;
-    run("cut()");
-    ended();
-  }
-
-  /** Takes note that the connection has ended in the page; on the factory's thread */
-  private void ended() {
-    if (shut) return;
-    shut = true;
-    thread.cancel(giveUp);
-    if (disposed) page.remove(number);
+    its.close();
   }
 
   /** Closes the connection and lets go of it: nothing can be done with it any more */
   public void dispose() {
-    close();
-    synchronized (this) {
-      if (disposed) return;
-      disposed = true;
-    }
-    thread.call(() -> {
-      lines.dispose();
-      if (shut) page.remove(number);
-    });
+    its.release(lines::dispose);
   }
 
   /** Throws an {@link UnsupportedOperationException} */
