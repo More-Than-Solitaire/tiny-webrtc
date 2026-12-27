@@ -2,14 +2,19 @@
 
 ## Unreleased
 
-- **Whoever turned their camera off could stay on the other side's screen:** the last picture stayed there for good after `stopCamera()`, once `sendPictures` ended, and while the app wasn't on screen. The
-  camera itself was off, and nothing new was sent. Now the other side sees black, usually within a second, whatever app or browser it has, also if the network loses packets. All versions
-  since 0.3.0 have this, on Android and iOS. **An app that can't update** can send a black picture of its own instead, from 0.5.0 on: `sendPictures { blackJpeg }`, with `VideoConfig(pictures = true)` and
-  for as long as the video is off, as it takes the camera's place. Before that, it can only close the connection, and the other side's app has to take the view away. An app that shows others can protect
-  them from older versions: hide the view while `track.size` is null.
-- On Android, the camera closes as soon as the app leaves the screen, and not 0.7 seconds later; it still goes on while the screen is turned. That goes for `tiny-webrtc-compat` and the engine too.
-- Otherwise, those two behave as before, which is as with Google's library: `setEnabled(false)` (`enable(false)` in the engine) sends black, and `setTrack(null)` leaves the last picture. The
-  READMEs say so now.
+**If your app sends video, please update.**
+
+- **Whoever turned their camera off stayed on the other side's screen,** as a still picture, for good. That was so after `stopCamera()`, once `sendPictures` ended, and while the app wasn't on screen. The
+  camera itself was off, and nothing new was sent, but nothing took the last picture away either. All versions since 0.3.0 have this, on Android and iOS.
+
+  Now the other side sees black instead, usually within a second, whatever app or browser it has. The black is encrypted if the video was. If the network is away just then, it comes some seconds after it's
+  back; if it stays away for more than a minute, only the other side's app can take the picture away.
+- **If you can't update,** send a black picture of your own for as long as the video is off, which takes the camera's place: `sendPictures { blackJpeg }`, with `VideoConfig(pictures = true)`, from 0.5.0
+  on. Before that, only closing the connection helps, and only if the other side's app takes its view away then.
+- **If your app shows others,** hide the view while `track.size` is null. That protects them from older versions, and from browsers that take their camera away. [The README](README.md#video) shows how.
+- On Android, the camera closes as soon as the app leaves the screen, and not 0.7 seconds later. It still goes on while the screen is turned. That goes for `tiny-webrtc-compat` and the engine too.
+- In all else, those two behave as before, and as Google's library does: `setEnabled(false)`, which is `enable(false)` in the engine, sends black, while `setTrack(null)` leaves the last picture on the other
+  side's screen. Both READMEs say so now.
 
 ## 0.11.0 (2026-12-27)
 
