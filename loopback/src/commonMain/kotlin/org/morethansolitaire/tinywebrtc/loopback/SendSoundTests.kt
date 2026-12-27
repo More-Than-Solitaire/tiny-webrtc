@@ -394,6 +394,23 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         }
     }
 
+    /** With all of the app's sound outputs in use, the sound waits, and goes on by itself once they're free; says how many there are, if the web view has a limit */
+    @Throws(Exception::class)
+    suspend fun waitsForASoundOutput(page: WebPage) = listening(page) { peer ->
+        page.runSoon(OUTPUTS_PAGE)
+        page.runSoon("fill(); ''")
+        val used = page.next("filled")
+        println("Sound outputs in use beside one more: $used")
+        sending(peer, 48_000, tone(48_000, 960, 1000)) {
+            if (used.startsWith("all")) {
+                delay(3.seconds)
+                check(page.runSoon("heard()").split(' ')[1].toDouble() < 0.01) { "There was one more" }
+            }
+            page.runSoon("outputs.forEach((it) => it.close()); ''")
+            page.hears(1000)
+        }
+    }
+
     /** Sends it with the codec the app likes best, which the page takes too, and which the stats tell */
     @Throws(Exception::class)
     suspend fun sendsWithTheCodecItLikes(page: WebPage) {
@@ -435,6 +452,25 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
     }
 
     private companion object {
+        /** What a page needs to take all the sound outputs there are: `fill` opens one after the other until one doesn't start, or there are 40, and `filled` says which */
+        val OUTPUTS_PAGE =
+            """
+            var outputs = [], filled = '';
+            function fill() {
+              var it = new (window.AudioContext || window.webkitAudioContext)(), from = it.createOscillator(), tries = 0;
+              from.connect(it.createMediaStreamDestination());
+              from.start();
+              it.resume().catch(() => {});
+              outputs.push(it);
+              var look = () => {
+                if (it.currentTime > 0) return outputs.length < 40 ? fill() : filled = 'no limit up to 40';
+                if (++tries < 25) setTimeout(look, 100); else filled = 'all ' + (outputs.length - 1);
+              };
+              look();
+            }
+            ''
+            """.trimIndent()
+
         /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
         const val MESSAGES = 200
 
