@@ -493,7 +493,10 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
               window.came = [];
               streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
                 if (frame.data.byteLength > 0) {
-                  const one = { at: Date.now() % 1e9, isSealed: null };
+                  const about = frame.getMetadata(), time = about.rtpTimestamp === undefined ? frame.timestamp : about.rtpTimestamp;
+                  // without a frame from then on, every test fails
+                  if (!(time >= 0) || !about.synchronizationSource) throw new Error('No time or source');
+                  const one = { at: Date.now() % 1e9, isSealed: null, source: about.synchronizationSource, time: time };
                   came.push(one);
                   isSealed(new Uint8Array(frame.data.slice(0)), frame.type === 'key' ? 10 : 3).then((is) => { one.isSealed = is; if (is) sealed++; else plain++; });
                 }
@@ -504,7 +507,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             """.trimIndent(),
         )
 
-        /** What came as it was in a round: [between] switching on and `OK`, [after] that, for how many [ms], and how many [behind] the first encrypted one */
+        /** What came as it was in a round: [between] switching on and `OK`, [after] that, for how many [ms], and how many were taken [behind] an encrypted one of the same source */
         class Late(val between: Int, val after: Int, val ms: Int, val behind: Int)
 
         /** What came as it was since [on], and since [ok], both times of day in ms without their first digits */
@@ -520,7 +523,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 """
                 (() => {
                   const since = came.filter((it) => it.at > $on), plain = since.filter((it) => !it.isSealed), after = plain.filter((it) => it.at > $ok);
-                  const first = since.findIndex((it) => it.isSealed), behind = first < 0 ? [] : since.slice(first).filter((it) => !it.isSealed);
+                  // by the time in the frames themselves, which goes round after 32 bits, as packets can overtake each other
+                  const isLater = (it, other) => ((it.time - other.time) >>> 0) > 0 && ((it.time - other.time) >>> 0) < 0x80000000;
+                  const behind = plain.filter((it) => since.some((other) => other.isSealed && other.source === it.source && isLater(it, other)));
                   bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after.map((it) => it.at - $ok)) + ' ' + behind.length);
                   bridge.post('0 shown ${numbers[0]}\n' + (plain.length - after.length) + ' ' + after.length);
                   came = [];
@@ -637,6 +642,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 })()
                 """.trimIndent(),
             )
+            check(tap.late(strangers, 0, 0).behind > 0) { "It doesn't notice what was sent as it is when it was switched off" }
             val late = ArrayList<Tap.Late>()
             for (i in 1..20) {
                 crypts[0].it.turn(false)
@@ -655,7 +661,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     "${late.sumOf { it.after }} arrived after OK, the last one ${late.maxOf { it.ms }} ms later; " +
                     "${late.sumOf { it.behind }} behind the first encrypted one",
             )
-            // they arrive in the order in which they were sent, and OK is told once the first encrypted one is
+            // OK is told once the first encrypted one is on its way, so what was sent before can still arrive after it
             check(late.all { it.behind == 0 }) { "Plain frames were sent after encrypted ones" }
             check(late.all { it.ms < 200 }) { "Plain frames arrived long after OK" }
             while (crypts[0].states.tryReceive().isSuccess) continue

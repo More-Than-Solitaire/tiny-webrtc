@@ -64,11 +64,15 @@ class RealCrashTest {
         val engines = List(2) { RtcEngine(context, object : RtcEngine.Events {}).also { engine -> engine.encrypts() } }
         val all = engines.mapIndexed { i, it ->
             it.connect().apply {
-                start(RtcConfig(), rollsBack = false, object : RtcConnection.Events {
-                    override fun onState(state: String) {
-                        states[i].value = state
-                    }
-                })
+                start(
+                    RtcConfig(),
+                    rollsBack = false,
+                    object : RtcConnection.Events {
+                        override fun onState(state: String) {
+                            states[i].value = state
+                        }
+                    },
+                )
             }
         }
         all[0].createOffer()
