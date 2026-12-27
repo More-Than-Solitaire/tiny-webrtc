@@ -499,7 +499,8 @@ class RtcConnectionTest {
             RtcChannelConfig("a", isOrdered = true, null, -1, "", null),
             RtcChannelConfig("a", isOrdered = true, null, null, "", 1024),
             RtcChannelConfig("a", isOrdered = true, null, null, "", -1),
-            RtcChannelConfig("a".repeat(65_535), isOrdered = true, null, null, "b", null),
+            RtcChannelConfig("a".repeat(65_524), isOrdered = true, null, null, "b", null),
+            RtcChannelConfig("a", isOrdered = true, null, null, "b".repeat(65_536), 8),
         )) {
             assertNull(connection.openChannel(it))
         }
@@ -508,6 +509,9 @@ class RtcConnectionTest {
         posts("closed", key = 1)
         told()
         assertNotNull(connection.openChannel(config))
+        // the longest ones there can be
+        assertNotNull(connection.openChannel(RtcChannelConfig("a".repeat(65_523), isOrdered = true, null, null, "b", null)))
+        assertNotNull(connection.openChannel(RtcChannelConfig("a".repeat(65_535), isOrdered = true, null, null, "b".repeat(65_535), 8)))
     }
 
     @Test

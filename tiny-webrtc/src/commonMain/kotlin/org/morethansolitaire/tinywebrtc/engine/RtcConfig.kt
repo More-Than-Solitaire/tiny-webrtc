@@ -88,7 +88,10 @@ internal class RtcChannelConfig(
         get() {
             if (maxRetransmits != null && maxLifetimeMs != null) return false
             if ((maxRetransmits ?: 0) < 0 || (maxLifetimeMs ?: 0) < 0 || (id ?: 0) !in 0..HIGHEST_ID) return false
-            return label.encodeToByteArray().size + protocol.encodeToByteArray().size <= LONGEST_LABEL
+            val name = label.encodeToByteArray().size
+            val kind = protocol.encodeToByteArray().size
+            // with an id, neither is sent
+            return if (id == null) name + kind <= MOST_ANNOUNCED else maxOf(name, kind) <= HIGHEST_SHORT
         }
 
     /** This without its label, as a part of a script */
@@ -104,10 +107,13 @@ internal class RtcChannelConfig(
         /** The highest id a channel can have */
         const val HIGHEST_ID = 1023
 
-        /** The most bytes a label and its protocol have together, as old web views lose the channel with more */
-        const val LONGEST_LABEL = 65_535
+        /**
+         * The most bytes a label and its protocol have together. They're announced in one message with 12 bytes before them, and the other side never hears of a channel if that
+         * has more than it takes, which is 64 KB in old web views.
+         */
+        const val MOST_ANNOUNCED = 65_524
 
-        /** The most that WebRTC takes for each limit, which are 16-bit numbers */
+        /** The most that WebRTC takes for each limit, and the most bytes for a label or a protocol, as these are 16-bit numbers */
         const val HIGHEST_SHORT = 65_535
     }
 }
