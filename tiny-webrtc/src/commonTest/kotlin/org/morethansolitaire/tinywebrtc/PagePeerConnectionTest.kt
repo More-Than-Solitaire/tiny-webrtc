@@ -1726,6 +1726,7 @@ class PagePeerConnectionTest {
             { VideoConfig(maxBitrate = 0) },
             { PeerConfig(video = VideoConfig(codecs = listOf(VideoCodec.VP8, VideoCodec.AV1)), encryption = EncryptionConfig()) },
             { PeerConfig(audio = AudioConfig(codecs = listOf(AudioCodec.OPUS, AudioCodec.PCMU)), encryption = EncryptionConfig()) },
+            { PeerConfig(video = VideoConfig(layers = listOf(VideoLayer("f"))), encryption = EncryptionConfig()) },
         )) {
             assertFailsWith<IllegalArgumentException> { config() }
         }
@@ -1805,11 +1806,12 @@ class PagePeerConnectionTest {
         // an app that has the other scripts would have them twice
         assertFalse("RTCPeerConnection" in page.html)
         assertEquals(null, page.setup!!.address)
-        page.posts("support", "VP8 RTX VP9 H264\nVP8 H265 AV1\nOPUS ISAC PCMU")
+        page.posts("support", "VP8 RTX VP9 H264\nVP8 H265 AV1\nOPUS ISAC PCMU\ntrue")
         val support = asked.await().getOrThrow()
         assertEquals(setOf(VideoCodec.VP8, VideoCodec.VP9, VideoCodec.H264), support.sentVideo)
         assertEquals(setOf(VideoCodec.VP8, VideoCodec.AV1), support.receivedVideo)
         assertEquals(setOf(AudioCodec.OPUS, AudioCodec.PCMU), support.audio)
+        assertTrue(support.layers)
         assertEquals(listOf(0L), page.closed)
     }
 
@@ -1907,5 +1909,37 @@ class PagePeerConnectionTest {
         page.posts("sdp", "v=0")
         page.posts("gathered")
         assertContains(assertIs<PeerConnectionException>(offer.await().exceptionOrNull()).message!!, "No TURN server")
+    }
+
+    @Test
+    fun thePageGetsTheSizesOfTheVideo() {
+        val layers = listOf(VideoLayer("f", maxBitrate = 900_000), VideoLayer("h", scaleDownBy = 2.0), VideoLayer("q2", scaleDownBy = 4.5))
+        val config = PeerConfig(video = VideoConfig(camera = true, maxBitrate = 1_000_000, layers = layers))
+        val page = PeerPage.html(config, PeerPage.offer(config, emptyMap()))
+        assertContains(
+            page,
+            "wants = { video: { most: 1, sends: true, limit: 1000000, layers: [{ rid: 'f', scale: 1.0, limit: 900000 }, " +
+                "{ rid: 'h', scale: 2.0 }, { rid: 'q2', scale: 4.5 }] } }; ",
+        )
+        assertTrue("function keepLimit(" in page && page.indexOf("function keepLimit(") < page.indexOf("const hasLayers = "))
+        assertFalse("hasLayers" in PeerPage.html(PeerConfig(video = VideoConfig(camera = true)), ""))
+    }
+
+    @Test
+    fun sizesOfTheVideoThatCantBeAreRefused() {
+        for (layer in listOf<() -> Any>(
+            { VideoLayer("") },
+            { VideoLayer("a'b") },
+            { VideoLayer("\u00e4") },
+            { VideoLayer("a".repeat(17)) },
+            { VideoLayer("f", scaleDownBy = 0.5) },
+            { VideoLayer("f", scaleDownBy = Double.NaN) },
+            { VideoLayer("f", maxBitrate = 9_999) },
+            { VideoConfig(layers = listOf(VideoLayer("f"), VideoLayer("f", 2.0))) },
+            { VideoConfig(layers = listOf(VideoLayer("q", 2.0), VideoLayer("f"))) },
+            { VideoConfig(layers = List(4) { VideoLayer("$it", it + 1.0) }) },
+        )) {
+            assertFailsWith<IllegalArgumentException> { layer() }
+        }
     }
 }

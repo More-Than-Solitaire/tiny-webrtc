@@ -140,6 +140,7 @@ export async function liveKit(url, room, identity, onMessage, subscribes = false
 export const servers = {
   async janus(senders) {
     const url = 'ws://127.0.0.1:8188', room = 1234, sessions = {}, feeds = {}, open = [];
+    let echoes;
     const connect = async (...all) => { const it = await janus(url, ...all); open.push(it); return it; };
     const publish = async (name, sdp) => {
       const it = sessions[name] = await connect();
@@ -158,9 +159,11 @@ export const servers = {
       },
       publish,
       async echo(sdp) {
-        const it = await connect(() => {}, 'janus.plugin.echotest');
+        const it = echoes = await connect(() => {}, 'janus.plugin.echotest');
         return (await it.ask({ audio: true, video: true }, { type: 'offer', sdp })).jsep.sdp;
       },
+      // of the video that comes in several sizes, Janus sends back this one from now on, of which 0 is the smallest
+      size: (number) => echoes.ask({ substream: number }),
       async listen(onOffer) {
         let subscriber, taken = [], lines = {};
         const got = async (it) => {
@@ -190,7 +193,13 @@ export const servers = {
   },
   async livekit(senders) {
     const url = 'ws://127.0.0.1:7880', room = 'call-' + Date.now(), sessions = {}, identities = {};
-    const learn = (m) => { for (const p of m.update?.participants ?? []) identities[p.sid] = p.identity; };
+    const videos = {};
+    const learn = (m) => {
+      for (const p of m.update?.participants ?? []) {
+        identities[p.sid] = p.identity;
+        videos[p.identity] = (p.tracks ?? []).filter((it) => it.type === 'VIDEO' || it.type === 1).map((it) => it.sid);
+      }
+    };
     const publish = async (name, sdp, onCandidate, tracks, isEncrypted) => {
       let published = 0, answered;
       const answer = new Promise((done) => { answered = done; });
@@ -224,7 +233,8 @@ export const servers = {
       // LiveKit is told of each track by its id in the offer
       publish: (name, sdp, onCandidate, isEncrypted) => publish(name, sdp, onCandidate, sdp.split(/^m=/m).slice(1).filter((it) => /^(audio|video)/.test(it)).map((it) => {
         const cid = /^a=msid:\S+ (\S+)/m.exec(it)[1];
-        return it.startsWith('audio') ? { cid, name: 'voice', type: 'AUDIO', source: 'MICROPHONE' } : { cid, name: 'pictures', type: 'VIDEO', source: 'CAMERA', width: 640, height: 480 };
+        const layers = /^a=simulcast:send/m.test(it) ? ['HIGH', 'MEDIUM', 'LOW'].map((quality, i) => ({ quality, width: 960 >> i, height: 540 >> i })) : undefined;
+        return it.startsWith('audio') ? { cid, name: 'voice', type: 'AUDIO', source: 'MICROPHONE' } : { cid, name: 'pictures', type: 'VIDEO', source: 'CAMERA', width: layers ? 960 : 640, height: layers ? 540 : 480, layers };
       }), isEncrypted),
       /** Somebody with LiveKit's own client, who encrypts: see client.mjs */
       joinEncrypting: (name, number, options) => encryptingClient(url, room, name, number, options),
@@ -241,6 +251,8 @@ export const servers = {
           // it has the id it gave the person, and that of the track, in the id of the stream
           whose: (mid, streamId) => identities[streamId?.split('|')[0]],
           answer: async (sdp) => it.send({ answer: { type: 'answer', sdp, id } }),
+          // has the video of `name` come in this size from now on, of which 0 is the smallest
+          size: (name, number) => it.send({ trackSetting: { trackSids: videos[name], quality: ['LOW', 'MEDIUM', 'HIGH'][number] } }),
           close: () => it.close(),
         };
       },

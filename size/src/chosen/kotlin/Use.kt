@@ -13,16 +13,23 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoCodec
 import org.morethansolitaire.tinywebrtc.VideoConfig
+import org.morethansolitaire.tinywebrtc.VideoLayer
 import org.morethansolitaire.tinywebrtc.VideoScale
 import org.morethansolitaire.tinywebrtc.VideoView
 
-/** What the app with audio and video does, and what few calls need: codecs, limits, dial tones, other servers, and the app's own sound and pictures */
+/** What the app with audio and video does, and what few calls need: codecs, limits, several sizes of a video, dial tones, other servers, and the app's own sound and pictures */
 suspend fun use(activity: Activity): String {
     val config =
         PeerConfig(
             iceServers = listOf(IceServer("stun:stun.example.com:3478")),
             audio = AudioConfig(microphone = true, maxIncoming = 16, sound = true, tones = true, codecs = listOf(AudioCodec.OPUS)),
-            video = VideoConfig(camera = true, maxIncoming = 9, pictures = true, codecs = listOf(VideoCodec.VP9)),
+            video = VideoConfig(
+                camera = true,
+                maxIncoming = 9,
+                pictures = true,
+                codecs = listOf(VideoCodec.VP9),
+                layers = listOf(VideoLayer("f")),
+            ),
         )
     val support = TinyWebRtc(activity).mediaSupport().sentVideo
     val peer = TinyWebRtc(activity).connect(config)

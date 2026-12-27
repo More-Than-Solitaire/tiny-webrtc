@@ -21,6 +21,11 @@ final class CodecWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testGivesAnotherAppTheLargestOfSeveralSizes() async throws {
+        try await inWebPage { try await tests.givesAnotherAppTheLargestOfSeveralSizes(page: $0) }
+    }
+
+    @MainActor
     func testKeepsToTheLimits() async throws {
         try await inWebPage { try await tests.keepsToTheLimits(page: $0) }
     }

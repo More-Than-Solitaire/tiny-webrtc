@@ -13,6 +13,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoCodec
 import org.morethansolitaire.tinywebrtc.VideoConfig
+import org.morethansolitaire.tinywebrtc.VideoLayer
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -81,6 +82,27 @@ class CodecTests(private val webRtc: TinyWebRtc, private val bothPlay: Boolean =
                 val before = other.stats().bytesSent!!
                 delay(5.seconds)
                 check(other.stats().bytesSent!! - before > 20_000) { "Nothing more came" }
+            }
+        }
+    }
+
+    /** A side that sends its video in several sizes gives another app the largest, also in a web view that can't do that, and whoever offers */
+    @Throws(Exception::class)
+    suspend fun givesAnotherAppTheLargestOfSeveralSizes(page: WebPage) {
+        println("The web view sends several sizes: ${webRtc.mediaSupport().layers}")
+        val layers = listOf(VideoLayer("f"), VideoLayer("h", scaleDownBy = 2.0), VideoLayer("q", scaleDownBy = 4.0, maxBitrate = 100_000))
+        val several = PeerConfig(video = VideoConfig(pictures = true, layers = layers))
+        val single = PeerConfig(video = VideoConfig(pictures = true))
+        for ((one, other) in listOf(several to single, single to several)) {
+            exchange(page.pictures(640, 480), one, other) { answering, offering ->
+                val seen = if (one === several) offering else answering
+                var size: Any? = null
+                within("the largest size, and not $size") {
+                    while (seen.remoteVideo.value?.size?.value?.width != 640) {
+                        size = seen.remoteVideo.value?.size?.value
+                        delay(200.milliseconds)
+                    }
+                }
             }
         }
     }

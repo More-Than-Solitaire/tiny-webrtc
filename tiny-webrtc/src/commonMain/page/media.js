@@ -32,11 +32,13 @@ function prefer(line, kind, fits) {
   const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities(kind);
   if (all && line.setCodecPreferences) line.setCodecPreferences(inFavor(kind, all.codecs.filter((codec) => fits(codec.mimeType))));
 }
+// what a line of each kind is made with besides, as a function, if anything
+const starts = {};
 // adds a line for each kind that's wanted, always in this order, after the one of the channels
 function addMedia() {
   ['audio', 'video'].forEach((kind) => {
     if (!wants[kind]) return;
-    media[kind] = pc.addTransceiver(kind, { direction: wants[kind].sends ? 'sendrecv' : 'recvonly' });
+    media[kind] = pc.addTransceiver(kind, Object.assign({ direction: wants[kind].sends ? 'sendrecv' : 'recvonly' }, starts[kind] && starts[kind]()));
     incoming[kind] = [media[kind]];
     if (setups[kind]) setups[kind](media[kind]);
   });

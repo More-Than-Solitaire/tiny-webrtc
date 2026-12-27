@@ -145,8 +145,9 @@ public final class org/morethansolitaire/tinywebrtc/IceTransportPolicy : java/la
 }
 
 public final class org/morethansolitaire/tinywebrtc/MediaSupport {
-	public fun <init> (Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;)V
+	public fun <init> (Ljava/util/Set;Ljava/util/Set;Ljava/util/Set;Z)V
 	public final fun getAudio ()Ljava/util/Set;
+	public final fun getLayers ()Z
 	public final fun getReceivedVideo ()Ljava/util/Set;
 	public final fun getSentVideo ()Ljava/util/Set;
 }
@@ -294,13 +295,22 @@ public final class org/morethansolitaire/tinywebrtc/VideoCodec : java/lang/Enum 
 
 public final class org/morethansolitaire/tinywebrtc/VideoConfig {
 	public fun <init> ()V
-	public fun <init> (ZIZLjava/util/List;Ljava/lang/Integer;)V
-	public synthetic fun <init> (ZIZLjava/util/List;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZIZLjava/util/List;Ljava/lang/Integer;Ljava/util/List;)V
+	public synthetic fun <init> (ZIZLjava/util/List;Ljava/lang/Integer;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCamera ()Z
 	public final fun getCodecs ()Ljava/util/List;
+	public final fun getLayers ()Ljava/util/List;
 	public final fun getMaxBitrate ()Ljava/lang/Integer;
 	public final fun getMaxIncoming ()I
 	public final fun getPictures ()Z
+}
+
+public final class org/morethansolitaire/tinywebrtc/VideoLayer {
+	public fun <init> (Ljava/lang/String;DLjava/lang/Integer;)V
+	public synthetic fun <init> (Ljava/lang/String;DLjava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMaxBitrate ()Ljava/lang/Integer;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getScaleDownBy ()D
 }
 
 public final class org/morethansolitaire/tinywebrtc/VideoScale : java/lang/Enum {
