@@ -10,6 +10,8 @@ let soundChanged = () => {};
 let sentOf = (microphone) => microphone;
 // gets ready what that takes, before the microphone is opened, unless the function it gets says that nobody waits any more
 let beforeMicrophone = () => {};
+// one that was to be opened is, or never will be
+let afterMicrophone = () => {};
 const tellFactory = (type, value, number) => bridge.post('0 ' + type + ' ' + (number || 0) + '\n' + (value === undefined ? '' : value));
 function newTrack(number, asks, isOn) {
   tracks.set(number, { number: number, asks: asks, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null });
@@ -58,7 +60,7 @@ function settle(it) {
     if (isOver()) return;
     it.opening = false;
     tellFactory('refused', e, it.number);
-  });
+  }).then(() => afterMicrophone());
 }
 function closeMicrophone(it) {
   it.turns++;

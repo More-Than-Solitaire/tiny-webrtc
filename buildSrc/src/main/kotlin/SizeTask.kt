@@ -112,7 +112,7 @@ abstract class SizeTask : DefaultTask() {
             val found = PIXELS.filter(code(apps.getValue(name))::contains)
             if (found.isNotEmpty()) {
                 problems +=
-                    "An app that uses ${USES[name]} films by itself, though it wants no pixels: ${found.joinToString()}"
+                    "An app that uses ${USES[name]} has code for pixels, though it wants none: ${found.joinToString()}"
             }
         }
         check(problems.isEmpty()) { problems.joinToString("\n") }
@@ -141,8 +141,11 @@ abstract class SizeTask : DefaultTask() {
         /** How much more it can be without anyone deciding so, in KB */
         const val MARGIN_KB = 2.0
 
-        /** What Google's classes that film in the app's process call themselves in the log. Only an app with a `VideoProcessor` or a `CapturerObserver` of its own may have them. */
-        val PIXELS = listOf("Camera1Session", "Camera2Session")
+        /**
+         * What the log has of the classes that give an app pixels: Google's that film in its process, for a `VideoProcessor` or a `CapturerObserver` of its own, and `TrackPixels`, for an
+         * app that calls `toI420()`. Nobody else may have them.
+         */
+        val PIXELS = listOf("Camera1Session", "Camera2Session", "The web view drew no picture")
 
         /** What the apps use, by their names in [sizes] */
         val USES = mapOf(

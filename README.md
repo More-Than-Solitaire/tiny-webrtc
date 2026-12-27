@@ -719,6 +719,9 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 }
 ```
 
+On Android, `track.frames` and `track.drawOn(surface, width, height)` give an app the pictures of any track, as [those of a `VideoTrack`](#a-videos-pictures) do. After another size, there's none for some
+0.2 seconds.
+
 **It's marked with `@EngineApi`, as any version can change it,** and there's far more to get wrong. What happens is told on the main thread, or on an `EngineThread` of your own.
 
 | | Android | iOS |
@@ -727,7 +730,7 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 | Showing a track, its sound as samples | yes | yes, in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
-| The pictures of a track as data | not yet | not yet |
+| The pictures of a track as data, `frames` | yes, also `drawOn` a surface | not yet |
 
 ## What it can't do
 
