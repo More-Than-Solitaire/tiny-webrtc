@@ -6,7 +6,9 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.ChannelConfig
@@ -165,8 +167,8 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
                 val before = call.pageOffers()
                 call.opens()
                 call.echoes()
-                val states = mutableListOf<PeerConnectionState>()
-                launch { call.peer.state.collect { states += it } }
+                val states = MutableStateFlow(emptyList<PeerConnectionState>())
+                launch { call.peer.state.collect { state -> states.update { it + state } } }
                 for ((i, kind) in kinds.withIndex()) {
                     page.runSoon("want('$kind', 'sendrecv'); ''")
                     val after = call.pageOffers()
@@ -181,7 +183,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
                     call.pageGets(audio = kind == "audio" || i == 1, video = kind == "video" || i == 1)
                 }
                 call.echoes()
-                check(states == listOf(PeerConnectionState.OPEN) || isOld) { "It went through $states" }
+                check(states.value == listOf(PeerConnectionState.OPEN) || isOld) { "It went through ${states.value}" }
             }
         }
 
@@ -396,8 +398,8 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
         call.sends()
         call.libraryGets(audio = true, video = true)
         val (audio, video) = call.peer.remoteAudios.value to call.peer.remoteVideos.value
-        val states = mutableListOf<PeerConnectionState>()
-        launch { call.peer.state.collect { states += it } }
+        val states = MutableStateFlow(emptyList<PeerConnectionState>())
+        launch { call.peer.state.collect { state -> states.update { it + state } } }
         call.peer.restartIce()
         val mine = call.libraryOffers(within("an offer") { call.peer.offers.first() })
         check(ufrag(mine.first) != ufrag(before.second) && ufrag(mine.second) != ufrag(before.first)) { "ICE didn't restart" }
@@ -411,7 +413,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
         call.echoes()
         // peer_connection_rtp_unittest.cc "ReofferDoesNotCallOnTrack"
         check(call.peer.remoteAudios.value == audio && call.peer.remoteVideos.value == video) { "The tracks are new ones" }
-        check(states == listOf(PeerConnectionState.OPEN)) { "It went through $states" }
+        check(states.value == listOf(PeerConnectionState.OPEN)) { "It went through ${states.value}" }
     }
 
     /**
