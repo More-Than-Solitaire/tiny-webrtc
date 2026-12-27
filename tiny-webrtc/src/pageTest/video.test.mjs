@@ -561,7 +561,7 @@ test('a camera the app is changing to when it leaves is the one that opens when 
 });
 
 test('no two scripts, which can be in one page, have a function or variable of the same name', () => {
-  const all = ['channels', 'peer', 'media', 'audio', 'senders', 'limits', 'sound', 'video', 'pictures', 'layers', 'codecs', 'clocks', 'tones'].flatMap(names);
+  const all = ['channels', 'peer', 'media', 'audio', 'senders', 'limits', 'outputs', 'sound', 'video', 'pictures', 'layers', 'codecs', 'clocks', 'tones'].flatMap(names);
   assert.ok(all.length > 80);
   assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
 });

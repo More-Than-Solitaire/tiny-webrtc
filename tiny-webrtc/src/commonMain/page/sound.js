@@ -53,7 +53,7 @@ function openPlayer() {
   const its = awaited = {};
   // With a rate of its own, Chrome 74 would play the microphone at another pitch. This one has the device's, and converts the app's.
   ready = openOutput(() => awaited !== its, () => post('warn', 'sound\nThe web view gives this connection no sound output yet, so sendSound waits. All web views of an app '
-    + 'have some 10 together: each sendSound takes one, and so does an AudioContext in a page of the app. It goes on by itself once one is free')).then((it) => {
+    + 'have some 10 together: each sendSound takes one, and so does an AudioContext in a page of the app. The system may also keep sound for itself. It goes on by itself once there is one')).then((it) => {
     // until here, the microphone goes on by itself
     if (!it) return;
     out = it.createMediaStreamDestination();

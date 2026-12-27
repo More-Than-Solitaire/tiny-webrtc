@@ -394,6 +394,23 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         }
     }
 
+    /** With all of the app's sound outputs in use, dial tones fail instead of seeming sent, and go out once there's an output again */
+    @Throws(Exception::class)
+    suspend fun refusesDialTonesWithoutAnOutput(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
+        page.runSoon(OUTPUTS_PAGE)
+        page.runSoon("fill(); ''")
+        val used = page.next("filled")
+        page.notesDialTones()
+        if (used.startsWith("all")) {
+            val refused = runCatching { peer.sendTones("5", duration = 1.seconds) }.exceptionOrNull()
+            check(refused is PeerConnectionException) { "With $used outputs in use, the tones ended with $refused" }
+            println("Dial tones without an output: ${refused.message}")
+        }
+        page.runSoon("outputs.forEach((it) => it.close()); ''")
+        peer.sendTones("08", duration = 1.seconds)
+        page.heardDialTones("08")
+    }
+
     /** With all of the app's sound outputs in use, the sound waits, and goes on by itself once they're free; says how many there are, if the web view has a limit */
     @Throws(Exception::class)
     suspend fun waitsForASoundOutput(page: WebPage) = listening(page) { peer ->
