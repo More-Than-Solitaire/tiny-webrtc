@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.devices.allow
 
 /** [SendVideoTests] in the device's WebView. Only for emulators, as a phone's is in someone's room. */
 class SendVideoTest {
@@ -30,9 +31,7 @@ class SendVideoTest {
     fun allowTheCamera() {
         assumeEmulator()
         assumeCamera()
-        // Android before 9 has it from the installation
-        if (Build.VERSION.SDK_INT < 28) return
-        instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.CAMERA)
+        allow(Manifest.permission.CAMERA)
     }
 
     @Test

@@ -9,6 +9,12 @@ plugins {
     alias(libs.plugins.spotless)
 }
 
+// Gradle gives an app all its permissions when it installs it for its tests, also a real device's camera and microphone
+subprojects {
+    val onlyEmulators = OnlyEmulators(rootDir)
+    tasks.matching { it.name.startsWith("connected") && it.name.endsWith("Test") }.configureEach { doFirst(onlyEmulators) }
+}
+
 spotless {
     kotlin {
         target("*/src/**/*.kt")

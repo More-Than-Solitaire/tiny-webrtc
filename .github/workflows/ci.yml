@@ -40,6 +40,9 @@ jobs:
       # by the shell that runs them here, which doesn't take all that others do
       - run: for script in servers/*.sh; do sh -n "$script"; done
         if: ${{ !cancelled() }}
+      # no test may give itself the camera or the microphone of a real device
+      - run: sh device-tests/check.sh
+        if: ${{ !cancelled() }}
 
   android:
     name: Android ${{ matrix.api-level }}

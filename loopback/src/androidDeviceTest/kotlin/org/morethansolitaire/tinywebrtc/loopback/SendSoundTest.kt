@@ -15,6 +15,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.devices.allow
 import java.io.ByteArrayOutputStream
 import kotlin.math.PI
 import kotlin.math.sin
@@ -64,10 +65,7 @@ class SendSoundTest {
     @Test
     fun goesOnBesideTheMicrophone() {
         assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
-        // Android before 9 has it from the installation
-        if (Build.VERSION.SDK_INT >= 28) {
-            instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
-        }
+        allow(Manifest.permission.RECORD_AUDIO)
         inWebPage { tests.goesOnBesideTheMicrophone(it) }
     }
 
@@ -87,7 +85,7 @@ class SendSoundTest {
         assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
         assumeTrue("It's there from Android 10 on", Build.VERSION.SDK_INT >= 29)
         val context = instrumentation.targetContext
-        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+        allow(Manifest.permission.RECORD_AUDIO)
         ParcelFileDescriptor.AutoCloseInputStream(
             instrumentation.uiAutomation.executeShellCommand("appops set ${context.packageName} PROJECT_MEDIA allow"),
         ).use { it.readBytes() }

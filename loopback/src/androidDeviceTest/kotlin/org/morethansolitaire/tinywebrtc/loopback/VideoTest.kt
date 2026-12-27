@@ -29,6 +29,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
+import org.morethansolitaire.tinywebrtc.devices.allow
 import java.io.ByteArrayOutputStream
 
 /** What video takes in the device's WebView. tiny-webrtc has none yet: ROADMAP.md says what this is for. */
@@ -153,7 +154,7 @@ class VideoTest {
     @Test
     fun opensTheCameraInNoWindow() = runBlocking<Unit> {
         assumeEmulator()
-        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        allow(Manifest.permission.CAMERA)
         // Chrome 69 has them, but they don't work
         assertTrue(page(maySee = true).ask("camera('c')") in setOf("no mediaDevices", "NotSupportedError"))
         assertEquals("NotAllowedError", page(VideoPage.ADDRESS, maySee = false).ask("camera('c')"))
@@ -168,7 +169,7 @@ class VideoTest {
     fun sendsAnEmulatorsCameraInNoWindow() = runBlocking<Unit> {
         assumeTrue("Only for a camera that's made up", Build.HARDWARE == "ranchu")
         assumeCamera()
-        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        allow(Manifest.permission.CAMERA)
         val (sender, viewer) = page(VideoPage.ADDRESS, maySee = true) to page()
         assertEquals("live", sender.ask("camera('c')"))
         connect(sender, "['c']", viewer)

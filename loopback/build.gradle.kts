@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.BaseKotlinCompile
 
@@ -17,7 +18,7 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_11)
         }
         withDeviceTest {
-            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+            instrumentationRunner = "org.morethansolitaire.tinywebrtc.devices.GuardedRunner"
         }
     }
 
@@ -41,10 +42,27 @@ kotlin {
             implementation(project(":tiny-webrtc-compose"))
             implementation(libs.compose.foundation)
         }
-        getByName("androidDeviceTest").dependencies {
-            implementation(libs.androidx.activity.compose)
-            implementation(libs.androidx.test.runner)
-            implementation(libs.junit)
+        getByName("androidDeviceTest") {
+            // what keeps the tests of all modules from a real device's camera and microphone
+            kotlin.srcDir("../device-tests/src")
+            dependencies {
+                implementation(libs.androidx.activity.compose)
+                implementation(libs.androidx.test.runner)
+                implementation(libs.junit)
+            }
+        }
+    }
+}
+
+// the test app for a real device, which can't get its camera and microphone
+if (providers.gradleProperty("forPhone").isPresent) {
+    androidComponents.onVariants { variant ->
+        variant.deviceTests.values.forEach { test ->
+            val forPhone = tasks.register<ForPhoneTask>("${test.name}ForPhone")
+            test.artifacts
+                .use(forPhone)
+                .wiredWithFiles(ForPhoneTask::manifest, ForPhoneTask::without)
+                .toTransform(SingleArtifact.MERGED_MANIFEST)
         }
     }
 }

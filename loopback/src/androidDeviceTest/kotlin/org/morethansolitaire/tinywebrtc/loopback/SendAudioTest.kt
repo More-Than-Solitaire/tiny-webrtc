@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.devices.allow
 
 /** [SendAudioTests] in the device's WebView. Only for emulators, as there can be people around a phone. */
 class SendAudioTest {
@@ -15,10 +16,9 @@ class SendAudioTest {
         SendAudioTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
 
     @Before
-    fun allowTheMicrophone() = with(InstrumentationRegistry.getInstrumentation()) {
+    fun allowTheMicrophone() {
         assumeEmulator()
-        // Android before 9 has it from the installation
-        if (Build.VERSION.SDK_INT >= 28) uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+        allow(Manifest.permission.RECORD_AUDIO)
     }
 
     @Test

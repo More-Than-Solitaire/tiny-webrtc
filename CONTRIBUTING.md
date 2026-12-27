@@ -53,14 +53,25 @@ tests works on Windows, Linux and macOS.
 ./gradlew spotlessApply                          # format
 ./gradlew :tiny-webrtc:testAndroidHostTest       # tests that don't need a web view
 node --test tiny-webrtc/src/pageTest/*.test.mjs # tests of the page's script on a fake slow network
-./gradlew :loopback:connectedAndroidDeviceTest   # tests in the web view of a connected Android device; on a real phone, those with a camera, microphone or screen are skipped
+./gradlew :loopback:connectedAndroidDeviceTest   # tests in the web view of an Android emulator; for a real phone, see below
 ./gradlew :tiny-webrtc:compileKotlinIosArm64     # compile for iOS
 ./gradlew :tiny-webrtc:checkKotlinAbi            # fails if the public API changed; updateKotlinAbi accepts the change
 ./gradlew :tiny-webrtc:lint                      # Android lint
 ./gradlew :tiny-webrtc-compat:checkSignatures     # fails if a class or method of Google's is missing without a reason
-./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest # Google's tests and others; on a real phone, those with a camera or microphone are skipped
+./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest # Google's tests and others, in an emulator
 ./gradlew :compare:installGoogleDebug && ./gradlew :compare:connectedCompatDebugAndroidTest # tiny-webrtc-compat connected to Google's library
 ./gradlew :size:checkSize                        # fails if the library got larger; updateSize accepts it
+```
+
+**On a real phone, never test with Gradle.** It gives an app all its permissions when it installs it, and a phone's camera and microphone are somebody's, so no test may open them there, not even for a moment. Gradle's
+tasks fail if a real device is connected, unless `ANDROID_SERIAL` names an emulator. For a phone, build the test apps with `-PforPhone`: they don't declare these two permissions, so nobody can give them to them. On a real
+device, `GuardedRunner` in `device-tests/`, which runs the tests of all modules, refuses every other app. A test that needs one of the two gets it from `allow`, after `assumeEmulator()`:
+
+```
+./gradlew :loopback:assembleAndroidDeviceTest -PforPhone
+adb install -t loopback/build/outputs/apk/androidTest/loopback-androidTest.apk
+adb shell am instrument -w -e class org.morethansolitaire.tinywebrtc.loopback.LoopbackTest org.morethansolitaire.tinywebrtc.loopback.test/org.morethansolitaire.tinywebrtc.devices.GuardedRunner
+adb uninstall org.morethansolitaire.tinywebrtc.loopback.test
 ```
 
 If a job of CI fails and its report says `INSTRUMENTATION_ABORTED: System has crashed`, the emulator's Android went down, as it does on Android 10 now and
