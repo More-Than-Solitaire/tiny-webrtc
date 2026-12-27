@@ -47,20 +47,23 @@ function playSound(number, its, rate, data) {
     }).then(() => post(isOver() ? 'undone' : 'accepted', '', number));
   }).catch((e) => post('rejected', e, number));
 }
+// what waits for an output, or null
+let awaited = null;
 function openPlayer() {
+  const its = awaited = {};
   // With a rate of its own, Chrome 74 would play the microphone at another pitch. This one has the device's, and converts the app's.
-  const it = new (window.AudioContext || window.webkitAudioContext)();
-  out = it.createMediaStreamDestination();
-  it.resume().catch(() => {});
-  player = it;
-  played = 0;
-  // the clock stands still at first, and what's played by it then would break off
-  ready = begun(it, () => it !== player, () => post('warn', 'sound\nThe web view gives this connection no sound output yet, so sendSound waits. All web views of an app have some 10 together: '
-    + 'each sendSound takes one, and so does an AudioContext in a page of the app. It goes on by itself once one is free'));
-  mixing = mixVoice;
-  speak(speaking).catch(() => {});
-  // the network's rate has to be found first
-  adapt(it, 10, 30);
+  ready = openOutput(() => awaited !== its, () => post('warn', 'sound\nThe web view gives this connection no sound output yet, so sendSound waits. All web views of an app '
+    + 'have some 10 together: each sendSound takes one, and so does an AudioContext in a page of the app. It goes on by itself once one is free')).then((it) => {
+    // until here, the microphone goes on by itself
+    if (!it) return;
+    out = it.createMediaStreamDestination();
+    player = it;
+    played = 0;
+    mixing = mixVoice;
+    speak(speaking).catch(() => {});
+    // the network's rate has to be found first
+    adapt(it, 10, 30);
+  });
 }
 // Gives the sound of the player [it] more bits than WebRTC gives a voice, as music needs them, once the other side says that nothing gets lost.
 // WebRTC doesn't adapt them to the network, and one that's too slow would lose the voice too. So if much gets lost, that's over for [rest]
@@ -99,7 +102,9 @@ function mixVoice(track) {
 }
 // ends the series [its], if it's the one that's played, and sends the microphone by itself again if it's on
 function stopSound(its) {
-  if (its !== sounds || !player) return;
+  if (its !== sounds) return;
+  awaited = null;
+  if (!player) return;
   const old = player;
   mixing = player = voice = null;
   if (isRich) enrich(false);

@@ -1786,7 +1786,7 @@ test('a microphone that the web view refuses to send is neither recorded nor sen
     for (const wasOn of [false, true]) {
       const { page, states, sent } = await (withSound ? sounding : talking)();
       if (withSound) page.js(sound(5, 5, 100));
-      await page.run(20);
+      await page.run(100);
       let first = null;
       if (wasOn) {
         page.js('startMicrophone(1, true)');
@@ -1947,7 +1947,7 @@ test('the microphone goes on while the sound comes and goes, and the sound while
   const on = async (step) => { page.js(`startMicrophone(${step}, true)`); const track = page.asked.at(-1)(); await page.run(20); return track; };
   const first = await on(1);
   page.js(sound(5, 5, 100));
-  await page.run(20);
+  await page.run(100);
   const [player] = page.players;
   assert.deepEqual([sent() === player.track, player.voices], [true, [first]]);
   // another one takes its place, and then there's none
@@ -1975,7 +1975,7 @@ test('the microphone goes on while the sound comes and goes, and the sound while
 test('a microphone that is just being taken when the sound ends is sent', async () => {
   const { page, states, sent } = await sounding();
   page.js(sound(5, 5, 100));
-  await page.run(20);
+  await page.run(100);
   // WebRTC takes a moment, and the page only says that it's on after that
   page.js("const { sender } = media.audio, replace = sender.replaceTrack; sender.replaceTrack = (track) => replace(track).then(() => later(50))");
   page.js('startMicrophone(1, true)');
@@ -2053,34 +2053,39 @@ test('beside video, the sound only gets more bits if the network can take both',
   }
 });
 
-test('sound waits for an output, says so once, and goes on by itself when there is one', async () => {
+test('sound waits for an output, says so once, and goes on by itself when there is one, while the microphone is heard', async () => {
   const { page } = await sounding();
-  // as in Chrome: one that gets no output stays as it is, also once there are some again, until it's asked to go on
-  let isFree = false, asked = 0;
+  // as in Chrome: one that gets no output stands still for good, and may even say that it runs
+  let isFree = false, open = 0, most = 0;
   page.context.AudioContext = class extends page.context.AudioContext {
-    begins = Infinity;
-    async resume() { asked++; if (isFree) this.begins = Math.min(this.begins, page.now); }
-    get currentTime() { return Math.max(0, page.now - this.begins) / 1000; }
+    runs = isFree;
+    constructor() { super(); most = Math.max(most, ++open); }
+    get currentTime() { return this.runs ? super.currentTime : 0; }
+    async close() { open--; return super.close(); }
   };
   const warnings = () => page.posts.filter((it) => it.type === 'warn');
+  page.js('startMicrophone(4, true)');
+  const track = page.asked.at(-1)();
+  await page.run(50);
   page.js(sound(5, 5, 100));
-  await page.run(4000);
-  assert.deepEqual([warnings(), page.types(5)], [[], []]);
+  await page.run(5500);
+  assert.deepEqual([warnings(), page.types(5), page.js('sent.audio')], [[], [], track]);
   await page.run(60_000);
-  assert.deepEqual([warnings().length, page.types(5), page.players.at(-1).blocks.length], [1, [], 0]);
+  assert.deepEqual([warnings().length, page.types(5), page.js('sent.audio'), most], [1, [], track, 1]);
   assert.match(warnings()[0].value, /^sound\n.*no sound output/);
   isFree = true;
-  await page.run(1200);
-  assert.deepEqual([page.types(5), page.players.at(-1).blocks.length], [['accepted'], 1]);
-  // one that ends meanwhile asks no more
+  await page.run(5500);
+  const player = page.players.at(-1);
+  assert.deepEqual([page.types(5), player.blocks.length, page.js('sent.audio'), player.voices], [['accepted'], 1, player.track, [track]]);
+  // one that ends meanwhile opens no more
   isFree = false;
   page.js(sound(6, 6, 100));
   await page.run(8000);
   page.js('stopSound(6)');
-  await page.run(1100);
-  const before = asked;
-  await page.run(10_000);
-  assert.deepEqual([asked, page.types(6)], [before, ['undone']]);
+  await page.run(100);
+  const before = page.players.length;
+  await page.run(20_000);
+  assert.deepEqual([page.players.length, page.types(6), open, page.js('sent.audio')], [before, ['undone'], 0, track]);
 });
 
 test('a web view that takes no bitrate plays the sound all the same', async () => {
