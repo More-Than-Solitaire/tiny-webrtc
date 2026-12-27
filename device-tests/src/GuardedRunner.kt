@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.AndroidJUnitRunner
 
@@ -20,8 +21,21 @@ val isEmulator: Boolean = Build.HARDWARE in setOf("ranchu", "goldfish")
 class GuardedRunner : AndroidJUnitRunner() {
     override fun onStart() {
         refuse("No test runs")
+        deny()
         super.onStart()
     }
+
+    /** The last line on a real device: Android refuses these apps the camera and the microphone, whatever a test, a page or a library does, also with the permission */
+    private fun deny() {
+        if (isEmulator) return
+        for (app in setOf(context.packageName, targetContext.packageName)) {
+            for (device in listOf("CAMERA", "RECORD_AUDIO")) shell("appops set $app $device deny")
+        }
+    }
+
+    /** What the shell's [command] says */
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
 
     // a test could have given it to itself
     override fun finish(resultCode: Int, results: Bundle?) {
