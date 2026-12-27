@@ -4,7 +4,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.ChannelConfig
@@ -144,19 +146,19 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
     @Throws(Exception::class)
     suspend fun twoRestartsNeedOneOffer() = connected { offering, answering ->
         coroutineScope {
-            val offers = mutableListOf<String>()
-            val collecting = launch { offering.offers.collect { offers += it } }
+            val offers = MutableStateFlow(emptyList<String>())
+            val collecting = launch { offering.offers.collect { offer -> offers.update { it + offer } } }
             offering.restartIce()
             offering.restartIce()
-            within("an offer") { while (offers.isEmpty()) delay(20.milliseconds) }
+            within("an offer") { offers.first { it.isNotEmpty() } }
             delay(1.seconds)
-            check(offers.size == 1) { "Two restarts at once made ${offers.size} offers" }
+            check(offers.value.size == 1) { "Two restarts at once made ${offers.value.size} offers" }
             offering.restartIce()
-            offering.acceptAnswer(answering.acceptOffer(offers.single()))
-            within("another offer") { while (offers.size < 2) delay(20.milliseconds) }
-            offering.acceptAnswer(answering.acceptOffer(offers.last()))
+            offering.acceptAnswer(answering.acceptOffer(offers.value.single()))
+            within("another offer") { offers.first { it.size > 1 } }
+            offering.acceptAnswer(answering.acceptOffer(offers.value.last()))
             delay(1.seconds)
-            check(offers.size == 2) { "There are ${offers.size} offers" }
+            check(offers.value.size == 2) { "There are ${offers.value.size} offers" }
             answering.checkConnected(offering)
             collecting.cancel()
         }
@@ -166,15 +168,18 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
     @Throws(Exception::class)
     suspend fun aRestartIsNotSeen() = connected { offering, answering ->
         coroutineScope {
-            val states = mutableListOf<PeerConnectionState>()
-            val watching = listOf(offering, answering).map { side -> launch { side.state.collect { states += it } } }
+            // not a list: on iOS, both collectors run at once, on threads of their own
+            val states = MutableStateFlow(emptyList<PeerConnectionState>())
+            val watching = listOf(offering, answering).map { side ->
+                launch { side.state.collect { state -> states.update { it + state } } }
+            }
             repeat(3) {
                 offering.restartIce()
                 offering.acceptAnswer(answering.acceptOffer(offering.createOffer()))
                 answering.checkConnected(offering)
                 delay(1.seconds)
             }
-            check(states.all { it == PeerConnectionState.OPEN }) { "They went through $states" }
+            check(states.value.size == 2 && states.value.all { it == PeerConnectionState.OPEN }) { "They went through ${states.value}" }
             watching.forEach { it.cancel() }
         }
     }
@@ -322,11 +327,10 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
     suspend fun theStatesComeInOrder() = webRtc.unconnected(offeringTrickles = false, answeringTrickles = false) { offering, answering ->
         coroutineScope {
             val states = listOf(offering, answering).map { side ->
-                mutableListOf<PeerConnectionState>().also { all ->
+                MutableStateFlow(emptyList<PeerConnectionState>()).also { all ->
                     launch {
-                        side.state.collect {
-                            all +=
-                                it
+                        side.state.collect { state ->
+                            all.update { it + state }
                         }
                     }
                 }
@@ -339,7 +343,7 @@ class UpstreamSignalingTests(private val webRtc: TinyWebRtc, private val lenient
             within("the other side closing") { answering.state.first { it == PeerConnectionState.CLOSED } }
             delay(50.milliseconds)
             val wanted = listOf(PeerConnectionState.CONNECTING, PeerConnectionState.OPEN, PeerConnectionState.CLOSED)
-            check(states.all { it == wanted }) { "They went through $states" }
+            check(states.all { it.value == wanted }) { "They went through ${states.map { it.value }}" }
             check(offering.failure == null && answering.failure == null) { "Closing is not a failure" }
             coroutineContext[kotlinx.coroutines.Job]!!.children.forEach { it.cancel() }
         }
