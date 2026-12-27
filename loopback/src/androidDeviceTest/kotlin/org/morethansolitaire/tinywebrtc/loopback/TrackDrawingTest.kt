@@ -34,6 +34,9 @@ class TrackDrawingTest {
     @get:Rule
     val limit: Timeout = Timeout.seconds(180)
 
+    /** Whether it's an emulator, whose web view paints pictures that a phone's does not */
+    private val isEmulator = Build.HARDWARE in setOf("ranchu", "goldfish")
+
     /** The engine of the test */
     private lateinit var engine: RtcEngine
 
@@ -165,7 +168,6 @@ class TrackDrawingTest {
             // the ones of before, and a few that are cut off, but none with something beside it
             println("TrackDrawingTest: before $size came ${before.groupingBy { it }.eachCount()}")
             // An emulator's web view paints up to four of one color when a video changes its size. A phone's didn't in 60 cases.
-            val isEmulator = Build.HARDWARE in setOf("ranchu", "goldfish")
             assertTrue("It gave $before", before.none { ("-" in it || "?" in it) && !(isEmulator && it.takeLast(4).toSet().size == 1) })
         }
     }
@@ -220,8 +222,9 @@ class TrackDrawingTest {
             val pictures = Pictures()
             val drawing = onMain { TrackDrawing(engine, pictures) }
             track.addViewer(drawing)
-            // the first one is never an empty one
-            assertEquals(setOf("160x120 rgbw"), pictures.next(3).map { it.second }.toSet())
+            // the first one is never an empty one, but an emulator's web view can paint one of one color, as below
+            val first = pictures.next(3).map { it.second }
+            assertEquals(setOf("160x120 rgbw"), first.filterNot { isEmulator && it.takeLast(4).toSet().size == 1 }.toSet())
             track.removeViewer(drawing)
             onMain { drawing.close() }
             val closed = System.nanoTime()

@@ -219,7 +219,7 @@ class EngineTest {
         open()
         val (one, two) = listOf(engine.microphone("one"), engine.microphone("two"))
         val (a, b, c) = listOf("a", "b", "c").map(::ear)
-        val scripts = "1: ${PageScripts.HEARING}\n${PageScripts.TAPS}"
+        val scripts = "1: ${PageScripts.HEARING}\n${PageScripts.OUTPUTS}\n${PageScripts.TAPS}"
         one.addSampleListener(a)
         one.addSampleListener(b)
         engine.addMicrophoneListener(c)
@@ -254,7 +254,7 @@ class EngineTest {
         pages[0].dies()
         run()
         track.page()
-        val scripts = "2: ${PageScripts.HEARING}\n${PageScripts.TAPS}"
+        val scripts = "2: ${PageScripts.HEARING}\n${PageScripts.OUTPUTS}\n${PageScripts.TAPS}"
         val (first, any) = listOf("0/1", "0/0").map(FactoryPage::quote)
         assertEquals(
             listOf(
