@@ -27,7 +27,14 @@ function addLine(key, t, stream, ids) {
     });
   };
   lines.set(key, it);
+  leaveOut(t);
   return it;
+}
+// Leaves out H.265 on iOS, for both sides, unless the app asks for it with preferCodecs. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a
+// whole picture, without which the others can't be shown; see video.js.
+function leaveOut(t) {
+  if (chromium || kindOf(t) !== 'video' || !t.setCodecPreferences) return;
+  t.setCodecPreferences(codecsOf(RTCRtpReceiver, 'video').codecs.filter((one) => !/h265/i.test(one.mimeType)));
 }
 // The app's track [number] in a line for it: one that's free, or a new one. The web view decides which, as Google's library does, and the app is told
 // if it took another, and whether there's one by the name of [key] at all.
@@ -148,11 +155,17 @@ function seeLine(it, receives) {
   it.isSeen = receives;
   setFeed(name, receives ? it.t.receiver.track : null);
 }
-const resumeLine = (it) => { if (it.audio && it.audio.paused) it.audio.play().catch(() => {}); };
+const resumeLine = (it) => {
+  if (!it.audio) return;
+  if (it.audio.paused) it.audio.play().catch(() => {});
+  // see audio.js
+  sounding.begin();
+};
 const resumeAll = () => lines.forEach(resumeLine);
-// goes on playing after another page of the app is gone; see audio.js
-function goOnPlaying() {
-  if (!(chromium < 92)) return;
+// the receivers of what should be heard now
+const playedNow = () => Array.from(lines.values()).filter((it) => it.audio && !it.audio.paused).map((it) => it.t.receiver);
+// gives what plays new streams, which find an output if there's one; how loud it is stays as it was
+function startAgain() {
   lines.forEach((it) => { if (it.audio) it.audio.srcObject = null; });
   later(200).then(() => {
     lines.forEach((it) => { if (it.audio && !it.audio.srcObject) it.audio.srcObject = new MediaStream([it.t.receiver.track]); });
@@ -338,6 +351,7 @@ function preferCodecs(key, wants) {
   new Promise((done) => {
     if (chosen.some((one) => !one)) throw new Error('There is no such codec');
     done(it.t.setCodecPreferences(chosen));
+    if (chosen.length === 0) leaveOut(it.t);
   }).catch((e) => post('preferences', e, key));
 }
 // Sends tones in a line for audio, and says which still wait after each.

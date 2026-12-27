@@ -87,17 +87,22 @@ class SamplesTests(private val webRtc: TinyWebRtc) {
         val track = peer.remoteAudios.value.single()
         // the one that sends has its own by then
         track.samples.tone()
-        page.runSoon("var errors = []; ''")
-        page.runSoon(SendSoundTests.OUTPUTS_PAGE)
-        page.runSoon("fill(); ''")
-        val used = page.next("filled")
+        val taken = page.takesOutputs()
+        if (taken != null) {
+            // one that gets free just now can still go to the library instead of the page, which then takes it afterwards
+            within("the samples to wait for an output", 60.seconds) {
+                while (withTimeoutOrNull(4.seconds) { track.samples.first() } !=
+                    null
+                ) {
+                    Unit
+                }
+            }
+        }
         coroutineScope {
             val heard = async { track.samples.tone() }
-            if (used.startsWith("all")) {
-                val early = withTimeoutOrNull(3.seconds) { track.samples.first() }
-                check(early == null) { "There was one more than $used" }
-            }
-            page.runSoon("outputs.forEach((it) => it.close()); ''")
+            // so that it looks for one before there is one
+            delay(1.seconds)
+            page.freesOutputs()
             heard.await()
         }
     }

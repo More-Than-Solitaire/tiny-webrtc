@@ -52,6 +52,9 @@ internal interface ScriptPage {
     /** Runs [script] in the page, after those before it */
     fun run(script: String)
 
+    /** Has all of the app's pages that are silent for want of a sound output try again at the same time, as web views before Chrome 92 need it; iOS has no such pages */
+    fun playSilent() {}
+
     /** Ends the page in [afterMs], which is how long what it runs has to finish; a later call replaces the time of one before it */
     fun close(afterMs: Long)
 }

@@ -28,7 +28,8 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   `pages.mjs` there gives `OtherVersionTest` a side in today's Chrome on this computer, as all other tests have the same web view on both sides.
   `ci.yml` shows how to run both.
 - `docs/`: what's too long for the README. The examples in `sharing-the-screen.md` are also in `ShareScreen.kt` in `loopback/`, which tries them; change both.
-- `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. `UpstreamTests` has the ones that come
+- `loopback/`: checks with two connections in one app, for the tests in a real web view. Not published. On iOS, Swift calls them without a dispatcher, so what a
+  check `launch`es runs on several threads at once: have it write into a `StateFlow`, not a list. `UpstreamTests` has the ones that come
   from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/webrtc), which browsers run, and from WebRTC itself. When you
   add a feature, look there for its tests; keep the name of the original, and its license is in `loopback/licenses/`. `UpstreamChannelTests` has
   those of several channels, `UpstreamNegotiatedTests` those of channels with an agreed id, `UpstreamTrickleTests` those of ICE candidates,

@@ -260,6 +260,27 @@ for (const [chrome, isShared] of [[74, true], [91, true], [92, false], [159, fal
   });
 }
 
+test('only a page that is silent gives what it plays new streams, as loud as before, and none to a line that ended meanwhile', async () => {
+  for (const chrome of [74, 159]) {
+    FakeAudio.all = [];
+    const it = speaking({ chrome });
+    await it.steps(set('offer', theirs(['0', 'sendonly', 'them t'], ['1', 'sendonly', 'them u'])), 'setLocal(null)');
+    const [one, other] = FakeAudio.all, before = one.srcObject;
+    it.js('at(1).hear(-1, true, 0.5); mutePlaying(true); playSilent()');
+    assert.equal(one.srcObject, before);
+    it.js('sounding.mayStart = () => true; playSilent()');
+    assert.deepEqual([one.srcObject, other.srcObject], [null, null]);
+    it.js('playSilent()');
+    await it.steps(set('offer', theirs(['0', 'sendonly', 'them t'], ['1', 'inactive'])));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.ok(one.srcObject && one.srcObject !== before);
+    assert.deepEqual([one.volume, one.muted, one.paused, other.srcObject], [0.5, true, false, null]);
+    it.js('playSilent(); at(1).close()');
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(one.srcObject, null);
+  }
+});
+
 test('nothing is played any more once the app closes the connection', async () => {
   FakeAudio.all = [];
   const it = await talking();
@@ -330,6 +351,28 @@ test('a line prefers the codecs that the app chose, as the web view has them, an
   await it.settled();
   assert.equal(chosen.length, 1);
   assert.match(it.last('preferences'), /There is no such codec/);
+});
+
+test('iOS leaves out H.265 in every line for video, whoever made it, unless the app asks for it', async () => {
+  for (const [chrome, leaves] of [['iOS', true], [140, false]]) {
+    const it = speaking({ chrome }), codecs = ['H264', 'rtx', 'H265', 'VP8'].map((name) => ({ mimeType: 'video/' + name })), chosen = [];
+    it.context.RTCRtpSender = it.context.RTCRtpReceiver = { getCapabilities: () => ({ codecs, headerExtensions: [] }) };
+    const add = it.pc.addTransceiver.bind(it.pc);
+    it.pc.addTransceiver = (kind, init) => {
+      const line = add(kind, init);
+      line.receiver.track.kind = kind;
+      line.setCodecPreferences = (all) => chosen.push(all.map((one) => one.mimeType.slice(6)).join(' '));
+      return line;
+    };
+    it.js("at(1).addTransceiver(1, 'video', null, 'x', [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, 'x', [], 'recvonly', [])");
+    assert.deepEqual(chosen, leaves ? ['H264 rtx VP8'] : []);
+    // the app's own choice counts, and none is what it was before
+    it.js("at(1).preferCodecs(1, [['video/H265', '']])");
+    await it.settled();
+    it.js('at(1).preferCodecs(1, [])');
+    await it.settled();
+    assert.deepEqual(chosen.slice(leaves ? 1 : 0), leaves ? ['H265', '', 'H264 rtx VP8'] : ['H265', '']);
+  }
 });
 
 /** A page with a line, 1, for audio without a track, whose sender is `sender` */

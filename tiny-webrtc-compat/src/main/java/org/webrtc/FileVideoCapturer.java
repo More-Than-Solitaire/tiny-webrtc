@@ -42,6 +42,8 @@ public class FileVideoCapturer implements VideoCapturer {
     private final long videoStart;
     private final RandomAccessFile mediaFile;
     private final FileChannel mediaFileChannel;
+    /** tiny-webrtc: whether {@link #close} was called */
+    private boolean isClosed;
 
     public VideoReaderY4M(String file) throws IOException {
       mediaFile = new RandomAccessFile(file, "r");
@@ -92,8 +94,10 @@ public class FileVideoCapturer implements VideoCapturer {
       Logging.d(TAG, "frame dim: (" + w + ", " + h + ")");
     }
 
+    /** tiny-webrtc: null once it's closed. The timer can still be in here then, and an exception on its thread ends the app. */
     @Override
-    public VideoFrame getNextFrame() {
+    public synchronized VideoFrame getNextFrame() {
+      if (isClosed) return null;
       final long captureTimeNs = TimeUnit.MILLISECONDS.toNanos(SystemClock.elapsedRealtime());
       final JavaI420Buffer buffer = JavaI420Buffer.allocate(frameWidth, frameHeight);
       final ByteBuffer dataY = buffer.getDataY();
@@ -127,7 +131,8 @@ public class FileVideoCapturer implements VideoCapturer {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+      isClosed = true;
       try {
         // Closing a file also closes the channel.
         mediaFile.close();
@@ -161,6 +166,7 @@ public class FileVideoCapturer implements VideoCapturer {
 
   public void tick() {
     VideoFrame videoFrame = videoReader.getNextFrame();
+    if (videoFrame == null) return;
     capturerObserver.onFrameCaptured(videoFrame);
     videoFrame.release();
   }

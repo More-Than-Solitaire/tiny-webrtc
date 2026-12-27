@@ -174,6 +174,10 @@ private class WebViewScriptPage(private val app: Context) :
         main.post { web?.evaluateJavascript(script, null) }
     }
 
+    override fun playSilent() {
+        main.post { loaded.forEach { it.web?.evaluateJavascript(PeerPage.PLAY_SILENT, null) } }
+    }
+
     override fun close(afterMs: Long) {
         main.post {
             closed = true
