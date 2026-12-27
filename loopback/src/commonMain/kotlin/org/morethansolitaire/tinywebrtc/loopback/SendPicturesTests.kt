@@ -134,7 +134,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         within("the end") { peer.sendPictures { first } }
     }
 
-    /** Sends no more pictures once the connection closes, though what was sent in the channel still goes out, all of it */
+    /** Sends nothing but black once the connection closes, though what was sent in the channel still goes out, all of it */
     @Throws(Exception::class)
     suspend fun endsBeforeTheLastMessage(page: WebPage) = showing(page) { peer ->
         val picture = page.picture(320, 240, 0, "jpeg")
@@ -146,11 +146,8 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
             repeat(MESSAGES) { check(peer.send(text)) { "Not sent" } }
             peer.close()
             within("the end", limit = 2.seconds) { sending.await() }
-            // those on their way
-            delay(700.milliseconds)
-            val before = page.decoded()
-            delay(1.seconds)
-            check(page.decoded() == before) { "Pictures still come" }
+            // while the messages still go out
+            page.goesBlack("a connection that closes")
             page.getsAll(MESSAGES)
         }
     }
@@ -263,6 +260,12 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /** This description of a side that can only be reached at [address] and [port], in all of its lines */
+    private fun String.onlyAt(address: String, port: Int): String = trimEnd().lines()
+        .filterNot { it.startsWith("a=candidate:") }
+        .flatMap { if (it.startsWith("a=ice-pwd:")) listOf(it, "a=candidate:1 1 udp 2122260223 $address $port typ host") else listOf(it) }
+        .joinToString("\r\n", postfix = "\r\n")
+
     /** Waits until all of what the page shows is black, and says how long that took */
     private suspend fun WebPage.goesBlack(what: String, limit: Duration = 5.seconds) {
         val start = TimeSource.Monotonic.markNow()
@@ -298,10 +301,10 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         page.runSoon(SCREEN_PAGE)
         val peer = webRtc.connect(PeerConfig(video = video))
         try {
-            val offering = Side(peer).apply { route = through?.let { it.address to it.offeringPort } }
-            page.runSoon("take(${inPage(offering.arriving(within("the offer") { peer.createOffer() }))}); ''")
-            val answering = Side(peer).apply { route = through?.let { it.address to it.answeringPort } }
-            peer.acceptAnswer(answering.arriving(page.next("sdp")))
+            val offer = within("the offer") { peer.createOffer() }
+            page.runSoon("take(${inPage(through?.let { offer.onlyAt(it.address, it.offeringPort) } ?: offer)}); ''")
+            val answer = page.next("sdp")
+            peer.acceptAnswer(through?.let { answer.onlyAt(it.address, it.answeringPort) } ?: answer)
             within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
             block(peer)
         } finally {
