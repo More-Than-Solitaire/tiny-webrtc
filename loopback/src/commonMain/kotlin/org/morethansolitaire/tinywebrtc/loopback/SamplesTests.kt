@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.AudioBlock
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.AudioTrack
@@ -77,6 +78,28 @@ class SamplesTests(private val webRtc: TinyWebRtc) {
         }
         // again, from 0
         check(within("the first block again") { track.samples.first() }.number == 0L) { "It doesn't begin with 0" }
+    }
+
+    /** With all of the app's sound outputs in use, they wait, and come by themselves once there's one again */
+    @Throws(Exception::class)
+    suspend fun waitsForASoundOutput(page: WebPage) = sending { peer, _ ->
+        peer.volume = 0.0
+        val track = peer.remoteAudios.value.single()
+        // the one that sends has its own by then
+        track.samples.tone()
+        page.runSoon("var errors = []; ''")
+        page.runSoon(SendSoundTests.OUTPUTS_PAGE)
+        page.runSoon("fill(); ''")
+        val used = page.next("filled")
+        coroutineScope {
+            val heard = async { track.samples.tone() }
+            if (used.startsWith("all")) {
+                val early = withTimeoutOrNull(3.seconds) { track.samples.first() }
+                check(early == null) { "There was one more than $used" }
+            }
+            page.runSoon("outputs.forEach((it) => it.close()); ''")
+            heard.await()
+        }
     }
 
     /** Ends when the connection does, without an error, and there's nothing for one who comes later */

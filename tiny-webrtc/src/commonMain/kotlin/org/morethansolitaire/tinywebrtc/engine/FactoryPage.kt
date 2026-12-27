@@ -160,11 +160,11 @@ internal class FactoryPage(
 
         /**
          * The page: it can load nothing but the app's own pictures, which are part of the script that has them, and the only scripts are this library's
-         * own
+         * own, one of which is made in the page (taps.js)
          */
         private const val HTML =
             "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" " +
-                "content=\"default-src 'none'; script-src 'unsafe-inline'; img-src data:\">\n" +
+                "content=\"default-src 'none'; script-src 'unsafe-inline' blob:; img-src data:\">\n" +
                 "<script>\n$BRIDGE\n${PageScripts.FACTORY}\n${PageScripts.TRACKS}\n" +
                 "${PageScripts.CAMERAS}\nfunction make(number) {\n" +
                 "${PageScripts.CHANNELS}\n${PageScripts.CLOCKS}\n${PageScripts.SENDERS}\n${PageScripts.LINES}\n${PageScripts.CONNECTION}\n}\nbridge.post('$READY');\n</script>"

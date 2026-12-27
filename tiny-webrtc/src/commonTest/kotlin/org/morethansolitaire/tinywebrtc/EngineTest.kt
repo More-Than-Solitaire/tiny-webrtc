@@ -198,13 +198,75 @@ class EngineTest {
     @Test
     fun theOtherSidesTrackIsPlayedAsTheAppWantsIt() {
         val page = open()
-        val track = RtcTrack.ofOtherSide(engine, RtcTrack.AUDIO, "theirs", { isOn, volume -> events += "hear $isOn $volume" }, null, page)
+        val track = RtcTrack.ofOtherSide(engine, RtcTrack.AUDIO, "theirs", { isOn, volume -> events += "hear $isOn $volume" }, "1/-1", page)
         track.setVolume(0.5)
         track.enable(false)
         assertFalse(track.hold(page), "A web view can't send it on")
         track.end()
         track.setVolume(1.0)
         assertEquals(listOf("hear true 0.5", "hear false 0.5"), run())
+    }
+
+    /** Has a track, or the microphone, tell [name] of its sound */
+    private fun ear(name: String) = RtcTrack.SampleListener { data, rate, number -> events += "$name $number: ${data.toList()} at $rate" }
+
+    @Test
+    fun soundIsGivenWhileSomebodyListensAndTheScriptsForItComeWithTheFirst() {
+        open()
+        val (one, two) = listOf(engine.microphone("one"), engine.microphone("two"))
+        val (a, b, c) = listOf("a", "b", "c").map(::ear)
+        val scripts = "1: ${PageScripts.HEARING}\n${PageScripts.OUTPUTS}\n${PageScripts.TAPS}"
+        one.addSampleListener(a)
+        one.addSampleListener(b)
+        engine.addMicrophoneListener(c)
+        val (first, any) = listOf("0/1", "0/0").map(FactoryPage::quote)
+        assertEquals(listOf("1: newTrack(1, $USUAL, true)", scripts, "1: listen($first)", "1: listen($any)"), run())
+        pages[0].posts("samples 0\n0/1 0 48000 AQID")
+        pages[0].posts("samples 0\n0/0 7 44100 BA==")
+        pages[0].posts("samples 0\n0/2 0 48000 AQID")
+        pages[0].posts("warn 0\nsamples\nNo output is left")
+        assertEquals(listOf("a 0: [1, 2, 3] at 48000", "b 0: [1, 2, 3] at 48000", "c 7: [4] at 44100", "problem: No output is left"), run())
+        one.removeSampleListener(a)
+        one.removeSampleListener(a)
+        two.removeSampleListener(a)
+        assertEquals(emptyList(), run())
+        one.removeSampleListener(b)
+        one.removeSampleListener(b)
+        assertEquals(listOf("1: unlisten($first)"), run())
+        // what was on its way
+        pages[0].posts("samples 0\n0/1 1 48000 AQID")
+        assertEquals(emptyList(), run())
+        engine.removeMicrophoneListener(c)
+        assertEquals(listOf("1: unlisten($any)"), run())
+    }
+
+    @Test
+    fun soundGoesOnInTheNextPageAndEndsWithItsTrack() {
+        open()
+        val track = engine.microphone("mic")
+        track.addSampleListener(ear("a"))
+        engine.addMicrophoneListener(ear("any"))
+        run()
+        pages[0].dies()
+        run()
+        track.page()
+        val scripts = "2: ${PageScripts.HEARING}\n${PageScripts.OUTPUTS}\n${PageScripts.TAPS}"
+        val (first, any) = listOf("0/1", "0/0").map(FactoryPage::quote)
+        assertEquals(
+            listOf(
+                "2: muteMicrophone(false); mutePlaying(false)",
+                scripts,
+                "2: listen($any)",
+                "2: newTrack(1, $USUAL, true)",
+                "2: listen($first)",
+            ),
+            run(),
+        )
+        pages[1].posts("unheard 0\n0/0 Error: no worklet here")
+        assertEquals(listOf("problem: A track gives no samples: Error: no worklet here"), run())
+        track.end()
+        track.addSampleListener(ear("late"))
+        assertEquals(listOf("2: unlisten($first)", "2: endTrack(1)"), run())
     }
 
     @Test

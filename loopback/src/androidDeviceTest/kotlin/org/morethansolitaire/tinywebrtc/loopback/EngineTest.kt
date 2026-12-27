@@ -26,5 +26,8 @@ class EngineTest {
     fun countsTheFramesOfTheOtherSide() = runBlocking { tests.countsTheFramesOfTheOtherSide() }
 
     @Test
+    fun soundIsGivenAsSamples() = runBlocking { tests.soundIsGivenAsSamples() }
+
+    @Test
     fun hasPictures() = runBlocking { assertFalse(tests.refusesPictures()) }
 }

@@ -4,6 +4,8 @@
 // or closed, whether it's being opened, and the microphone's track, or null. What's in here is seen by the connections too, whose scripts have other names.
 const tracks = new Map();
 let mutes = false, noOutput = false, recording = false, context = null;
+// the microphone was opened or closed, which hearing.js wants to know once somebody listens
+let soundChanged = () => {};
 const tellFactory = (type, value, number) => bridge.post('0 ' + type + ' ' + (number || 0) + '\n' + (value === undefined ? '' : value));
 function newTrack(number, asks, isOn) {
   tracks.set(number, { number: number, asks: asks, isOn: isOn, users: new Set(), turns: 0, opening: false, live: null });
@@ -38,6 +40,7 @@ function settle(it) {
       tellFactory('lost', 'The system ended it', it.number);
     };
     it.users.forEach((give) => give(live));
+    soundChanged();
     tellRecording();
   }).catch((e) => {
     if (turn !== it.turns) return;
@@ -52,6 +55,7 @@ function closeMicrophone(it) {
   it.live.stop();
   it.live = null;
   it.users.forEach((give) => give(null));
+  soundChanged();
   tellRecording();
 }
 function tellRecording() {

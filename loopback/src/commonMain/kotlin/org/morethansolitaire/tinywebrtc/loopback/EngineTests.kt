@@ -24,6 +24,7 @@ import org.morethansolitaire.tinywebrtc.engine.createOffer
 import org.morethansolitaire.tinywebrtc.engine.setLocalDescription
 import org.morethansolitaire.tinywebrtc.engine.setRemoteDescription
 import org.morethansolitaire.tinywebrtc.engine.stats
+import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -254,6 +255,52 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             soon("end of the microphone") { microphone.first { it == false }!! }
         }
         check(problems.value.isEmpty()) { "It told ${problems.value}" }
+    }
+
+    /** The app gets what arrives and what the microphone hears, in whole blocks of 20 ms of which none is missing, until it doesn't want them any more */
+    @Throws(Exception::class)
+    suspend fun soundIsGivenAsSamples() = withTwo { engine, one, two ->
+        engine.mute(microphone = false, playing = true)
+        one.connection.page.run(MADE_UP)
+        val recorded = Blocks()
+        engine.addMicrophoneListener(recorded)
+        one.connection.addTrack(engine.microphone("a-tone"), emptyList())
+        agree(one, two)
+        val line = soon("line") { two.received.first { it.isNotEmpty() }.single() }
+        val arrived = Blocks()
+        line.remoteTrack.addSampleListener(arrived)
+        soon("samples of the microphone") { recorded.loud.first { it > 10 } }
+        soon("samples of what arrives") { arrived.loud.first { it > 10 } }
+        line.remoteTrack.removeSampleListener(arrived)
+        delay(500.milliseconds)
+        val before = arrived.count
+        val others = recorded.count
+        delay(500.milliseconds)
+        check(arrived.count == before && recorded.count > others) {
+            "It got ${arrived.count} blocks after $before, and ${recorded.count} after $others"
+        }
+        for (it in listOf(recorded, arrived)) check(it.problem == null) { it.problem!! }
+    }
+
+    /** Counts blocks of sound */
+    private class Blocks : RtcTrack.SampleListener {
+        /** How many there were */
+        @Volatile
+        var count = 0L
+
+        /** What was wrong with one, or null */
+        @Volatile
+        var problem: String? = null
+
+        /** How many of them weren't silent */
+        val loud = MutableStateFlow(0)
+
+        override fun onSamples(data: ByteArray, rate: Int, number: Long) {
+            if (number != count || data.size != rate / 50 * 2) problem = "Block $number after $count, with ${data.size} bytes at $rate"
+            count = number + 1
+            // the higher byte of a sample comes second
+            if ((1 until data.size step 2).any { data[it] > 10 }) loud.value++
+        }
     }
 
     /** Waits until [side] hears something, or nothing for a second */

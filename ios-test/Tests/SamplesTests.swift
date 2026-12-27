@@ -12,6 +12,11 @@ final class SamplesWebRtcTests: XCTestCase {
     func testGivesThemInTime() async throws { try await tests.givesThemInTime() }
 
     @MainActor
+    func testWaitsForASoundOutput() async throws {
+        try await inWebPage { try await tests.waitsForASoundOutput(page: $0) }
+    }
+
+    @MainActor
     func testEndsWithTheConnection() async throws { try await tests.endsWithTheConnection() }
 
     @MainActor

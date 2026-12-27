@@ -91,7 +91,7 @@ public class RtpSender {
     return SenderParameters.set(its, parameters);
   }
 
-  /** How the track is sent, as the app set it; what the web view knows besides, such as codecs, isn't in there */
+  /** How the track is sent, as the app set it, with the codecs, header extensions and reports that both sides agreed on, as the last answer has them */
   public RtpParameters getParameters() {
     handle.check();
     return SenderParameters.of(its);

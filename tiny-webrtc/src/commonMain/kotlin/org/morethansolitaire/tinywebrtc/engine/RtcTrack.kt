@@ -18,8 +18,8 @@ public class RtcTrack private constructor(
     @JvmField public val id: String,
     /** What pages call it if it's the app's own, or 0 if it's the other side's */
     internal val number: Int,
-    /** What pages call what there is to see of it; null for sound */
-    @JvmField internal val feed: String?,
+    /** What pages call what there is to see or hear of it */
+    @JvmField internal val feed: String,
     /** What the app's own asks of the microphone, as a part of a script; null if it's of a source or the other side's */
     private val asks: String?,
     /** Where the pictures of the app's own come from; null if it's sound or the other side's */
@@ -39,6 +39,15 @@ public class RtcTrack private constructor(
     public fun interface FrameListener {
         /** There were [count] more frames of this size; called on the engine's thread, some ten times a second */
         public fun onFrames(count: Int, width: Int, height: Int)
+    }
+
+    /** Hears a track's sound */
+    public fun interface SampleListener {
+        /**
+         * There's more sound: [data] has 20 ms of it, as 16-bit samples of one channel with the lower byte first, [rate] of them a second. Blocks have a [number], from 0 on, so that one that's
+         * missing shows. Called on the engine's thread.
+         */
+        public fun onSamples(data: ByteArray, rate: Int, number: Long)
     }
 
     /** Shows a track */
@@ -113,6 +122,17 @@ public class RtcTrack private constructor(
         if (listeners.isEmpty()) stopCounting()
     }
 
+    /**
+     * Has [listener] get its sound, unless it's over. Of the other side's it's what arrives, as loud as it was sent, whatever [setVolume] says; of the app's own it's what's sent, while the
+     * microphone is open. Each takes a tenth of a processor core. It needs one of the some ten outputs that all web views of an app have together, and Chrome 66 or iOS 14.5.
+     */
+    public fun addSampleListener(listener: SampleListener): Unit = lock.hold { if (!isEnded) engine.sounds().add(feed, page(), listener) }
+
+    /** Has [listener] get nothing more */
+    public fun removeSampleListener(listener: SampleListener) {
+        engine.soundsOrNull()?.remove(feed, listener)
+    }
+
     /** Has [viewer] show it, also in the next page if this one goes, unless the track is over */
     @JvmName("addViewer")
     internal fun addViewer(viewer: Viewer) = lock.hold {
@@ -145,6 +165,7 @@ public class RtcTrack private constructor(
             page.run("newVideo($number, ${source.number}, $isEnabled)")
         }
         if (listeners.isNotEmpty()) engine.count(this, page)
+        engine.soundsOrNull()?.follow(feed, page)
         for (it in viewers) it.show(this, page)
         true
     }
@@ -190,6 +211,7 @@ public class RtcTrack private constructor(
         if (listeners.isNotEmpty()) stopCounting()
         listeners = emptyList()
         viewers.clear()
+        engine.soundsOrNull()?.end(feed)
         if (number == 0) return@hold
         source?.remove(this)
         page?.run("endTrack($number)")
@@ -205,14 +227,14 @@ public class RtcTrack private constructor(
 
         /** The app's own track [id] of the microphone, with what it [asks] of that; [RtcEngine.track] makes it */
         internal fun ofMicrophone(engine: RtcEngine, id: String, number: Int, asks: String) =
-            RtcTrack(engine, AUDIO, id, number, null, asks, null, null, null)
+            RtcTrack(engine, AUDIO, id, number, "0/$number", asks, null, null, null)
 
         /** The app's own track [id] of [source]; [RtcEngine.track] makes it */
         internal fun ofSource(engine: RtcEngine, id: String, number: Int, source: RtcVideoSource) =
             RtcTrack(engine, VIDEO, id, number, "0/$number", null, source, null, null).also(source::add)
 
-        /** The other side's track [id], which [ear] plays if it's sound; [page], where it is, calls its pictures [feed] */
-        internal fun ofOtherSide(engine: RtcEngine, kind: String, id: String, ear: Ear, feed: String?, page: FactoryPage) =
+        /** The other side's track [id], which [ear] plays if it's sound; [page], where it is, calls it [feed] */
+        internal fun ofOtherSide(engine: RtcEngine, kind: String, id: String, ear: Ear, feed: String, page: FactoryPage) =
             RtcTrack(engine, kind, id, 0, feed, null, null, ear, page)
     }
 }

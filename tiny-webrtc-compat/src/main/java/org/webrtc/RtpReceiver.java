@@ -50,6 +50,12 @@ public class RtpReceiver {
     return track;
   }
 
+  /** The codecs, header extensions and reports that both sides agreed on, as the last answer has them; none before that. There's one encoding, about which nothing is known. */
+  public RtpParameters getParameters() {
+    handle.check();
+    return AgreedParameters.of(its, SenderParameters.one(), null);
+  }
+
   /** The id, which is that of its track */
   public String id() {
     handle.check();
