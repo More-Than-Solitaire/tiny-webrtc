@@ -63,9 +63,9 @@ node --test tiny-webrtc/src/pageTest/*.test.mjs # tests of the page's script on 
 ./gradlew :size:checkSize                        # fails if the library got larger; updateSize accepts it
 ```
 
-**On a real phone, never test with Gradle.** It gives an app all its permissions when it installs it, and a phone's camera and microphone are somebody's, so no test may open them there, not even for a moment. Gradle's
-tasks fail if a real device is connected, unless `ANDROID_SERIAL` names an emulator. For a phone, build the test apps with `-PforPhone`: they don't declare these two permissions, so nobody can give them to them. On a real
-device, `GuardedRunner` in `device-tests/`, which runs the tests of all modules, refuses every other app. A test that needs one of the two gets it from `allow`, after `assumeEmulator()`:
+**On a real phone, never test with Gradle.** It gives an app all its permissions when it installs it, and a phone's camera, microphone and screen are somebody's, so no test may open or share them there, not even for a moment. Gradle's
+tasks fail if a real device is connected, unless `ANDROID_SERIAL` names an emulator. For a phone, build the test apps with `-PforPhone`: they don't declare the permissions for these, so nobody can give them to them. On a real
+device, `GuardedRunner` in `device-tests/`, which runs the tests of all modules, refuses every other app. A test that needs one of them gets it from `allow` or `allowTheScreen`, after `assumeEmulator()`:
 
 ```
 ./gradlew :loopback:assembleAndroidDeviceTest -PforPhone

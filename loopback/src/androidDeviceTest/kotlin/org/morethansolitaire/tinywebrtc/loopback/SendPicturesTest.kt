@@ -11,7 +11,6 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
@@ -25,6 +24,7 @@ import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.devices.allow
+import org.morethansolitaire.tinywebrtc.devices.allowTheScreen
 
 /** [SendPicturesTests] in the device's WebView */
 class SendPicturesTest {
@@ -94,9 +94,7 @@ class SendPicturesTest {
     fun sharesTheScreen() {
         assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
         val context = instrumentation.targetContext
-        ParcelFileDescriptor.AutoCloseInputStream(
-            instrumentation.uiAutomation.executeShellCommand("appops set ${context.packageName} PROJECT_MEDIA allow"),
-        ).use { it.readBytes() }
+        allowTheScreen()
         val screen = screens.activity()
         val shown =
             object : View(screen) {
