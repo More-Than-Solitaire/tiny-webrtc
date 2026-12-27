@@ -327,12 +327,15 @@ const opening = [];
 let opened = 0;
 // Opens a page for a view, for which the web view asks the app for another web view. That page is this one's, so it can be given a stream, which no other page can. Returns
 // whether the web view lets it.
-function openView(number, name, isOn, isMirrored) {
-  const view = window.open('', 'view' + opened++);
-  const it = { number: number, view: view, element: null, name: name, isOn: isOn, isMirrored: isMirrored };
-  views.set(number, it);
+function newView(number, name, isOn, isMirrored, isWhole) {
+  views.set(number, { number: number, view: null, element: null, name: name, isOn: isOn, isMirrored: isMirrored, isWhole: isWhole });
+}
+// Opens the page of a view, which can be long after newView, as Android opens one after the other. One that's closed by now takes its turn all the same.
+function openView(number) {
+  const it = views.get(number) || {};
+  it.view = window.open('', 'view' + opened++);
   opening.push(it);
-  return !!view;
+  return !!it.view;
 }
 // goes on with the page opened first, once it has the web view the app gave it; the library's page calls this
 function fill() {
@@ -349,8 +352,8 @@ function fill() {
     it.element = play(page, null);
     // it would play as soon as there's a stream
     if (!it.isOn) it.element.pause();
-    // Google's renderer cuts off what doesn't fit, and the view has the picture's shape if it may choose
-    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'cover' });
+    // Google's renderer cuts off what doesn't fit, and has the picture's shape if it may choose
+    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: it.isWhole ? 'contain' : 'cover' });
     tellSize(it);
     dressView(it.number, it.isMirrored);
     fillView(it);

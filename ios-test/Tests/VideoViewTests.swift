@@ -2,7 +2,7 @@ import LoopbackKit
 import XCTest
 
 /// A view that's gone once nothing else holds it
-private final class Weak {
+final class Weak {
     weak var view: UIView?
 
     init(_ view: UIView) { self.view = view }

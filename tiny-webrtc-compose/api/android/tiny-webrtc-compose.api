@@ -1,4 +1,5 @@
 public final class org/morethansolitaire/tinywebrtc/compose/Video_androidKt {
+	public static final fun RtcVideo (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;Landroidx/compose/ui/Modifier;Lorg/morethansolitaire/tinywebrtc/VideoScale;Lkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;II)V
 	public static final fun Video (Lorg/morethansolitaire/tinywebrtc/VideoTrack;Landroidx/compose/ui/Modifier;Lorg/morethansolitaire/tinywebrtc/VideoScale;Landroidx/compose/runtime/Composer;II)V
 }
 

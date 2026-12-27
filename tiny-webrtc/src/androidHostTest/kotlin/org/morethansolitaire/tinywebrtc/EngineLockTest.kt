@@ -47,8 +47,6 @@ class EngineLockTest {
 
                 override fun onMicrophoneLost(reason: String) = Unit
 
-                override fun onShown(number: Int, width: Int, height: Int) = Unit
-
                 override fun onCodecs() = Unit
 
                 override fun onProblem(text: String, isError: Boolean) = Unit
