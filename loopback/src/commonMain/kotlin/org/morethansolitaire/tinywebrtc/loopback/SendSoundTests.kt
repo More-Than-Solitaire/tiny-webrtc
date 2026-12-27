@@ -448,6 +448,12 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         /** What a page with [TALKING_PAGE] needs to hear something, without playing it */
         val EAR_PAGE =
             """
+            // the ear of the call before would go on, and what it last heard would count as this one's
+            if (window.ear) {
+              ear.onaudioprocess = null;
+              ear.disconnect();
+              ear = hear = null;
+            }
             add = () => {};
             var got = 0, silent = 0, streams = {}, arrived = '', kept = new Float32Array(2048), muted = new Audio();
             pc.ondatachannel = (e) => { e.channel.onmessage = () => { got++; }; };
