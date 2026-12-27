@@ -670,8 +670,8 @@ public class VideoTest {
     factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
   }
 
-  /** What an app has for each call, usually a whole screen, as in a call that's over then; returns what must not be kept */
-  private WeakReference<?>[] call() throws Exception {
+  /** What an app has for each call, usually a whole screen, as in a call that's over then; returns what must not be kept, also of an app that never {@code releases} its renderer */
+  private WeakReference<?>[] call(boolean releases) throws Exception {
     BlockingQueue<String> told = new LinkedBlockingQueue<>();
     CameraVideoCapturer.CameraEventsHandler events = new CameraVideoCapturer.CameraEventsHandler() {
       @Override public void onCameraError(String errorDescription) { told.add(errorDescription); }
@@ -705,7 +705,7 @@ public class VideoTest {
     track.dispose();
     source.dispose();
     DEVICE.runOnMainSync(() -> {
-      renderer.release();
+      if (releases) renderer.release();
       activity.root.removeView(renderer);
     });
     sides.remove(us);
@@ -720,7 +720,7 @@ public class VideoTest {
     Side looking = new Side();
     String before = (String) looking.says("kept");
     List<WeakReference<?>> all = new ArrayList<>();
-    for (int i = 0; i < 10; i++) all.addAll(Arrays.asList(call()));
+    for (int i = 0; i < 10; i++) all.addAll(Arrays.asList(call(i % 2 == 0)));
     for (int i = 0; i < 100 && !looking.says("kept").equals(before); i++) Thread.sleep(100);
     // sources, tracks, feeds, counters and views; the test itself has one track
     assertEquals(before, looking.says("kept"));
