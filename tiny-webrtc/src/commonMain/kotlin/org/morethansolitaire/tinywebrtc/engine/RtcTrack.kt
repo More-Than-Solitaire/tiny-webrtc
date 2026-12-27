@@ -57,6 +57,9 @@ public class RtcTrack private constructor(
 
         /** Isn't to show [track] any more */
         fun leave(track: RtcTrack)
+
+        /** [track] is over, so there's nothing more to show; [leave] doesn't come then. On any thread and with the track's lock held, so it mustn't wait for anything. */
+        fun onEnd(track: RtcTrack) {}
     }
 
     /** Guards everything below and [page] */
@@ -137,10 +140,10 @@ public class RtcTrack private constructor(
         engine.soundsOrNull()?.remove(feed, listener)
     }
 
-    /** Has [viewer] show it, also in the next page if this one goes, unless the track is over */
+    /** Has [viewer] show it, also in the next page if this one goes, or hear at once that the track is over */
     @JvmName("addViewer")
     internal fun addViewer(viewer: Viewer) = lock.hold {
-        if (isEnded) return@hold
+        if (isEnded) return@hold viewer.onEnd(this)
         viewer.show(this, page())
         viewers += viewer
     }
@@ -214,6 +217,7 @@ public class RtcTrack private constructor(
         // what listens and shows is often a whole screen
         if (listeners.isNotEmpty()) stopCounting()
         listeners = emptyList()
+        for (it in viewers) it.onEnd(this)
         viewers.clear()
         engine.soundsOrNull()?.end(feed)
         if (number == 0) return@hold

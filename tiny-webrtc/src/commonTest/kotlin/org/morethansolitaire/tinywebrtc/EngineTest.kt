@@ -379,6 +379,10 @@ class EngineTest {
                 override fun leave(track: RtcTrack) {
                     events += "leaves ${track.feed}"
                 }
+
+                override fun onEnd(track: RtcTrack) {
+                    events += "ends ${track.feed}"
+                }
             }
         track.addViewer(viewer)
         pages[0].dies()
@@ -386,6 +390,16 @@ class EngineTest {
         track.page()
         track.removeViewer(viewer)
         assertEquals(listOf("shows 0/1 of page 2", "leaves 0/1"), run().filter { it.startsWith("shows") || it.startsWith("leaves") })
+        track.addViewer(viewer)
+        track.end()
+        // too late, which it hears at once
+        track.addViewer(viewer)
+        assertEquals(
+            listOf("shows 0/1 of page 2", "ends 0/1", "ends 0/1"),
+            run().filter {
+                it.startsWith("shows") || it.startsWith("ends")
+            },
+        )
     }
 
     @Test
