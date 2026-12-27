@@ -57,6 +57,19 @@ androidComponents {
     }
 }
 
+// the test app for a real device, which can't get its camera and microphone
+if (providers.gradleProperty("forPhone").isPresent) {
+    androidComponents.onVariants { variant ->
+        variant.androidTest?.let { test ->
+            val forPhone = tasks.register<ForPhoneTask>("${test.name}ForPhone")
+            test.artifacts
+                .use(forPhone)
+                .wiredWithFiles(ForPhoneTask::manifest, ForPhoneTask::without)
+                .toTransform(SingleArtifact.MERGED_MANIFEST)
+        }
+    }
+}
+
 // the library's version, as they're released together
 val libraryVersion: String = Properties().apply {
     rootProject.file("tiny-webrtc/gradle.properties").reader().use(::load)

@@ -1,3 +1,5 @@
+import com.android.build.api.artifact.SingleArtifact
+
 // An app with either tiny-webrtc-compat or Google's own library, which have the same classes, to run the same tests with both and to connect one to
 // the other. Not published: Google's library is in no artifact of this repository.
 plugins {
@@ -43,6 +45,19 @@ val googleTests by tasks.registering(GoogleTestsTask::class) {
 androidComponents {
     onVariants(selector().withFlavor("library" to "google")) { variant ->
         variant.androidTest?.sources?.java?.addGeneratedSourceDirectory(googleTests, GoogleTestsTask::output)
+    }
+}
+
+// the apps for a real device, which can't get its camera and microphone
+if (providers.gradleProperty("forPhone").isPresent) {
+    androidComponents.onVariants { variant ->
+        listOfNotNull(variant, variant.androidTest).forEach { app ->
+            val forPhone = tasks.register<ForPhoneTask>("${app.name}ForPhone")
+            app.artifacts
+                .use(forPhone)
+                .wiredWithFiles(ForPhoneTask::manifest, ForPhoneTask::without)
+                .toTransform(SingleArtifact.MERGED_MANIFEST)
+        }
     }
 }
 
