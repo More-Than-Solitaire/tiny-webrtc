@@ -258,19 +258,25 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         sending.cancelAndJoin()
     }
 
-    /** Runs [block] with a connection to [page] that can send [audio], and [video] if there's one */
+    /** Runs [block] with a connection to [page] that can send [audio], and [video] if there's one, and [answers] the page's offer or makes one */
     private suspend fun listening(
         page: WebPage,
         audio: AudioConfig = AudioConfig(sound = true),
         video: VideoConfig? = null,
+        answers: Boolean = false,
         block: suspend (PeerConnection) -> Unit,
     ) {
         page.runSoon(TALKING_PAGE)
         page.runSoon(EAR_PAGE)
         val peer = webRtc.connect(PeerConfig(audio = audio, video = video))
         try {
-            page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
-            peer.acceptAnswer(page.next("sdp"))
+            if (answers) {
+                page.runSoon("add = () => pc.addTrack(out.stream.getAudioTracks()[0], out.stream); make(); ''")
+                page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
+            } else {
+                page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
+                peer.acceptAnswer(page.next("sdp"))
+            }
             within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
             block(peer)
         } finally {
@@ -309,10 +315,15 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
 
     /** Sends dial tones that the other side hears for as long as asked, also short ones, which web views sent for a sixth of it */
     @Throws(Exception::class)
-    suspend fun sendsDialTonesOfTheRightLength(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
-        val heard = page.lengthOfDialTones(peer)
-        println("A dial tone of 100 ms is heard for $heard")
-        check(heard in 70.milliseconds..150.milliseconds) { "The page hears a dial tone of 100 ms for $heard" }
+    suspend fun sendsDialTonesOfTheRightLength(page: WebPage) {
+        // web views choose the tones differently on the side that answers
+        val heard = listOf(false, true).map { answers ->
+            var length = Duration.ZERO
+            listening(page, AudioConfig(tones = true), answers = answers) { length = page.lengthOfDialTones(it) }
+            length
+        }
+        println("Dial tones of 100 ms are heard for ${heard[0]}, and for ${heard[1]} from the side that answers")
+        check(heard.all { it in 70.milliseconds..150.milliseconds }) { "The page hears dial tones of 100 ms for $heard" }
     }
 
     /** How long the page hears each of 20 dial tones of 100 ms from [peer], on average */
