@@ -326,3 +326,95 @@ test('a line prefers the codecs that the app chose, as the web view has them, an
   assert.equal(chosen.length, 1);
   assert.match(it.last('preferences'), /There is no such codec/);
 });
+
+/** A page with a line, 1, for audio without a track, whose sender is `sender` */
+function sending(adds = {}) {
+  const it = speaking(adds);
+  it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'sendrecv', [])");
+  return Object.assign(it, { sender: it.pc.lines[0].sender });
+}
+
+test('how a track is sent is changed as the app wants, and null takes a limit away again', async () => {
+  const it = sending(), set = [];
+  it.sender.getParameters = () => ({ transactionId: 'a', encodings: [{ active: true, maxBitrate: 5, maxFramerate: 7 }] });
+  it.sender.setParameters = async (all) => { set.push(JSON.parse(JSON.stringify(all))); };
+  it.js("at(1).setParameters(1, { encodings: [{ active: false, maxBitrate: null, scaleResolutionDownBy: 2 }], degradationPreference: 'balanced' }, 3)");
+  await it.settled();
+  assert.deepEqual(set, [{ transactionId: 'a', encodings: [{ active: false, maxFramerate: 7, scaleResolutionDownBy: 2 }], degradationPreference: 'balanced' }]);
+});
+
+test('how a track is sent can be changed before Chrome 74 has any encodings', async () => {
+  const it = sending({ chrome: 74 }), set = [];
+  it.sender.getParameters = () => ({ encodings: [] });
+  it.sender.setParameters = async (all) => { set.push(JSON.parse(JSON.stringify(all))); };
+  it.js('at(1).setParameters(1, { encodings: [{ active: true, maxBitrate: 9 }], degradationPreference: null }, 3)');
+  await it.settled();
+  assert.deepEqual(set, [{ encodings: [{ active: true, maxBitrate: 9 }] }]);
+});
+
+test('parameters that WebRTC refuses for a moment are tried again, and the app hears if it never takes them', async () => {
+  const it = sending();
+  let tries = 0, most = 1;
+  it.sender.getParameters = () => ({ encodings: [{}] });
+  it.sender.setParameters = async () => { if (++tries <= most) throw new Error('InvalidStateError'); };
+  const change = 'at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)';
+  it.js(change);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.deepEqual([tries, it.last('parameters')], [2, undefined]);
+  tries = 0;
+  most = 9;
+  it.js(change);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(tries, 2);
+  assert.match(it.last('parameters'), /InvalidStateError/);
+});
+
+test('tones are only sent while they can be, and the app hears after each which still wait', async () => {
+  const it = sending(), sent = [], dtmf = { canInsertDTMF: false, toneBuffer: '', insertDTMF: (...all) => sent.push(all) };
+  it.sender.dtmf = dtmf;
+  it.js("at(1).sendTones(1, '12', 100, 50)");
+  assert.deepEqual(sent, []);
+  dtmf.canInsertDTMF = true;
+  it.js("at(1).sendTones(1, '12', 100, 50)");
+  assert.deepEqual(sent, [['12', 100, 50]]);
+  for (const left of ['2', '']) {
+    dtmf.toneBuffer = left;
+    dtmf.ontonechange();
+    assert.equal(it.last('tones'), left);
+  }
+  it.js("at(1).sendTones(7, '12', 100, 50)");
+  assert.equal(sent.length, 1);
+});
+
+test('a track is in other streams for the other side with the next offer, which the app hears that it needs', async () => {
+  const it = sending();
+  it.js("at(1).setStreams(1, ['one', 'two'])");
+  assert.ok(it.posts.includes('1 needed 0\n'), it.posts.join());
+  await it.steps('offer({})');
+  assert.match(it.last('done'), /a=msid:one x\r\na=msid:two x\r\n/);
+});
+
+test('a line goes the way the app wants with the next description', () => {
+  const it = sending();
+  it.js("at(1).setDirection(1, 'recvonly')");
+  assert.equal(it.pc.lines[0].direction, 'recvonly');
+  it.js("at(1).stopLine(1); at(1).setDirection(1, 'sendrecv')");
+  assert.equal(it.pc.lines[0].direction, 'stopped');
+});
+
+test('a new line has the encodings that the app wants, without the limits it has none for', () => {
+  const it = speaking(), add = it.pc.addTransceiver.bind(it.pc), asked = [];
+  it.pc.addTransceiver = (track, init) => { asked.push(JSON.parse(JSON.stringify(init.sendEncodings ?? null))); return add(track, init); };
+  it.js("at(1).addTransceiver(1, 'video', null, 'x', [], 'sendonly', [{ active: true, rid: 'f', maxBitrate: null, maxFramerate: 15 }, { active: false, rid: 'h', maxBitrate: 9, maxFramerate: null }])");
+  it.js("at(1).addTransceiver(2, 'video', null, 'y', [], 'sendonly', [])");
+  assert.deepEqual(asked, [[{ active: true, rid: 'f', maxFramerate: 15 }, { active: false, rid: 'h', maxBitrate: 9 }], null]);
+});
+
+test('the app gets the stats of what a line sends or receives, and none of one that is not there', async () => {
+  const it = sending();
+  it.sender.getStats = async () => new Map([['out', { type: 'outbound-rtp' }]]);
+  it.js('at(1).tellLineStats(5, 1, true); at(1).tellLineStats(6, 1, false); at(1).tellLineStats(7, 9, true)');
+  await it.settled();
+  assert.deepEqual(it.posts.filter((one) => one.includes(' stats ')).sort(),
+    ['1 stats 5\n[{"type":"outbound-rtp"}]', '1 stats 6\n[{"type":"inbound-rtp","packetsReceived":3}]', '1 stats 7\n[]']);
+});
