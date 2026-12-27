@@ -94,6 +94,7 @@ final class TrackPixels implements TrackDrawing.Target {
    */
   @Nullable
   static VideoFrame.I420Buffer read(RtcTrack track, int width, int height) {
+    boolean isMain = Looper.myLooper() == Looper.getMainLooper();
     TrackPixels it;
     synchronized (all) {
       it = all.get(track);
@@ -102,13 +103,11 @@ final class TrackPixels implements TrackDrawing.Target {
         it = new TrackPixels(track, width, height);
         if (it.helper == null) return null;
         all.put(track, it);
+        if (isMain) Logging.w(TAG, "toI420() on the main thread gives null for a track's first frames, as the web view needs that thread to draw them");
       }
       it.touch();
     }
-    if (Looper.myLooper() == Looper.getMainLooper()) {
-      Logging.w(TAG, "toI420() on the main thread gives null for the first frames, as the web view needs that thread to draw them");
-      return null;
-    }
+    if (isMain) return null;
     VideoFrame.I420Buffer found = it.next();
     if (found == null || found.getWidth() == width && found.getHeight() == height) return found;
     // it was told of before the pictures had another size
