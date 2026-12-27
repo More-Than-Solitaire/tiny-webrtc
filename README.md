@@ -708,6 +708,14 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
 }
 ```
 
+`RtcVideoView` shows a track, on iOS too, much like `VideoView`; in Compose it's `RtcVideo`:
+
+```kotlin
+override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) { // in RtcConnection.Events
+    added.firstOrNull { !it.isAudio }?.let { view.track = it.remoteTrack } // on the main thread
+}
+```
+
 **It's marked with `@EngineApi`, as any version can change it,** and there's far more to get wrong. What happens is told on the main thread, or on an `EngineThread` of your own.
 
 | | Android | iOS |
@@ -715,7 +723,6 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
-| Showing a video | only with the views of `tiny-webrtc-compat` | not yet |
 
 ## What it can't do
 

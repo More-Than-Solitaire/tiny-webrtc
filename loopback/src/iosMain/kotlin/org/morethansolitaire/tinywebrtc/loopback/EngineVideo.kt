@@ -1,0 +1,79 @@
+package org.morethansolitaire.tinywebrtc.loopback
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.ComposeUIViewController
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.VideoScale
+import org.morethansolitaire.tinywebrtc.compose.RtcVideo
+import org.morethansolitaire.tinywebrtc.engine.EngineApi
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack
+import org.morethansolitaire.tinywebrtc.engine.RtcVideoView
+import platform.UIKit.UIView
+import platform.UIKit.UIViewController
+
+/** The other side's track of an engine, whose pictures the page makes, in steps Swift can call */
+@OptIn(EngineApi::class)
+class EngineVideo {
+    /** The track, once there's one, and what gives it pictures of another size, turned so many times */
+    private val begun = CompletableDeferred<Pair<RtcTrack, (Int, Int, Int) -> Unit>>()
+
+    /** Completes once nobody needs them any more */
+    private val over = CompletableDeferred<Unit>()
+
+    init {
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                EngineTests { RtcEngine(it) }.withPictures { track, draw ->
+                    begun.complete(track to draw)
+                    over.await()
+                }
+            } catch (ex: Exception) {
+                begun.completeExceptionally(ex)
+            }
+        }
+    }
+
+    /** A new view that shows the track */
+    @Throws(Exception::class)
+    suspend fun view(): UIView {
+        val (track) = begun.await()
+        return RtcVideoView().also { it.track = track }
+    }
+
+    /** A controller that shows it with Compose */
+    @Throws(Exception::class)
+    suspend fun compose(): UIViewController {
+        val (track) = begun.await()
+        return ComposeUIViewController(configure = { enforceStrictPlistSanityCheck = false }) { RtcVideo(track, Modifier.fillMaxSize()) }
+    }
+
+    /** Has the pictures be of this size from now on, turned so many times */
+    @Throws(Exception::class)
+    suspend fun draw(width: Int, height: Int, turn: Int) = begun.await().second(width, height, turn)
+
+    /** The width and height that [view] has, such as `160 120`, once that's as wide as [width] */
+    @Throws(Exception::class)
+    suspend fun size(view: UIView, width: Int): String =
+        within("the size") { (view as RtcVideoView).size.first { it?.width == width }!! }.let { "${it.width} ${it.height}" }
+
+    /** Has [view] fill all of itself */
+    fun fill(view: UIView) {
+        (view as RtcVideoView).scale = VideoScale.FILL
+    }
+
+    /** Has [view] show nothing */
+    fun clear(view: UIView) {
+        (view as RtcVideoView).track = null
+    }
+
+    /** Ends the connections */
+    fun close() {
+        over.complete(Unit)
+    }
+}

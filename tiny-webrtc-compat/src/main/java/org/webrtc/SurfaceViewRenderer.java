@@ -24,14 +24,11 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.widget.FrameLayout;
 import androidx.annotation.Nullable;
-import java.lang.ref.WeakReference;
-import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.morethansolitaire.tinywebrtc.VideoWindow;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine;
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 import org.morethansolitaire.tinywebrtc.engine.Views;
 import org.morethansolitaire.tinywebrtc.engine.Windows;
@@ -48,17 +45,12 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** For how long no frame may be handed on before the picture stands still, in ms; the page tells of them ten times a second */
   private static final long STILL_MS = 600;
 
-  /** How many renderers there were; pages call them by their numbers */
-  private static final AtomicInteger made = new AtomicInteger();
-
-  /** The renderers, by their numbers */
-  private static final Map<Integer, WeakReference<SurfaceViewRenderer>> all = new ConcurrentHashMap<>();
-
   /** The main thread, where everything about the web view happens */
   private final Handler main = new Handler(Looper.getMainLooper());
 
-  /** What pages call it */
-  private final int number = made.incrementAndGet();
+  /** What the page calls it while there's a web view, and the engine of that; only used on the main thread */
+  private int number;
+  @Nullable private RtcEngine engine;
 
   /** See {@link RendererCommon.VideoLayoutMeasure}; only used on the main thread */
   private final RendererCommon.VideoLayoutMeasure measure = new RendererCommon.VideoLayoutMeasure();
@@ -149,7 +141,6 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     hasShown = false;
     toldSize = null;
     isPaused = false;
-    all.put(number, new WeakReference<>(this));
     isReady = true;
     // it may be the sink of a track already
     open();
@@ -158,7 +149,6 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** Ends it with its picture, until {@link #init}; it stays the sink of its track, as with Google's library */
   public void release() {
     isReady = false;
-    all.remove(number);
     run(() -> {
       // it may be ready again by now
       if (isReady) return;
@@ -223,6 +213,8 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     // in another window, there'd be a new picture of a track that this isn't to show any more
     if (!isSink && SystemClock.uptimeMillis() - lastFrame > STILL_MS) return;
     isOn = !isPaused;
+    engine = track.engine;
+    number = engine.hearSize(this::shown);
     window = new VideoWindow(this);
     Windows.show(page, window, Views.open(number, track.feed, isOn, isMirrored));
     if (!isSink) look();
@@ -232,6 +224,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   private void close() {
     main.removeCallbacks(look);
     if (window == null) return;
+    engine.stopHearing(number);
     page.run(Views.close(number));
     window.close(false);
     window = null;
@@ -268,20 +261,18 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     if (track != shown || wasStill) show(track, track.page(), false);
   }
 
-  /** The web view of the renderer {@code number} shows a picture of this size, the first one or one of another size; on the factory's thread */
-  static void shown(int number, int width, int height) {
-    WeakReference<SurfaceViewRenderer> it = all.get(number);
-    SurfaceViewRenderer renderer = it == null ? null : it.get();
-    if (renderer == null || !renderer.isReady) return;
-    if (!renderer.hasShown) {
-      renderer.hasShown = true;
-      renderer.onFirstFrameRendered();
+  /** The web view shows a picture of this size, the first one or one of another size; on the factory's thread */
+  private void shown(int width, int height) {
+    if (!isReady) return;
+    if (!hasShown) {
+      hasShown = true;
+      onFirstFrameRendered();
     }
     Point size = new Point(width, height);
     // a view that opens again shows the same size once more
-    if (size.equals(renderer.toldSize)) return;
-    renderer.toldSize = size;
-    renderer.onFrameResolutionChanged(width, height, 0);
+    if (size.equals(toldSize)) return;
+    toldSize = size;
+    onFrameResolutionChanged(width, height, 0);
   }
 
   @Override

@@ -338,6 +338,12 @@ test('the size of a feed is told without a view, whichever stream it has, until 
   assert.deepEqual([element.srcObject, element.isThere], [null, false]);
 });
 
+test('a view cuts off what does not fit, or has the whole picture', () => {
+  const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
+  const fit = (more) => { it.js(`openView(7, '0/2', true, false${more}); fill()`); return FakeElement.all.at(-1).style.objectFit; };
+  assert.deepEqual([fit(''), fit(', false'), fit(', true')], ['cover', 'cover', 'contain']);
+});
+
 test('a view keeps the last picture when its feed ends, and goes on with the next one of that name', () => {
   const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
   it.context.one = new FakeTrack('one');

@@ -1,13 +1,15 @@
 package org.morethansolitaire.tinywebrtc.engine
 
+import kotlin.jvm.JvmOverloads
 import kotlin.jvm.JvmStatic
 
 /** The scripts for what shows a track in a page of its own, which the app calls by a number that no other one of its views has */
 internal object Views {
-    /** Opens a page that shows [feed], which goes on if it [isOn], and mirrored if it [isMirrored] */
+    /** Opens a page that shows [feed], which goes on if it [isOn], and mirrored if it [isMirrored]; what doesn't fit is cut off, unless it's to be there [as a whole][isWhole] */
     @JvmStatic
-    fun open(number: Int, feed: String, isOn: Boolean, isMirrored: Boolean) =
-        "openView($number, ${FactoryPage.quote(feed)}, $isOn, $isMirrored)"
+    @JvmOverloads
+    fun open(number: Int, feed: String, isOn: Boolean, isMirrored: Boolean, isWhole: Boolean = false) =
+        "openView($number, ${FactoryPage.quote(feed)}, $isOn, $isMirrored, $isWhole)"
 
     /** Has the page tell the size of [feed], once it has a picture and whenever it changes, which nobody sees */
     fun watch(number: Int, feed: String) = "watchSize($number, ${FactoryPage.quote(feed)})"
