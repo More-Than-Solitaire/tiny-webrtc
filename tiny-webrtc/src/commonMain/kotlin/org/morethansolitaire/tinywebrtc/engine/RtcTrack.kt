@@ -34,7 +34,7 @@ public class RtcTrack private constructor(
         fun hear(isOn: Boolean, volume: Double)
     }
 
-    /** Hears of a track's frames, without their pixels */
+    /** Hears of a track's frames, without their pixels; on iOS, some can be left out while the device is busy */
     public fun interface FrameListener {
         /** There were [count] more frames of this size; called on the engine's thread, some ten times a second */
         public fun onFrames(count: Int, width: Int, height: Int)
@@ -97,7 +97,6 @@ public class RtcTrack private constructor(
 
     /** Has [listener] hear of each frame, unless the track is over */
     public fun addFrameListener(listener: FrameListener): Unit = lock.hold {
-        engine.checkPictures()
         // nothing comes any more, and nobody would let go of it
         if (isEnded) return@hold
         val page = page()

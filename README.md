@@ -713,7 +713,8 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
-| Cameras, pictures of your own, counting frames | yes | not yet: `source()` throws an `UnsupportedOperationException` |
+| Counting frames | yes | yes, but some can be left out while the device is busy |
+| Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
 | Showing a video | only with the views of `tiny-webrtc-compat` | not yet |
 
 ## What it can't do
@@ -737,7 +738,6 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
 - Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
   answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
-- Handing the other side's pictures and sound to your app as data. They're only shown and played.
 
 If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.
 

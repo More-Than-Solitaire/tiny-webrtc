@@ -14,7 +14,7 @@ public class RtcEngine internal constructor(
     private val pages: Pages,
     private val thread: EngineThread,
     private val events: Events,
-    /** Why there are no cameras, pictures of the app's own and frames on this platform, or null if there are */
+    /** Why there are no cameras and pictures of the app's own on this platform, or null if there are */
     private val noPictures: String? = null,
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
@@ -48,6 +48,12 @@ public class RtcEngine internal constructor(
         public fun onProblem(text: String, isError: Boolean): Unit = logWarning(text)
     }
 
+    /** Hears how large something is that a page shows */
+    internal fun interface SizeListener {
+        /** It has a picture of this size, the first one or one of another size; called on the engine's thread */
+        fun onSize(width: Int, height: Int)
+    }
+
     /** What pages tell, which is nothing for the app */
     private val shared =
         object : FactoryPage.Shared {
@@ -70,6 +76,10 @@ public class RtcEngine internal constructor(
 
     /** How many tracks the app made */
     private var tracks = 0
+
+    /** Who hears how large what the page shows by a number is, and how many there were; their numbers are below 0, as those of tiny-webrtc-compat's views are above */
+    private val sizes = HashMap<Int, SizeListener>()
+    private var sizesHeard = 0
 
     /** How many sources the app made */
     private var sources = 0
@@ -136,13 +146,8 @@ public class RtcEngine internal constructor(
      * @throws UnsupportedOperationException on iOS, where the engine has neither yet; `TinyWebRtc` has both
      */
     public fun source(): RtcVideoSource {
-        checkPictures()
-        return RtcVideoSource(this, lock.hold { ++sources })
-    }
-
-    /** Throws an [UnsupportedOperationException] if this platform has no pictures yet */
-    internal fun checkPictures() {
         if (noPictures != null) throw UnsupportedOperationException(noPictures)
+        return RtcVideoSource(this, lock.hold { ++sources })
     }
 
     /**
@@ -214,6 +219,17 @@ public class RtcEngine internal constructor(
         page?.run("stopCounting(${FactoryPage.quote(feed)})")
     }
 
+    /** Has [listener] hear of what a page shows by the number that this returns, until [stopHearing] */
+    internal fun hearSize(listener: SizeListener): Int = lock.hold {
+        sizes[--sizesHeard] = listener
+        sizesHeard
+    }
+
+    /** Nobody hears of [number] any more */
+    internal fun stopHearing(number: Int) {
+        lock.hold { sizes.remove(number) }
+    }
+
     /** Tells the app's developer of a problem */
     internal fun tellProblem(text: String, isError: Boolean) = events.onProblem(text, isError)
 
@@ -258,7 +274,9 @@ public class RtcEngine internal constructor(
 
             "shown" -> {
                 val it = Reader(value)
-                events.onShown(key, it.number(), it.number())
+                val width = it.number()
+                val height = it.number()
+                if (key > 0) events.onShown(key, width, height) else lock.hold { sizes[key] }?.onSize(width, height)
             }
 
             "drawn" -> {
