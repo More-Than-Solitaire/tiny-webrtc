@@ -526,7 +526,6 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcEngine { // org.morethans
         open fun onMicrophoneLost(kotlin/String) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.Events.onMicrophoneLost|onMicrophoneLost(kotlin.String){}[0]
         open fun onMicrophoneRefused(kotlin/String) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.Events.onMicrophoneRefused|onMicrophoneRefused(kotlin.String){}[0]
         open fun onProblem(kotlin/String, kotlin/Boolean) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.Events.onProblem|onProblem(kotlin.String;kotlin.Boolean){}[0]
-        open fun onShown(kotlin/Int, kotlin/Int, kotlin/Int) // org.morethansolitaire.tinywebrtc.engine/RtcEngine.Events.onShown|onShown(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     }
 }
 
@@ -678,6 +677,23 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcVideoSource { // org.more
         abstract fun onOpen(kotlin/Int) // org.morethansolitaire.tinywebrtc.engine/RtcVideoSource.CameraListener.onOpen|onOpen(kotlin.Int){}[0]
         abstract fun onRefused(kotlin/Int, kotlin/String) // org.morethansolitaire.tinywebrtc.engine/RtcVideoSource.CameraListener.onRefused|onRefused(kotlin.Int;kotlin.String){}[0]
     }
+}
+
+final class org.morethansolitaire.tinywebrtc.engine/RtcVideoView : platform.UIKit/UIView { // org.morethansolitaire.tinywebrtc.engine/RtcVideoView|null[0]
+    constructor <init>() // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.<init>|<init>(){}[0]
+
+    final val size // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.size|{}size[0]
+        final fun <get-size>(): kotlinx.coroutines.flow/StateFlow<org.morethansolitaire.tinywebrtc/VideoSize?> // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.size.<get-size>|<get-size>(){}[0]
+
+    final var scale // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.scale|{}scale[0]
+        final fun <get-scale>(): org.morethansolitaire.tinywebrtc/VideoScale // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.scale.<get-scale>|<get-scale>(){}[0]
+        final fun <set-scale>(org.morethansolitaire.tinywebrtc/VideoScale) // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.scale.<set-scale>|<set-scale>(value:org.morethansolitaire.tinywebrtc.VideoScale){}[0]
+    final var track // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.track|{}track[0]
+        final fun <get-track>(): org.morethansolitaire.tinywebrtc.engine/RtcTrack? // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.track.<get-track>|<get-track>(){}[0]
+        final fun <set-track>(org.morethansolitaire.tinywebrtc.engine/RtcTrack?) // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.track.<set-track>|<set-track>(value:org.morethansolitaire.tinywebrtc.engine.RtcTrack?){}[0]
+
+    final fun didMoveToWindow() // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.didMoveToWindow|objc:didMoveToWindow[0]
+    final fun layoutSubviews() // org.morethansolitaire.tinywebrtc.engine/RtcVideoView.layoutSubviews|objc:layoutSubviews[0]
 }
 
 final class org.morethansolitaire.tinywebrtc/AudioBlock { // org.morethansolitaire.tinywebrtc/AudioBlock|null[0]

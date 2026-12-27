@@ -93,10 +93,6 @@ class EngineTest {
                     events += "microphone lost: $reason"
                 }
 
-                override fun onShown(number: Int, width: Int, height: Int) {
-                    events += "view $number shows $width x $height"
-                }
-
                 override fun onCodecs() {
                     events += "codecs"
                 }
@@ -390,8 +386,6 @@ class EngineTest {
         track.page()
         track.removeViewer(viewer)
         assertEquals(listOf("shows 0/1 of page 2", "leaves 0/1"), run().filter { it.startsWith("shows") || it.startsWith("leaves") })
-        pages[1].posts("shown 7\n640 480")
-        assertEquals(listOf("view 7 shows 640 x 480"), run())
     }
 
     @Test
@@ -616,11 +610,10 @@ class EngineTest {
         val page = engine.connect().page
         val heard = ArrayList<String>()
         val (one, two) = List(2) { n -> engine.hearSize { width, height -> heard += "$n: $width x $height" } }
-        assertTrue(one < 0 && two < 0 && one != two)
+        assertTrue(one != two)
         page.onPosted("ready")
-        for (number in listOf(one, two, 3)) page.onPosted("0 shown $number\n640 480")
-        // the last one is a view of the app's
-        assertEquals(listOf("view 3 shows 640 x 480"), run().filter { "view" in it })
+        for (number in listOf(one, two, 30)) page.onPosted("0 shown $number\n640 480")
+        run()
         engine.stopHearing(one)
         page.onPosted("0 shown $one\n320 240")
         run()

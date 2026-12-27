@@ -24,17 +24,12 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.widget.FrameLayout;
 import androidx.annotation.Nullable;
-import java.lang.ref.WeakReference;
-import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.morethansolitaire.tinywebrtc.VideoWindow;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
-import org.morethansolitaire.tinywebrtc.engine.Views;
-import org.morethansolitaire.tinywebrtc.engine.Windows;
+import org.morethansolitaire.tinywebrtc.engine.TrackWindow;
 
 /**
  * Shows a {@link VideoTrack}, in a web view of its own. With Google's library, this is a {@code SurfaceView}, which can't have a web view in it; here it's another view with the
@@ -48,17 +43,11 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** For how long no frame may be handed on before the picture stands still, in ms; the page tells of them ten times a second */
   private static final long STILL_MS = 600;
 
-  /** How many renderers there were; pages call them by their numbers */
-  private static final AtomicInteger made = new AtomicInteger();
-
-  /** The renderers, by their numbers */
-  private static final Map<Integer, WeakReference<SurfaceViewRenderer>> all = new ConcurrentHashMap<>();
-
   /** The main thread, where everything about the web view happens */
   private final Handler main = new Handler(Looper.getMainLooper());
 
-  /** What pages call it */
-  private final int number = made.incrementAndGet();
+  /** The web view, while there's one; only used on the main thread */
+  private final TrackWindow window = new TrackWindow(false, this::shown, () -> new VideoWindow(this));
 
   /** See {@link RendererCommon.VideoLayoutMeasure}; only used on the main thread */
   private final RendererCommon.VideoLayoutMeasure measure = new RendererCommon.VideoLayoutMeasure();
@@ -87,20 +76,11 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** The page that {@link #shown} is in; only used on the main thread */
   @Nullable private FactoryPage page;
 
-  /** The web view, or null while there's none; only used on the main thread */
-  @Nullable private VideoWindow window;
-
   /** Whether this is a sink of the track itself, and doesn't get its frames from another one; only used on the main thread */
   private boolean isSink;
 
   /** Whether the app paused it; only used on the main thread */
   private boolean isPaused;
-
-  /** Whether the picture goes on, as the page knows it; only used on the main thread */
-  private boolean isOn;
-
-  /** Whether it's mirrored; only used on the main thread */
-  private boolean isMirrored;
 
   /** Whether it's in a window; only used on the main thread */
   private boolean isAttached;
@@ -149,7 +129,6 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     hasShown = false;
     toldSize = null;
     isPaused = false;
-    all.put(number, new WeakReference<>(this));
     isReady = true;
     // it may be the sink of a track already
     open();
@@ -158,7 +137,6 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** Ends it with its picture, until {@link #init}; it stays the sink of its track, as with Google's library */
   public void release() {
     isReady = false;
-    all.remove(number);
     run(() -> {
       // it may be ready again by now
       if (isReady) return;
@@ -190,20 +168,11 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
       // frames that come too late
       if (!isReady && !isSink) return;
       this.isSink = isSink;
-      boolean isSamePage = this.page == page && window != null && !window.isClosed();
-      if (shown == track && isSamePage) {
-        go();
-        return;
-      }
-      if (!isSamePage) close();
+      // one of a page that's gone has nothing to show any more
+      if (this.page != page) close();
       shown = track;
       this.page = page;
-      if (isSamePage) {
-        page.run(Views.turn(number, track.feed));
-        go();
-      } else {
-        open();
-      }
+      open();
     });
   }
 
@@ -212,49 +181,33 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     run(() -> {
       if (shown != track || !isSink) return;
       isSink = false;
-      if (isReady) play(false); else forget();
+      window.setOn(false);
+      if (!isReady) forget();
     });
   }
 
-  /** Opens the web view, if this is ready, in a window, and there's something to show */
+  /** Shows the track in the web view, if this is ready, in a window, and there's one */
   private void open() {
     RtcTrack track = shown;
-    if (track == null || !isReady || !isAttached || (window != null && !window.isClosed())) return;
+    if (track == null || !isReady || !isAttached) return;
     // in another window, there'd be a new picture of a track that this isn't to show any more
     if (!isSink && SystemClock.uptimeMillis() - lastFrame > STILL_MS) return;
-    isOn = !isPaused;
-    window = new VideoWindow(this);
-    Windows.show(page, window, Views.open(number, track.feed, isOn, isMirrored));
+    window.setOn(!isPaused);
+    window.show(track, page);
     if (!isSink) look();
   }
 
   /** Ends the web view */
   private void close() {
     main.removeCallbacks(look);
-    if (window == null) return;
-    page.run(Views.close(number));
-    window.close(false);
-    window = null;
-  }
-
-  /** Has the picture go on, unless the app paused it */
-  private void go() {
-    play(!isPaused);
-    if (!isSink) look();
-  }
-
-  /** Has the picture go on or stand still */
-  private void play(boolean is) {
-    if (isOn == is || window == null) return;
-    isOn = is;
-    page.run(Views.play(number, is));
+    window.close();
   }
 
   /** Has the picture stand still once no frames are handed on any more, as an app that stops doing that wants it to */
   private void look() {
     main.removeCallbacks(look);
-    if (isSink || window == null) return;
-    if (SystemClock.uptimeMillis() - lastFrame > STILL_MS) play(false); else main.postDelayed(look, STILL_MS / 2);
+    if (isSink || window.getWindow() == null) return;
+    if (SystemClock.uptimeMillis() - lastFrame > STILL_MS) window.setOn(false); else main.postDelayed(look, STILL_MS / 2);
   }
 
   /** Shows the track that {@code frame} is of, as long as more come; a frame of the app's own throws an {@link UnsupportedOperationException} */
@@ -268,20 +221,18 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
     if (track != shown || wasStill) show(track, track.page(), false);
   }
 
-  /** The web view of the renderer {@code number} shows a picture of this size, the first one or one of another size; on the factory's thread */
-  static void shown(int number, int width, int height) {
-    WeakReference<SurfaceViewRenderer> it = all.get(number);
-    SurfaceViewRenderer renderer = it == null ? null : it.get();
-    if (renderer == null || !renderer.isReady) return;
-    if (!renderer.hasShown) {
-      renderer.hasShown = true;
-      renderer.onFirstFrameRendered();
+  /** The web view shows a picture of this size, the first one or one of another size; on the factory's thread */
+  private void shown(int width, int height) {
+    if (!isReady) return;
+    if (!hasShown) {
+      hasShown = true;
+      onFirstFrameRendered();
     }
     Point size = new Point(width, height);
     // a view that opens again shows the same size once more
-    if (size.equals(renderer.toldSize)) return;
-    renderer.toldSize = size;
-    renderer.onFrameResolutionChanged(width, height, 0);
+    if (size.equals(toldSize)) return;
+    toldSize = size;
+    onFrameResolutionChanged(width, height, 0);
   }
 
   @Override
@@ -305,7 +256,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** Takes the last picture away */
   public void clearImage() {
     run(() -> {
-      if (window != null) page.run(Views.clear(number));
+      window.clear();
       // so that the same track is shown again if it goes on
       if (!isSink) shown = null;
     });
@@ -314,8 +265,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   /** Mirrors the picture, as people expect it of a front camera */
   public void setMirror(boolean mirror) {
     run(() -> {
-      isMirrored = mirror;
-      if (window != null) page.run(Views.mirror(number, mirror));
+      window.setMirrored(mirror);
     });
   }
 
@@ -353,7 +303,7 @@ public class SurfaceViewRenderer extends FrameLayout implements SurfaceHolder.Ca
   private void pause(boolean is) {
     run(() -> {
       isPaused = is;
-      if (isSink || SystemClock.uptimeMillis() - lastFrame < STILL_MS) play(!is);
+      if (isSink || SystemClock.uptimeMillis() - lastFrame < STILL_MS) window.setOn(!is);
     });
   }
 

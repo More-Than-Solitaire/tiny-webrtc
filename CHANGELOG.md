@@ -20,7 +20,8 @@
 - **Send dial tones** (DTMF), with `AudioConfig(tones = true)` and `PeerConnection.sendTones("1,4321#")`. They can't be encrypted, so they aren't there with encryption.
 - **Give a connection other STUN and TURN servers**, such as with a new password: `PeerConnection.setIceServers`. They count from the next ICE restart on.
 - **WebRTC as the web has it**, for apps that negotiate by themselves: `RtcEngine`, with connections, transceivers, senders and tracks. It's what `tiny-webrtc-compat` runs on, now also in
-  Kotlin and on iOS, where it has channels and audio so far. It needs `@OptIn(EngineApi::class)`, as it can still change; [the README](README.md#webrtc-as-the-web-has-it) says what's there.
+  Kotlin and on iOS, where it has no cameras yet. `RtcVideoView` shows a track, and `RtcVideo` in Compose. It needs `@OptIn(EngineApi::class)`, as it can still change; [the README](README.md#webrtc-as-the-web-has-it) says what's there.
+- `SurfaceViewRenderer` in `tiny-webrtc-compat` could miss `setMirror`, `pauseVideo` or another track right after several renderers came on the screen together. 0.9.0 and 0.10.0 have this.
 - What a connection does otherwise than asked is in the device's log, once for each thing.
 - `tiny-webrtc-compat` lets go of an app's own frames without holding a lock. An app whose release callback waits for another of its threads, which was giving a
   `VideoSource` a frame just then, could get stuck there in 0.10.0.

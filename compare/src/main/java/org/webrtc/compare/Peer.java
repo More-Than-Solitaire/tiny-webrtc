@@ -1,6 +1,7 @@
 package org.webrtc.compare;
 
 import android.content.Context;
+import android.os.SystemClock;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -272,6 +273,9 @@ public class Peer implements PeerConnection.Observer {
     RtpSender sender = connection.addTrack(track);
     for (Boolean it : new Boolean[] {true, null, true, false, true, null}) {
       if (it == null) to.onCapturerStopped(); else to.onCapturerStarted(it);
+      // Google's library tells the track on another thread, so it can still say what was before
+      boolean isLive = it != null && it;
+      for (int i = 0; i < 200 && (track.state() == MediaStreamTrack.State.LIVE) != isLive; i++) SystemClock.sleep(10);
       all.append(", ").append(it == null ? "stopped" : it ? "started" : "refused").append(" ").append(source.state()).append(" ").append(track.state()).append(" ").append(sender.track().state());
     }
     source.dispose();

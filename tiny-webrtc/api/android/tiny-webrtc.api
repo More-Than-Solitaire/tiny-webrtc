@@ -628,7 +628,6 @@ public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcEngin
 	public fun onMicrophoneLost (Ljava/lang/String;)V
 	public fun onMicrophoneRefused (Ljava/lang/String;)V
 	public fun onProblem (Ljava/lang/String;Z)V
-	public fun onShown (III)V
 }
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine$Events$DefaultImpls {
@@ -637,7 +636,6 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine$Events$Defa
 	public static fun onMicrophoneLost (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;)V
 	public static fun onMicrophoneRefused (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;)V
 	public static fun onProblem (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;Ljava/lang/String;Z)V
-	public static fun onShown (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$Events;III)V
 }
 
 public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcEngine$SoundChanger {
@@ -761,5 +759,17 @@ public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcVideo
 	public abstract fun onLost (ILjava/lang/String;)V
 	public abstract fun onOpen (I)V
 	public abstract fun onRefused (ILjava/lang/String;)V
+}
+
+public final class org/morethansolitaire/tinywebrtc/engine/RtcVideoView : android/widget/FrameLayout {
+	public fun <init> (Landroid/content/Context;)V
+	public fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;)V
+	public synthetic fun <init> (Landroid/content/Context;Landroid/util/AttributeSet;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getScale ()Lorg/morethansolitaire/tinywebrtc/VideoScale;
+	public final fun getSize ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getTrack ()Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
+	public fun onInterceptTouchEvent (Landroid/view/MotionEvent;)Z
+	public final fun setScale (Lorg/morethansolitaire/tinywebrtc/VideoScale;)V
+	public final fun setTrack (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;)V
 }
 

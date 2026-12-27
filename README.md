@@ -440,7 +440,7 @@ struct TinyVideo: UIViewRepresentable {
 
 - **Views come and go freely.** Moving, hiding or removing one does nothing to the connection, and several can show the same video.
 - `track.size` is the size of the picture, or null while none come, so you can show something else until then.
-- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background.
+- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background, but Chrome 91 has it white.
 - The video is still received while no view shows it.
 
 To send the camera too, say so in the `VideoConfig`, on both sides if both send:
@@ -711,14 +711,23 @@ suspend fun offer(context: Context, sendToOtherSide: (RtcDescription) -> Unit): 
 }
 ```
 
+`RtcVideoView` shows a track, on iOS too, much like `VideoView`; in Compose it's `RtcVideo`:
+
+```kotlin
+override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) { // in RtcConnection.Events
+    added.firstOrNull { !it.isAudio }?.let { view.track = it.remoteTrack } // on the main thread
+}
+```
+
 **It's marked with `@EngineApi`, as any version can change it,** and there's far more to get wrong. What happens is told on the main thread, or on an `EngineThread` of your own.
 
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
+| Showing a track, its sound as samples | yes | yes, in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
-| Showing a video | only with the views of `tiny-webrtc-compat` | not yet |
+| The pictures of a track as data | not yet | not yet |
 
 ## What it can't do
 

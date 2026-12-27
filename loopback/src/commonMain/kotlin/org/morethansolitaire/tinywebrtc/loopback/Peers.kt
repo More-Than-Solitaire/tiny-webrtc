@@ -3,7 +3,9 @@ package org.morethansolitaire.tinywebrtc.loopback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withTimeout
@@ -148,5 +150,7 @@ internal suspend fun drawnPicture(draw: suspend () -> String): ByteArray = withi
 internal suspend fun <T> within(what: String, limit: Duration = 60.seconds, block: suspend () -> T): T = try {
     withTimeout(limit) { block() }
 } catch (ex: TimeoutCancellationException) {
+    // one around this that ended first isn't this one's, and whoever set it waits for it
+    currentCoroutineContext().ensureActive()
     throw IllegalStateException("Waited $limit for $what", ex)
 }

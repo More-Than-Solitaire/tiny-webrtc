@@ -1,10 +1,12 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -12,6 +14,7 @@ import org.morethansolitaire.tinywebrtc.IceCandidate
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
+import org.morethansolitaire.tinywebrtc.PeerPage
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
@@ -90,6 +93,12 @@ internal class Side(val peer: PeerConnection, private val trickles: Boolean = fa
     /** How many answers of the other side this one took */
     val answered = MutableStateFlow(0)
 
+    /** Which of its offers were answered, by what the answers call them */
+    private val answers = MutableStateFlow(emptySet<String>())
+
+    /** How many offers of the other side this one answered */
+    private val accepted = MutableStateFlow(0)
+
     /** Why an offer or an answer was refused, for each */
     val refused = MutableStateFlow(emptyList<String>())
 
@@ -124,11 +133,16 @@ internal class Side(val peer: PeerConnection, private val trickles: Boolean = fa
         for (signal in inbox) {
             try {
                 when (signal) {
-                    is Signal.Offer -> other.send(Signal.Answer(arriving(peer.acceptOffer(signal.sdp))))
+                    is Signal.Offer -> {
+                        val answer = peer.acceptOffer(signal.sdp)
+                        accepted.update { it + 1 }
+                        other.send(Signal.Answer(arriving(answer)))
+                    }
 
                     is Signal.Answer -> {
                         peer.acceptAnswer(signal.sdp)
                         answered.update { it + 1 }
+                        answers.update { it + signal.sdp.substringAfter(PeerPage.ANSWERS, "").lineSequence().first() }
                     }
 
                     is Signal.Candidate -> peer.addCandidate(signal.candidate)
@@ -139,11 +153,19 @@ internal class Side(val peer: PeerConnection, private val trickles: Boolean = fa
         }
     }
 
-    /** Has the [other] side answer a new offer, and returns once this one has the answer */
+    /**
+     * Has the [other] side answer a new offer, and returns once this one has the answer to just that. If an offer of the other side meets it, this one may be taken
+     * back without a word, as it may not be needed any more, so then it's made again.
+     */
     suspend fun offer(other: Side) {
-        val before = answered.value
-        other.inbox.send(Signal.Offer(arriving(within("an offer") { peer.createOffer() })))
-        within("the answer") { answered.first { it > before } }
+        while (true) {
+            val before = accepted.value
+            val offer = within("an offer") { peer.createOffer() }
+            val (id, version) = offer.substringAfter("o=").split(' ').drop(1)
+            other.inbox.send(Signal.Offer(arriving(offer)))
+            within("the answer") { combine(answers, accepted) { all, now -> "$id $version" in all || now > before }.first { it } }
+            if ("$id $version" in answers.value) return
+        }
     }
 }
 
@@ -168,6 +190,13 @@ internal suspend fun TinyWebRtc.signaling(
             block(offering, answering)
             coroutineContext.cancelChildren()
         }
+    } catch (ex: IllegalStateException) {
+        // on Android, that's one too
+        if (ex is CancellationException) throw ex
+        val sides = listOf(offering, answering).joinToString(" and ") {
+            "${it.peer.state.value} with ${it.answered.value} answers, refused ${it.refused.value}"
+        }
+        throw IllegalStateException("${ex.message} ($sides)", ex)
     } finally {
         offering.peer.close()
         answering.peer.close()

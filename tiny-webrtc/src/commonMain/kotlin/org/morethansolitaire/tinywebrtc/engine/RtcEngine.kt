@@ -39,9 +39,6 @@ public class RtcEngine internal constructor(
         /** The microphone was open, and isn't any more because of [reason] */
         public fun onMicrophoneLost(reason: String) {}
 
-        /** For the views of tiny-webrtc-compat: the one called [number] shows a picture of this size, the first one or one of another size */
-        public fun onShown(number: Int, width: Int, height: Int) {}
-
         /** A page said what the web view can encode and decode, or the one that was asked is gone; see [RtcCodecs.ask] */
         public fun onCodecs() {}
 
@@ -87,7 +84,7 @@ public class RtcEngine internal constructor(
     /** How many tracks the app made */
     private var tracks = 0
 
-    /** Who hears how large what the page shows by a number is, and how many there were; their numbers are below 0, as those of tiny-webrtc-compat's views are above */
+    /** Who hears how large what the page shows by a number is, and how many there were */
     private val sizes = HashMap<Int, SizeListener>()
     private var sizesHeard = 0
 
@@ -298,7 +295,7 @@ public class RtcEngine internal constructor(
 
     /** Has [listener] hear of what a page shows by the number that this returns, until [stopHearing] */
     internal fun hearSize(listener: SizeListener): Int = lock.hold {
-        sizes[--sizesHeard] = listener
+        sizes[++sizesHeard] = listener
         sizesHeard
     }
 
@@ -351,9 +348,7 @@ public class RtcEngine internal constructor(
 
             "shown" -> {
                 val it = Reader(value)
-                val width = it.number()
-                val height = it.number()
-                if (key > 0) events.onShown(key, width, height) else lock.hold { sizes[key] }?.onSize(width, height)
+                lock.hold { sizes[key] }?.onSize(it.number(), it.number())
             }
 
             "drawn" -> {
