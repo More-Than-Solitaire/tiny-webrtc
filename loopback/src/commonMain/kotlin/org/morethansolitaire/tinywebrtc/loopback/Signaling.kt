@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
@@ -168,6 +169,13 @@ internal suspend fun TinyWebRtc.signaling(
             block(offering, answering)
             coroutineContext.cancelChildren()
         }
+    } catch (ex: IllegalStateException) {
+        // on Android, that's one too
+        if (ex is CancellationException) throw ex
+        val sides = listOf(offering, answering).joinToString(" and ") {
+            "${it.peer.state.value} with ${it.answered.value} answers, refused ${it.refused.value}"
+        }
+        throw IllegalStateException("${ex.message} ($sides)", ex)
     } finally {
         offering.peer.close()
         answering.peer.close()
