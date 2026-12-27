@@ -1,6 +1,10 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.CameraConfig
 import org.morethansolitaire.tinywebrtc.CameraFacing
 import org.morethansolitaire.tinywebrtc.CameraState
@@ -11,6 +15,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoTrack
+import kotlin.time.Duration.Companion.seconds
 
 /** Checks of the camera with [webRtc], in an app that may use it. All but [opensTheCamera] and
  * [refusesACameraNobodyTakes] are only for devices whose camera is made up. */
@@ -109,6 +114,20 @@ class SendVideoTests(private val webRtc: TinyWebRtc) {
         within("the camera to go on") { sender.camera.first { it == CameraState.ON } }
         video.hasPictures()
         check(sender.state.value == PeerConnectionState.OPEN) { "The connection is ${sender.state.value}" }
+    }
+
+    /** Has the camera go on without a pause while [something] happens to the app, and for 3 seconds after that */
+    @Throws(Exception::class)
+    suspend fun goesOnWhile(something: suspend () -> Unit) = filming { sender, _ ->
+        within("the camera") { sender.startCamera(CameraConfig(width = 640, height = 480)) }
+        coroutineScope {
+            val states = mutableListOf<CameraState>()
+            val watching = launch(start = CoroutineStart.UNDISPATCHED) { sender.camera.collect { states += it } }
+            something()
+            delay(3.seconds)
+            watching.cancel()
+            check(states == listOf(CameraState.ON)) { "The camera was $states" }
+        }
     }
 
     /** Returns once pictures come */

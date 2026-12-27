@@ -7,7 +7,8 @@
   since 0.3.0 have this, on Android and iOS. **An app that can't update** can send a black picture of its own instead, from 0.5.0 on: `sendPictures { blackJpeg }`, with `VideoConfig(pictures = true)` and
   for as long as the video is off, as it takes the camera's place. Before that, it can only close the connection, and the other side's app has to take the view away. An app that shows others can protect
   them from older versions: hide the view while `track.size` is null.
-- `tiny-webrtc-compat` and the engine behave as before, which is as with Google's library: `setEnabled(false)` (`enable(false)` in the engine) sends black, and `setTrack(null)` leaves the last picture. The
+- On Android, the camera closes as soon as the app leaves the screen, and not 0.7 seconds later; it still goes on while the screen is turned. That goes for `tiny-webrtc-compat` and the engine too.
+- Otherwise, those two behave as before, which is as with Google's library: `setEnabled(false)` (`enable(false)` in the engine) sends black, and `setTrack(null)` leaves the last picture. The
   READMEs say so now.
 
 ## 0.11.0 (2026-12-27)
