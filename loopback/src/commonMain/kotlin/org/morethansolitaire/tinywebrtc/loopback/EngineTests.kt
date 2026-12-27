@@ -465,16 +465,48 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             (() => {
               const it = at(1).receiverOf(-1), streams = it.createEncodedStreams();
               let plain = 0, sealed = 0;
+              window.plains = [];
               streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
                 const data = new Uint8Array(frame.data);
                 // the length of its IV and one of the two keys
-                if (data.length > 0) if (data[data.length - 2] === 12 && data[data.length - 1] < 2) sealed++; else plain++;
+                if (data.length > 0) if (data[data.length - 2] === 12 && data[data.length - 1] < 2) sealed++; else { plain++; plains.push(Date.now()); }
                 to.enqueue(frame);
               } })).pipeTo(streams.writable).catch(() => {});
               setInterval(() => bridge.post('0 shown $number\n' + plain + ' ' + sealed), 100);
             })()
             """.trimIndent(),
         )
+
+        /**
+         * How many frames came as they are from [on] to [ok], how many after that, and how long after that the last one, in ms; both are times of day in ms, without their first
+         * digits
+         */
+        suspend fun late(engine: RtcEngine, on: Int, ok: Int): Triple<Int, Int, Int> {
+            val counted = MutableStateFlow<Pair<Int, Int>?>(null)
+            val last = MutableStateFlow<Int?>(null)
+            val numbers =
+                listOf(
+                    engine.hearSize { between, after -> counted.value = between to after },
+                    engine.hearSize { ms, _ ->
+                        last.value =
+                            ms
+                    },
+                )
+            side.connection.page.run(
+                """
+                (() => {
+                  const all = plains.map((it) => it % 1e9), after = all.filter((it) => it > $ok).map((it) => it - $ok);
+                  bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after) + ' 0');
+                  bridge.post('0 shown ${numbers[0]}\n' + all.filter((it) => it > $on && it <= $ok).length + ' ' + after.length);
+                  plains = [];
+                })()
+                """.trimIndent(),
+            )
+            val (between, after) = withTimeoutOrNull(20.seconds) { counted.first { it != null } }
+                ?: error("The page doesn't say what it got")
+            numbers.forEach(engine::stopHearing)
+            return Triple(between, after, last.value ?: 0)
+        }
 
         /** Fails unless frames come [as they are][plain] now, or [encrypted][sealed], or not at all, once what was on its way is through */
         suspend fun check(what: String, plain: Boolean, sealed: Boolean) {
@@ -547,6 +579,40 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             crypts[0].it.turn(true)
             while (soon("OK once it's on again") { crypts[0].states.receive() } != "OK") continue
             tap.check("since it's on again", plain = false, sealed = true)
+            // again and again, with the times by the page's own clock, which both pages share
+            val on = MutableStateFlow(0)
+            val ok = MutableStateFlow(0)
+            val numbers = listOf(on, ok).map { time -> engine.hearSize { ms, _ -> time.value = ms } }
+            page.run(
+                """
+                (() => {
+                  const hear = seal.onmessage, turn = turnCryptor, say = (n) => bridge.post('0 shown ' + n + '\n' + Date.now() % 1e9 + ' 0');
+                  seal.onmessage = (e) => {
+                    if (e.data[0] === 'state' && e.data[1] === 1 && e.data[2] === 'OK') say(${numbers[1]});
+                    hear(e);
+                  };
+                  turnCryptor = (n, is) => {
+                    if (n === 1 && is) say(${numbers[0]});
+                    turn(n, is);
+                  };
+                })()
+                """.trimIndent(),
+            )
+            val late = ArrayList<Triple<Int, Int, Int>>()
+            for (i in 1..20) {
+                crypts[0].it.turn(false)
+                // not in step with the pictures
+                delay((400 + i * 17).milliseconds)
+                val before = ok.value
+                crypts[0].it.turn(true)
+                soon("OK in round $i") { ok.first { it != before } }
+                delay(600.milliseconds)
+                late += tap.late(strangers, on.value, ok.value)
+            }
+            println("Plain frames from switching on to OK, after OK, and for how many ms after it: $late")
+            // on their way already: those that WebRTC had before the first encrypted one, which is what OK is told for
+            check(late.all { it.third < 200 }) { "Plain frames came long after OK: $late" }
+            while (crypts[0].states.tryReceive().isSuccess) continue
             // with a new one, it starts shut
             Crypt(toStranger.connection.transceivers().single().sender::encrypt)
             tap.check("of another cryptor that nobody switched on", plain = false, sealed = false)
