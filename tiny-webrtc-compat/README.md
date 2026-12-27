@@ -124,7 +124,8 @@ What goes out in each case; the middle column is what we measured with `stream-w
 | After `setEnabled(false)` | As it is | As it is, which the log says once; nothing with `discardFrameWhenCryptorNotReady` |
 | After `dispose()` | Encrypted, as before | Encrypted, as before |
 
-- **Switching on again after `setEnabled(false)` takes a moment:** pictures and sound that were already on their way still go out as they are, until the observer hears `OK`. At the start of a call there's
+- **Switching on again after `setEnabled(false)` takes a moment:** pictures and sound that were already on their way still go out as they are, until the observer hears `OK`. What left before
+  can still arrive just after it, as nobody can call it back. At the start of a call there's
   no such gap.
 - **Somebody without the key can see noise** if they saw the picture before it was encrypted: web views up to Chrome 124 at least make something of frames that they can't read. There was nothing of the
   encrypted picture in it: in 154 such pictures, it was as like them as pictures that were never sent.
