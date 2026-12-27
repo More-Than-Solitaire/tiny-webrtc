@@ -325,6 +325,18 @@ test('a cryptor whose sender has another one is dropped without a gap', async ()
   assert.ok(it.sends());
 });
 
+test('a line that is made with a track has none until its cryptor is ready, not even one without a sound', async () => {
+  // an encoder whose first frames are dropped never sends any more on some phones
+  const it = sealed();
+  it.js("at(2).addTransceiver(1, 'audio', 7, 'mic', [], 'sendrecv', []); at(1).addTransceiver(1, 'audio', 7, 'mic', [], 'sendrecv', [])");
+  await it.settled();
+  assert.deepEqual([it.sends(), !!it.js('at(1).senderOf(1).track')], [null, true]);
+  cryptor(it);
+  it.js('turnCryptor(5, false)');
+  await it.says('turned', 5, false);
+  assert.ok(it.sends());
+});
+
 test('switched on after it was off, nothing is sent until the worker knows', async () => {
   const it = sealed();
   it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
