@@ -23,6 +23,9 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
     /** Whether the microphone is sent */
     val microphone = MutableStateFlow(MicrophoneState.OFF)
 
+    /** What the log says about it */
+    private val warnings = Warnings()
+
     /** Tells a track which key it can be decrypted with, from the [value] of a `decrypted` event: its number, and the key's index or nothing */
     private fun decrypted(value: String) {
         val (name, key) = value.split(' ')
@@ -47,6 +50,7 @@ internal class PageMedia(private val page: ScriptPage, private val encrypts: Boo
             "video" -> resized(event.value)
             "camera" -> camera(CameraState.valueOf(event.value))
             "microphone" -> microphone.value = MicrophoneState.valueOf(event.value)
+            "warn" -> warnings.once(event.value.substringBefore('\n'), event.value.substringAfter('\n'))
         }
         if (encrypts && event.type == "decrypted") decrypted(event.value)
         // it may have ended before it could see this

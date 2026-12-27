@@ -1,6 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -10,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.AudioCodec
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.MicrophoneState
 import org.morethansolitaire.tinywebrtc.PeerConfig
@@ -22,6 +24,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Checks of the app's own sound with [webRtc]: tones that a web page gets and measures. Neither side plays anything. Only
@@ -241,9 +244,6 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
         }
 
-    /** A block of [size] samples, [rate] a second, with a tone at [hertz], which goes on in the next one if [size] is a whole number of waves */
-    private fun tone(rate: Int, size: Int, hertz: Int) = ShortArray(size) { (sin(2 * PI * hertz * it / rate) * 9_830).toInt().toShort() }
-
     /** Runs [block] while [peer] sends what [next] gives, [samples] again and again by default */
     private suspend fun sending(
         peer: PeerConnection,
@@ -277,6 +277,83 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         }
     }
 
+    /** Sends dial tones, in turn, with nothing else beside them, and ends them at once when the app does */
+    @Throws(Exception::class)
+    suspend fun sendsDialTones(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
+        val start = TimeSource.Monotonic.markNow()
+        coroutineScope {
+            page.notesDialTones()
+            // at once, as on iOS the one after it could otherwise be first, on another thread
+            val sending =
+                launch(start = CoroutineStart.UNDISPATCHED) { peer.sendTones("5,D*", duration = 1.seconds, gap = 500.milliseconds) }
+            val next = launch { peer.sendTones("1", duration = 1.seconds) }
+            sending.join()
+            val time = start.elapsedNow()
+            check(time > 6.seconds) { "They took only $time" }
+            next.join()
+            page.heardDialTones("5D*1")
+            page.hearsNothing()
+            page.notesDialTones()
+            val cancelled = launch { peer.sendTones("5".repeat(20), duration = 1.seconds) }
+            page.heardDialTones("5")
+            cancelled.cancelAndJoin()
+            page.hearsNothing()
+            page.notesDialTones()
+            peer.sendTones("08", duration = 1.seconds)
+            page.heardDialTones("08")
+        }
+        check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
+    }
+
+    /** Sends them beside the app's own sound, which goes on after them, and with a codec that telephones have */
+    @Throws(Exception::class)
+    suspend fun sendsDialTonesBesideSound(page: WebPage) =
+        listening(page, AudioConfig(sound = true, tones = true, codecs = listOf(AudioCodec.PCMU))) { peer ->
+            sending(peer, 48_000, tone(48_000, 960, 1000)) {
+                page.hears(1000)
+                page.notesDialTones()
+                peer.sendTones("59", duration = 1.seconds)
+                page.heardDialTones("59")
+                page.hears(1000)
+                check(peer.stats().audioCodec == AudioCodec.PCMU) { "It sends with ${peer.stats().audioCodec}" }
+            }
+        }
+
+    /** Has the page write down the dial tones it hears from now on, once for each tone however long it is */
+    private suspend fun WebPage.notesDialTones() {
+        next("window.ear ? 'yes' : ''")
+        runSoon(DIAL_TONES)
+    }
+
+    /** Fails unless these are the dial tones the page wrote down, or get to be */
+    private suspend fun WebPage.heardDialTones(tones: String) {
+        var last = ""
+        try {
+            within("the dial tones $tones", limit = 15.seconds) {
+                while (last != tones) {
+                    delay(100.milliseconds)
+                    last = runSoon("digits")
+                }
+            }
+        } catch (ex: IllegalStateException) {
+            throw IllegalStateException("The page heard the dial tones \"$last\" instead of \"$tones\". ${pages()}", ex)
+        }
+    }
+
+    /** Sends it with the codec the app likes best, which the page takes too, and which the stats tell */
+    @Throws(Exception::class)
+    suspend fun sendsWithTheCodecItLikes(page: WebPage) {
+        for (codecs in listOf(listOf(AudioCodec.PCMU), listOf(AudioCodec.G722, AudioCodec.PCMA), emptyList())) {
+            listening(page, AudioConfig(sound = true, codecs = codecs)) { peer ->
+                sending(peer, 48_000, tone(48_000, 960, 1000)) {
+                    page.hears(1000)
+                    val used = peer.stats().audioCodec
+                    check(used == (codecs.firstOrNull() ?: AudioCodec.OPUS)) { "With $codecs, it sends with $used" }
+                }
+            }
+        }
+    }
+
     /** Fails unless the page gets to hear a tone at [hertz] */
     private suspend fun WebPage.hears(hertz: Int) {
         var last = ""
@@ -306,6 +383,25 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
     private companion object {
         /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
         const val MESSAGES = 200
+
+        /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count */
+        val DIAL_TONES =
+            """
+            var digits = '', digit = '', before = '', hear = window.hear || ear.onaudioprocess;
+            ear.onaudioprocess = (event) => {
+              hear(event);
+              var level = (hertz) => {
+                var a = 0, b = 0, w = 2 * Math.PI * hertz / context.sampleRate;
+                for (var i = 0; i < kept.length; i++) { a += kept[i] * Math.cos(w * i); b += kept[i] * Math.sin(w * i); }
+                return 2 * Math.sqrt(a * a + b * b) / kept.length;
+              };
+              var best = (all) => { var levels = all.map(level), most = Math.max.apply(null, levels); return most > 0.03 ? levels.indexOf(most) : NaN; };
+              var now = '123A456B789C*0#D'[best([697, 770, 852, 941]) * 4 + best([1209, 1336, 1477, 1633])] || '';
+              if (now === before && now !== digit) { digit = now; digits += now; }
+              before = now;
+            };
+            ''
+            """.trimIndent()
 
         /** What a page with [TALKING_PAGE] needs to hear something, without playing it */
         val EAR_PAGE =
@@ -356,3 +452,6 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             """.trimIndent()
     }
 }
+
+/** A block of [size] samples, [rate] a second, with a tone at [hertz], which goes on in the next one if [size] is a whole number of waves */
+internal fun tone(rate: Int, size: Int, hertz: Int) = ShortArray(size) { (sin(2 * PI * hertz * it / rate) * 9_830).toInt().toShort() }

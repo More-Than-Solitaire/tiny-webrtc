@@ -231,7 +231,7 @@ class PagePeerConnectionTest {
             assertContains(
                 page.html,
                 """offer({ iceServers: [{ urls: ["stun:a"] }, """ +
-                    """{ urls: ["turn:b", "turns:c"], username: "me", credential: "\"secret\"" }] }, """ +
+                    """{ urls: ["turn:b", "turns:c"], username: "me", credential: "\"secret\"" }], iceTransportPolicy: "all" }, """ +
                     """"chat", { ordered: false, maxRetransmits: 3, protocol: "v1" }, "a=tiny-webrtc-ids:-\u000d\u000a", [])""",
             )
             page.listener!!.onGone("done")
@@ -1675,4 +1675,237 @@ class PagePeerConnectionTest {
 
     /** Posts [text] as the page's script does */
     private fun posts(text: String) = page.listener!!.onPosted(text)
+
+    /** A connection with [config] whose page made an offer */
+    private suspend fun CoroutineScope.offering(config: PeerConfig): PagePeerConnection {
+        val peer = PagePeerConnection(page, config)
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "v=0 a=candidate:1")
+        page.posts("described")
+        page.posts("gathered")
+        offer.await().getOrThrow()
+        return peer
+    }
+
+    @Test
+    fun onlyAConnectionThatLikesSomeCodecsHasTheScriptForIt() {
+        fun page(audio: AudioConfig?, video: VideoConfig?) =
+            PeerPage.html(PeerConfig(audio = audio, video = video), PeerPage.offer(PeerConfig(audio = audio, video = video), emptyMap()))
+        val plain = page(AudioConfig(), VideoConfig())
+        assertFalse("function askFor(" in plain || "codecs: [" in plain || "limit: " in plain)
+        val video = page(null, VideoConfig(codecs = listOf(VideoCodec.H264, VideoCodec.VP9, VideoCodec.H264), maxBitrate = 500_000))
+        assertContains(video, "wants = { video: { most: 1, sends: false, codecs: ['H264', 'VP9'], limit: 500000 } }; ")
+        assertContains(video, "function askFor(")
+        assertContains(
+            page(AudioConfig(codecs = listOf(AudioCodec.PCMU)), null),
+            "wants = { audio: { most: 1, sends: false, codecs: ['PCMU'] } }; ",
+        )
+        // each after all that it changes, and only where it's needed
+        val scripts =
+            listOf(
+                "function prefer(",
+                "function tune(",
+                "function keepLimit(",
+                "setups.video = ",
+                "function askFor(",
+                "function tellSupport(",
+            )
+        fun places(video: VideoConfig) = page(AudioConfig(), video).let { text -> scripts.map { text.indexOf(it) } }
+        val all = places(VideoConfig(codecs = listOf(VideoCodec.VP8), maxBitrate = 10_000)).dropLast(1)
+        assertEquals(all.sorted(), all)
+        assertTrue(all.first() > 0)
+        assertEquals(listOf(true, false, false, true, false, false), places(VideoConfig()).map { it >= 0 })
+        assertContains(page(AudioConfig(sound = true), null), "function keepLimit(")
+    }
+
+    @OptIn(UnreviewedEncryption::class)
+    @Test
+    fun codecsThatCantBeEncryptedAndLimitsThatAreTooLowAreRefused() {
+        for (config in listOf<() -> Any>(
+            { AudioConfig(maxBitrate = 9_999) },
+            { VideoConfig(maxBitrate = 0) },
+            { PeerConfig(video = VideoConfig(codecs = listOf(VideoCodec.VP8, VideoCodec.AV1)), encryption = EncryptionConfig()) },
+            { PeerConfig(audio = AudioConfig(codecs = listOf(AudioCodec.OPUS, AudioCodec.PCMU)), encryption = EncryptionConfig()) },
+        )) {
+            assertFailsWith<IllegalArgumentException> { config() }
+        }
+        val codecs = VideoConfig(codecs = VideoCodec.entries - VideoCodec.AV1, maxBitrate = 10_000)
+        PeerConfig(audio = AudioConfig(codecs = listOf(AudioCodec.OPUS)), video = codecs, encryption = EncryptionConfig())
+        PeerConfig(audio = AudioConfig(codecs = AudioCodec.entries), video = VideoConfig(codecs = VideoCodec.entries))
+    }
+
+    @Test
+    fun aLimitCountsOnceThePageSaysSo() = runTest {
+        val peer = offering(PeerConfig(audio = AudioConfig(), video = VideoConfig()))
+        val video = start { peer.limitVideo(150_000) }
+        assertEquals("limit(1, 'video', 150000)", page.scripts.last().lines().last())
+        assertFalse(video.isCompleted)
+        page.posts("accepted", channel = 1)
+        video.await().getOrThrow()
+        val audio = start { peer.limitAudio(null) }
+        assertEquals("limit(2, 'audio', null)", page.scripts.last().lines().last())
+        // a page without a limit doesn't have it yet
+        assertFalse("function keepLimit(" in page.html)
+        assertContains(page.scripts.last(), "function keepLimit(")
+        page.posts("rejected", "InvalidStateError", channel = 2)
+        assertEquals("InvalidStateError", assertIs<PeerConnectionException>(audio.await().exceptionOrNull()).message)
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+        val scripts = page.scripts.size
+        assertFailsWith<IllegalArgumentException> { peer.limitVideo(9_999) }
+        assertEquals(scripts, page.scripts.size)
+        val waiting = start { peer.limitVideo(null) }
+        peer.close()
+        assertIs<PeerConnectionException>(waiting.await().exceptionOrNull())
+        assertFailsWith<PeerConnectionException> { peer.limitVideo(null) }
+    }
+
+    @Test
+    fun aLimitFromBeforeTheOfferCountsWithIt() = runTest {
+        val peer = PagePeerConnection(page, PeerConfig(video = VideoConfig()))
+        peer.limitVideo(150_000)
+        assertFailsWith<IllegalStateException> { peer.limitAudio(150_000) }
+        assertTrue(page.scripts.isEmpty())
+        val offer = start { peer.createOffer() }
+        page.posts("sdp", "v=0 a=candidate:1")
+        page.posts("described")
+        assertEquals(listOf("limit(0, 'video', 150000)"), page.scripts.map { it.lines().last() })
+        page.posts("gathered")
+        offer.await().getOrThrow()
+    }
+
+    @Test
+    fun statsSayWhatThisSideSendsWith() = runTest {
+        val peer = offering(PeerConfig(audio = AudioConfig(), video = VideoConfig()))
+        for ((lines, expected) in listOf(
+            "\ncodec VIDEO H264\ncodec AUDIO OPUS" to (VideoCodec.H264 to AudioCodec.OPUS),
+            "\n0 10 20\naudio 1 0.5 true\ncodec VIDEO VP8" to (VideoCodec.VP8 to null),
+            // one this library has no name for, and none yet
+            "\ncodec VIDEO H265\ncodec AUDIO ISAC" to (null to null),
+            "" to (null to null),
+        )) {
+            val asked = start { peer.stats() }
+            page.posts("stats", "host\nhost\n\n\n$lines", channel = page.scripts.last().substringAfter('(').substringBefore(')').toInt())
+            val stats = asked.await().getOrThrow()
+            assertEquals(expected, stats.videoCodec to stats.audioCodec, lines)
+        }
+    }
+
+    @Test
+    fun whatThePageWarnsOfLeavesTheConnection() = runTest {
+        val peer = offering(PeerConfig(video = VideoConfig()))
+        repeat(2) { page.posts("warn", "H264\nNo picture comes out,\n100% of %@ and %s and %n") }
+        assertEquals(PeerConnectionState.CONNECTING, peer.state.value)
+    }
+
+    @Test
+    fun tellsWhatTheWebViewCanDo() = runTest {
+        val webRtc = PageWebRtc(isSupported = true) { page }
+        val asked = start { webRtc.mediaSupport() }
+        assertTrue(page.html.endsWith("tellSupport()\n</script>"))
+        // an app that has the other scripts would have them twice
+        assertFalse("RTCPeerConnection" in page.html)
+        assertEquals(null, page.setup!!.address)
+        page.posts("support", "VP8 RTX VP9 H264\nVP8 H265 AV1\nOPUS ISAC PCMU")
+        val support = asked.await().getOrThrow()
+        assertEquals(setOf(VideoCodec.VP8, VideoCodec.VP9, VideoCodec.H264), support.sentVideo)
+        assertEquals(setOf(VideoCodec.VP8, VideoCodec.AV1), support.receivedVideo)
+        assertEquals(setOf(AudioCodec.OPUS, AudioCodec.PCMU), support.audio)
+        assertEquals(listOf(0L), page.closed)
+    }
+
+    @Test
+    fun aWebViewThatCantSayWhatItCanDoIsAFailure() = runTest {
+        val webRtc = PageWebRtc(isSupported = true) { page }
+        val gone = start { webRtc.mediaSupport() }
+        page.listener!!.onGone("There is no web view")
+        assertEquals("There is no web view", assertIs<PeerConnectionException>(gone.await().exceptionOrNull()).message)
+        val silent = start { webRtc.mediaSupport() }
+        assertIs<PeerConnectionException>(silent.await().exceptionOrNull())
+        assertEquals(10_000, currentTime)
+        assertEquals(listOf(0L, 0L), page.closed)
+    }
+
+    @Test
+    fun dialTonesReturnOnceTheyAreOverAndWaitForEachOther() = runTest {
+        val peer = offering(PeerConfig(audio = AudioConfig(tones = true)))
+        assertContains(page.html, "function sendTones(")
+        val first = start { peer.sendTones("12,#") }
+        assertEquals("sendTones(1, \"12,#\", 100, 70)", page.scripts.last())
+        val second = start { peer.sendTones("a", duration = 40.milliseconds, gap = 30.milliseconds) }
+        val scripts = page.scripts.size
+        page.posts("accepted", channel = 1)
+        first.await().getOrThrow()
+        runCurrent()
+        assertEquals(listOf("sendTones(2, \"a\", 40, 30)"), page.scripts.drop(scripts))
+        page.posts("rejected", "The other side takes no dial tones", channel = 2)
+        assertEquals("The other side takes no dial tones", assertIs<PeerConnectionException>(second.await().exceptionOrNull()).message)
+        // giving up on one ends it, and makes room for the next
+        val cancelled = launch { peer.sendTones("1") }
+        runCurrent()
+        val next = start { peer.sendTones("2") }
+        cancelled.cancelAndJoin()
+        runCurrent()
+        assertEquals(listOf("sendTones(3, \"1\", 100, 70)", "endTones(3)", "sendTones(4, \"2\", 100, 70)"), page.scripts.takeLast(3))
+        peer.close()
+        assertIs<PeerConnectionException>(next.await().exceptionOrNull())
+        assertFailsWith<PeerConnectionException> { peer.sendTones("2") }
+    }
+
+    @OptIn(UnreviewedEncryption::class)
+    @Test
+    fun dialTonesThatCantBeSentAreRefused() = runTest {
+        val peer = offering(PeerConfig(audio = AudioConfig(tones = true)))
+        val scripts = page.scripts.size
+        for (tones in listOf("1 2", "E", "\"", "\u0661")) assertFailsWith<IllegalArgumentException> { peer.sendTones(tones) }
+        for (duration in listOf(39.milliseconds, 6_001.milliseconds)) {
+            assertFailsWith<IllegalArgumentException> {
+                peer.sendTones("1", duration)
+            }
+        }
+        for (gap in listOf(29.milliseconds, 6_001.milliseconds)) {
+            assertFailsWith<IllegalArgumentException> {
+                peer.sendTones("1", gap = gap)
+            }
+        }
+        peer.sendTones("")
+        assertEquals(scripts, page.scripts.size)
+        assertFailsWith<IllegalStateException> {
+            PagePeerConnection(FakePage(), PeerConfig(audio = AudioConfig(tones = true))).sendTones("1")
+        }
+        assertFailsWith<IllegalStateException> { offering(PeerConfig(audio = AudioConfig(sound = true))).sendTones("1") }
+        // they'd go out readable
+        assertFailsWith<IllegalArgumentException> { PeerConfig(audio = AudioConfig(tones = true), encryption = EncryptionConfig()) }
+    }
+
+    @Test
+    fun otherServersCountOnceThePageHasThem() = runTest {
+        val peer = offering(PeerConfig(iceServers = listOf(IceServer("stun:old.example"))))
+        val changed = start { peer.setIceServers(listOf(IceServer("turn:new.example", "me", "a\"</script>")), IceTransportPolicy.RELAY) }
+        val server = """{ urls: ["turn:new.example"], username: "me", credential: "a\"\u003c/script>" }"""
+        val settings = """{ iceServers: [$server], iceTransportPolicy: "relay" }"""
+        assertTrue(page.scripts.last().endsWith("\nsetServers(1, $settings)"), page.scripts.last())
+        page.posts("accepted", channel = 1)
+        changed.await().getOrThrow()
+        // one that's refused leaves the ways as they are
+        val refused = start { peer.setIceServers(listOf(IceServer("nonsense")), IceTransportPolicy.ALL) }
+        page.posts("rejected", "SyntaxError", channel = 2)
+        assertEquals("SyntaxError", assertIs<PeerConnectionException>(refused.await().exceptionOrNull()).message)
+        val next = start { peer.setIceServers(emptyList()) }
+        assertContains(page.scripts.last(), "setServers(3, { iceServers: [], iceTransportPolicy: \"relay\" })")
+        peer.close()
+        assertIs<PeerConnectionException>(next.await().exceptionOrNull())
+        assertFailsWith<PeerConnectionException> { peer.setIceServers(emptyList()) }
+    }
+
+    @Test
+    fun serversFromBeforeTheOfferAreInIt() = runTest {
+        peer.setIceServers(listOf(IceServer("turn:new.example")), IceTransportPolicy.RELAY)
+        assertTrue(page.scripts.isEmpty())
+        val offer = start { peer.createOffer() }
+        assertContains(page.html, "offer({ iceServers: [{ urls: [\"turn:new.example\"] }], iceTransportPolicy: \"relay\" }, ")
+        // and so is the way, which leads nowhere here
+        page.posts("sdp", "v=0")
+        page.posts("gathered")
+        assertContains(assertIs<PeerConnectionException>(offer.await().exceptionOrNull()).message!!, "No TURN server")
+    }
 }

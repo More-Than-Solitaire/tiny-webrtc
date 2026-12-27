@@ -2,6 +2,7 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -13,10 +14,12 @@ import org.morethansolitaire.tinywebrtc.IceTransportPolicy
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
+import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.Route
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** What has to work in a real web view, with both sides in one app. Each throws if it doesn't. Closing [canGetStuck] in web views before Chrome 80. */
@@ -203,6 +206,57 @@ class Loopback(private val webRtc: TinyWebRtc, private val canGetStuck: Boolean 
             offering.close()
             answering.close()
         }
+    }
+
+    /**
+     * A connection through the server [old] goes on through [new] once both sides were given that and restarted ICE, so that [end] can end the old one, and
+     * straight once they may. A side that has them before the first offer starts with them.
+     */
+    @Throws(Exception::class)
+    suspend fun changesToATurnServer(old: IceServer, new: IceServer, end: () -> Unit) {
+        val config = PeerConfig(iceServers = listOf(old), iceTransportPolicy = IceTransportPolicy.RELAY, restartTimeout = 60.seconds)
+        webRtc.connected(offeringConfig = config, answeringConfig = config) { offering, answering ->
+            listOf(offering, answering).forEach { it.setIceServers(listOf(new)) }
+            check(offering.send("still") && answering.nextText() == "still") { "Not what was sent" }
+            val candidates = offering.restarts(answering).lines().filter { it.startsWith("a=candidate:") }
+            check(candidates.isNotEmpty() && candidates.all { " typ relay " in it }) { "It offers $candidates" }
+            end()
+            repeat(10) {
+                check(offering.send("$it") && answering.nextText() == "$it") { "Not what was sent" }
+                delay(1.seconds)
+            }
+            checkRelayed(offering, answering)
+            listOf(offering, answering).forEach { it.setIceServers(emptyList(), IceTransportPolicy.ALL) }
+            offering.restarts(answering)
+            within("the way without a server") { while (offering.stats().route == Route.RELAYED) delay(200.milliseconds) }
+            check(answering.send("again") && offering.nextText() == "again") { "Not what was sent" }
+        }
+        val early = webRtc.connect()
+        try {
+            early.setIceServers(listOf(new), IceTransportPolicy.RELAY)
+            val candidates = within("the offer") { early.createOffer() }.lines().filter { it.startsWith("a=candidate:") }
+            check(candidates.isNotEmpty() && candidates.all { " typ relay " in it }) { "It offers $candidates" }
+        } finally {
+            early.close()
+        }
+    }
+
+    /** Servers that WebRTC can't read are refused, and leave a connection that goes on and can restart ICE */
+    @Throws(Exception::class)
+    suspend fun refusesABadServer() = webRtc.connected { offering, answering ->
+        val refusal = runCatching { offering.setIceServers(listOf(IceServer("nonsense:nowhere"))) }.exceptionOrNull()
+        check(refusal is PeerConnectionException) { "It took them, or threw $refusal" }
+        offering.restarts(answering)
+        check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
+    }
+
+    /** Restarts ICE with [other], which answers, and returns the offer for it */
+    private suspend fun PeerConnection.restarts(other: PeerConnection): String {
+        restartIce()
+        val offer = within("the offer") { createOffer() }
+        val answer = within("the answer") { other.acceptOffer(offer) }
+        within("the answer to be taken") { acceptAnswer(answer) }
+        return offer
     }
 
     /** Fails unless each of [sides] says that its connection goes through a TURN server */
