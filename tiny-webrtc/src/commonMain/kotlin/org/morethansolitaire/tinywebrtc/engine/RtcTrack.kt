@@ -58,7 +58,7 @@ public class RtcTrack private constructor(
         /** Isn't to show [track] any more */
         fun leave(track: RtcTrack)
 
-        /** [track] is over, so there's nothing more to show; [leave] doesn't come then. It mustn't wait for anything. */
+        /** [track] is over, so there's nothing more to show; [leave] doesn't come then. On any thread and with the track's lock held, so it mustn't wait for anything. */
         fun onEnd(track: RtcTrack) {}
     }
 

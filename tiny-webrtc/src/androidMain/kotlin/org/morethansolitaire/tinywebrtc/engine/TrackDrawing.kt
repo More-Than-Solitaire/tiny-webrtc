@@ -23,7 +23,7 @@ constructor(
     private val height: Int = 0,
     private val isWhole: Boolean = false,
 ) : RtcTrack.Viewer {
-    /** Has the surfaces; called on the main thread */
+    /** Has the surfaces; all of it is called on the main thread, while no lock is held */
     interface Target {
         /** What to draw on from now on, which has to take pictures of this size; nothing comes on the one before any more */
         fun surface(width: Int, height: Int): Surface
