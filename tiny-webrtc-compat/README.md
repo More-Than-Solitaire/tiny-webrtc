@@ -30,6 +30,7 @@ log says so once. Without them, the web view films and nothing is copied, and th
 ## Moving an app over
 
 1. **Swap the dependency,** and take out Google's library everywhere, also where another library brings it along: `./gradlew app:dependencies` shows that. The two can't be in one app.
+   If your ProGuard rules have `-keep class org.webrtc.** { *; }`, take that out too: only Google's native code needs it, and here it keeps everything that your app doesn't use.
 2. **Compile.** What doesn't exist here is named in [`api/missing.txt`](api/missing.txt), each with the reason. Most apps need nothing of it.
 3. **Look for these in your code,** as they compile and then do something else or throw:
 
@@ -113,7 +114,7 @@ plays them has to be in every app.
   `VideoTrack.setShouldReceive(false)`, as the web view goes on decoding.
 - **The rest:** `MediaConstraints` other than `IceRestart`, `OfferToReceiveAudio` and `OfferToReceiveVideo`; `setBitrate`; field trials, traces, dumps and event logs.
 
-`onIceConnectionReceivingChange`, `onIceCandidatesRemoved`, `onSelectedCandidatePairChanged` and `onCameraFreezed` are never called.
+`onIceConnectionReceivingChange`, `onIceCandidatesRemoved` and `onSelectedCandidatePairChanged` are never called, and `onCameraFreezed` only if the app films by itself.
 
 **Throws an `UnsupportedOperationException`,** as the app would go on without something it relies on: `IceTransportsType.NONE` and `NOHOST`, which are there to
 keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertificateVerifier`; and everything that's a pointer to native code, which a web view can't
