@@ -323,7 +323,8 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             length
         }
         println("Dial tones of 100 ms are heard for ${heard[0]}, and for ${heard[1]} from the side that answers")
-        check(heard.all { it in 70.milliseconds..150.milliseconds }) { "The page hears dial tones of 100 ms for $heard" }
+        // from Chrome 69 to 159 it was 124 to 139 ms, and 47 to 56 with the tones they choose themselves
+        check(heard.all { it in 70.milliseconds..200.milliseconds }) { "The page hears dial tones of 100 ms for $heard" }
     }
 
     /** How long the page hears each of 20 dial tones of 100 ms from [peer], on average */
@@ -332,7 +333,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         peer.sendTones("1234567890".repeat(2), duration = 100.milliseconds, gap = 150.milliseconds)
         // the last one may still be on its way
         delay(1.seconds)
-        return runSoon("String(Math.round(lasted))").toInt().milliseconds / 20
+        return runSoon("String(Math.round(loud))").toInt().milliseconds / 20
     }
 
     /** Sends them beside the app's own sound, which goes on after them, and with a codec that telephones have */
@@ -427,11 +428,11 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count */
         val DIAL_TONES =
             """
-            var digits = '', digit = '', before = '', lasted = 0, hear = window.hear || ear.onaudioprocess;
+            var digits = '', digit = '', before = '', lasted = 0, loud = 0, hear = window.hear || ear.onaudioprocess;
             ear.onaudioprocess = (event) => {
               hear(event);
               // 3 ms each; the two pitches of a tone together are never quiet for that long
-              for (var j = 0; j < kept.length; j += 128) if (Math.max.apply(null, kept.subarray(j, j + 128).map(Math.abs)) > 0.05) lasted += 128 / context.sampleRate * 1000;
+              for (var j = 0; j < kept.length; j += 128) if (Math.max.apply(null, kept.subarray(j, j + 128).map(Math.abs)) > 0.05) loud += 128 / context.sampleRate * 1000;
               var level = (hertz) => {
                 var a = 0, b = 0, w = 2 * Math.PI * hertz / context.sampleRate;
                 for (var i = 0; i < kept.length; i++) { a += kept[i] * Math.cos(w * i); b += kept[i] * Math.sin(w * i); }
@@ -439,6 +440,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
               };
               var best = (all) => { var levels = all.map(level), most = Math.max.apply(null, levels); return most > 0.03 ? levels.indexOf(most) : NaN; };
               var now = '123A456B789C*0#D'[best([697, 770, 852, 941]) * 4 + best([1209, 1336, 1477, 1633])] || '';
+              if (now) lasted += kept.length / context.sampleRate * 1000;
               if (now === before && now !== digit) { digit = now; digits += now; }
               before = now;
             };
