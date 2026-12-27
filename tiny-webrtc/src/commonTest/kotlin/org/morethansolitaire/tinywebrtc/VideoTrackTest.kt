@@ -239,6 +239,12 @@ class VideoTrackTest {
             assertContains(html, "content=\"default-src 'none'; script-src 'unsafe-inline'\">")
             assertFalse("drawPicture" in html)
         }
+        // on iOS, a worker copies the pictures of others
+        assertContains(
+            PeerPage.html(PeerConfig(video = VideoConfig()), "", copiesPictures = true),
+            "script-src 'unsafe-inline'; worker-src blob:\">",
+        )
+        assertFalse("worker-src" in PeerPage.html(PeerConfig(), "", copiesPictures = true))
         offering(VideoConfig(pictures = true))
         // nothing that leads anywhere
         assertContains(page.html, "content=\"default-src 'none'; script-src 'unsafe-inline'; img-src data:\">")

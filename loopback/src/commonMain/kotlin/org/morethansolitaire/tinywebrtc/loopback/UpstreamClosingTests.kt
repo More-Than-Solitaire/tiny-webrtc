@@ -248,7 +248,6 @@ class UpstreamClosingTests(private val webRtc: TinyWebRtc) {
         // more than WebRTC sends on at once, so that something has to wait
         val messages = listOf(Message.Text("ä€😀".repeat(7_000)) to 63_000L, Message.Binary(ByteArray(60_000)) to 60_000L)
         var sent = 0L
-        val counted = mutableSetOf<Long>()
         repeat(30) {
             for ((message, size) in messages) {
                 val before = offering.bufferedAmount.value
@@ -256,14 +255,12 @@ class UpstreamClosingTests(private val webRtc: TinyWebRtc) {
                     "Not sent"
                 }
                 val after = offering.bufferedAmount.value
-                // a slow device can send all of it before this looks, so it can be 0 already
+                // a slow device can send any part of it before this looks; PagePeerConnectionTest has the exact numbers
                 check(after in 0..before + size) { "It went from $before to $after with $size bytes" }
-                if (after == before + size) counted += size
                 sent += size
             }
         }
         check(offering.bufferedAmount.value > 0) { "Nothing waits of $sent bytes" }
-        check(counted.size == messages.size) { "Only messages of $counted bytes were counted as that" }
         var got = 0L
         while (got <
             sent

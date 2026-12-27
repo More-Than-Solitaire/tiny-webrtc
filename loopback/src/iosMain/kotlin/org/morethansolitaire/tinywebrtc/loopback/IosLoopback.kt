@@ -83,6 +83,9 @@ fun iosCodecTests(): CodecTests = CodecTests(TinyWebRtc(), bothPlay = false)
 /** [UpstreamMediaTests] with the library under test */
 fun iosUpstreamMediaTests(): UpstreamMediaTests = UpstreamMediaTests(TinyWebRtc(), leavesQuietly = true)
 
+/** [SamplesTests] with the library under test */
+fun iosSamplesTests(): SamplesTests = SamplesTests(TinyWebRtc())
+
 /** [SendSoundTests] with the library under test */
 fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc(), ::soundOfPages)
 

@@ -51,6 +51,9 @@ internal fun WebView.destroyAfterItsProcess() {
 private class WebViewScriptPage(private val app: Context) :
     ScriptPage,
     VideoWindow.Opener {
+    override val context: Context get() = app
+    override val warnings = Warnings()
+
     /** The main thread, which keeps the calls in order */
     private val main = Handler(Looper.getMainLooper())
 
@@ -113,9 +116,9 @@ private class WebViewScriptPage(private val app: Context) :
         }
     }
 
-    /** A WebView that loads nothing from anywhere; the only scripts in it are this library's own. One that [plays] does so without a tap. */
+    /** A WebView in [context] that loads nothing from anywhere; the only scripts in it are this library's own. One that [plays] does so without a tap. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun newWebView(plays: Boolean) = WebView(app).apply {
+    private fun newWebView(plays: Boolean, context: Context = app) = WebView(context).apply {
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
@@ -202,7 +205,7 @@ private class WebViewScriptPage(private val app: Context) :
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             // its view may be gone already
             val window = opening.firstOrNull()?.first?.takeUnless { it.isClosed }
-            val opened = window?.let { newWebView(plays = true).apply { webViewClient = WindowClient(it) } }
+            val opened = window?.let { newWebView(plays = true, it.context ?: app).apply { webViewClient = WindowClient(it) } }
             if (opened != null) {
                 (resultMsg.obj as WebView.WebViewTransport).webView = opened
                 resultMsg.sendToTarget()

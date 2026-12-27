@@ -1,6 +1,8 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
@@ -46,11 +48,23 @@ internal fun newScriptPage(): ScriptPage = WKWebViewScriptPage()
 private val CANNOT_ENCRYPT: String? =
     "Encrypting audio and video hasn't been tried on a real iPhone, so tiny-webrtc doesn't do it on iOS yet"
 
+/** What the page posts copies of pictures to, see copies.js */
+private const val COPIES = "copies"
+
 /** A [ScriptPage] in a web view nobody sees. Everything happens on the main queue, which a web view needs and which keeps calls in order. */
 @OptIn(ExperimentalForeignApi::class)
 private class WKWebViewScriptPage :
     ScriptPage,
     VideoWindow.Opener {
+    override val copiesPictures get() = true
+    override val warnings = Warnings()
+
+    /** Who gets copies of pictures, by number; only used on the main queue */
+    private val copies = mutableMapOf<Int, (String) -> Unit>()
+
+    /** The number of the last one of them */
+    private val copyNumbers = MutableStateFlow(0)
+
     /** The web view while there's one; only used on the main queue */
     private var web: HiddenWebView? = null
 
@@ -71,13 +85,17 @@ private class WKWebViewScriptPage :
 
     override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = onMain {
         if (closes > 0) return@onMain
-        val delegate = Delegate(listener, setup, ::openWindow) { remove() }
+        val delegate =
+            Delegate(listener, setup, ::openWindow, { copy ->
+                copies[copy.substringBefore(' ').toInt()]?.invoke(copy.substringAfter(' '))
+            }) { remove() }
         val configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore()
         configuration.userContentController.addScriptMessageHandler(delegate, name = PeerPage.BRIDGE_NAME)
         if (setup.plays) configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone
         // without the second, an iPhone shows a video on the whole screen; the pages this one opens have the same settings
         if (setup.opens) {
+            configuration.userContentController.addScriptMessageHandler(delegate, name = COPIES)
             configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
             configuration.allowsInlineMediaPlayback = true
         }
@@ -151,6 +169,18 @@ private class WKWebViewScriptPage :
         return opened
     }
 
+    override fun copyPictures(name: String, onPicture: (String) -> Unit): Int {
+        val number = copyNumbers.updateAndGet { it + 1 }
+        onMain { copies[number] = onPicture }
+        run("${PageScripts.COPIES}\ncopies.start($number, '$name')")
+        return number
+    }
+
+    override fun stopCopying(number: Int) {
+        onMain { copies -= number }
+        run("copies.stop($number)")
+    }
+
     override fun run(script: String) = onMain {
         web?.evaluateJavaScript(script, completionHandler = null)
     }
@@ -196,20 +226,21 @@ private class WKWebViewScriptPage :
     }
 
     /**
-     * Hands what the page posts to [listener], keeps it where it is, gives those it opens a web view with [open], and calls [onEnded] when
-     * the system ends its process
+     * Hands what the page posts to [listener], and its copies of pictures to [onCopy], keeps it where it is, gives those it opens a web view with [open], and calls
+     * [onEnded] when the system ends its process
      */
     private class Delegate(
         private val listener: ScriptPageListener,
         private val setup: PageSetup,
         private val open: (WKWebViewConfiguration) -> WKWebView?,
+        private val onCopy: (String) -> Unit,
         private val onEnded: () -> Unit,
     ) : NSObject(),
         WKScriptMessageHandlerProtocol,
         WKNavigationDelegateProtocol,
         WKUIDelegateProtocol {
         override fun userContentController(userContentController: WKUserContentController, didReceiveScriptMessage: WKScriptMessage) {
-            (didReceiveScriptMessage.body as? String)?.let(listener::onPosted)
+            (didReceiveScriptMessage.body as? String)?.let(if (didReceiveScriptMessage.name == COPIES) onCopy else listener::onPosted)
         }
 
         /** Only the page itself loads */
