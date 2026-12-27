@@ -12,7 +12,6 @@ class NoChannelTest {
         NoChannelTests(
             TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext),
             ::UdpNetwork,
-            canBeSilent = webViewVersion() < 80,
             noticeLate = webViewVersion() < 80,
         )
 

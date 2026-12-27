@@ -28,8 +28,8 @@ interface Stage {
     suspend fun seen(index: Int): String
 }
 
-/** Checks of [webRtc] with a web page that sends the audio and video of several people, as a server of group calls does. Audio [canBeSilent] in web views from 2019. */
-class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolean = false) {
+/** Checks of [webRtc] with a web page that sends the audio and video of several people, as a server of group calls does. */
+class GroupTests(private val webRtc: TinyWebRtc) {
     /** Follows people who come, leave and get the line of somebody who left, and never takes one for another */
     @Throws(Exception::class)
     suspend fun followsWhoComesAndGoes(page: WebPage) = inACall(page, people = 2) { peer ->
@@ -151,8 +151,7 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
             track.hasSize(i)
             stage.shows(corners(i), i)
         }
-        // where audio can be silent, on emulators from 2019, a slow one can't play this many in time to say so; the test above has a few
-        if (!canBeSilent) peer.playsEvery(people)
+        peer.playsEvery(people)
         // the videos can be there before the channel is, on a slow emulator
         val from = TimeSource.Monotonic.markNow()
         within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
@@ -189,7 +188,7 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
     private suspend fun PeerConnection.hears(page: WebPage, vararg levels: Double) {
         var last = emptyList<AudioStats>()
         try {
-            within("the voices", limit = if (canBeSilent) 10.seconds else 60.seconds) {
+            within("the voices") {
                 while (true) {
                     last = stats().audioTracks.values.toList()
                     if (last.size == levels.size &&
@@ -201,7 +200,6 @@ class GroupTests(private val webRtc: TinyWebRtc, private val canBeSilent: Boolea
                 }
             }
         } catch (ex: IllegalStateException) {
-            if (canBeSilent && stats().audioTracks.values.count { it.isPlaying } == levels.size) return
             val heard = last.map { "${it.level}, playing: ${it.isPlaying}" }
             val sent = List(2) { page.sends().also { delay(1.seconds) } }
             throw IllegalStateException("${ex.message}; they were at $heard; the page sent $sent, a second apart", ex)

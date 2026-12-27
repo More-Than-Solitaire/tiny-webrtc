@@ -37,7 +37,7 @@ internal fun newScriptPage(context: Context): ScriptPage = WebViewScriptPage(con
  * The pages from when they load until they end; only used on the main thread. Nothing else holds a WebView that's on no screen, so without this, a
  * connection that the app keeps no reference to would stop at some point, without a word.
  */
-private val loaded = mutableSetOf<ScriptPage>()
+private val loaded = mutableSetOf<WebViewScriptPage>()
 
 /**
  * Destroys this WebView, whose process ended, a second later, on the main thread. Chrome 69 still cleans up after the process then, and if its WebViews go
@@ -66,6 +66,7 @@ private class WebViewScriptPage(private val app: Context) :
             web?.destroy()
             web = null
             loaded -= this
+            loaded.forEach { it.web?.evaluateJavascript(PeerPage.PLAY_AGAIN, null) }
             endWindows()
             recordings?.stop()
             recordings = null

@@ -4,6 +4,9 @@
 
 - **On Android, an app can have the pictures of a video**, such as to record or filter it: `track.frames`, or drawn on a surface of its own with `track.drawOn(surface, width, height)`. It costs as
   much as another `VideoView`, which the log says once.
+- **On Android with a web view before Chrome 92**, a call could stay silent though its sound arrived: often if your app had closed another call right before, and always once
+  another call was closed that had begun to play earlier. All versions so far have this, `tiny-webrtc-compat` with more than one `PeerConnectionFactory`. Now every call
+  goes on playing, with a gap of some 0.2 seconds when another one ends.
 
 ## 0.10.0 (2026-12-26)
 
