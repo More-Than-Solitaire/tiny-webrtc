@@ -284,6 +284,16 @@ public class BesideGoogleTest {
     googles.waitFor("sees red 4:3");
   }
 
+  /** A track ends with its source's capturer, and is live again with the next */
+  @Test
+  public void aSourceAndItsTrackSayTheSameOfThemselves() throws Exception {
+    googles.run("states");
+    ours.run("states");
+    String theirs = googles.next();
+    assertTrue(theirs, theirs.startsWith("states new"));
+    assertEquals(theirs, ours.next());
+  }
+
   /** The same frames with both libraries, which the apps make themselves; nothing may be seen of ours once they're covered */
   private void draws(Side offering, Side answering) throws Exception {
     ours.run("draw", "our-frames", "ours");

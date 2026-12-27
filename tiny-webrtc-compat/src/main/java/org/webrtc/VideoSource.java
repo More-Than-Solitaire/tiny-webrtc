@@ -34,8 +34,8 @@ public class VideoSource extends MediaSource {
   final class Observer implements CapturerObserver {
     @Override
     public void onCapturerStarted(boolean success) {
+      tell(success);
       if (handle.isDisposed()) return;
-      isOver = !success;
       its.draws(success);
       synchronized (processing) {
         isCapturing = success;
@@ -45,8 +45,8 @@ public class VideoSource extends MediaSource {
 
     @Override
     public void onCapturerStopped() {
+      tell(false);
       if (handle.isDisposed()) return;
-      isOver = true;
       its.draws(false);
       synchronized (processing) {
         isCapturing = false;
@@ -64,6 +64,8 @@ public class VideoSource extends MediaSource {
           processor.onFrameCaptured(frame, parameters);
           return;
         }
+        // There's a processor that isn't ready yet, or there was one until the source was disposed of just now. It may be there to hide something, so nothing goes out without it.
+        if (ownCapturer != null || handle.isDisposed()) return;
       }
       VideoFrame adapted = VideoProcessor.applyFrameAdaptationParameters(frame, parameters);
       if (adapted == null) return;
@@ -98,8 +100,8 @@ public class VideoSource extends MediaSource {
   /** What may have the web view film for this, or null */
   @Nullable private volatile CameraCapturer filming;
 
-  /** Whether what filmed for this stopped, or never started */
-  private volatile boolean isOver;
+  /** See {@link #state} */
+  private volatile MediaSource.State state = MediaSource.State.INITIALIZING;
 
   /** What the app wants of its own frames */
   private final OutputFormat format = new OutputFormat();
@@ -132,21 +134,26 @@ public class VideoSource extends MediaSource {
   /** {@code capturer} films for this from now on */
   void films(CameraCapturer capturer) {
     filming = capturer;
-    isOver = false;
   }
 
   /** {@code capturer} doesn't have the web view film for this any more */
   void filmed(CameraCapturer capturer) {
     if (filming != capturer) return;
     filming = null;
-    isOver = true;
+    tell(false);
   }
 
-  /** {@link MediaSource.State#ENDED} once a capturer stopped or couldn't start, until one films again */
+  /** Something gives pictures from now on, or nothing does any more; the tracks go by that too */
+  void tell(boolean isLive) {
+    state = isLive ? MediaSource.State.LIVE : MediaSource.State.ENDED;
+    its.isStopped = !isLive;
+  }
+
+  /** {@link MediaSource.State#INITIALIZING} until a capturer has started, and {@link MediaSource.State#ENDED} once one stopped or couldn't start, until the next has */
   @Override
   public MediaSource.State state() {
     handle.check();
-    return isOver ? MediaSource.State.ENDED : MediaSource.State.LIVE;
+    return state;
   }
 
   /**
@@ -197,29 +204,46 @@ public class VideoSource extends MediaSource {
    * and not the web view. If the web view films right now, it closes the camera first, and nothing is sent until the processor has frames.
    */
   public void setVideoProcessor(@Nullable VideoProcessor newVideoProcessor) {
-    ownCapturer = newVideoProcessor == null ? null : OwnCapturer.MAKER;
-    CameraCapturer films = filming;
-    if (newVideoProcessor != null && films != null) films.goOwn(OwnCapturer.MAKER);
+    Runnable last = null;
+    if (newVideoProcessor != null) {
+      // From here on, nothing goes out that no processor has seen: whatever films drops its frames until the processor is there, however long that takes.
+      ownCapturer = OwnCapturer.MAKER;
+      CameraCapturer films = filming;
+      if (films != null) last = films.goOwn(OwnCapturer.MAKER);
+    }
+    try {
+      change(newVideoProcessor);
+    } finally {
+      // the app's own code, which may take its time
+      if (last != null) last.run();
+    }
+  }
+
+  /** Has {@code next} get the frames instead of the last processor, which hears of its end; nobody if it's null */
+  private void change(@Nullable VideoProcessor next) {
     synchronized (processing) {
-      if (processor != null) {
-        processor.setSink(null);
-        if (isCapturing) processor.onCapturerStopped();
+      VideoProcessor before = processor;
+      if (before != null) {
+        before.setSink(null);
+        if (isCapturing) before.onCapturerStopped();
       }
-      processor = newVideoProcessor;
-      if (newVideoProcessor == null) return;
-      newVideoProcessor.setSink(frame -> {
+      processor = next;
+      ownCapturer = next == null ? null : OwnCapturer.MAKER;
+      if (next == null) return;
+      next.setSink(frame -> {
         // one that works on a thread of its own can be late, when the web view may film again
-        if (!handle.isDisposed() && processor == newVideoProcessor) draw(frame);
+        if (!handle.isDisposed() && processor == next) draw(frame);
       });
-      if (isCapturing) newVideoProcessor.onCapturerStarted(true);
+      if (isCapturing) next.onCapturerStarted(true);
     }
   }
 
   /** Gives it up; its tracks go on, and the camera is the capturer's. The app's own frames are over. */
   @Override
   public void dispose() {
-    setVideoProcessor(null);
+    // first, so that no frame goes out in between that a processor should have had
     super.dispose();
+    setVideoProcessor(null);
     its.release();
   }
 

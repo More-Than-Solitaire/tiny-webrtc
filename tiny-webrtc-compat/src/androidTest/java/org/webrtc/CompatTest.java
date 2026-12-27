@@ -479,8 +479,8 @@ public class CompatTest {
     assertEquals("state CLOSING", log.next());
     assertEquals("state CLOSED", log.next());
     // the channel can be open a moment before the connection says that it is
-    PeerConnection.PeerConnectionState now = us.states.poll(PATIENCE_S, TimeUnit.SECONDS);
-    if (now == PeerConnection.PeerConnectionState.CONNECTED) now = us.states.poll(PATIENCE_S, TimeUnit.SECONDS);
+    PeerConnection.PeerConnectionState now;
+    do now = us.states.poll(PATIENCE_S, TimeUnit.SECONDS); while (now == PeerConnection.PeerConnectionState.CONNECTING || now == PeerConnection.PeerConnectionState.CONNECTED);
     assertEquals(PeerConnection.PeerConnectionState.FAILED, now);
     Waiting refused = new Waiting();
     us.connection.createOffer(refused, new MediaConstraints());

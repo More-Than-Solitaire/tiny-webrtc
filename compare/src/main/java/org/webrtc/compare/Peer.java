@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.CRC32;
 import org.webrtc.AudioTrack;
+import org.webrtc.CapturerObserver;
 import org.webrtc.DataChannel;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
@@ -126,6 +127,9 @@ public class Peer implements PeerConnection.Observer {
         if (order[0].equals("draw")) Drawing.start(source.getCapturerObserver()); else Film.start(app, source.getCapturerObserver());
         break;
       }
+      case "states":
+        listener.onEvent("states", states());
+        break;
       case "cover":
         film.setEnabled(false);
         break;
@@ -178,6 +182,24 @@ public class Peer implements PeerConnection.Observer {
       default:
         throw new IllegalArgumentException(order[0]);
     }
+  }
+
+  /** What a source and its track say of themselves while a capturer comes and goes, and then the track alone once the source is disposed of */
+  private String states() {
+    VideoSource source = factory.createVideoSource(false);
+    VideoTrack track = factory.createVideoTrack("states", source);
+    CapturerObserver to = source.getCapturerObserver();
+    StringBuilder all = new StringBuilder("new " + source.state() + " " + track.state());
+    RtpSender sender = connection.addTrack(track);
+    for (Boolean it : new Boolean[] {true, null, true, false, true, null}) {
+      if (it == null) to.onCapturerStopped(); else to.onCapturerStarted(it);
+      all.append(", ").append(it == null ? "stopped" : it ? "started" : "refused").append(" ").append(source.state()).append(" ").append(track.state()).append(" ").append(sender.track().state());
+    }
+    source.dispose();
+    all.append(", disposed ").append(track.state());
+    connection.removeTrack(sender);
+    track.dispose();
+    return all.toString();
   }
 
   /** How loud what arrives is, from 0 to 1 */

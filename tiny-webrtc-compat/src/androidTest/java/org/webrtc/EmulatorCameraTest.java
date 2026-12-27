@@ -218,7 +218,11 @@ public class EmulatorCameraTest {
     capturer.startCapture(640, 480, 30);
     for (int i = 0; i < 2; i++) assertTrue(Arrays.asList("closed", "films").contains(camera.poll(PATIENCE_S, TimeUnit.SECONDS)));
     assertTrue(source.its.isFilming());
-    assertOpen(ids[1]);
+    // Android's own word on which are open can come in the wrong order here, as one use of the camera pushes the other out
+    AtomicInteger count = new AtomicInteger();
+    track.addSink(frame -> count.incrementAndGet());
+    for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S); System.nanoTime() < end && count.get() < 10; ) Thread.sleep(50);
+    assertTrue(count + " pictures", count.get() >= 10);
     capturer.dispose();
     says("closed");
     assertOpen();
@@ -256,6 +260,46 @@ public class EmulatorCameraTest {
       assertEquals("after " + wait + " ms", before, processor.count.get());
       camera.clear();
     }
+    capturer.dispose();
+  }
+
+  /** The app is told that the switch failed, and may take its time with that, while the other camera films already */
+  @Test
+  public void nothingGoesOutRawIfAProcessorComesWhileTheCameraIsSwitched() throws Exception {
+    Camera2Enumerator cameras = new Camera2Enumerator(CONTEXT);
+    String[] names = cameras.getDeviceNames();
+    CameraVideoCapturer capturer = capturer(cameras, names[0]);
+    capturer.startCapture(640, 480, 30);
+    says("films");
+    AtomicInteger raw = new AtomicInteger(), hidden = new AtomicInteger();
+    track.addSink(frame -> {
+      // those of the web view have none
+      if (((PageBuffer) frame.getBuffer()).hasPixels()) (frame.getBuffer().getWidth() == 64 ? hidden : raw).incrementAndGet();
+    });
+    CompletableFuture<Integer> whileTold = new CompletableFuture<>();
+    capturer.switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
+      @Override public void onCameraSwitchDone(boolean isFrontCamera) { whileTold.completeExceptionally(new AssertionError("It was switched before the processor came")); }
+      @Override public void onCameraSwitchError(String errorDescription) {
+        try {
+          Thread.sleep(4000);
+        } catch (InterruptedException e) {
+          throw new AssertionError(e);
+        }
+        whileTold.complete(raw.get() + hidden.get());
+      }
+    }, names[1]);
+    source.setVideoProcessor(new Passing() {
+      @Override public void onFrameCaptured(VideoFrame frame) {
+        VideoFrame black = new VideoFrame(JavaI420Buffer.black(64, 48), 0, frame.getTimestampNs());
+        super.onFrameCaptured(black);
+        black.release();
+      }
+    });
+    int count = whileTold.get(PATIENCE_S, TimeUnit.SECONDS);
+    assertEquals(0, raw.get());
+    assertTrue("The camera didn't film while the app was told", count > 0);
+    assertTrue(capturer.isCapturing());
+    capturer.stopCapture();
     capturer.dispose();
   }
 

@@ -178,11 +178,15 @@ abstract class CameraCapturer implements CameraVideoCapturer {
   /** Whether the app wants frames as textures */
   abstract boolean isTexture();
 
-  /** The app wants pixels from now on, for which {@code maker} makes what films; if the web view has the camera, it closes that first */
-  void goOwn(OwnCapturer.Maker maker) {
+  /**
+   * The app wants pixels from now on, for which {@code maker} makes what films; if the web view has the camera, it closes that first. Returns what still has to be run, or null: it tells
+   * the app that switching cameras failed, which can take as long as the app wants.
+   */
+  @Nullable
+  Runnable goOwn(OwnCapturer.Maker maker) {
     CameraSwitchHandler handler;
     synchronized (this) {
-      if (!isOn || own != null) return;
+      if (!isOn || own != null) return null;
       isOn = false;
       next = maker;
       handler = switching;
@@ -190,7 +194,7 @@ abstract class CameraCapturer implements CameraVideoCapturer {
       if (handler != null) name = before;
       close();
     }
-    if (handler != null) handler.onCameraSwitchError("A VideoProcessor was set, for which the camera opens again.");
+    return handler == null ? null : () -> handler.onCameraSwitchError("A VideoProcessor was set, for which the camera opens again.");
   }
 
   /** Goes on without the web view once that has closed the camera, if that's what it was closed for */
@@ -215,6 +219,8 @@ abstract class CameraCapturer implements CameraVideoCapturer {
 
   /** Has the page open the camera {@link #name} */
   private void open() {
+    // now and not once it's open, as a last picture of the one before can still come, and an app would find its source ended with it
+    source.tell(true);
     start = source.its.start(idOf(name), enumerator.isFrontFacing(name), width, height, frameRate, listener);
   }
 

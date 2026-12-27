@@ -87,6 +87,10 @@ public class RtcTrack private constructor(
     public var isEnded: Boolean = false
         private set
 
+    /** Whether what gave it pictures has stopped, so that there are none until something films for its source again; never for sound and the other side's */
+    @get:JvmName("isStopped")
+    internal val isStopped: Boolean get() = source?.isStopped == true
+
     /** Whether its frames are the app's own, which nobody needs the page to know of */
     internal val hasOwnFrames: Boolean get() = source?.isDrawing == true
 
