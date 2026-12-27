@@ -487,10 +487,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             val numbers =
                 listOf(
                     engine.hearSize { between, after -> counted.value = between to after },
-                    engine.hearSize { ms, _ ->
-                        last.value =
-                            ms
-                    },
+                    engine.hearSize { ms, _ -> last.value = ms },
                 )
             side.connection.page.run(
                 """
@@ -624,6 +621,92 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
+    /**
+     * Somebody without the key can see noise, as a decoder makes something of frames that it can't read, but nothing of the picture: once it's encrypted, the picture has another color altogether,
+     * which they mustn't see. Their decoder had a whole picture before, so that it has the most to go by.
+     */
+    @Throws(Exception::class)
+    suspend fun showsNothingOfWhatIsEncrypted() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        engine.encrypts()
+        val sender = Side(engine)
+        val stranger = Side(strangers)
+        sender.other = stranger
+        stranger.other = sender
+        try {
+            for (it in listOf(sender, stranger)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = sender.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            agree(sender, stranger)
+            soon("line") { stranger.received.first { it.isNotEmpty() } }
+            soon("connection") { stranger.state.first { it == "connected" } }
+            val crypt = Crypt(line.sender::encrypt)
+            crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+            crypt.it.turn(false)
+            page.run("connections.forEach((it, n) => gives(it.senderOf(1), drawn.track, n))")
+            // how much of the picture is pink, in percent, and how many pictures there were
+            val pink = MutableStateFlow(0 to 0)
+            val number = strangers.hearSize { percent, count -> pink.value = percent to count }
+            stranger.connection.page.run(
+                """
+                (() => {
+                  const video = document.createElement('video'), pen = document.createElement('canvas').getContext('2d');
+                  video.muted = true;
+                  video.srcObject = new MediaStream([at(1).receiverOf(-1).track]);
+                  video.play();
+                  let count = 0;
+                  const look = () => {
+                    pen.drawImage(video, 0, 0, 40, 30);
+                    const it = pen.getImageData(0, 0, 40, 30).data;
+                    let n = 0;
+                    for (let i = 0; i < it.length; i += 4) if (it[i] > 150 && it[i + 1] < 100 && it[i + 2] > 150) n++;
+                    bridge.post('0 shown $number\n' + Math.round(n / 12) + ' ' + ++count);
+                    video.requestVideoFrameCallback(look);
+                  };
+                  video.requestVideoFrameCallback(look);
+                })()
+                """.trimIndent(),
+            )
+            // proves that it would be seen
+            page.run("drawn.all('#f0f')")
+            soon("pink while it's off") { pink.first { it.first > 80 } }
+            page.run("drawn.all(null)")
+            soon("the other picture") { pink.first { it.first < 5 } }
+            val seen = ArrayList<Int>()
+            for (i in 1..3) {
+                while (crypt.states.tryReceive().isSuccess) continue
+                crypt.it.turn(true)
+                while (soon("OK") { crypt.states.receive() } != "OK") continue
+                // what was on its way is through
+                delay(500.milliseconds)
+                val before = pink.value.second
+                page.run("drawn.all('#f0f')")
+                var most = 0
+                withTimeoutOrNull(3.seconds) {
+                    pink.collect { most = maxOf(most, it.first) }
+                }
+                println("Without the key: ${pink.value.second - before} pictures, at most $most % pink")
+                seen += most
+                page.run("drawn.all(null)")
+                delay(500.milliseconds)
+                crypt.it.turn(false)
+                // another size has the encoder begin anew, as an old web view doesn't ask for that
+                page.run("drawn.size(${320 + i * 32}, 240, 0)")
+                val count = pink.value.second
+                soon("pictures again") { pink.first { it.second > count + 5 && it.first < 5 } }
+            }
+            check(seen.all { it < 30 }) { "Somebody without the key sees some of the picture: $seen % of it" }
+        } finally {
+            for (it in listOf(sender, stranger)) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
     /** Where there are no cameras yet, that's said, and nothing pretends to work; false where there are */
     @Throws(Exception::class)
     suspend fun refusesPictures(): Boolean {
@@ -648,18 +731,18 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             """
             window.drawn = (() => {
               const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), colors = ['#f00', '#0f0', '#00f', '#fff'];
-              let turn = 0, n = 0;
+              let turn = 0, n = 0, only = null;
               const draw = () => {
                 const w = canvas.width, h = canvas.height;
                 for (let i = 0; i < 4; i++) {
-                  pen.fillStyle = colors[(i + turn) % 4];
+                  pen.fillStyle = only || colors[(i + turn) % 4];
                   pen.fillRect(i % 2 * w / 2, Math.floor(i / 2) * h / 2, w / 2, h / 2);
                 }
                 pen.fillStyle = '#000';
                 pen.fillRect(w * 0.45, n++ * 4 % h, w * 0.1, h * 0.1);
               };
               setInterval(draw, 66);
-              return { track: canvas.captureStream(15).getVideoTracks()[0], size: (w, h, t) => { canvas.width = w; canvas.height = h; turn = t; draw(); } };
+              return { all: (color) => { only = color; draw(); }, track: canvas.captureStream(15).getVideoTracks()[0], size: (w, h, t) => { canvas.width = w; canvas.height = h; turn = t; draw(); } };
             })();
             """.trimIndent()
 

@@ -560,6 +560,37 @@ class EngineTest {
         assertEquals(emptyList(), run())
     }
 
+    /** Fails unless [ran], what a page was told, shuts it first, and then has what encrypts, once */
+    private fun assertShuts(ran: List<String>, page: Int) {
+        assertEquals("$page: seals = true", ran.first(), "Something came before it")
+        assertEquals(1, ran.count { "function addCryptor" in it })
+    }
+
+    @Test
+    fun everyPageIsShutBeforeAnythingElseOnceItEncrypts() {
+        engine.encrypts()
+        engine.page()
+        assertShuts(run(), 1)
+        pages.last().dies()
+        run()
+        engine.page()
+        assertShuts(run(), 2)
+    }
+
+    @Test
+    fun aPageThatIsThereAlreadyIsShutAtOnce() {
+        open()
+        engine.encrypts()
+        engine.encrypts()
+        assertShuts(run(), 1)
+    }
+
+    @Test
+    fun withoutEncryptionThePageKnowsNothingOfIt() {
+        engine.page()
+        assertFalse(run().any { "seals = true" in it || "function addCryptor" in it })
+    }
+
     @Test
     fun aClosedEngineOpensNothingMore() {
         val track = engine.video("own", engine.source())

@@ -38,5 +38,11 @@ class EngineTest {
     }
 
     @Test
+    fun showsNothingOfWhatIsEncrypted() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.showsNothingOfWhatIsEncrypted() }
+    }
+
+    @Test
     fun hasPictures() = runBlocking { assertFalse(tests.refusesPictures()) }
 }
