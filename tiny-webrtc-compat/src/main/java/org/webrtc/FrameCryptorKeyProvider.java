@@ -133,7 +133,7 @@ public class FrameCryptorKeyProvider {
   }
 
   /** Who needs to know of new keys now, as people come and go in a long call */
-  private List<FrameCryptor> cryptors() {
+  List<FrameCryptor> cryptors() {
     cryptors.removeIf(it -> it.its.isOver());
     return cryptors;
   }

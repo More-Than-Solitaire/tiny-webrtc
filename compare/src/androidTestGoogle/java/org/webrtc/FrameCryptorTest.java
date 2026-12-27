@@ -3,6 +3,7 @@ package org.webrtc;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.os.Build;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -115,6 +116,11 @@ public class FrameCryptorTest {
     System.out.println("FrameCryptorTest: " + more + " pictures " + when + " in " + (System.nanoTime() - start) / 1_000_000 + " ms");
   }
 
+  /** Only logs whether the other side sees pictures {@code when} the cryptor is off, as that depends on the device: the library leaves a setting open when it copies its options */
+  private void logWhetherSeen(String when) throws Exception {
+    System.out.println("FrameCryptorTest: " + when + ", Android " + Build.VERSION.SDK_INT + " sends " + (seesPictures() ? "pictures as they are" : "nothing"));
+  }
+
   private FrameCryptorKeyProvider keys(boolean discards) {
     return FrameCryptorFactory.createFrameCryptorKeyProvider(true, SALT, 0, new byte[0], -1, 16, discards);
   }
@@ -127,19 +133,19 @@ public class FrameCryptorTest {
   }
 
   @Test
-  public void sendsAsItIsUntilItIsSwitchedOn() throws Exception {
+  public void sendsNothingAsItIsOnceSwitchedOn() throws Exception {
     assertSeen("before there's a cryptor");
     FrameCryptorKeyProvider keys = keys(false);
     keys.setSharedKey(0, KEY);
     FrameCryptor it = encrypts(keys);
     assertEquals("a new one is switched off", false, it.isEnabled());
-    assertSeen("with a cryptor that nobody switched on");
+    logWhetherSeen("with a cryptor that nobody switched on");
     it.setEnabled(true);
     assertEquals("switched on", false, seesPictures());
     sender.setTrack(factory.createVideoTrack("another", source), false);
     assertEquals("with another track", false, seesPictures());
     it.setEnabled(false);
-    assertSeen("switched off again");
+    logWhetherSeen("switched off again");
     it.setEnabled(true);
     assertEquals("and on", false, seesPictures());
     it.dispose();
@@ -155,13 +161,13 @@ public class FrameCryptorTest {
     assertEquals(List.of(FrameCryptor.FrameCryptionState.MISSINGKEY), states);
   }
 
-  /** It was told to drop them, but that gets lost when the library copies its options, so an app can't rely on it */
+  /** It's told to drop them before that too, but an app can't rely on it: a phone and Android 15 sent them, and Android 9 and 10 didn't, also without being told */
   @Test
-  public void sendsAsItIsUntilItIsSwitchedOnAlsoIfToldToDropThat() throws Exception {
+  public void sendsNothingAsItIsOnceSwitchedOnIfToldToDropThat() throws Exception {
     FrameCryptorKeyProvider keys = keys(true);
     keys.setSharedKey(0, KEY);
     FrameCryptor it = encrypts(keys);
-    assertSeen("switched off");
+    logWhetherSeen("told to drop them, and not switched on");
     it.setEnabled(true);
     assertEquals("switched on", false, seesPictures());
   }

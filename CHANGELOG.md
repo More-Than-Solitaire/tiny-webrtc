@@ -41,7 +41,7 @@
   later on a mid-range phone, which the log says once. What the app didn't give back in time is silence, and never the sound as it was. `RtcEngine.changeMicrophone` does the same with the engine.
 - **`tiny-webrtc-compat` has `FrameCryptor` of Stream's version,** which encrypts audio and video from device to device in LiveKit's format. It takes Chrome 109, and **nobody independent has
   reviewed it**. Once there's a key provider, nothing goes out as it is that the app didn't switch off itself; the [README](tiny-webrtc-compat/README.md#encryption-with-framecryptor) says how that
-  differs. `RtcSender.encrypt` and `RtcTransceiver.decrypt` do the same with the engine, after `RtcEngine.encrypts()`.
+  differs. `RtcSender.encrypt` and `RtcTransceiver.decrypt` do the same with the engine on Android, after `RtcEngine.encrypts()`.
 - `RtcTrack.addSampleListener` and `RtcEngine.addMicrophoneListener` do the same with the engine, on iOS too, and `RtcTransceiver.parameters()` has what both sides agreed on.
 - Dial tones of `tiny-webrtc-compat` last as long as the app asked. Beside Opus, web views sent them for a sixth of that, and so does Google's library: 100 ms became some 17, which many
   gateways miss.

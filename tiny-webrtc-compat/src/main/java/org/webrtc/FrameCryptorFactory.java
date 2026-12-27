@@ -8,7 +8,7 @@ import android.webkit.WebView;
  * Encrypts audio and video from device to device, in LiveKit's format, as {@code stream-webrtc-android} has it. <b>Nobody has reviewed it yet.</b> It takes a web view with Chrome 109.
  *
  * <p>Unlike there, nothing goes out by itself that isn't encrypted: once there's a key provider, every connection that any factory makes sends and plays only what goes through a {@link FrameCryptor} that was
- * switched on, or switched off by the app. A track that's meant to go out as it is needs one that's switched off.
+ * switched on, or switched off by the app. A track that's meant to go out as it is needs one that's switched off. That holds until the app's process ends.
  */
 public class FrameCryptorFactory {
   /** The first Chrome that can */
