@@ -505,8 +505,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             delay(500.milliseconds)
             // a web view before Chrome 124 that got only what it can't read doesn't ask for a whole picture any more, and can't start without one
             page.run(
-                "(() => { const sender = at(1).senderOf(1), is = (on) => { const all = sender.getParameters(); all.encodings[0].active = on; return sender.setParameters(all); }; " +
-                    "is(false).then(() => is(true)); })()",
+                """
+                (() => {
+                  const sender = at(1).senderOf(1);
+                  const is = (on) => { const all = sender.getParameters(); all.encodings[0].active = on; return sender.setParameters(all); };
+                  is(false).then(() => is(true));
+                })()
+                """.trimIndent(),
             )
             seesPlain.check("though it's switched off", sees = true)
             crypts[0].it.turn(true)

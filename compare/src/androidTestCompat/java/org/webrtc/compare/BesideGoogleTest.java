@@ -305,6 +305,55 @@ public class BesideGoogleTest {
     googles.waitFor("sees black 4:3");
   }
 
+  /**
+   * Each side encrypts and the other decrypts, with Stream's encryption in Google's library: pictures both ways and our tone there; with another key; and with one that a side went on to by itself. What
+   * can't be decrypted is seen by nobody, as each changes what it shows only once the other can't.
+   */
+  private void encrypts(Side offering, Side answering) throws Exception {
+    for (Side it : new Side[] {ours, googles}) {
+      it.run("encrypt", "3");
+      it.run("key", "0", "a secret nobody may see");
+    }
+    ours.run("speak", "our-voice", "ours");
+    ours.run("draw", "our-frames", "ours");
+    googles.run("draw", "their-frames", "theirs");
+    for (Side it : new Side[] {ours, googles}) it.run("seal");
+    offering.run("start");
+    googles.waitFor("connection CONNECTED");
+    for (Side it : new Side[] {ours, googles}) it.run("unseal");
+    googles.waitFor("cryptor receives video OK", "cryptor receives audio OK", "sees green 4:3");
+    ours.waitFor("cryptor receives video OK", "sees something 4:3");
+    hears(googles, "true");
+    // another key, first for those who receive
+    for (Side it : new Side[] {ours, googles}) it.run("key", "1", "another one");
+    for (Side it : new Side[] {ours, googles}) it.run("use", "1");
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+    ours.run("uncover");
+    googles.waitFor("sees green 4:3");
+    // our side goes on to the next key by itself, and then theirs, and the other one follows
+    ours.run("ratchet", "1");
+    googles.waitFor("cryptor receives video KEYRATCHETED", "cryptor receives video OK");
+    ours.run("cover");
+    googles.waitFor("sees black 4:3");
+    // a key that nobody has
+    ours.run("use", "7");
+    ours.waitFor("cryptor sends video MISSINGKEY");
+    ours.run("uncover");
+    Thread.sleep(2_000);
+    assertTrue(googles.events.toString(), googles.events.stream().noneMatch(it -> it.startsWith("sees")));
+  }
+
+  @Test
+  public void encryptsIfWeOffer() throws Exception {
+    weOffer(this::encrypts);
+  }
+
+  @Test
+  public void encryptsIfGoogleOffers() throws Exception {
+    googleOffers(this::encrypts);
+  }
+
   /** Waits until {@code side} hears something, or nothing */
   private static void hears(Side side, String isLoud) throws Exception {
     long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S);
