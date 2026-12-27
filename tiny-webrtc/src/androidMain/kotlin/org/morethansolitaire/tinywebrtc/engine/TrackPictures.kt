@@ -9,8 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import org.morethansolitaire.tinywebrtc.onMain
 
@@ -45,41 +46,55 @@ public suspend fun RtcTrack.drawOn(surface: Surface, width: Int, height: Int) {
 @EngineApi
 public val RtcTrack.frames: Flow<Image>
     get() = flow {
-        // there's a picture
-        val news = Channel<Unit>(Channel.CONFLATED)
-        // one for each size, which the collector closes, as it can have a picture of the one before still
-        val readers = Channel<ImageReader>(Channel.UNLIMITED)
-        val target =
-            object : Target(engine) {
-                override fun surface(width: Int, height: Int): Surface {
-                    // one that the app has, the newest, and the next
-                    val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
-                    reader.setOnImageAvailableListener({ news.trySend(Unit) }, Handler(Looper.getMainLooper()))
-                    readers.trySend(reader)
-                    return reader.surface
-                }
-
-                override fun onEnd() {
-                    news.close()
-                }
-            }
-        var now: ImageReader? = null
+        val target = Readers(engine)
         try {
             draw(target) {
-                for (some in news) {
-                    while (true) {
-                        val next = readers.tryReceive().getOrNull() ?: break
-                        now?.close()
-                        now = next
-                    }
-                    now?.acquireLatestImage()?.use { emit(it) }
+                var seen = 0
+                while (!target.isOver) {
+                    seen = target.news.first { it != seen }
+                    target.take()?.use { emit(it) }
                 }
             }
         } finally {
-            now?.close()
-            while (true) readers.tryReceive().getOrNull()?.close() ?: break
+            target.close()
         }
     }
+
+/** Has a track drawn into memory, for [engine]; only for whoever collects its pictures, but for what [TrackDrawing] calls */
+@EngineApi
+private class Readers(engine: RtcEngine) : Target(engine) {
+    /** Changes with each picture and with the end. Not a channel, which would add some 25 KB to an app that has none. */
+    val news = MutableStateFlow(0)
+
+    /** Whether the track is over */
+    @Volatile var isOver = false
+        private set
+
+    /** What's drawn into, one for each size, the newest last; those before go with [take], as the app can have a picture of one still */
+    private val all = ArrayList<ImageReader>()
+
+    override fun surface(width: Int, height: Int): Surface {
+        // one that the app has, the newest, and the next
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        reader.setOnImageAvailableListener({ news.value++ }, Handler(Looper.getMainLooper()))
+        synchronized(all) { all += reader }
+        return reader.surface
+    }
+
+    override fun onEnd() {
+        isOver = true
+        news.value++
+    }
+
+    /** The newest picture that wasn't taken yet, or null if there's none */
+    fun take(): Image? = synchronized(all) {
+        while (all.size > 1) all.removeAt(0).close()
+        all.firstOrNull()?.acquireLatestImage()
+    }
+
+    /** Lets go of everything, once nothing is drawn any more */
+    fun close() = synchronized(all) { all.forEach { it.close() } }
+}
 
 /** What a track is drawn on, which has [engine] tell the app if Android refuses that */
 @EngineApi
