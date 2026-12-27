@@ -14,6 +14,7 @@ import android.content.Context;
 import androidx.annotation.Nullable;
 import java.util.Arrays;
 import java.util.List;
+import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource;
 
 /** A camera of the device, which the web view opens. Its pictures only go to a {@link VideoSource}, and stay in the web view. */
 abstract class CameraCapturer implements CameraVideoCapturer {
@@ -30,12 +31,12 @@ abstract class CameraCapturer implements CameraVideoCapturer {
   private String name;
 
   /** What gets the pictures, or null before {@link #initialize}; guarded by this */
-  private Pictures.Source source;
+  private VideoSource source;
 
   /** Whether the app has it on; guarded by this */
   private boolean isOn;
 
-  /** The number of the last start, as {@link Pictures.Source#start} gave it; what's told of an earlier one is over; guarded by this */
+  /** The number of the last start, as {@link RtcVideoSource#start} gave it; what's told of an earlier one is over; guarded by this */
   private int start;
 
   /** What the app wants of the pictures; guarded by this */
@@ -66,7 +67,7 @@ abstract class CameraCapturer implements CameraVideoCapturer {
     if (!(capturerObserver instanceof VideoSource.Observer)) {
       throw Unavailable.refuse("CapturerObserver of the app's own", "the camera's pictures stay in the web view, so nothing but VideoSource.getCapturerObserver() can get them");
     }
-    source = ((VideoSource.Observer) capturerObserver).source().its;
+    source = ((VideoSource.Observer) capturerObserver).source();
   }
 
   /** Opens the camera; the web view takes the nearest size it has */
@@ -88,7 +89,7 @@ abstract class CameraCapturer implements CameraVideoCapturer {
 
   /** Has the page open the camera {@link #name} */
   private void open() {
-    start = source.start(idOf(name), enumerator.isFrontFacing(name), width, height, frameRate, listener);
+    start = source.its.start(idOf(name), enumerator.isFrontFacing(name), width, height, frameRate, listener);
   }
 
   /** Whether what's told of the start with this number doesn't count any more, as the app stopped it or wanted something else since; needs the lock */
@@ -97,7 +98,7 @@ abstract class CameraCapturer implements CameraVideoCapturer {
   }
 
   /** Follows the camera; on the factory's thread */
-  private final Pictures.CameraListener listener = new Pictures.CameraListener() {
+  private final RtcVideoSource.CameraListener listener = new RtcVideoSource.CameraListener() {
     @Override
     public void onOpen(int start) {
       CameraSwitchHandler handler;
@@ -164,7 +165,7 @@ abstract class CameraCapturer implements CameraVideoCapturer {
       isOn = false;
       handler = switching;
       switching = null;
-      source.stop();
+      source.its.stop();
     }
     if (handler != null) handler.onCameraSwitchError("The camera was stopped.");
   }

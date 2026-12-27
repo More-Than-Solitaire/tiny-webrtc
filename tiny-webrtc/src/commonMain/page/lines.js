@@ -1,4 +1,4 @@
-// A connection's lines for audio and video, after channels.js, sound.js and video.js and before connection.js. A line is a transceiver: the app calls those it makes 1, 2 and so on, and
+// A connection's lines for audio and video, after channels.js, tracks.js and cameras.js and before connection.js. A line is a transceiver: the app calls those it makes 1, 2 and so on, and
 // those the other side's offers make -1, -2 and so on.
 // Each has the transceiver, a stream of its own to know it by before it has a mid, the app's ids for what it sends, the app's track in it, the one of those that's sent now,
 // what's played, whether it's on, and how loud.
@@ -150,7 +150,7 @@ function seeLine(it, receives) {
 }
 const resumeLine = (it) => { if (it.audio && it.audio.paused) it.audio.play().catch(() => {}); };
 const resumeAll = () => lines.forEach(resumeLine);
-// goes on playing after another page of the app is gone; see audio.js of the library
+// goes on playing after another page of the app is gone; see audio.js
 function goOnPlaying() {
   if (!(chromium < 92)) return;
   lines.forEach((it) => { if (it.audio) it.audio.srcObject = null; });

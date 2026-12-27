@@ -1,8 +1,8 @@
-// Tests of page/video.js: which camera is open and when, what's told of it, and what the app's views and sinks have. Cameras, elements and WebRTC are fake. Run with
-// `node --test tiny-webrtc-compat/src/pageTest/video.test.mjs`.
+// Tests of page/cameras.js, for the engine: which camera is open and when, what's told of it, and what the app's views and sinks have. Cameras, elements and WebRTC are fake. Run with
+// `node --test tiny-webrtc/src/pageTest/cameras.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FakeElement, FakeImage, FakeStream, FakeTrack, fakeDocument, page } from './fakes.mjs';
+import { FakeElement, FakeImage, FakeStream, FakeTrack, fakeDocument, page } from './engine.mjs';
 
 /** A page with a source, 1, that has a track, 2, on a phone with these cameras. The page only knows their names once it used one, unless it `isKnown`. */
 function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], isKnown = true) {
@@ -322,4 +322,15 @@ test('a view shows what its feed has, and keeps the last picture until the app t
   it.js('closeView(7)');
   element.onresize();
   assert.equal(it.posts.filter((post) => post.startsWith('0 shown')).length, 1);
+});
+
+test('the app hears of each codec and header extension in a line of its own', () => {
+  const it = page(), of = (codecs, headerExtensions = []) => ({ codecs, headerExtensions });
+  const said = { audio: of([{ mimeType: 'audio/opus', clockRate: 48000, channels: 2, sdpFmtpLine: 'minptime=10;useinbandfec=1' }], [{ uri: 'urn:level' }]), video: of([{ mimeType: 'video/VP8', clockRate: 90000 }]) };
+  it.context.RTCRtpSender = { getCapabilities: (kind) => said[kind] };
+  // Chrome 69's doesn't know what it can receive of a kind now and then
+  it.context.RTCRtpReceiver = { getCapabilities: () => null };
+  it.context.RTCRtpTransceiver = class { setCodecPreferences() {} };
+  it.js('tellCodecs()');
+  assert.equal(it.posts.pop(), '0 codecs 0\ntrue\nsend-audio codec 48000 2 audio/opus minptime=10;useinbandfec=1\nsend-audio extension urn:level\nsend-video codec 90000 0 video/VP8 ');
 });

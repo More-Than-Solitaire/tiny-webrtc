@@ -84,10 +84,13 @@ abstract class SizeTask : DefaultTask() {
 
         for ((name, own) in SCRIPTS) {
             val code = code(apps.getValue(name))
+            // two scripts that are never in the same page can call something the same
+            val shared = own.flatMap(::functions).toSet()
             for (script in scripts.get().asFile.list().orEmpty().filter { it.endsWith(".js") }.sorted()) {
                 val (found, missing) = functions(script).partition(code::contains)
-                if (script !in own && found.isNotEmpty()) {
-                    problems += "An app that uses ${USES[name]} has code of $script in it, which it can't use: ${found.joinToString()}"
+                val foreign = found - shared
+                if (script !in own && foreign.isNotEmpty()) {
+                    problems += "An app that uses ${USES[name]} has code of $script in it, which it can't use: ${foreign.joinToString()}"
                 }
                 // if these weren't found, the check above would never find anything either
                 if (script in own && missing.isNotEmpty()) {
@@ -130,7 +133,7 @@ abstract class SizeTask : DefaultTask() {
             "compat" to "data channels only, through tiny-webrtc-compat",
         )
 
-        /** The page's scripts that each of them has; tiny-webrtc-compat has its own, and copies.js is only for iOS */
+        /** The page's scripts that each of them has; copies.js is only for iOS */
         val SCRIPTS = run {
             val data = setOf("channels.js", "peer.js")
             val media = data + setOf("media.js", "audio.js", "video.js")
@@ -152,6 +155,7 @@ abstract class SizeTask : DefaultTask() {
                         "servers.js",
                     ),
                 "encrypted" to media + setOf("cryptor.js", "encryption.js"),
+                "compat" to setOf("channels.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js"),
             )
         }
     }

@@ -10,22 +10,23 @@
 
 package org.webrtc;
 
-import java.util.Collections;
+import androidx.annotation.Nullable;
 import java.util.IdentityHashMap;
-import java.util.Set;
+import java.util.Map;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 
 /** Pictures of a camera, as {@link PeerConnectionFactory#createVideoTrack} gives them, or of the other side */
 public class VideoTrack extends MediaStreamTrack {
-  /** The sinks that were added to this object; guarded by itself */
-  private final Set<VideoSink> sinks = Collections.newSetFromMap(new IdentityHashMap<>());
+  /** The sinks that were added to this object, and what hands them the frames, or null for a renderer; guarded by itself */
+  private final Map<VideoSink, Sink> sinks = new IdentityHashMap<>();
 
   /** Throws an {@link UnsupportedOperationException} */
   public VideoTrack(long nativeTrack) {
     super(nativeTrack);
   }
 
-  /** See {@link MediaStreamTrack#MediaStreamTrack(TrackState, boolean)} */
-  VideoTrack(TrackState its, boolean isOwn) {
+  /** See {@link MediaStreamTrack#MediaStreamTrack(RtcTrack, boolean)} */
+  VideoTrack(RtcTrack its, boolean isOwn) {
     super(its, isOwn);
   }
 
@@ -37,7 +38,10 @@ public class VideoTrack extends MediaStreamTrack {
     if (sink == null) throw new IllegalArgumentException("The VideoSink is not allowed to be null");
     handle.check();
     synchronized (sinks) {
-      if (sinks.add(sink)) its.addSink(sink);
+      if (sinks.containsKey(sink)) return;
+      Sink it = sink instanceof SurfaceViewRenderer ? null : new Sink(its, sink);
+      sinks.put(sink, it);
+      if (it == null) its.addViewer(((SurfaceViewRenderer) sink).viewer); else its.addFrameListener(it);
     }
   }
 
@@ -45,15 +49,20 @@ public class VideoTrack extends MediaStreamTrack {
   public void removeSink(VideoSink sink) {
     if (handle.isDisposed()) return;
     synchronized (sinks) {
-      if (sinks.remove(sink)) its.removeSink(sink);
+      if (sinks.containsKey(sink)) lose(sink, sinks.remove(sink));
     }
+  }
+
+  /** Has {@code sink}, which gets its frames from {@code it} unless that's null, hear and show nothing more */
+  private void lose(VideoSink sink, @Nullable Sink it) {
+    if (it == null) its.removeViewer(((SurfaceViewRenderer) sink).viewer); else its.removeFrameListener(it);
   }
 
   /** Gives this object up with the sinks that were added to it; see {@link MediaStreamTrack#dispose} */
   @Override
   public void dispose() {
     synchronized (sinks) {
-      for (VideoSink it : sinks) its.removeSink(it);
+      for (Map.Entry<VideoSink, Sink> it : sinks.entrySet()) lose(it.getKey(), it.getValue());
       sinks.clear();
     }
     super.dispose();

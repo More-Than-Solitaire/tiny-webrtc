@@ -1,4 +1,4 @@
-// One connection of Google's API, after channels.js and media.js, which have its channels and its lines. The app says when to do what, as it does with Google's; here it's only
+// One connection of the engine, after channels.js and lines.js, which have its channels and its lines. The app says when to do what, as with WebRTC itself; here it's only
 // done, in order. [number] is what the app calls the connection.
 function tell(type, value, key) {
   bridge.post(number + ' ' + type + ' ' + (key || 0) + '\n' + (value === undefined ? '' : value));
