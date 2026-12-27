@@ -14,12 +14,13 @@ import android.view.Gravity
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager.LayoutParams
+import android.webkit.WebView
 import android.widget.FrameLayout
 
 /**
  * Draws a video on a [surface] of [width] by [height] pixels, with a black rest if it has another shape. [script] has the page of [opener] show the video in one it opens, whose web view
  * is on a display that nobody sees. The surface gets nothing before the video's first picture. If it's that of a [reader], this has its listener, and calls [onPicture] when there's a
- * new picture of the video in it. Only for the main thread.
+ * new picture of the video in it. If Android doesn't let it, [onRefused] is told why, and nothing comes. Only for the main thread.
  */
 internal class VideoDisplay
 @JvmOverloads
@@ -31,6 +32,7 @@ constructor(
     private val height: Int,
     private val reader: ImageReader? = null,
     private val onPicture: () -> Unit = {},
+    private val onRefused: (String) -> Unit = { logWarning(it) },
 ) {
     /** The main thread */
     private val main = Handler(Looper.getMainLooper())
@@ -49,6 +51,12 @@ constructor(
 
     /** What to look at the pictures with until there's one of the video, or null from then on */
     private var first: ImageReader? = null
+
+    /** Whether [hasPicture] was called */
+    private var isShown = false
+
+    /** How many pictures of one single color there were since then */
+    private var plain = 0
 
     /** How often Android refused the window */
     private var failures = 0
@@ -85,6 +93,11 @@ constructor(
             object : FrameLayout(window.context) {
                 // a web view that plays a video asks for the screen to stay on, which would be the device's
                 override fun recomputeViewAttributes(child: View) = Unit
+
+                // the page is gone, and nobody wants to see the black that would be left
+                override fun onViewRemoved(child: View) {
+                    if (child is WebView) end()
+                }
             }
         this.host = host
         host.addView(
@@ -99,7 +112,7 @@ constructor(
         } catch (ex: RuntimeException) {
             // Android 10 now and then does that, with a SecurityException about a wake lock, and not any more a moment later
             end()
-            if (failures++ == MOST_FAILURES) return logWarning("There are no pictures, as Android refuses the display: $ex")
+            if (failures++ == MOST_FAILURES) return onRefused("There are no pictures, as Android refuses the display: $ex")
             main.postDelayed({ if (!isClosed) open() }, AGAIN_MS)
             return
         }
@@ -113,6 +126,11 @@ constructor(
         if (page == null) page = VideoWindow(host, host.context).also { opener.open(it, script) }
     }
 
+    /** The page says that the video has its first picture, so one of a single color can be it, but not at once, as it may not be drawn yet */
+    fun hasPicture() {
+        isShown = true
+    }
+
     /** Looks at the newest picture in [first]: has the page opened once the mark is there, and begins once the video covers it */
     private fun look(first: ImageReader) {
         val colors = first.acquireLatestImage()?.use(::colors) ?: return
@@ -122,7 +140,7 @@ constructor(
             page == null -> Unit
 
             // the web view draws that before the video's first picture, mostly in black, but it may be the video too
-            colors.all { it == colors[0] } -> main.postDelayed({ begin(first) }, WAIT_MS)
+            colors.all { it == colors[0] } -> if (isShown && ++plain > 1) begin(first) else main.postDelayed({ begin(first) }, WAIT_MS)
 
             else -> begin(first)
         }
@@ -149,7 +167,7 @@ constructor(
         return List(100) { at(image.width * (it % 10) / 10, image.height * (it / 10) / 10) } + at(image.width / 2, image.height / 2)
     }
 
-    /** Ends it; the surface can be used for something else then */
+    /** Ends it. Nothing is drawn any more then, and another one can have the surface at once, but what isn't one of these only some 20 ms later. */
     fun close() {
         isClosed = true
         end()
@@ -157,17 +175,24 @@ constructor(
 
     /** Ends what [open] made */
     private fun end() {
+        val page = page
+        val window = window
+        val display = display
+        val first = first
+        // first, as closing the page comes back here
+        this.page = null
+        host = null
+        this.window = null
+        this.display = null
+        this.first = null
+        isShown = false
+        plain = 0
         window?.setOnDismissListener(null)
+        display?.release()
         page?.close()
         window?.dismiss()
-        display?.release()
         reader?.setOnImageAvailableListener(null, null)
         if (first !== reader) first?.close()
-        page = null
-        host = null
-        window = null
-        display = null
-        first = null
     }
 
     private companion object {

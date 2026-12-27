@@ -10,6 +10,8 @@ const soon = async () => { for (let i = 0; i < 10; i++) await new Promise(setImm
 /** The script in a page whose voices are 1 and 2 */
 class Page {
   posts = [];
+  /** Whether there's a sound output left */
+  runs = true;
   /** What goes on after a while */
   waits = [];
   contexts = [];
@@ -19,7 +21,7 @@ class Page {
   constructor({ hasWorklet = true } = {}) {
     const page = this;
     class AudioContext {
-      state = 'running'; sampleRate = 48000; resumed = 0; currentTime = 1;
+      state = 'running'; sampleRate = 48000; resumed = 0; currentTime = page.runs ? 1 : 0;
       audioWorklet = hasWorklet ? { addModule: async (url) => { this.module = url; await page.hold; } } : undefined;
       constructor() { page.contexts.push(this); }
       resume() { this.resumed++; return Promise.resolve(); }
@@ -34,7 +36,7 @@ class Page {
     }
     this.listeners = [];
     this.context = {
-      AudioContext, AudioWorkletNode, Blob: class { constructor(parts) { this.text = parts.join(''); } }, URL: { createObjectURL: (blob) => blob.text }, MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
+      AudioContext, AudioWorkletNode: hasWorklet ? AudioWorkletNode : undefined, Blob: class { constructor(parts) { this.text = parts.join(''); } }, URL: { createObjectURL: (blob) => blob.text }, MediaStream: class { constructor(tracks) { this.tracks = tracks; } },
       document: { hidden: false, addEventListener: (name, it) => this.listeners.push(it) },
       later: () => new Promise((done) => this.waits.push(done)),
       post: (type, value, key) => this.posts.push(`${type} ${key} ${value}`), encode: (it) => `<${it}>`, extras: { closing: [] }, ended: [],
@@ -42,7 +44,7 @@ class Page {
     this.context.window = this.context;
     vm.createContext(this.context);
     vm.runInContext(`let microphone = null, onMicrophone = () => {}; const voices = new Map([[1, { line: { receiver: { track: 'one' } } }], [2, { line: { receiver: { track: 'two' } } }]]);
-      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('taps', 'PeerPage')}\n${script('samples', 'PeerPage')}`, this.context);
+      const players = { audio: { end: (track) => { voices.delete(track.key); ended.push(track.key); } } };\n${script('outputs', 'PeerPage')}\n${script('taps', 'PeerPage')}\n${script('samples', 'PeerPage')}`, this.context);
   }
 
   js(code) { return vm.runInContext(code, this.context); }
@@ -113,7 +115,11 @@ test('one who leaves before the web view is ready hears nothing, and neither doe
   const page = new Page();
   let ready;
   page.hold = new Promise((done) => { ready = done; });
-  page.js('listen(1, 1); stopListening(1); listen(2, 2)');
+  // one who leaves at once opens nothing, and one who leaves later ends what was opened
+  page.js('listen(1, 1); stopListening(1); listen(1, 1)');
+  await soon();
+  assert.equal(page.contexts.length, 1);
+  page.js('stopListening(1); listen(2, 2)');
   ready();
   await soon();
   assert.deepEqual(page.contexts.map((it) => it.state), ['closed', 'running']);
@@ -125,7 +131,7 @@ test('a web view that is too old says so, and closing ends it all', async () => 
   old.js('listen(1, 1)');
   await soon();
   assert.deepEqual(old.posts, ['unheard 1 The web view gives no samples: that takes Chrome 66 or iOS 14.5']);
-  assert.equal(old.contexts[0].state, 'closed');
+  assert.equal(old.contexts.length, 0);
 
   const page = new Page();
   page.js('listen(1, 1)');
@@ -134,20 +140,33 @@ test('a web view that is too old says so, and closing ends it all', async () => 
   assert.equal(page.contexts[0].state, 'closed');
 });
 
-test('an output that never starts is in the log, unless nobody listens any more', async () => {
+test('without a sound output, the samples wait for one and the log says so once, unless nobody listens any more', async () => {
   const page = new Page();
+  page.runs = false;
   page.js('listen(1, 1)');
-  await page.pass();
-  assert.deepEqual(page.posts, []);
-  page.js('stopListening(1); listen(2, 1)');
-  page.contexts[1].currentTime = 0;
-  await page.pass();
+  await soon();
+  for (let i = 0; i < 800 && page.posts.length === 0; i++) await page.pass();
   assert.equal(page.posts.length, 1);
   assert.match(page.posts[0], /^warn undefined samples\n.*no sound output/);
-  page.js('stopListening(2); listen(3, 1); stopListening(3)');
-  page.contexts[2].currentTime = 0;
-  await page.pass();
-  assert.equal(page.posts.length, 1);
+  // one after the other, never two at once
+  assert.ok(page.contexts.length >= 3 && page.contexts.slice(0, -1).every((it) => it.state === 'closed'));
+  // somebody who comes and goes meanwhile changes nothing
+  page.js('listen(2, 1); stopListening(2)');
+  page.runs = true;
+  for (let i = 0; i < 800 && page.open.length === 0; i++) await page.pass();
+  page.open[0].port.onmessage({ data: 'a' });
+  assert.deepEqual(page.posts.slice(1), ['heard 1 0 48000 <a>']);
+  page.js('stopListening(1)');
+  assert.equal(page.contexts.at(-1).state, 'closed');
+  // and one who leaves while they wait leaves nothing behind
+  page.runs = false;
+  page.js('listen(3, 1)');
+  await soon();
+  page.js('stopListening(3)');
+  for (let i = 0; i < 5; i++) await page.pass();
+  const made = page.contexts.length;
+  for (let i = 0; i < 300; i++) await page.pass();
+  assert.deepEqual([page.contexts.length, page.contexts.every((it) => it.state === 'closed'), page.posts.length], [made, true, 2]);
 });
 
 test('the audio context goes on when the app is back on screen', async () => {

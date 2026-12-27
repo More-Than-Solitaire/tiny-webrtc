@@ -68,9 +68,6 @@ internal object PeerPage {
      */
     const val AHEAD_MS = 100
 
-    /** How long the web view has to start the sound output for the samples, in ms, before the log says that there's none */
-    const val OUTPUT_MS = 5_000
-
     /** How many kilobits a second the app's own sound gets if the network has them; WebRTC gives a voice some 30, with which music is thin */
     const val SOUND_KBITS = 128
 
@@ -150,7 +147,8 @@ internal object PeerPage {
             (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
             (if (needsLimits(config)) LIMITS else "") +
-            (if (config.audio?.sound == true) PageScripts.OUTPUTS + "\n" + PageScripts.SOUND + "\n" else "") +
+            (if (config.audio?.sound == true || config.audio?.samples == true) PageScripts.OUTPUTS + "\n" else "") +
+            (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
             (if (config.audio?.samples == true) PageScripts.TAPS + "\n" + PageScripts.SAMPLES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
