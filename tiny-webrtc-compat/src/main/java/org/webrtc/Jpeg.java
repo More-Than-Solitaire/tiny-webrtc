@@ -47,11 +47,15 @@ final class Jpeg implements OwnPicture {
     }
   }
 
-  /** The frame as a JPEG in Base64, or null if it's too small to be one */
+  /** The frame as a JPEG in Base64, or null if it's too small to be one, or one of another track that has no pixels now */
   @Nullable
   private String encode() {
     VideoFrame.I420Buffer it = frame.getBuffer().toI420();
-    if (it == null) throw new IllegalStateException("The frame has no pixels");
+    if (it == null) {
+      // the next one may have some, so an app needn't do anything
+      Unavailable.ignore("Frames of a track sent on in another", "some had no pixels and were left out, as the web view had drawn none yet, or draws none in the background");
+      return null;
+    }
     try {
       // two pixels share a color, in both directions
       int width = it.getWidth() & ~1, height = it.getHeight() & ~1;

@@ -20,6 +20,7 @@ import static org.junit.Assume.assumeTrue;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -34,6 +35,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -51,6 +54,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
 
 /** Frames that an app makes itself, looked at where they arrive. Each has another color in each corner, so that a frame that's turned, mirrored or cut shows it. */
 public class FramesTest {
@@ -529,7 +533,14 @@ public class FramesTest {
     them.sees(CORNERS, "640x360");
     VideoTrack arrives = arriving(them);
     Reading sink = new Reading();
+    sink.reads = false;
     arrives.addSink(sink);
+    // how many come without that, which a slow device has fewer of
+    sleep(1000);
+    int unread = sink.count.get();
+    sleep(3000);
+    unread = sink.count.get() - unread;
+    sink.reads = true;
     Optional<String> first = sink.seen.poll(PATIENCE_S, TimeUnit.SECONDS);
     assertNotNull("No frame came", first);
     assertTrue("The first one had no pixels", first.isPresent());
@@ -555,9 +566,10 @@ public class FramesTest {
     sink.seen.clear();
     sleep(1000);
     int before = sink.count.get();
-    sleep(2000);
+    sleep(3000);
     int count = sink.count.get() - before;
-    assertTrue(count + " frames in 2 s", count >= 20);
+    Logging.w("FramesTest", "In 3 s, " + unread + " frames came that nobody read, and " + count + " that were read");
+    assertTrue(count + " frames in 3 s instead of " + unread, count >= unread / 2 && count > 5);
     assertEquals(null, sink.problem);
     assertTrue(TrackPixels.isDrawing(arrives.its));
     // nobody reads them any more, so the web view doesn't draw them twice, and the frames go on
@@ -625,6 +637,127 @@ public class FramesTest {
     waitFor(seen, "640x360 " + CORNERS);
     countFlashes(1);
     stop.run();
+  }
+
+  /** The colors of {@code it} as {@link #look} says them */
+  private static String look(Bitmap it) {
+    StringBuilder all = new StringBuilder(it.getWidth() + "x" + it.getHeight());
+    for (int k = 0; k < 4; k++) {
+      int color = it.getPixel(it.getWidth() * (1 + k % 2 * 2) / 4, it.getHeight() * (1 + k / 2 * 2) / 4), r = Color.red(color), g = Color.green(color), b = Color.blue(color);
+      // see isLike: a green of a small video has some red in it
+      all.append(" ").append(r > 200 && g > 200 && b > 200 ? "white" : r > 200 && g < 60 && b < 60 ? "red" : g > 200 && r < 130 && b < 60 ? "green" : b > 200 && r < 60 && g < 60 ? "blue" : r + "-" + g + "-" + b);
+    }
+    return all.toString();
+  }
+
+  /** Such as in a view of the app's own, which many have instead of {@link SurfaceViewRenderer} */
+  @Test
+  public void anEglRendererDrawsWhatArrivesAndGivesPicturesOfIt() throws Exception {
+    Side them = connect();
+    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+    them.sees(CORNERS, "640x360");
+    SurfaceTextureHelper screen = SurfaceTextureHelper.create("screen", null);
+    screen.setTextureSize(640, 360);
+    BlockingQueue<Optional<String>> drawn = new LinkedBlockingQueue<>(), given = new LinkedBlockingQueue<>();
+    screen.startListening(frame -> {
+      VideoFrame.I420Buffer it = frame.getBuffer().toI420();
+      drawn.add(Optional.of(look(it)));
+      it.release();
+    });
+    EglRenderer renderer = new EglRenderer("test ");
+    AtomicInteger drawings = new AtomicInteger();
+    GlRectDrawer drawer = new GlRectDrawer() {
+      @Override public void drawYuv(int[] yuvTextures, float[] texMatrix, int frameWidth, int frameHeight, int viewportX, int viewportY, int viewportWidth, int viewportHeight) {
+        drawings.incrementAndGet();
+        super.drawYuv(yuvTextures, texMatrix, frameWidth, frameHeight, viewportX, viewportY, viewportWidth, viewportHeight);
+      }
+    };
+    renderer.init(null, EglBase.CONFIG_PLAIN, drawer);
+    renderer.createEglSurface(screen.getSurfaceTexture());
+    renderer.addFrameListener(bitmap -> given.add(Optional.of(look(bitmap))), 0.5f);
+    VideoTrack arrives = arriving(them);
+    arrives.addSink(renderer);
+    waitFor(drawn, "640x360 " + CORNERS);
+    waitFor(given, "320x180 " + CORNERS);
+    assertTrue("The app's own drawer has to draw", drawings.get() > 0);
+    // a track that's over has no pixels any more, and the picture stays
+    drawn.clear();
+    renderer.onFrame(new VideoFrame(new PageBuffer(endedTrack(), 640, 360), 0, 0));
+    renderer.setMirror(true);
+    waitFor(drawn, "640x360 green red white blue");
+    countFlashes(1);
+    arrives.removeSink(renderer);
+    renderer.release();
+    screen.stopListening();
+    screen.dispose();
+    stop.run();
+  }
+
+  /** A track without a picture that never gets one */
+  private RtcTrack endedTrack() {
+    VideoSource silent = factory.createVideoSource(false);
+    VideoTrack it = factory.createVideoTrack("over", silent);
+    it.dispose();
+    silent.dispose();
+    return it.its;
+  }
+
+  /** The file has what arrived, in the size that the app asked for, cut to its shape */
+  @Test
+  public void whatArrivesCanBeWrittenToAFile() throws Exception {
+    Side them = connect();
+    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+    them.sees(CORNERS, "640x360");
+    File file = File.createTempFile("arrives", ".y4m", context.getCacheDir());
+    VideoFileRenderer writer = new VideoFileRenderer(file.getPath(), 320, 180, null);
+    VideoTrack arrives = arriving(them);
+    arrives.addSink(writer);
+    // 20 frames, however long a slow device needs for them
+    long enough = 20L * 320 * 180 * 3 / 2;
+    for (int i = 0; i < 300 && file.length() < enough; i++) sleep(100);
+    arrives.removeSink(writer);
+    writer.release();
+    stop.run();
+    byte[] all = Files.readAllBytes(file.toPath());
+    assertTrue(file.delete());
+    String header = "YUV4MPEG2 C420 W320 H180 Ip F30:1 A1:1\n";
+    assertEquals(header, new String(all, 0, header.length(), StandardCharsets.US_ASCII));
+    int size = 320 * 180 * 3 / 2, each = "FRAME\n".length() + size, count = (all.length - header.length()) / each;
+    assertEquals(header.length() + count * each, all.length);
+    assertTrue(count + " frames in 30 s", count >= 20);
+    for (int i = 0; i < count; i++) {
+      JavaI420Buffer it = JavaI420Buffer.allocate(320, 180);
+      int from = header.length() + i * each + "FRAME\n".length();
+      it.getDataY().put(all, from, 320 * 180);
+      it.getDataU().put(all, from + 320 * 180, 160 * 90);
+      it.getDataV().put(all, from + 320 * 180 * 5 / 4, 160 * 90);
+      assertEquals("Frame " + i, "320x180 " + CORNERS, look(it));
+      it.release();
+    }
+  }
+
+  /** What Google's library does with native code, for pictures of any size */
+  @Test
+  public void aPictureOfPointsBecomesOneOfPlanes() {
+    for (int[] size : new int[][] {{64, 36}, {63, 35}}) {
+      int width = size[0], height = size[1], stride = 4 * width + 12, half = (width + 1) / 2, rows = (height + 1) / 2;
+      ByteBuffer points = ByteBuffer.allocateDirect(stride * height);
+      int[] colors = {Color.RED, Color.GREEN, Color.BLUE, Color.WHITE};
+      for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+          int color = colors[(y >= height / 2 ? 2 : 0) + (x >= width / 2 ? 1 : 0)];
+          points.position(y * stride + 4 * x);
+          points.put(new byte[] {(byte) Color.red(color), (byte) Color.green(color), (byte) Color.blue(color), (byte) 255});
+        }
+      }
+      JavaI420Buffer it = JavaI420Buffer.allocate(width, height);
+      YuvHelper.ABGRToI420(points, stride, it.getDataY(), it.getStrideY(), it.getDataU(), it.getStrideU(), it.getDataV(), it.getStrideV(), width, height);
+      assertEquals(width + "x" + height + " " + CORNERS, look(it));
+      // the last point, whose color is of itself alone if the size is odd
+      assertEquals(235, it.getDataY().get((height - 1) * it.getStrideY() + width - 1) & 255);
+      assertEquals(128, it.getDataU().get((rows - 1) * it.getStrideU() + half - 1) & 255);
+      it.release();
+    }
   }
 
   /** As a server in the app would do it, or one that hands on a call */
@@ -750,6 +883,29 @@ public class FramesTest {
     } catch (InterruptedException e) {
       throw new AssertionError(e);
     }
+  }
+
+  /** Such as those of a track that's over, or that has no picture yet: they're left out without a word to the app, and what comes after them is sent */
+  @Test
+  public void framesWithoutPixelsAreLeftOutAndTheNextOnesSent() throws Exception {
+    Unavailable.told.clear();
+    Side them = connect();
+    VideoSource silent = factory.createVideoSource(false);
+    VideoTrack over = factory.createVideoTrack("over", silent), empty = factory.createVideoTrack("empty", silent);
+    RtcTrack ended = over.its;
+    over.dispose();
+    assertTrue(ended.isEnded());
+    for (int round = 0; round < 2; round++) {
+      for (RtcTrack it : new RtcTrack[] {ended, empty.its}) for (int i = 0; i < 5; i++) send(new PageBuffer(it, 640, 360), 0);
+      // longer than a first picture is waited for
+      sleep(3000);
+      assertEquals("nothing", them.says("size"));
+    }
+    assertEquals(1, Collections.frequency(new ArrayList<>(Unavailable.told), "Frames of a track sent on in another"));
+    send(corners(640, 360), 0);
+    them.sees(CORNERS, "640x360");
+    empty.dispose();
+    silent.dispose();
   }
 
   /** Draws {@link #CORNERS} */

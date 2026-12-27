@@ -30,51 +30,16 @@ public static final enum org.webrtc.NetworkChangeDetector$NetworkSlice extends j
 protected void org.webrtc.Camera1Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
 protected void org.webrtc.Camera2Capturer.createCameraSession(org.webrtc.CameraSession$CreateSessionCallback,org.webrtc.CameraSession$Events,android.content.Context,org.webrtc.SurfaceTextureHelper,java.lang.String,int,int,int)
 
-# Pixels of a frame and what draws, records or codes them, which stay in the web view; and codecs that an app brings along
-public org.webrtc.EglRenderer(java.lang.String,org.webrtc.VideoFrameDrawer)
-public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float)
-public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer)
-public void org.webrtc.EglRenderer.addFrameListener(org.webrtc.EglRenderer$FrameListener,float,org.webrtc.RendererCommon$GlDrawer,boolean)
-public void org.webrtc.EglRenderer.addRenderListener(org.webrtc.EglRenderer$RenderListener)
-public void org.webrtc.EglRenderer.clearImage()
-public void org.webrtc.EglRenderer.clearImage(float,float,float,float)
-public void org.webrtc.EglRenderer.createEglSurface(android.graphics.SurfaceTexture)
-public void org.webrtc.EglRenderer.createEglSurface(android.view.Surface)
-public void org.webrtc.EglRenderer.disableFpsReduction()
-public void org.webrtc.EglRenderer.init(org.webrtc.EglBase$Context,int[],org.webrtc.RendererCommon$GlDrawer)
-public void org.webrtc.EglRenderer.init(org.webrtc.EglBase$Context,int[],org.webrtc.RendererCommon$GlDrawer,boolean)
-public void org.webrtc.EglRenderer.init(org.webrtc.EglThread,org.webrtc.RendererCommon$GlDrawer,boolean)
-public void org.webrtc.EglRenderer.init(org.webrtc.EglThread,org.webrtc.RendererCommon$GlDrawer,boolean,boolean)
-public void org.webrtc.EglRenderer.pauseVideo()
-public void org.webrtc.EglRenderer.printStackTrace()
-public void org.webrtc.EglRenderer.release()
-public void org.webrtc.EglRenderer.releaseEglSurface(java.lang.Runnable)
-public void org.webrtc.EglRenderer.removeFrameListener(org.webrtc.EglRenderer$FrameListener)
-public void org.webrtc.EglRenderer.removeRenderListener(org.webrtc.EglRenderer$RenderListener)
-public void org.webrtc.EglRenderer.setErrorCallback(org.webrtc.EglRenderer$ErrorCallback)
-public void org.webrtc.EglRenderer.setFpsReduction(float)
-public void org.webrtc.EglRenderer.setLayoutAspectRatio(float)
-public void org.webrtc.EglRenderer.setMirror(boolean)
-public void org.webrtc.EglRenderer.setMirrorVertically(boolean)
-public abstract static interface org.webrtc.EglRenderer$ErrorCallback
-public abstract static interface org.webrtc.EglRenderer$RenderListener
-public abstract static interface org.webrtc.EglThread$ReleaseMonitor
-public abstract static interface org.webrtc.EglThread$RenderUpdate
-public abstract static interface org.webrtc.RenderSynchronizer$Listener
+# Codecs that an app brings along or runs by hand, as the web view codes by itself, and what they need
 public class org.webrtc.Dav1dDecoder extends org.webrtc.WrappedNativeVideoDecoder
-public class org.webrtc.EglThread implements org.webrtc.RenderSynchronizer$Listener
 public class org.webrtc.LibaomAv1Encoder extends org.webrtc.WrappedNativeVideoEncoder
 public class org.webrtc.LibvpxVp8Decoder extends org.webrtc.WrappedNativeVideoDecoder
 public class org.webrtc.LibvpxVp8Encoder extends org.webrtc.WrappedNativeVideoEncoder
 public class org.webrtc.LibvpxVp9Decoder extends org.webrtc.WrappedNativeVideoDecoder
 public class org.webrtc.LibvpxVp9Encoder extends org.webrtc.WrappedNativeVideoEncoder
-public class org.webrtc.SurfaceEglRenderer extends org.webrtc.EglRenderer implements android.view.SurfaceHolder$Callback
 public class org.webrtc.VideoDecoderFallback extends org.webrtc.WrappedNativeVideoDecoder
 public class org.webrtc.VideoEncoderFallback extends org.webrtc.WrappedNativeVideoEncoder
-public class org.webrtc.VideoFileRenderer implements org.webrtc.VideoSink
-public class org.webrtc.YuvHelper
 public final class org.webrtc.Environment implements java.lang.AutoCloseable
-public final class org.webrtc.RenderSynchronizer
 public final class org.webrtc.audio.WebRtcAudioUtils
 public static class org.webrtc.Environment$Builder
 
