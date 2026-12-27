@@ -202,7 +202,12 @@ public class FramesTest {
 
   /** Two sides, of which the first sends {@link #track} to the second, which is returned */
   private Side connect() throws Exception {
-    Side us = new Side(), them = new Side();
+    return connect(new Side());
+  }
+
+  /** The same, with {@code us} as the side that sends */
+  private Side connect(Side us) throws Exception {
+    Side them = new Side();
     us.connection.addTrack(track, Collections.singletonList("me"));
     SessionDescription offer = wait(it -> us.connection.createOffer(it, new MediaConstraints()));
     wait(it -> us.connection.setLocalDescription(it, offer));
@@ -213,6 +218,28 @@ public class FramesTest {
     wait(it -> us.connection.setRemoteDescription(it, answer));
     them.trickle(us);
     return them;
+  }
+
+  /** What an app has to know to hide somebody: only a track that's turned off is black at the other side, which keeps the last picture of one that's taken out */
+  @Test
+  public void aTrackThatIsTurnedOffIsBlackAndOneThatIsTakenOutStays() throws Exception {
+    Side us = new Side(), them = connect(us);
+    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+    try {
+      them.sees(CORNERS, "640x360");
+      track.setEnabled(false);
+      them.sees("black black black black", "640x360");
+      track.setEnabled(true);
+      them.sees(CORNERS, "640x360");
+      assertTrue(us.connection.getSenders().get(0).setTrack(null, false));
+      sleep(5000);
+      int before = ((Number) them.says("count")).intValue();
+      sleep(1000);
+      assertEquals(before, ((Number) them.says("count")).intValue());
+      them.sees(CORNERS, "640x360");
+    } finally {
+      stop.run();
+    }
   }
 
   /** One frame is enough, as with a screen that stands still, also for whoever comes later */

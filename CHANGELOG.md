@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Whoever turned their camera off could stay on the other side's screen:** the last picture stayed there for good after `stopCamera()`, once `sendPictures` ended, and while the app wasn't on screen. The
+  camera itself was off, and nothing new was sent. Now the other side sees black, usually within a second, whatever app or browser it has, also if the network loses packets. All versions
+  since 0.3.0 have this, on Android and iOS. **An app that can't update** can send a black picture of its own instead, from 0.5.0 on: `sendPictures { blackJpeg }`, with `VideoConfig(pictures = true)` and
+  for as long as the video is off, as it takes the camera's place. Before that, it can only close the connection, and the other side's app has to take the view away. An app that shows others can protect
+  them from older versions: hide the view while `track.size` is null.
+- `tiny-webrtc-compat` and the engine behave as before, which is as with Google's library: `setEnabled(false)` (`enable(false)` in the engine) sends black, and `setTrack(null)` leaves the last picture. The
+  READMEs say so now.
+
 ## 0.11.0 (2026-12-27)
 
 - **`sendSound` could wait for good and silence the microphone**, if the app had some ten sound outputs open already, such as in other connections that send sound or in web pages of its own. Web views give

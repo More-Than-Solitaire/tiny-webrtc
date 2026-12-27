@@ -25,7 +25,7 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 
 | | It's for you if | Where | Adds² |
 |---|---|---|---|
-| **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 109 KB, 147 KB with audio and video |
+| **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 109 KB, 149 KB with audio and video |
 | [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | 94 KB with the microphone and a view |
 | [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 95 KB, 121 KB with audio, video and the camera |
 
@@ -408,7 +408,15 @@ struct TinyVideo: UIViewRepresentable {
 ```
 
 - **Views come and go freely.** Moving, hiding or removing one does nothing to the connection, and several can show the same video.
-- `track.size` is the size of the picture, or null while none come, so you can show something else until then.
+- **Show something else while `track.size` is null**, such as the person's name. It's the size of the picture, and null before the first one and once none came for some 3 seconds. The view itself keeps
+  the last picture then, as it can't know why: a browser that takes its camera away, or an app with a version of this library before 0.11.1, leaves the person on the screen, but a shared screen where
+  nothing moves may come without new pictures as well, and so does a video in a short outage.
+
+  ```kotlin
+  val size by track.size.collectAsState()
+  if (size != null) Video(track) else Text("The camera is off")
+  ```
+- **When the connection closes**, `remoteVideo` is null and its views are empty. While the `state` is `INTERRUPTED`, they keep the last picture.
 - `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background, but Chrome 91 has it white.
 - The video is still received while no view shows it.
 
@@ -423,6 +431,10 @@ peer.stopCamera()
 ```
 
 - The camera can start and stop at any time without a new offer, and `startCamera` again changes to another one.
+- **Once it's off, the other side sees black**, in any app or browser. The camera closes at once, and a black picture is sent for some 3 seconds, or up to a minute if the network loses it. Then nothing is
+  sent any more. The same happens when `sendPictures` ends, and when your app leaves the screen, which counts after 0.7 seconds. If the network is gone for good, nobody can change what the other side
+  shows: its app has to take the view away.
+- **After `close()`, take the view away at the other side too** if that isn't this library: a browser keeps the last picture on its page until your script removes it.
 - **Permissions are up to your app.** On Android, add `CAMERA` to the manifest and ask the user for it before `startCamera()`. On iOS, add
   `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
@@ -644,6 +656,9 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 
 On Android, `track.frames` and `track.drawOn(surface, width, height)` give an app the pictures of any track, as [those of a `VideoTrack`](#a-videos-pictures) do. After another size, there's none for some
 0.2 seconds.
+
+**To hide a video, turn its track off** with `track.enable(false)`, which sends black. After `sender.setTrack(null)`, or once a source's camera stops, nothing more is sent, and the other side keeps the
+last picture until its app takes it away. That's so with the web's `replaceTrack(null)` and Google's library too, and `TinyWebRtc` does it for you.
 
 `track.addSampleListener` gives the sound of any track as samples, and `engine.addMicrophoneListener` what the microphone hears. With `engine.changeMicrophone`, called before the first
 track and connection, an app changes what the microphone sends, such as to take out noise in its own way. Whatever it doesn't give back in time is sent as silence, never as it was, and the

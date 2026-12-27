@@ -77,6 +77,19 @@ fun iosNoChannelTests(): NoChannelTests = NoChannelTests(TinyWebRtc(), ::PosixNe
 /** [SendPicturesTests] with the library under test */
 fun iosSendPicturesTests(): SendPicturesTests = SendPicturesTests(TinyWebRtc())
 
+/** [SendPicturesTests.leavesNoPictureBehindOnABadNetwork] with a network of iOS's sockets */
+@Throws(Exception::class)
+suspend fun iosLeavesNoPictureBehindOnABadNetwork(page: WebPage) =
+    iosSendPicturesTests().leavesNoPictureBehindOnABadNetwork(page, ::PosixNetwork)
+
+/** [SendPicturesTests.leavesNobodyBehind], where Swift does on the main thread what takes the camera from the library's page, and what gives it back */
+@Throws(Exception::class)
+suspend fun iosLeavesNobodyBehind(page: WebPage, leave: () -> Unit, comeBack: () -> Unit) = iosSendPicturesTests().leavesNobodyBehind(
+    page,
+    leave = { withContext(Dispatchers.Main) { leave() } },
+    comeBack = { withContext(Dispatchers.Main) { comeBack() } },
+)
+
 /** [CodecTests] with the library under test */
 fun iosCodecTests(): CodecTests = CodecTests(TinyWebRtc(), bothPlay = false)
 
