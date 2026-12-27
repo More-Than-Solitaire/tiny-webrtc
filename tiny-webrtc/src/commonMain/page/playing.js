@@ -10,6 +10,22 @@ function watchOutput(heard, silent) {
   // iOS pauses all pages but one, and has no such limit
   if (!chrome) return it;
   let turn = 0, quiet = 0, last = null, isLooking = false, hasTried = false;
+  // How many packets [receiver] got, and how much of it was played, or -1 if the web view doesn't say. One that never answers must not end the looking.
+  const read = (receiver) => Promise.race([receiver.getStats(), new Promise((done, fail) => setTimeout(fail, 5000))]).then((stats) => {
+    const now = { receiver: receiver, packets: 0, played: -1 };
+    stats.forEach((s) => {
+      if (s.type === 'inbound-rtp') now.packets += s.packetsReceived || 0;
+      // Chrome 74 has it with the track. It grows while anything plays, also silence, and also if it's muted.
+      if (typeof s.totalSamplesReceived === 'number') now.played = Math.max(now.played, s.totalSamplesReceived);
+    });
+    return now;
+  });
+  // Whether any of [all] is played right now. The page has one output for all of them, so then there is one, and a voice can be silent for another reason: it can't be decrypted or decoded. What was
+  // read before says nothing, as the output can be gone since.
+  const anyPlays = (all) => {
+    const readAll = () => Promise.all(all.map((one) => read(one).then((now) => now.played, () => -1)));
+    return readAll().then((before) => new Promise((done) => setTimeout(done, 500)).then(readAll).then((after) => after.some((played, i) => before[i] >= 0 && played > before[i])));
+  };
   const look = () => {
     const all = heard(), receiver = all[turn % all.length];
     hasTried = false;
@@ -18,27 +34,27 @@ function watchOutput(heard, silent) {
       isLooking = it.isSilent = false;
       return;
     }
-    // one that never answers must not end this
-    Promise.race([receiver.getStats(), new Promise((done, fail) => setTimeout(fail, 5000))]).then((stats) => {
-      let packets = 0, played = -1;
-      stats.forEach((s) => {
-        if (s.type === 'inbound-rtp') packets += s.packetsReceived || 0;
-        // Chrome 74 has it with the track. It grows while anything plays, also silence, and also if it's muted.
-        if (typeof s.totalSamplesReceived === 'number') played = Math.max(played, s.totalSamplesReceived);
-      });
+    read(receiver).then((now) => {
       const before = last;
-      last = { receiver: receiver, packets: packets, played: played };
-      if (!before || before.receiver !== receiver) return;
-      if (packets === before.packets) {
+      last = now;
+      if (!before || before.receiver !== receiver) return null;
+      if (now.packets === before.packets) {
         // nothing comes of this one, so another one can tell more; and if nothing comes of any, nothing is missed
         turn++;
         if (++quiet >= all.length) it.isSilent = false;
-        return;
+        return null;
       }
       quiet = 0;
       // a web view that doesn't say is taken to play
-      it.isSilent = played >= 0 && played === before.played;
-      if (it.isSilent) silent();
+      if (now.played < 0 || now.played !== before.played) {
+        it.isSilent = false;
+        return null;
+      }
+      return anyPlays(all).then((is) => {
+        it.isSilent = !is;
+        // another one tells more
+        if (is) turn++; else silent();
+      });
     }).catch(() => {}).then(() => setTimeout(look, 2000));
   };
   it.begin = () => {

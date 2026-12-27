@@ -18,7 +18,7 @@ class Page {
   }
 
   voice({ isOld = false } = {}) {
-    const page = this, it = { packets: 0, played: 0 };
+    const page = this, it = { packets: 0, played: 0, during: 0 };
     it.getStats = async () => {
       page.asked++;
       const came = { type: 'inbound-rtp', packetsReceived: it.packets };
@@ -35,6 +35,17 @@ class Page {
 
   get isSilent() { return vm.runInContext('it.isSilent', this.context); }
 
+  /** Lets what was asked for come, and the half second go by in which a page finds out whether anything plays, with what each voice plays `during` that */
+  async settle() {
+    await new Promise((done) => setTimeout(done, 1));
+    const half = this.waits.find(([, ms]) => ms === 500);
+    if (!half) return;
+    this.waits.splice(this.waits.indexOf(half), 1);
+    this.voices.forEach((it) => { it.played += it.during; });
+    half[0]();
+    await new Promise((done) => setTimeout(done, 1));
+  }
+
   /** Lets the page look, before which `packets` come of each voice and `played` samples are played, one time after the other */
   async looks(...all) {
     for (const [packets, played] of all) {
@@ -42,7 +53,7 @@ class Page {
       const [next, ...more] = this.waits.splice(0).filter(([, ms]) => ms === 2000);
       assert.equal(more.length, 0);
       next[0]();
-      await new Promise((done) => setTimeout(done, 1));
+      await this.settle();
     }
     return this.silent;
   }
@@ -83,13 +94,66 @@ test('a web view that does not say what it played is left alone', async () => {
 });
 
 test('one look asks for one voice, and for another one if nothing comes of it', async () => {
-  const page = new Page(), [quiet, loud] = [page.voice(), page.voice()];
+  const page = new Page(), loud = (page.voice(), page.voice());
   await page.looks([0, 0], [0, 0]);
   assert.equal(page.asked, 2);
-  for (let i = 0; i < 3; i++) { loud.packets += 100; await page.looks([0, 0]); }
+  for (let i = 0; i < 3; i++) { loud.packets += 100; loud.played += 96000; await page.looks([0, 0]); }
   assert.equal(page.asked, 5);
-  assert.equal(page.isSilent, true);
-  quiet.packets = 0;
+  // only what would be silent takes more, twice of everybody
+  loud.packets += 100;
+  await page.looks([0, 0]);
+  assert.deepEqual([page.asked, page.isSilent], [10, true]);
+});
+
+test('a voice that is not heard is no lack of an output while another one is played, whoever that is', async () => {
+  // such as one that this side can't decrypt or decode, beside others
+  for (const which of [0, 1, 2]) {
+    const page = new Page(), all = [page.voice(), page.voice(), page.voice()];
+    for (let i = 0; i < 12; i++) {
+      all.forEach((it, n) => {
+        it.packets += 100;
+        it.during = n === which ? 0 : 24000;
+        it.played += n === which ? 0 : 96000;
+      });
+      assert.equal(await page.looks([0, 0]), 0);
+      assert.deepEqual([page.isSilent, page.js('it.mayStart()')], [false, false]);
+    }
+    // everybody is only asked once, as from then on it looks at one that's heard
+    assert.equal(page.asked, which === 0 ? 12 + 2 * 3 : 12);
+  }
+});
+
+test('the output of voices that were heard before can go all the same, also beside one that never was', async () => {
+  for (const broken of [false, true]) {
+    const page = new Page(), one = page.voice(), two = page.voice();
+    const comes = (played) => { [one, two].forEach((it) => { it.packets += 100; it.during = it === one && broken ? 0 : played / 4; it.played += it === one && broken ? 0 : played; }); return page.looks([0, 0]); };
+    for (let i = 0; i < 5; i++) assert.equal(await comes(96000), 0);
+    // what they played until then says nothing about now; the look after may be the first at the other one
+    await comes(0);
+    assert.ok(await comes(0) > 0);
+    assert.equal(page.isSilent, true);
+    // and there's one again
+    await comes(96000);
+    await comes(96000);
+    assert.equal(page.isSilent, false);
+  }
+});
+
+test('one that never says how it is, or is gone while the others are asked, does not end it', async () => {
+  const page = new Page(), one = page.voice(), two = page.voice();
+  await page.looks([100, 0]);
+  two.getStats = () => new Promise(() => {});
+  one.packets += 100;
+  await page.looks([0, 0]);
+  // each of both readings waits its 5 seconds for it
+  for (let i = 0; i < 2; i++) {
+    page.waits.splice(0).filter(([, ms]) => ms !== 2000).forEach(([what, ms]) => { if (ms === 5000) what(); else page.waits.push([what, ms]); });
+    await page.settle();
+  }
+  assert.deepEqual([page.silent, page.looking], [1, 1]);
+  two.getStats = async () => { throw new Error('InvalidStateError'); };
+  assert.equal(await page.looks([100, 0]), 2);
+  assert.equal(page.looking, 1);
 });
 
 test('it stops with the last voice, and begins again once with the next', async () => {
