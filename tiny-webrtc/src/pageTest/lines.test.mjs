@@ -260,6 +260,27 @@ for (const [chrome, isShared] of [[74, true], [91, true], [92, false], [159, fal
   });
 }
 
+test('only a page that is silent gives what it plays new streams, as loud as before, and none to a line that ended meanwhile', async () => {
+  for (const chrome of [74, 159]) {
+    FakeAudio.all = [];
+    const it = speaking({ chrome });
+    await it.steps(set('offer', theirs(['0', 'sendonly', 'them t'], ['1', 'sendonly', 'them u'])), 'setLocal(null)');
+    const [one, other] = FakeAudio.all, before = one.srcObject;
+    it.js('at(1).hear(-1, true, 0.5); mutePlaying(true); playSilent()');
+    assert.equal(one.srcObject, before);
+    it.js('sounding.mayStart = () => true; playSilent()');
+    assert.deepEqual([one.srcObject, other.srcObject], [null, null]);
+    it.js('playSilent()');
+    await it.steps(set('offer', theirs(['0', 'sendonly', 'them t'], ['1', 'inactive'])));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.ok(one.srcObject && one.srcObject !== before);
+    assert.deepEqual([one.volume, one.muted, one.paused, other.srcObject], [0.5, true, false, null]);
+    it.js('playSilent(); at(1).close()');
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(one.srcObject, null);
+  }
+});
+
 test('nothing is played any more once the app closes the connection', async () => {
   FakeAudio.all = [];
   const it = await talking();

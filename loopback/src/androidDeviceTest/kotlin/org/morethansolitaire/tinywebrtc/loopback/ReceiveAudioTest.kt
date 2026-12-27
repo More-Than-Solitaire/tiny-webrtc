@@ -2,6 +2,7 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 
@@ -32,6 +33,18 @@ class ReceiveAudioTest {
     @Test
     fun playsRightAfterAnotherCall() = inWebPage { one ->
         inWebPage { two -> inWebPage { three -> tests.playsRightAfterAnotherCall(listOf(one, two, three)) } }
+    }
+
+    @Test
+    fun isHeardOnceThereIsAnOutput() = inWebPage { other ->
+        inWebPage { one -> inWebPage { two -> tests.isHeardOnceThereIsAnOutput(other, one, two) } }
+    }
+
+    @Test
+    fun isHeardAgainOnceThereIsAnOutput() = inWebPage { other ->
+        // each call has an output of its own from then on
+        assumeTrue(webViewVersion() < 92)
+        inWebPage { one -> inWebPage { two -> tests.isHeardAgainOnceThereIsAnOutput(other, one, two) } }
     }
 
     @Test

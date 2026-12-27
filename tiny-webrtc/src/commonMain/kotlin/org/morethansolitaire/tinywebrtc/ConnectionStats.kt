@@ -54,8 +54,8 @@ public class AudioStats(
     /** How loud it's played, from 0 to 1, which [PeerConnection.volume] and [AudioTrack.volume] are part of */
     public val level: Double,
     /**
-     * Whether it's playing; the system can pause it, as iOS does while another connection plays. It doesn't tell whether anyone can hear it: it
-     * can be true though the web view's sound hangs.
+     * Whether it's playing; the system can pause it, as iOS does while another connection plays, and on Android the web view can have no sound output left for it. It doesn't tell whether anyone can
+     * hear it.
      */
     public val isPlaying: Boolean,
 )

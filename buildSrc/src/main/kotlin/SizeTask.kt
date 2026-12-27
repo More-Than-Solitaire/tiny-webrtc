@@ -157,9 +157,10 @@ abstract class SizeTask : DefaultTask() {
         /** The page's scripts that each of them has; copies.js is only for iOS */
         val SCRIPTS = run {
             val data = setOf("channels.js", "peer.js")
-            val media = data + setOf("media.js", "audio.js", "video.js")
+            val media = data + setOf("media.js", "playing.js", "audio.js", "video.js")
             val engine =
-                setOf("channels.js", "clocks.js", "senders.js", "factory.js", "tracks.js", "cameras.js", "lines.js", "connection.js")
+                setOf("channels.js", "clocks.js", "senders.js", "factory.js", "playing.js", "tracks.js", "cameras.js", "lines.js") +
+                    "connection.js"
             mapOf(
                 "data" to data,
                 "everything" to media,

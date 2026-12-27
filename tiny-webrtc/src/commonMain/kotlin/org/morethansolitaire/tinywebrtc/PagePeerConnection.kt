@@ -195,6 +195,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "heard", "unheard" -> media?.samples?.onPosted(event)
 
+                    "silent" -> page.playSilent()
+
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
                 }

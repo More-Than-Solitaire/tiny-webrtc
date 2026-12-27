@@ -396,34 +396,50 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
 
     /** With all of the app's sound outputs in use, dial tones fail instead of seeming sent, and go out once there's an output again */
     @Throws(Exception::class)
-    suspend fun refusesDialTonesWithoutAnOutput(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
-        page.runSoon(OUTPUTS_PAGE)
-        page.runSoon("fill(); ''")
-        val used = page.next("filled")
-        page.notesDialTones()
-        if (used.startsWith("all")) {
-            val refused = runCatching { peer.sendTones("5", duration = 1.seconds) }.exceptionOrNull()
-            check(refused is PeerConnectionException) { "With $used outputs in use, the tones ended with $refused" }
-            println("Dial tones without an output: ${refused.message}")
+    suspend fun refusesDialTonesWithoutAnOutput(page: WebPage) {
+        var isDone = false
+        // An output that gets free just now can still go to the connection instead of the page, and it keeps that. So another one has to try then.
+        for (time in 1..5) {
+            if (isDone) break
+            listening(page, AudioConfig(tones = true)) { peer ->
+                val taken = page.takesOutputs()
+                page.notesDialTones()
+                val refused = taken?.let { runCatching { peer.sendTones("5", duration = 1.seconds) }.exceptionOrNull() }
+                page.freesOutputs()
+                if (taken != null) {
+                    if (refused == null && time < 5) return@listening
+                    check(refused is PeerConnectionException) { "With $taken outputs in use, the tones ended with $refused" }
+                    println("Dial tones without an output: ${refused.message}")
+                }
+                peer.sendTones("08", duration = 1.seconds)
+                page.heardDialTones("08")
+                isDone = true
+            }
         }
-        page.runSoon("outputs.forEach((it) => it.close()); ''")
-        peer.sendTones("08", duration = 1.seconds)
-        page.heardDialTones("08")
     }
 
     /** With all of the app's sound outputs in use, the sound waits, and goes on by itself once they're free; says how many there are, if the web view has a limit */
     @Throws(Exception::class)
     suspend fun waitsForASoundOutput(page: WebPage) = listening(page) { peer ->
-        page.runSoon(OUTPUTS_PAGE)
-        page.runSoon("fill(); ''")
-        val used = page.next("filled")
-        println("Sound outputs in use beside one more: $used")
-        sending(peer, 48_000, tone(48_000, 960, 1000)) {
-            if (used.startsWith("all")) {
-                delay(3.seconds)
-                check(page.runSoon("heard()").split(' ')[1].toDouble() < 0.01) { "There was one more" }
+        val taken = page.takesOutputs()
+        println("Sound outputs in use beside one more: $taken")
+        val samples = tone(48_000, 960, 1000)
+        if (taken != null) {
+            // one that gets free just now can still go to the library instead of the page, which then takes it afterwards
+            within("the sound to wait for an output", 90.seconds) {
+                var isHeard = true
+                while (isHeard) {
+                    sending(peer, 48_000, samples) {
+                        delay(3.seconds)
+                        isHeard = page.runSoon("heard()").split(' ')[1].toDouble() >= 0.01
+                    }
+                }
             }
-            page.runSoon("outputs.forEach((it) => it.close()); ''")
+        }
+        sending(peer, 48_000, samples) {
+            // so that it looks for one before there is one
+            delay(1.seconds)
+            page.freesOutputs()
             page.hears(1000)
         }
     }
@@ -468,26 +484,7 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         }
     }
 
-    internal companion object {
-        /** What a page needs to take all the sound outputs there are: `fill` opens one after the other until one doesn't start, or there are 40, and `filled` says which */
-        val OUTPUTS_PAGE =
-            """
-            var outputs = [], filled = '';
-            function fill() {
-              var it = new (window.AudioContext || window.webkitAudioContext)(), from = it.createOscillator(), tries = 0;
-              from.connect(it.createMediaStreamDestination());
-              from.start();
-              it.resume().catch(() => {});
-              outputs.push(it);
-              var look = () => {
-                if (it.currentTime > 0) return outputs.length < 40 ? fill() : filled = 'no limit up to 40';
-                if (++tries < 25) setTimeout(look, 100); else filled = 'all ' + (outputs.length - 1);
-              };
-              look();
-            }
-            ''
-            """.trimIndent()
-
+    private companion object {
         /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
         const val MESSAGES = 200
 

@@ -1,4 +1,4 @@
-// Goes after media.js in the pages of connections with audio
+// Goes after media.js and playing.js in the pages of connections with audio
 players.audio = { start: playVoice, end: endVoice };
 extras.answered.push(() => { if (microphone && !isReceived('audio')) stopMicrophone(); });
 // the page stays for a moment after that, and mustn't keep the output from another one's call; see playAgain
@@ -7,6 +7,12 @@ extras.stats.push(audioStats);
 // what the other side's tracks play in, by the number of each: an element, how loud the app wants it, and the line; and how loud all are
 const voices = new Map();
 let volume = 1;
+let isTold = false;
+const sounding = watchOutput(() => (ending ? [] : Array.from(voices.values()).filter((it) => !it.audio.paused).map((it) => it.line.receiver)), () => {
+  if (!isTold) post('warn', 'playing\n' + NO_OUTPUT);
+  isTold = true;
+  post('silent');
+});
 function playVoice(track) {
   const it = { audio: new Audio(), volume: 1, line: track.line };
   it.audio.srcObject = new MediaStream([track.line.receiver.track]);
@@ -25,13 +31,24 @@ function mute(it) {
 }
 // plays what arrives, again if the system paused it; if it can't now, there's another try when the app is back on screen
 function resume() {
-  if (!ending) voices.forEach((it) => { if (it.audio.paused) it.audio.play().catch(() => {}); });
+  if (ending) return;
+  voices.forEach((it) => { if (it.audio.paused) it.audio.play().catch(() => {}); });
+  // a look finds nobody while they're paused, such as in the moment without a stream, and is the last one then
+  sounding.begin();
 }
 document.addEventListener('visibilitychange', resume);
 // Another page of the app is gone. Before Chrome 92, all of them play through one output, which goes with the page that played first, and the others would be silent for
 // good. It's only given up, and a new one made, once none of them has anything to play, so each stops at the same time and goes on a moment later.
 function playAgain() {
-  if (!(chromium < 92) || ending) return;
+  if (chromium < 92) startAgain();
+}
+// One of the app's pages is silent, as it has no output, and the library's page calls this in all of them. One that's heard isn't touched.
+function playSilent() {
+  if (sounding.mayStart()) startAgain();
+}
+// gives each voice a new stream, which finds an output if there's one; how loud it is stays as it was
+function startAgain() {
+  if (ending) return;
   voices.forEach((it) => { it.audio.srcObject = null; });
   later(200).then(() => {
     if (ending) return;
@@ -135,7 +152,9 @@ function audioStats() {
       });
       // iOS says how loud it arrives, and others how loud it's played
       if (!window.$BRIDGE_NAME && (it.audio.paused || it.audio.muted)) level = 0;
-      return ['audio', key, level, !it.audio.paused].join(' ');
+      // the web view leaves the level as it was then
+      if (sounding.isSilent) level = 0;
+      return ['audio', key, level, !it.audio.paused && !sounding.isSilent].join(' ');
     });
   }));
 }

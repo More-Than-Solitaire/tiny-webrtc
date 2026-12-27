@@ -116,6 +116,9 @@ public class RtcEngine internal constructor(
     @Volatile
     private var voice: Voice? = null
 
+    /** Whether the app was told that nothing is played for want of a sound output; only used on the engine's thread */
+    private var isUnplayed = false
+
     /** The page that has the microphone open, or null; only used on the engine's thread */
     private var recording: FactoryPage? = null
 
@@ -333,6 +336,13 @@ public class RtcEngine internal constructor(
             "drawn" -> {
                 lock.hold { drawings[key] }?.drawn()
                 if (value.isNotEmpty()) events.onProblem("A frame couldn't be drawn: $value", true)
+            }
+
+            // the page looks every 2 seconds, and once is enough for whoever reads the log
+            "unplayed" -> {
+                if (!isUnplayed) events.onProblem(value, false)
+                isUnplayed = true
+                page.page.playSilent()
             }
 
             "limitRefused" -> events.onProblem("The camera's pictures weren't limited: $value", false)
