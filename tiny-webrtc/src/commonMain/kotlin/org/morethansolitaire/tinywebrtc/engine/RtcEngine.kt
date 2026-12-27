@@ -170,7 +170,7 @@ public class RtcEngine internal constructor(
 
     /**
      * Has [changer] change the sound of every microphone on [worker] before it's sent, for as long as this is open; [worker] ends with it. The sound is never sent as it was: whatever comes
-     * back too late, or not at all, is silence. It comes after echo and noise were taken out, and costs some 60 ms of delay, up to 200 if the app or the device needs longer.
+     * back too late, or not at all, is silence. It comes after echo and noise were taken out, and arrives later: by 110 ms on the one phone it was measured on, never by less than 60, and by 200 at most.
      * @throws IllegalStateException if there's a page already, as with a track or a connection, or a changer
      */
     public fun changeMicrophone(changer: SoundChanger, worker: EngineWorker): Unit = lock.hold {

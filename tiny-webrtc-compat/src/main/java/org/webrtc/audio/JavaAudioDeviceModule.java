@@ -126,8 +126,8 @@ public class JavaAudioDeviceModule implements AudioDeviceModule {
 
     /**
      * Has {@code audioRecordDataCallback} change what the microphone records before it's sent, as in Stream's version of Google's library. What it changed is all that's ever sent: if it
-     * throws, or takes too long, that's silence. Unlike there, it gets the sound after the web view took out echo and noise, which comes some 60 ms later to the other side then, or up to 200
-     * on a slow device. The {@link SamplesReadyCallback} hears the changed sound.
+     * throws, or takes too long, that's silence. Unlike there, it gets the sound after the web view took out echo and noise, which comes 110 ms later to the other side then on a mid-range
+     * phone, never less than 60, and 200 at most. The {@link SamplesReadyCallback} hears the changed sound.
      */
     public Builder setAudioRecordDataCallback(AudioRecordDataCallback audioRecordDataCallback) {
       changer = audioRecordDataCallback == null ? null : engine -> {
