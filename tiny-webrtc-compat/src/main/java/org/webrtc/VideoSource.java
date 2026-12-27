@@ -35,6 +35,7 @@ public class VideoSource extends MediaSource {
     @Override
     public void onCapturerStarted(boolean success) {
       if (handle.isDisposed()) return;
+      isOver = !success;
       its.draws(success);
       synchronized (processing) {
         isCapturing = success;
@@ -45,6 +46,7 @@ public class VideoSource extends MediaSource {
     @Override
     public void onCapturerStopped() {
       if (handle.isDisposed()) return;
+      isOver = true;
       its.draws(false);
       synchronized (processing) {
         isCapturing = false;
@@ -96,6 +98,9 @@ public class VideoSource extends MediaSource {
   /** What may have the web view film for this, or null */
   @Nullable private volatile CameraCapturer filming;
 
+  /** Whether what filmed for this stopped, or never started */
+  private volatile boolean isOver;
+
   /** What the app wants of its own frames */
   private final OutputFormat format = new OutputFormat();
 
@@ -127,11 +132,21 @@ public class VideoSource extends MediaSource {
   /** {@code capturer} films for this from now on */
   void films(CameraCapturer capturer) {
     filming = capturer;
+    isOver = false;
   }
 
   /** {@code capturer} doesn't have the web view film for this any more */
   void filmed(CameraCapturer capturer) {
-    if (filming == capturer) filming = null;
+    if (filming != capturer) return;
+    filming = null;
+    isOver = true;
+  }
+
+  /** {@link MediaSource.State#ENDED} once a capturer stopped or couldn't start, until one films again */
+  @Override
+  public MediaSource.State state() {
+    handle.check();
+    return isOver ? MediaSource.State.ENDED : MediaSource.State.LIVE;
   }
 
   /**

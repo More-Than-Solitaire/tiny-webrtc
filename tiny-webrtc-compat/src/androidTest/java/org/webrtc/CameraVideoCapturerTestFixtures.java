@@ -702,6 +702,15 @@ class CameraVideoCapturerTestFixtures {
     final CapturerInstance capturerInstance = createCapturer(false /* initialize */);
     final VideoTrackWithRenderer videoTrackWithRenderer =
         createVideoTrackWithRenderer(capturerInstance.capturer);
+    // tiny-webrtc: a web view cuts nothing off, so this takes a processor, though it changes nothing
+    videoTrackWithRenderer.source.setVideoProcessor(new VideoProcessor() {
+      private VideoSink sink;
+
+      @Override public void setSink(VideoSink it) { sink = it; }
+      @Override public void onCapturerStarted(boolean success) {}
+      @Override public void onCapturerStopped() {}
+      @Override public void onFrameCaptured(VideoFrame frame) { sink.onFrame(frame); }
+    });
     assertTrue(videoTrackWithRenderer.rendererCallbacks.waitForNextFrameToRender() > 0);
 
     final int startWidth = videoTrackWithRenderer.rendererCallbacks.frameWidth();

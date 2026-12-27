@@ -31,7 +31,7 @@ public class MediaSource {
   /** For the sources of this library */
   MediaSource() {}
 
-  /** Always {@link State#LIVE} */
+  /** {@link State#LIVE}, but for a {@link VideoSource} whose capturer stopped */
   public State state() {
     handle.check();
     return State.LIVE;

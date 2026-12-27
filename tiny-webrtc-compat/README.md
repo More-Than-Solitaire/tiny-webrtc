@@ -165,6 +165,7 @@ Android 9, 10 and 15. What's changed in them:
 | | `testDisposeInCertificateVerifierCallback` is left out | It needs `SSLCertificateVerifier`, which throws (`CompatTest`) |
 | `RtpSenderTest`, `RtpTransceiverTest`, `VideoTrackTest`, `RendererCommonTest` | None | |
 | `Camera1CapturerUsingByteBufferTest`, `Camera1CapturerUsingTextureTest`, `Camera2CapturerTest` | They only run on the emulators of Android 10 and 15, and may take two minutes each | Nothing real may be filmed for a test, and the emulator of Android 9 ends itself when its camera is used |
+| | `testCropCameraOutput` has a `VideoProcessor`, which changes nothing | Without one, the web view films, and that cuts nothing off |
 | `SurfaceTextureHelperTest`, `GlRectDrawerTest` | Three are skipped on the emulator of Android 15 | They fail there with Google's own library too, as the emulator gives black instead of a texture |
 | `RtpCapabilitiesTest` | It has Google's codec factories instead of its own, and looks for VP9 instead of H.264 | An app's own throw, and not every web view has H.264 |
 | | `testSetCodecPreferences` is skipped before Chrome 76 | The web view chooses the codecs there |
