@@ -51,24 +51,21 @@ public class Camera1CapturerUsingByteBufferTest {
     }
   }
 
-  // tiny-webrtc: these two are new; without a limit, whatever doesn't come is waited for without an end
-  @org.junit.BeforeClass
-  public static void needsAnEmulatorsCamera() {
-    CameraVideoCapturerTestFixtures.needsAnEmulatorsCamera();
-  }
-
+  // tiny-webrtc: this is new; whatever doesn't come would be waited for without an end
   @org.junit.Rule public final org.junit.rules.Timeout limit = org.junit.rules.Timeout.seconds(120);
 
   private CameraVideoCapturerTestFixtures fixtures;
 
   @Before
   public void setUp() {
+    // tiny-webrtc: new, as is the condition below
+    CameraVideoCapturerTestFixtures.needsAnEmulatorsCamera();
     fixtures = new CameraVideoCapturerTestFixtures(new TestObjectFactory());
   }
 
   @After
   public void tearDown() {
-    fixtures.dispose();
+    if (fixtures != null) fixtures.dispose();
   }
 
   @Test
