@@ -498,7 +498,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   if (!(time >= 0) || !about.synchronizationSource) throw new Error('No time or source');
                   const one = { at: Date.now() % 1e9, isSealed: null, source: about.synchronizationSource, time: time };
                   came.push(one);
-                  isSealed(new Uint8Array(frame.data.slice(0)), frame.type === 'key' ? 10 : 3).then((is) => { one.isSealed = is; if (is) sealed++; else plain++; });
+                  one.isKnown = isSealed(new Uint8Array(frame.data.slice(0)), frame.type === 'key' ? 10 : 3).then((is) => { one.isSealed = is; if (is) sealed++; else plain++; });
                 }
                 to.enqueue(frame);
               } })).pipeTo(streams.writable).catch(() => {});
@@ -521,14 +521,17 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 )
             side.connection.page.run(
                 """
-                (() => {
-                  const since = came.filter((it) => it.at > $on), plain = since.filter((it) => !it.isSealed), after = plain.filter((it) => it.at > $ok);
+                (async () => {
+                  const all = came;
+                  came = [];
+                  // the last ones may still be tried
+                  await Promise.all(all.map((it) => it.isKnown));
+                  const since = all.filter((it) => it.at > $on), plain = since.filter((it) => !it.isSealed), after = plain.filter((it) => it.at > $ok);
                   // by the time in the frames themselves, which goes round after 32 bits, as packets can overtake each other
                   const isLater = (it, other) => ((it.time - other.time) >>> 0) > 0 && ((it.time - other.time) >>> 0) < 0x80000000;
                   const behind = plain.filter((it) => since.some((other) => other.isSealed && other.source === it.source && isLater(it, other)));
                   bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after.map((it) => it.at - $ok)) + ' ' + behind.length);
                   bridge.post('0 shown ${numbers[0]}\n' + (plain.length - after.length) + ' ' + after.length);
-                  came = [];
                 })()
                 """.trimIndent(),
             )

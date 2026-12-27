@@ -49,7 +49,9 @@ class RealCrashTest {
     fun aConnectionFailsAndTheAppLives() = runBlocking {
         val webRtc = TinyWebRtc(context)
         val (one, two) = List(2) { webRtc.connect() }
+        // a page that said nothing yet would load again instead
         one.createOffer()
+        two.createOffer()
         crash()
         for (it in listOf(one, two)) {
             withTimeout(60_000) { it.state.first { state -> state == PeerConnectionState.CLOSED } }
