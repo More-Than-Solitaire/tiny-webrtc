@@ -13,11 +13,14 @@ import androidx.test.platform.app.InstrumentationRegistry;
  * package, as only that can reach the page.
  */
 public final class MadeUp {
-  /** A tone instead of the microphone, as loud as the page's `loud`, and red instead of each camera, a little different each time */
+  /**
+   * A tone instead of the microphone, as loud as the page's `loud`, and red instead of each camera, a little different each time. All tones share a context, as the 11th one that's open
+   * says that it runs, but never does.
+   */
   private static final String DEVICES = "navigator.mediaDevices.enumerateDevices = async () => [];\n"
       + "navigator.mediaDevices.getUserMedia = async (asks) => {\n"
       + "  if (asks.audio) {\n"
-      + "    const context = window.heard = new AudioContext(), tone = context.createOscillator(), volume = context.createGain(), out = context.createMediaStreamDestination();\n"
+      + "    const context = window.heard = window.heard || new AudioContext(), tone = context.createOscillator(), volume = context.createGain(), out = context.createMediaStreamDestination();\n"
       + "    volume.gain.value = window.loud; tone.frequency.value = 1000; tone.connect(volume); volume.connect(out); tone.start(); return out.stream;\n"
       + "  }\n"
       + "  const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'); let k = 0;\n"
@@ -29,6 +32,11 @@ public final class MadeUp {
 
   /** Not for objects */
   private MadeUp() {}
+
+  /** Has the microphone that the page of {@code connection} opens from now on be silent, though it goes on */
+  public static void quiet(PeerConnection connection) {
+    connection.page().run("window.loud = 0");
+  }
 
   /** Whether this is an emulator, whose camera, microphone and screen are nobody's */
   private static final boolean IS_EMULATOR = Build.HARDWARE.equals("ranchu");

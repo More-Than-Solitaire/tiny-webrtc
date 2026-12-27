@@ -394,6 +394,40 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         }
     }
 
+    /** With all of the app's sound outputs in use, dial tones fail instead of seeming sent, and go out once there's an output again */
+    @Throws(Exception::class)
+    suspend fun refusesDialTonesWithoutAnOutput(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
+        page.runSoon(OUTPUTS_PAGE)
+        page.runSoon("fill(); ''")
+        val used = page.next("filled")
+        page.notesDialTones()
+        if (used.startsWith("all")) {
+            val refused = runCatching { peer.sendTones("5", duration = 1.seconds) }.exceptionOrNull()
+            check(refused is PeerConnectionException) { "With $used outputs in use, the tones ended with $refused" }
+            println("Dial tones without an output: ${refused.message}")
+        }
+        page.runSoon("outputs.forEach((it) => it.close()); ''")
+        peer.sendTones("08", duration = 1.seconds)
+        page.heardDialTones("08")
+    }
+
+    /** With all of the app's sound outputs in use, the sound waits, and goes on by itself once they're free; says how many there are, if the web view has a limit */
+    @Throws(Exception::class)
+    suspend fun waitsForASoundOutput(page: WebPage) = listening(page) { peer ->
+        page.runSoon(OUTPUTS_PAGE)
+        page.runSoon("fill(); ''")
+        val used = page.next("filled")
+        println("Sound outputs in use beside one more: $used")
+        sending(peer, 48_000, tone(48_000, 960, 1000)) {
+            if (used.startsWith("all")) {
+                delay(3.seconds)
+                check(page.runSoon("heard()").split(' ')[1].toDouble() < 0.01) { "There was one more" }
+            }
+            page.runSoon("outputs.forEach((it) => it.close()); ''")
+            page.hears(1000)
+        }
+    }
+
     /** Sends it with the codec the app likes best, which the page takes too, and which the stats tell */
     @Throws(Exception::class)
     suspend fun sendsWithTheCodecItLikes(page: WebPage) {
@@ -435,13 +469,33 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
     }
 
     private companion object {
+        /** What a page needs to take all the sound outputs there are: `fill` opens one after the other until one doesn't start, or there are 40, and `filled` says which */
+        val OUTPUTS_PAGE =
+            """
+            var outputs = [], filled = '';
+            function fill() {
+              var it = new (window.AudioContext || window.webkitAudioContext)(), from = it.createOscillator(), tries = 0;
+              from.connect(it.createMediaStreamDestination());
+              from.start();
+              it.resume().catch(() => {});
+              outputs.push(it);
+              var look = () => {
+                if (it.currentTime > 0) return outputs.length < 40 ? fill() : filled = 'no limit up to 40';
+                if (++tries < 25) setTimeout(look, 100); else filled = 'all ' + (outputs.length - 1);
+              };
+              look();
+            }
+            ''
+            """.trimIndent()
+
         /** How many messages of 60 KB wait when a connection closes, which are 12 MB */
         const val MESSAGES = 200
 
-        /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count */
+        /** What a page with [EAR_PAGE] needs to write down the dial tones it hears: two pitches at once, in two blocks one after the other so that a click doesn't count.
+         * If a busy device gets the packets late, one tone comes in pieces, so the same digit only counts again after 0.3 seconds without it. */
         val DIAL_TONES =
             """
-            var digits = '', digit = '', before = '', lasted = 0, loud = 0, hear = window.hear || ear.onaudioprocess;
+            var digits = '', digit = '', before = '', without = 0, lasted = 0, loud = 0, hear = window.hear || ear.onaudioprocess;
             ear.onaudioprocess = (event) => {
               hear(event);
               // 3 ms each; the two pitches of a tone together are never quiet for that long
@@ -453,8 +507,14 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
               };
               var best = (all) => { var levels = all.map(level), most = Math.max.apply(null, levels); return most > 0.03 ? levels.indexOf(most) : NaN; };
               var now = '123A456B789C*0#D'[best([697, 770, 852, 941]) * 4 + best([1209, 1336, 1477, 1633])] || '';
-              if (now) lasted += kept.length / context.sampleRate * 1000;
-              if (now === before && now !== digit) { digit = now; digits += now; }
+              var time = kept.length / context.sampleRate * 1000;
+              if (now) lasted += time;
+              if (now !== digit) without += time;
+              if (now && now === before) {
+                if (now !== digit || without > 300) digits += now;
+                digit = now;
+                without = 0;
+              }
               before = now;
             };
             ''

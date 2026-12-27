@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`sendSound` could wait for good and silence the microphone**, if the app had some ten sound outputs open already, such as in other connections that send sound or in web pages of its own. Web views give
+  an app no more, and don't say so. Now it goes on by itself once one is free, the microphone is heard meanwhile, and the device's log says why it waits. All versions with `sendSound` so far have this.
 - **An app can have the sound of a connection as samples**, such as to record or analyze it: `track.samples` of each remote audio, and `peer.microphoneSamples`, with
   `AudioConfig(samples = true)`. They come in numbered blocks of 20 ms, so an app that was too slow can tell that it missed one. It takes Chrome 66 or iOS 14.5.
 - **An app can have the pictures of a video**, such as to record or filter it: `track.frames`, or on Android drawn on a surface of its own with `track.drawOn(surface, width, height)`. On Android it
@@ -24,6 +26,8 @@
   `VideoSource` a frame just then, could get stuck there in 0.10.0.
 - In `tiny-webrtc-compat`, `createDataChannel` returns null if the label and the protocol have over 65,524 bytes together, unless the channel is `negotiated`. Up to 65,535 were taken,
   and the other side never heard of such a channel if it had an old web view.
+- Dial tones of `tiny-webrtc-compat` last as long as the app asked. Beside Opus, web views sent them for a sixth of that, and so does Google's library: 100 ms became some 17, which many
+  gateways miss.
 - If the system ended the page of a `PeerConnectionFactory` that an app had just disposed of with its connections, the factory's thread stayed for good. Now it ends too.
 - **If your app has classes of its own that implement `TinyWebRtc` or `PeerConnection`**, such as for tests, they need the new `mediaSupport`, `limitVideo`,
   `limitAudio`, `sendTones`, `setIceServers` and `microphoneSamples`.
