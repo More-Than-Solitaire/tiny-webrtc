@@ -371,6 +371,11 @@ test('a view cuts off what does not fit, or has the whole picture', () => {
   const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
   const fit = (more) => { it.js(`newView(7, '0/2', true, false${more}); openView(7); fill()`); return FakeElement.all.at(-1).style.objectFit; };
   assert.deepEqual([fit(''), fit(', false'), fit(', true')], ['cover', 'cover', 'contain']);
+  // and that can change while it's there
+  it.js('fitView(7, false)');
+  assert.equal(FakeElement.all.at(-1).style.objectFit, 'cover');
+  fit(", true, 'black'");
+  assert.equal(FakeElement.all.at(-1).style.background, 'black');
 });
 
 test('a view keeps the last picture when its feed ends, and goes on with the next one of that name', () => {

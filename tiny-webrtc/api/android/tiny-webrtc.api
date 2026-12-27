@@ -742,3 +742,8 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcVideoView : androi
 	public final fun setTrack (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;)V
 }
 
+public final class org/morethansolitaire/tinywebrtc/engine/TrackPictures {
+	public static final fun drawOn (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;Landroid/view/Surface;IILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun getFrames (Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;)Lkotlinx/coroutines/flow/Flow;
+}
+
