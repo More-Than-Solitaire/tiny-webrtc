@@ -12,7 +12,7 @@ Issues and pull requests are welcome. For a new feature, please open an issue fi
   `cryptor.js` run in a worker. `$NAME` in them is a constant of `PeerPage` or `VideoScript`. The build leaves out their comments and
   indentation (`buildSrc/`), so explain as much as you like, but on lines of their own.
 - The engine, `engine/` in the library's Kotlin code: one page for many connections, whose descriptions, lines and tracks the app handles itself, as with WebRTC. Its API is public behind `@EngineApi`, and
-  `tiny-webrtc-compat` runs on it, with some of what's internal too: `@JvmName` marks that. `factory.js`, `tracks.js` and `cameras.js` are there once in its page, and `channels.js`, `senders.js`, `lines.js` and `connection.js` once for each
+  `tiny-webrtc-compat` runs on it, with some of what's internal too: `@JvmName` marks that. `cryptors.js` is there once an app encrypts, and has `cryptor.js` run in a worker. `factory.js`, `tracks.js` and `cameras.js` are there once in its page, and `channels.js`, `senders.js`, `lines.js` and `connection.js` once for each
   connection. Its Kotlin code is called from Java too, so what that uses has no `suspend` or `Flow`, and default arguments only for Kotlin. Kotlin's functions for texts, such as `split` and `substringBefore`, bring some 1.5 KB
   into an app that has none of them yet, and an enum's `entries` 3.5 KB: use `indexOf`, `substring` and `values()` there, and look at `size/`. The order in which its locks may be taken is at
   `RtcEngine`.

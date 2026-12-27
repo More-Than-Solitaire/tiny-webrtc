@@ -107,6 +107,9 @@ extras.closing.push(() => {
   // what waits for it mustn't go on recording
   letGo();
 });
+// the tracks of which the last frame could be decrypted
+const readable = new Set();
+if (players.audio) comesThrough = (key) => readable.has(key);
 // how often the worker was asked for a sign of life since it last said anything
 let unanswered = 0;
 // Fails once the worker is gone, which not every web view says. If the system held the page, its timer can be due before the answer that waits.
@@ -133,8 +136,14 @@ function heard(what, name, detail) {
     // the connection's first key is no step
     if (name) post('accepted', '', name);
   // about a track, and the app knows whether it still has that one
-  } else if (what === 'decrypted') post('decrypted', name + ' ' + (detail === undefined ? '' : detail));
-  else if (what === 'failed') fail('Encrypting failed: ' + detail);
+  } else if (what === 'decrypted') {
+    if (detail === undefined) readable.delete(name);
+    else {
+      readable.add(name);
+      if (players.audio) sounding.begin();
+    }
+    post('decrypted', name + ' ' + (detail === undefined ? '' : detail));
+  } else if (what === 'failed') fail('Encrypting failed: ' + detail);
   // A line that can't go on sending, which nobody would see otherwise. One that just ended can say so before the web view does, during a step.
   else steps.then(() => { if (!guarded.get(name).stopped && !ending) fail('Encrypting failed: ' + detail); });
 }

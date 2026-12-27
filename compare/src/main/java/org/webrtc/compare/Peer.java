@@ -15,6 +15,12 @@ import java.util.zip.CRC32;
 import org.webrtc.AudioTrack;
 import org.webrtc.CapturerObserver;
 import org.webrtc.DataChannel;
+import org.webrtc.DefaultVideoDecoderFactory;
+import org.webrtc.DefaultVideoEncoderFactory;
+import org.webrtc.FrameCryptor;
+import org.webrtc.FrameCryptorAlgorithm;
+import org.webrtc.FrameCryptorFactory;
+import org.webrtc.FrameCryptorKeyProvider;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
 import org.webrtc.MediaStreamTrack;
@@ -22,7 +28,10 @@ import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RTCStats;
 import org.webrtc.RTCStatsReport;
+import org.webrtc.RtpCapabilities;
+import org.webrtc.RtpReceiver;
 import org.webrtc.RtpSender;
+import org.webrtc.RtpTransceiver;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SoftwareVideoDecoderFactory;
@@ -45,10 +54,14 @@ public class Peer implements PeerConnection.Observer {
   }
 
   /** Makes {@link #connection} */
-  private final PeerConnectionFactory factory;
+  private PeerConnectionFactory factory;
 
   /** The connection */
-  private final PeerConnection connection;
+  private PeerConnection connection;
+
+  /** What has the keys if this side encrypts, or null, and all that encrypt with them */
+  private FrameCryptorKeyProvider keys;
+  private final List<FrameCryptor> cryptors = new ArrayList<>();
 
   /** Hears it all */
   private final Listener listener;
@@ -58,6 +71,9 @@ public class Peer implements PeerConnection.Observer {
 
   /** This side's candidates from before the other side can take them, or null once it can; guarded by this */
   private List<String[]> early = new ArrayList<>();
+
+  /** What all keys are derived with */
+  private static final byte[] SALT = "a salt".getBytes(StandardCharsets.UTF_8);
 
   /** What this side films, or null; only the last one */
   private VideoTrack film;
@@ -105,6 +121,61 @@ public class Peer implements PeerConnection.Observer {
         follow(connection.createDataChannel(order[1], init));
         break;
       }
+      case "encrypt":
+        // with one key for everybody, following the other side so many steps; with tiny-webrtc-compat, only connections from after that encrypt
+        connection.dispose();
+        if (order.length > 2) {
+          // the device's own codecs too, as Google's library has no H.264 itself
+          factory.dispose();
+          factory = PeerConnectionFactory.builder().setVideoEncoderFactory(new DefaultVideoEncoderFactory(null, true, true))
+              .setVideoDecoderFactory(new DefaultVideoDecoderFactory(null)).createPeerConnectionFactory();
+        }
+        keys = FrameCryptorFactory.createFrameCryptorKeyProvider(true, SALT, Integer.parseInt(order[1]), new byte[0], -1, 16, false);
+        connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(Collections.emptyList()), this);
+        break;
+      case "key":
+        keys.setSharedKey(Integer.parseInt(order[1]), order[2].getBytes(StandardCharsets.UTF_8));
+        break;
+      case "ratchet":
+        keys.ratchetSharedKey(Integer.parseInt(order[1]));
+        break;
+      case "export":
+        // that of everybody, or of one of the cryptors
+        int index = Integer.parseInt(order[1]);
+        listener.onEvent("key", sum(order.length > 2 ? keys.exportKey(order[2], index) : keys.exportSharedKey(index)));
+        break;
+      case "seal":
+        // all that's sent, and tells how it goes
+        for (RtpSender it : connection.getSenders()) {
+          if (it.track() != null) seal(FrameCryptorFactory.createFrameCryptorForRtpSender(factory, it, "sends " + it.track().kind(), FrameCryptorAlgorithm.AES_GCM, keys));
+        }
+        break;
+      case "unseal":
+        for (RtpReceiver it : connection.getReceivers()) {
+          seal(FrameCryptorFactory.createFrameCryptorForRtpReceiver(factory, it, "receives " + it.track().kind(), FrameCryptorAlgorithm.AES_GCM, keys));
+        }
+        break;
+      case "codecs":
+        // of the pictures that arrive, by their packets so far
+        connection.getStats(report -> {
+          for (RTCStats it : report.getStatsMap().values()) {
+            RTCStats codec = report.getStatsMap().get(String.valueOf(it.getMembers().get("codecId")));
+            if (it.getType().equals("inbound-rtp") && "video".equals(it.getMembers().get("kind")) && codec != null) listener.onEvent("gets", (String) codec.getMembers().get("mimeType"));
+          }
+        });
+        break;
+      case "prefer":
+        // a codec for the pictures it sends; says whether there is one
+        List<RtpCapabilities.CodecCapability> all = new ArrayList<>();
+        for (RtpCapabilities.CodecCapability it : factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs) if (it.name.equals(order[1])) all.add(it);
+        for (RtpTransceiver it : connection.getTransceivers()) {
+          if (!all.isEmpty() && it.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) it.setCodecPreferences(all);
+        }
+        listener.onEvent("prefers", String.valueOf(!all.isEmpty()));
+        break;
+      case "use":
+        for (FrameCryptor it : cryptors) it.setKeyIndex(Integer.parseInt(order[1]));
+        break;
       case "speak":
         // a track with an id, in the streams that follow
         AudioTrack voice = factory.createAudioTrack(order[1], factory.createAudioSource(new MediaConstraints()));
@@ -178,12 +249,25 @@ public class Peer implements PeerConnection.Observer {
           it.unregisterObserver();
           it.dispose();
         }
+        // before what they use, or a thread of Google's library can still read that when it's gone, which ends the app
+        for (FrameCryptor it : cryptors) {
+          it.setObserver(null);
+          it.dispose();
+        }
         connection.dispose();
+        if (keys != null) keys.dispose();
         factory.dispose();
         break;
       default:
         throw new IllegalArgumentException(order[0]);
     }
+  }
+
+  /** Switches {@code cryptor} on and tells what it says */
+  private void seal(FrameCryptor cryptor) {
+    cryptors.add(cryptor);
+    cryptor.setObserver((who, state) -> listener.onEvent("cryptor", who, state.name()));
+    cryptor.setEnabled(true);
   }
 
   /** What a source and its track say of themselves while a capturer comes and goes, and then the track alone once the source is disposed of */

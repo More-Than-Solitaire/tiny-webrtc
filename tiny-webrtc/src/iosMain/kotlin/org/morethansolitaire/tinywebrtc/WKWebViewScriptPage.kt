@@ -45,7 +45,7 @@ public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true, CANNOT_ENCR
 internal fun newScriptPage(): ScriptPage = WKWebViewScriptPage()
 
 /** Why connections don't encrypt audio and video on iOS, or null once they may */
-private val CANNOT_ENCRYPT: String? =
+internal val CANNOT_ENCRYPT: String? =
     "Encrypting audio and video hasn't been tried on a real iPhone, so tiny-webrtc doesn't do it on iOS yet"
 
 /** What the page posts copies of pictures to, see copies.js */

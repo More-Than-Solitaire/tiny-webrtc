@@ -546,6 +546,35 @@ public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcConne
 	public abstract fun onReport (Ljava/lang/String;)V
 }
 
+public final class org/morethansolitaire/tinywebrtc/engine/RtcCryptor {
+	public final fun getListener ()Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptor$Listener;
+	public final fun isOver ()Z
+	public final fun setKey (I[B)V
+	public final fun setListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptor$Listener;)V
+	public final fun setTrailer ([B)V
+	public final fun turn (Z)V
+	public final fun use (I)V
+}
+
+public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcCryptor$Listener {
+	public fun onRatcheted (II)V
+	public abstract fun onState (Ljava/lang/String;)V
+}
+
+public final class org/morethansolitaire/tinywebrtc/engine/RtcCryptor$Listener$DefaultImpls {
+	public static fun onRatcheted (Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptor$Listener;II)V
+}
+
+public final class org/morethansolitaire/tinywebrtc/engine/RtcCryptorRules {
+	public final field dropsWhenOff Z
+	public final field failureTolerance I
+	public final field ratchetWindow I
+	public final field salt [B
+	public final field trailer [B
+	public fun <init> ([BII[BZ)V
+	public synthetic fun <init> ([BII[BZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
 public final class org/morethansolitaire/tinywebrtc/engine/RtcDescription {
 	public final field sdp Ljava/lang/String;
 	public final field type Ljava/lang/String;
@@ -584,6 +613,7 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcEngine {
 	public final fun changeMicrophone (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine$SoundChanger;Lorg/morethansolitaire/tinywebrtc/engine/EngineWorker;)V
 	public final fun close ()V
 	public final fun connect ()Lorg/morethansolitaire/tinywebrtc/engine/RtcConnection;
+	public final fun connect (Z)Lorg/morethansolitaire/tinywebrtc/engine/RtcConnection;
 	public final fun getCodecs ()Lorg/morethansolitaire/tinywebrtc/engine/RtcCodecs;
 	public final fun microphone (Ljava/lang/String;ZZZ)Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
 	public static synthetic fun microphone$default (Lorg/morethansolitaire/tinywebrtc/engine/RtcEngine;Ljava/lang/String;ZZZILjava/lang/Object;)Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
@@ -627,6 +657,7 @@ public final class org/morethansolitaire/tinywebrtc/engine/RtcParameters {
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcSender {
 	public final field id Ljava/lang/String;
+	public final fun encrypt (Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptorRules;)Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptor;
 	public final fun getEncodings ()Ljava/util/List;
 	public final fun getGapMs ()I
 	public final fun getPreference ()Ljava/lang/String;
@@ -692,6 +723,7 @@ public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcTrack
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcTransceiver {
 	public final field remoteTrack Lorg/morethansolitaire/tinywebrtc/engine/RtcTrack;
+	public final fun decrypt (Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptorRules;)Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptor;
 	public final fun getCurrentDirection ()Lorg/morethansolitaire/tinywebrtc/engine/RtcDirection;
 	public final fun getDirection ()Lorg/morethansolitaire/tinywebrtc/engine/RtcDirection;
 	public final fun getMid ()Ljava/lang/String;

@@ -13,8 +13,11 @@ import org.morethansolitaire.tinywebrtc.engine.RtcChannelConfig
 import org.morethansolitaire.tinywebrtc.engine.RtcChannelState
 import org.morethansolitaire.tinywebrtc.engine.RtcConfig
 import org.morethansolitaire.tinywebrtc.engine.RtcConnection
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptor
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules
 import org.morethansolitaire.tinywebrtc.engine.RtcDescription
 import org.morethansolitaire.tinywebrtc.engine.RtcDirection
+import org.morethansolitaire.tinywebrtc.engine.RtcEncoding
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
@@ -38,9 +41,9 @@ import kotlin.time.Duration.Companion.seconds
 @OptIn(EngineApi::class)
 class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     /** One side: a connection, and what it told */
-    private class Side(engine: RtcEngine) : RtcConnection.Events {
+    private class Side(engine: RtcEngine, encrypts: Boolean = false) : RtcConnection.Events {
         /** The connection */
-        val connection = engine.connect()
+        val connection = engine.connect(encrypts)
 
         /** The other side, which gets the candidates */
         lateinit var other: Side
@@ -63,6 +66,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** The lines in which the other side sends */
         val received = MutableStateFlow(emptyList<RtcTransceiver>())
 
+        /** What to do right in the calls that say that an offer is needed, or that the other side has lines */
+        var onNeed: () -> Unit = {}
+        var onLines: () -> Unit = {}
+
+        override fun onNeeded() = onNeed()
+
         override fun onSignaling(state: String) {
             told.trySend("signaling $state")
         }
@@ -71,14 +80,17 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             this.state.value = state
         }
 
+        /** Makes a candidate one for the other side, if that calls its lines something else */
+        var rename: (RtcCandidate) -> RtcCandidate = { it }
+
         override fun onCandidate(candidate: RtcCandidate) {
-            if (isReady) other.connection.addCandidate(candidate, null) else early += candidate
+            if (isReady) other.connection.addCandidate(rename(candidate), null) else early += candidate
         }
 
         /** The other side knows this one's description now; on the engine's thread, like [onCandidate] */
         fun ready() {
             isReady = true
-            for (it in early) other.connection.addCandidate(it, null)
+            for (it in early) other.connection.addCandidate(rename(it), null)
         }
 
         override fun onChannel(channel: RtcChannel) {
@@ -87,6 +99,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {
             received.value = received.value + added - removed.toSet()
+            if (added.isNotEmpty()) onLines()
         }
     }
 
@@ -263,6 +276,59 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(problems.value.isEmpty()) { "It told ${problems.value}" }
     }
 
+    /**
+     * Sound that arrives and can't be decrypted isn't heard, which mustn't be taken for a want of sound outputs: the page would start everything that plays again and again, and the log would name
+     * the wrong reason. The page looks every 2 seconds.
+     */
+    @Throws(Exception::class)
+    suspend fun soundWithoutItsKeyIsNoLackOfOutputs() {
+        val problems = MutableStateFlow(emptyList<String>())
+        val engine =
+            newEngine(
+                object : RtcEngine.Events {
+                    override fun onProblem(text: String, isError: Boolean) {
+                        problems.value += text
+                    }
+                },
+            )
+        val (one, two) = listOf(Side(engine, true), Side(engine, true))
+        one.other = two
+        two.other = one
+        try {
+            for (it in listOf(one, two)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            engine.mute(microphone = false, playing = true)
+            one.connection.page.run(MADE_UP)
+            val sender = one.connection.addTrack(engine.microphone("a-tone"), listOf("first"))
+            agree(one, two)
+            val line = soon("line") { two.received.first { it.isNotEmpty() }.single() }
+            val key = "a secret nobody may see".encodeToByteArray()
+            Crypt(sender::encrypt).it.apply {
+                setKey(0, key)
+                turn(true)
+            }
+
+            /** Three looks at least, in which it must be silent */
+            suspend fun isOnlySilent(what: String) {
+                hears(two, isLoud = false)
+                delay(7.seconds)
+                check(problems.value.isEmpty()) { "$what, it told ${problems.value}" }
+            }
+            soon("connection") { two.state.first { it == "connected" } }
+            isOnlySilent("Without a cryptor")
+            val reads = Crypt(line::decrypt)
+            reads.it.turn(true)
+            isOnlySilent("Without a key")
+            reads.it.setKey(0, "another one".encodeToByteArray())
+            isOnlySilent("With another key")
+            reads.it.setKey(0, key)
+            hears(two, isLoud = true)
+            check(problems.value.isEmpty()) { "It told ${problems.value}" }
+        } finally {
+            for (it in listOf(one, two)) it.connection.release()
+            engine.close()
+        }
+    }
+
     /** The app gets what arrives and what the microphone hears, in whole blocks of 20 ms of which none is missing, until it doesn't want them any more */
     @Throws(Exception::class)
     suspend fun soundIsGivenAsSamples() = withTwo { engine, one, two ->
@@ -423,6 +489,658 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             block(track) { width, height, turn -> page.run("drawn.size($width, $height, $turn)") }
         }
 
+    /** What a [RtcCryptor] told, and a new one with a key's rules */
+    private class Crypt(
+        make: (RtcCryptorRules) -> RtcCryptor,
+        rules: RtcCryptorRules = RtcCryptorRules(salt = "a salt".encodeToByteArray()),
+    ) : RtcCryptor.Listener {
+        /** The cryptor */
+        val it = make(rules)
+
+        /** What it told, in order */
+        val states = Channel<String>(Channel.UNLIMITED)
+
+        /** What to do right in the call that says so */
+        var onOk: () -> Unit = {}
+
+        init {
+            it.listener = this
+        }
+
+        override fun onState(state: String) {
+            if (state == "OK") onOk()
+            states.trySend(state)
+        }
+    }
+
+    /** Counts the frames that [track] shows */
+    private class Eye(track: RtcTrack) : RtcTrack.FrameListener {
+        /** How many there were */
+        val seen = MutableStateFlow(0)
+
+        init {
+            track.addFrameListener(this)
+        }
+
+        override fun onFrames(count: Int, width: Int, height: Int) {
+            seen.value += count
+        }
+
+        /** Fails unless it sees frames now */
+        suspend fun check(what: String) {
+            val before = seen.value
+            withTimeoutOrNull(20.seconds) { seen.first { it > before + 5 } } ?: error("No frames $what")
+        }
+    }
+
+    /**
+     * Looks at each frame that [side], which has an engine of its own without encryption, gets from the other side, before any decoder does: that one can show an encrypted frame as noise, as its start is
+     * readable.
+     */
+    private class Tap(engine: RtcEngine, private val side: Side) {
+        /** How many frames were as they are, and how many encrypted */
+        private val counts = MutableStateFlow(0 to 0)
+
+        /** What the page tells it by */
+        private val number = engine.hearSize { plain, sealed -> counts.value = plain to sealed }
+
+        init {
+            // so that the web view lets the page have the frames; the engine itself doesn't know
+            side.connection.page.run("sealed.add(1)")
+        }
+
+        /** Begins, once the other side sends in a line here, the one with this [key] */
+        fun begin(key: Int = -1) = side.connection.page.run(
+            """
+            (() => {
+              const it = at(1).receiverOf($key), streams = it.createEncodedStreams(), text = new TextEncoder();
+              const keys = Promise.all(['a secret nobody may see', 'another one'].map((secret) =>
+                crypto.subtle.importKey('raw', text.encode(secret), 'PBKDF2', false, ['deriveKey']).then((it) => crypto.subtle.deriveKey(
+                  { name: 'PBKDF2', salt: text.encode('a salt'), hash: 'SHA-256', iterations: 100000 }, it, { name: 'AES-GCM', length: 128 }, false, ['decrypt']))));
+              // whether a frame of VP8 can be decrypted, which nothing else can by chance
+              const isSealed = async (data, head) => {
+                const end = data.length - 14, key = (await keys)[data[data.length - 1]];
+                if (end <= head || data[data.length - 2] !== 12 || !key) return false;
+                const how = { name: 'AES-GCM', iv: data.slice(end, end + 12), additionalData: data.slice(0, head) };
+                return crypto.subtle.decrypt(how, key, data.slice(head, end)).then(() => true, () => false);
+              };
+              let plain = 0, sealed = 0;
+              window.came = [];
+              streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
+                if (frame.data.byteLength > 0) {
+                  const about = frame.getMetadata(), time = about.rtpTimestamp === undefined ? frame.timestamp : about.rtpTimestamp;
+                  // without a frame from then on, every test fails
+                  if (!(time >= 0) || !about.synchronizationSource) throw new Error('No time or source');
+                  const one = { at: Date.now() % 1e9, isSealed: null, source: about.synchronizationSource, time: time };
+                  came.push(one);
+                  one.isKnown = isSealed(new Uint8Array(frame.data.slice(0)), frame.type === 'key' ? 10 : 3).then((is) => { one.isSealed = is; if (is) sealed++; else plain++; });
+                }
+                to.enqueue(frame);
+              } })).pipeTo(streams.writable).catch(() => {});
+              setInterval(() => bridge.post('0 shown $number\n' + plain + ' ' + sealed), 100);
+            })()
+            """.trimIndent(),
+        )
+
+        /** What came as it was in a round: [between] switching on and `OK`, [after] that, for how many [ms], and how many were taken [behind] an encrypted one of the same source */
+        class Late(val between: Int, val after: Int, val ms: Int, val behind: Int)
+
+        /** What came as it was since [on], and since [ok], both times of day in ms without their first digits */
+        suspend fun late(engine: RtcEngine, on: Int, ok: Int): Late {
+            val counted = MutableStateFlow<Pair<Int, Int>?>(null)
+            val last = MutableStateFlow<Pair<Int, Int>?>(null)
+            val numbers =
+                listOf(
+                    engine.hearSize { between, after -> counted.value = between to after },
+                    engine.hearSize { ms, behind -> last.value = ms to behind },
+                )
+            side.connection.page.run(
+                """
+                (async () => {
+                  const all = came;
+                  came = [];
+                  // the last ones may still be tried
+                  await Promise.all(all.map((it) => it.isKnown));
+                  const since = all.filter((it) => it.at > $on), plain = since.filter((it) => !it.isSealed), after = plain.filter((it) => it.at > $ok);
+                  // by the time in the frames themselves, which goes round after 32 bits, as packets can overtake each other
+                  const isLater = (it, other) => ((it.time - other.time) >>> 0) > 0 && ((it.time - other.time) >>> 0) < 0x80000000;
+                  const behind = plain.filter((it) => since.some((other) => other.isSealed && other.source === it.source && isLater(it, other)));
+                  bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after.map((it) => it.at - $ok)) + ' ' + behind.length);
+                  bridge.post('0 shown ${numbers[0]}\n' + (plain.length - after.length) + ' ' + after.length);
+                })()
+                """.trimIndent(),
+            )
+            val (between, after) = withTimeoutOrNull(20.seconds) { counted.first { it != null } }
+                ?: error("The page doesn't say what it got")
+            val (ms, behind) = checkNotNull(last.value)
+            numbers.forEach(engine::stopHearing)
+            return Late(between, after, ms, behind)
+        }
+
+        /** How many encrypted frames there were */
+        val sealed: Int get() = counts.value.second
+
+        /** Waits until there were more than [count] encrypted frames */
+        suspend fun waitFor(count: Int) {
+            counts.first { it.second > count }
+        }
+
+        /** Fails if any frame ever came as it was, or none that's encrypted did though the other side [sent] some */
+        fun checkAll(sent: Boolean = true) = check(counts.value.first == 0 && (counts.value.second > 0 || !sent)) {
+            "It got ${counts.value.first} plain and ${counts.value.second} encrypted frames in all"
+        }
+
+        /** Fails unless frames come [as they are][plain] now, or [encrypted][sealed], or not at all, once what was on its way is through */
+        suspend fun check(what: String, plain: Boolean, sealed: Boolean) {
+            delay(1.seconds)
+            val before = counts.value
+            delay(2.seconds)
+            val now = counts.value
+            val got = now.first - before.first to now.second - before.second
+            check(got.first > 0 == plain && got.second > 0 == sealed) {
+                "It got ${got.first} plain and ${got.second} encrypted frames $what"
+            }
+        }
+    }
+
+    /**
+     * Sends nothing that isn't encrypted unless the app said so: to somebody whose own engine encrypts nothing, where each frame is looked at, and to somebody with the key, who sees it all. The
+     * picture is made all the while, so that a gap between two steps would show.
+     */
+    @Throws(Exception::class)
+    suspend fun sendsOnlyWhatIsEncrypted() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        val sides = listOf(Side(engine, true), Side(strangers), Side(engine, true), Side(engine, true))
+        val (toStranger, stranger, toFriend, friend) = sides
+        toStranger.other = stranger
+        stranger.other = toStranger
+        toFriend.other = friend
+        friend.other = toFriend
+        try {
+            val tap = Tap(strangers, stranger)
+            for (it in sides) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = toStranger.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            val lines =
+                listOf(toStranger, toFriend).map { side ->
+                    side.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+                    agree(side, side.other)
+                    val line = soon("line") { side.other.received.first { it.isNotEmpty() }.single() }
+                    soon("connection") { side.other.state.first { it == "connected" } }
+                    line
+                }
+            // the way that every track of the app goes
+            page.run("connections.forEach((it, n) => { const sender = it.senderOf(1); if (sender) gives(sender, drawn.track, n); })")
+            val eye = Eye(lines[1].remoteTrack)
+            tap.begin()
+            tap.check("before there's a cryptor", plain = false, sealed = false)
+            val crypts = listOf(toStranger, toFriend).map { Crypt(it.connection.transceivers().single().sender::encrypt) }
+            val reads = Crypt(lines[1]::decrypt)
+            tap.check("of a cryptor that nobody switched on", plain = false, sealed = false)
+            for (it in crypts + reads) it.it.turn(true)
+            check(soon("news of the key") { crypts[0].states.receive() } == "MISSINGKEY") { "It doesn't miss the key" }
+            tap.check("without a key", plain = false, sealed = false)
+            for (it in crypts + reads) it.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+            for (it in crypts + reads) while (soon("OK") { it.states.receive() } != "OK") continue
+            eye.check("with the key")
+            tap.check("with a key", plain = false, sealed = true)
+            // another key, without a pause for who has it too
+            for (it in listOf(reads) + crypts) {
+                it.it.setKey(1, "another one".encodeToByteArray())
+                it.it.use(1)
+            }
+            eye.check("with another key")
+            tap.check("with another key", plain = false, sealed = true)
+            // the app asks for just this
+            crypts[0].it.turn(false)
+            tap.check("though it's switched off", plain = true, sealed = false)
+            crypts[0].it.turn(true)
+            while (soon("OK once it's on again") { crypts[0].states.receive() } != "OK") continue
+            tap.check("since it's on again", plain = false, sealed = true)
+            // again and again, with the times by the page's own clock, which both pages share
+            val on = MutableStateFlow(0)
+            val ok = MutableStateFlow(0)
+            val numbers = listOf(on, ok).map { time -> engine.hearSize { ms, _ -> time.value = ms } }
+            page.run(
+                """
+                (() => {
+                  const hear = seal.onmessage, turn = turnCryptor, say = (n) => bridge.post('0 shown ' + n + '\n' + Date.now() % 1e9 + ' 0');
+                  seal.onmessage = (e) => {
+                    if (e.data[0] === 'state' && e.data[1] === 1 && e.data[2] === 'OK') say(${numbers[1]});
+                    hear(e);
+                  };
+                  turnCryptor = (n, is) => {
+                    if (n === 1 && is) say(${numbers[0]});
+                    turn(n, is);
+                  };
+                })()
+                """.trimIndent(),
+            )
+            check(tap.late(strangers, 0, 0).behind > 0) { "It doesn't notice what was sent as it is when it was switched off" }
+            val late = ArrayList<Tap.Late>()
+            for (i in 1..20) {
+                crypts[0].it.turn(false)
+                // not in step with the pictures
+                delay((400 + i * 17).milliseconds)
+                val before = ok.value
+                crypts[0].it.turn(true)
+                soon("OK in round $i") { ok.first { it != before } }
+                delay(600.milliseconds)
+                late += tap.late(strangers, on.value, ok.value)
+            }
+            println(
+                "Plain frames in ${late.size} rounds: ${late.sumOf {
+                    it.between
+                }} from switching on to OK, at most ${late.maxOf { it.between }} at once; " +
+                    "${late.sumOf { it.after }} arrived after OK, the last one ${late.maxOf { it.ms }} ms later; " +
+                    "${late.sumOf { it.behind }} behind the first encrypted one",
+            )
+            // OK is told once the first encrypted one is on its way, so what was sent before can still arrive after it
+            check(late.all { it.behind == 0 }) { "Plain frames were sent after encrypted ones" }
+            check(late.all { it.ms < 200 }) { "Plain frames arrived long after OK" }
+            while (crypts[0].states.tryReceive().isSuccess) continue
+            // with a new one, it starts shut
+            Crypt(toStranger.connection.transceivers().single().sender::encrypt)
+            tap.check("of another cryptor that nobody switched on", plain = false, sealed = false)
+            println("Encrypted between connections of the engine")
+        } finally {
+            for (it in sides) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
+     * In a web view that can't encrypt, nothing goes out at all, though the app does everything as if it could: its connection fails instead. Somebody without encryption, whose own web view
+     * shows each frame that arrives, is there to see it.
+     */
+    @Throws(Exception::class)
+    suspend fun sendsNothingWhereItCantEncrypt() {
+        // before anybody can know that it failed, in the same step as the start, and after that
+        for (atOnce in listOf(true, false)) sendsNothing(atOnce)
+    }
+
+    /** The same for an app that makes its cryptors at once if [atOnce], and otherwise once it tried to agree with the other side */
+    private suspend fun sendsNothing(atOnce: Boolean) {
+        val problems = Channel<String>(Channel.UNLIMITED)
+        val events =
+            object : RtcEngine.Events {
+                override fun onProblem(text: String, isError: Boolean) {
+                    problems.trySend(text)
+                }
+            }
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        val sender = Side(engine, true)
+        val stranger = Side(strangers)
+        sender.other = stranger
+        stranger.other = sender
+        try {
+            stranger.connection.start(RtcConfig(), rollsBack = false, stranger)
+            sender.connection.start(RtcConfig(), rollsBack = false, sender)
+            val page = sender.connection.page
+            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            val crypts = ArrayList<Crypt>()
+
+            fun encrypt() {
+                val crypt = Crypt(line.sender::encrypt)
+                crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+                crypt.it.turn(true)
+                crypts += crypt
+            }
+            if (atOnce) encrypt()
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            val give = "connections.forEach((it, n) => { try { gives(it.senderOf(1), drawn.track, n); } catch (e) { } })"
+            page.run(give)
+            // it can't agree on anything, which is what should happen
+            val why =
+                try {
+                    agree(sender, stranger)
+                    null
+                } catch (ex: Exception) {
+                    ex.message
+                }
+            var seen: Eye? = null
+            if (why == null) {
+                seen = Eye(soon("line") { stranger.received.first { it.isNotEmpty() }.single() }.remoteTrack)
+                soon("connection") { stranger.state.first { it == "connected" } }
+            }
+            // two in a row, as the second one could take the line for one that's in order
+            for (i in 1..2) {
+                encrypt()
+                page.run(give)
+                if (seen != null) delay(4.seconds)
+            }
+            check(seen == null || seen.seen.value == 0) { "Somebody without the key sees ${seen?.seen?.value} frames" }
+            soon("failure") { sender.state.first { it == "failed" } }
+            // nor did it get far enough for anything to arrive later
+            check(why != null && stranger.received.value.isEmpty() && stranger.state.value == "new") {
+                "The other side knows of it: ${stranger.state.value}"
+            }
+            check(crypts.all { it.it.isOver }) { "There's a cryptor for a connection that's over" }
+            println(
+                "It can't encrypt${if (atOnce) ", asked at once" else ""}, and says: $why; ${generateSequence {
+                    problems.tryReceive().getOrNull()
+                }.toList()}",
+            )
+        } finally {
+            for (it in listOf(sender, stranger)) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
+     * Nothing goes out as it is if an app does everything right in the calls that it gets: the track before the cryptor, the key after that's switched on, another key, another cryptor and another
+     * track as soon as it hears that all is well
+     */
+    @Throws(Exception::class)
+    suspend fun encryptsFromWithinCalls() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        val sides = listOf(Side(engine, true), Side(strangers), Side(engine, true), Side(engine, true))
+        val (toStranger, stranger, toFriend, friend) = sides
+        toStranger.other = stranger
+        stranger.other = toStranger
+        toFriend.other = friend
+        friend.other = toFriend
+        val (first, second) = listOf("a secret nobody may see", "another one").map { it.encodeToByteArray() }
+        // how many steps each sender is done with
+        val done = List(2) { MutableStateFlow(0) }
+        try {
+            val tap = Tap(strangers, stranger)
+            stranger.onLines = { tap.begin() }
+            for (it in sides) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = toStranger.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            for ((i, side) in listOf(toStranger, toFriend).withIndex()) {
+                val give = "connections.forEach((it, n) => { const sender = it.senderOf(1); if (sender) gives(sender, drawn.track, n); })"
+                side.onNeed = {
+                    side.onNeed = {}
+                    val sender = side.connection.transceivers().single().sender
+                    page.run(give)
+                    val one = Crypt(sender::encrypt)
+                    one.it.turn(true)
+                    one.it.setKey(0, first)
+                    one.onOk = {
+                        one.onOk = {}
+                        one.it.setKey(1, second)
+                        one.it.use(1)
+                        val two = Crypt(sender::encrypt)
+                        two.it.setKey(1, second)
+                        two.it.use(1)
+                        two.it.turn(true)
+                        two.onOk = {
+                            two.onOk = { done[i].value = 2 }
+                            page.run(give.replace("drawn.track", "null"))
+                            page.run(give)
+                            two.it.turn(true)
+                            done[i].value = 1
+                        }
+                    }
+                }
+            }
+            friend.onLines = {
+                val reads = Crypt(friend.received.value.single()::decrypt)
+                reads.it.turn(true)
+                reads.it.setKey(0, first)
+                reads.it.setKey(1, second)
+            }
+            for (side in listOf(toStranger, toFriend)) {
+                side.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+                agree(side, side.other)
+                soon("connection") { side.other.state.first { it == "connected" } }
+            }
+            for ((i, it) in done.withIndex()) soon("OK of all steps of sender $i, which is at ${it.value}") { it.first { it == 2 } }
+            Eye(friend.received.value.single().remoteTrack).check("with the key")
+            tap.check("after all of that", plain = false, sealed = true)
+            tap.checkAll()
+        } finally {
+            for (it in sides) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
+     * Somebody without the key can see noise, as a decoder makes something of frames that it can't read, but nothing of the picture: that's another pattern of squares each time, which was never
+     * sent in the clear. What they see is compared with it, and with patterns that were never sent at all, which says how alike noise gets by chance. Their decoder had a whole picture before,
+     * so that it has the most to go by.
+     */
+    @Throws(Exception::class)
+    suspend fun showsNothingOfWhatIsEncrypted() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        val sender = Side(engine, true)
+        val stranger = Side(strangers)
+        sender.other = stranger
+        stranger.other = sender
+        try {
+            for (it in listOf(sender, stranger)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = sender.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(320, 240, 0)")
+            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            agree(sender, stranger)
+            soon("line") { stranger.received.first { it.isNotEmpty() } }
+            soon("connection") { stranger.state.first { it == "connected" } }
+            val crypt = Crypt(line.sender::encrypt)
+            crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+            crypt.it.turn(false)
+            page.run("connections.forEach((it, n) => gives(it.senderOf(1), drawn.track, n))")
+            // how much what they see is like the pattern that's sent, and like the most similar one that isn't, in percent
+            val alike = Channel<Pair<Int, Int>>(Channel.UNLIMITED)
+            val number = strangers.hearSize { sent, other -> alike.trySend(sent to other) }
+            stranger.connection.page.run(
+                """
+                (() => {
+                  const video = document.createElement('video'), pen = document.createElement('canvas').getContext('2d');
+                  video.muted = true;
+                  video.srcObject = new MediaStream([at(1).receiverOf(-1).track]);
+                  video.play();
+                  window.patterns = [];
+                  const alike = (one, two) => {
+                    const mean = (all) => all.reduce((sum, it) => sum + it, 0) / all.length, a = mean(one), b = mean(two);
+                    let both = 0, first = 0, second = 0;
+                    one.forEach((it, i) => { both += (it - a) * (two[i] - b); first += (it - a) * (it - a); second += (two[i] - b) * (two[i] - b); });
+                    return first && second ? Math.round(100 * both / Math.sqrt(first * second)) : 0;
+                  };
+                  const look = () => {
+                    pen.drawImage(video, 0, 0, 80, 60);
+                    const it = pen.getImageData(0, 0, 80, 60).data, seen = [];
+                    for (let i = 0; i < 48; i++) {
+                      const at = ((Math.floor(i / 8) * 10 + 5) * 80 + i % 8 * 10 + 5) * 4;
+                      seen.push(it[at] * 0.3 + it[at + 1] * 0.6 + it[at + 2] * 0.1);
+                    }
+                    const all = patterns.map((it) => alike(seen, it));
+                    if (all.length) bridge.post('0 shown $number\n' + Math.max(0, all[0]) + ' ' + Math.max(0, ...all.slice(1)));
+                    video.requestVideoFrameCallback(look);
+                  };
+                  video.requestVideoFrameCallback(look);
+                })()
+                """.trimIndent(),
+            )
+
+            /** Has the picture be a new pattern, and the other side compare what it sees with that one and 20 others */
+            fun change() {
+                val patterns = List(21) { (List(24) { 0 } + List(24) { 1 }).shuffled() }
+                stranger.connection.page.run("patterns = $patterns")
+                while (alike.tryReceive().isSuccess) continue
+                page.run("drawn.pattern(${patterns[0]})")
+            }
+
+            /** Waits until the other side sees the pattern, which proves that this would be noticed */
+            suspend fun seesIt() {
+                soon("pattern while it's off") { while (alike.receive().first < 90) continue }
+            }
+            change()
+            seesIt()
+            val sent = ArrayList<Int>()
+            val others = ArrayList<Int>()
+            for (i in 1..6) {
+                while (crypt.states.tryReceive().isSuccess) continue
+                crypt.it.turn(true)
+                while (soon("OK") { crypt.states.receive() } != "OK") continue
+                // what was on its way is through
+                delay(500.milliseconds)
+                change()
+                // what the page posted of the picture before
+                delay(200.milliseconds)
+                val seen = ArrayList<Pair<Int, Int>>()
+                withTimeoutOrNull(2.seconds) { while (true) seen += alike.receive() }
+                println("Without the key: ${seen.size} pictures, like the one that's sent $seen")
+                sent += seen.map { it.first }
+                others += seen.map { it.second }
+                crypt.it.turn(false)
+                // another size has the encoder begin anew, as an old web view doesn't ask for that
+                page.run("drawn.size(${320 + i * 32}, 240, 0)")
+                change()
+                seesIt()
+            }
+            println(
+                "Without the key, in all: ${sent.size} pictures, at most ${sent.maxOrNull()} % like what's sent, and ${others.maxOrNull()} % like what isn't",
+            )
+            check(sent.all { it < 70 }) { "Somebody without the key sees some of the picture: $sent" }
+        } finally {
+            for (it in listOf(sender, stranger)) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
+     * What a web view answers to [offer] of a video in several sizes, which it takes only in lines of their own: so it's told that what names the size of each packet names its line. The
+     * lines have the names of the sizes.
+     */
+    private suspend fun RtcConnection.answerSizes(offer: RtcDescription, sizes: List<String>): RtcDescription {
+        val about = "urn:ietf:params:rtp-hdrext:sdes:"
+        val start = offer.sdp.indexOf("m=video")
+        val head = offer.sdp.substring(0, start)
+        val video = offer.sdp.substring(start).split("\r\n").filter { it.isNotEmpty() }
+        val mid = video.single { it.startsWith("a=mid:") }.substringAfter(':')
+        val named = video.single { it.endsWith(about + "rtp-stream-id") }
+        val line = video.single { it.endsWith(about + "mid") }
+        val gone = listOf("a=rid:", "a=simulcast:", "a=msid:", "a=ssrc")
+        val own =
+            sizes.joinToString("") { size ->
+                video.filter { it != line && !it.endsWith("repaired-rtp-stream-id") && gone.none(it::startsWith) }.joinToString("") {
+                    when {
+                        it == named -> named.replace("rtp-stream-id", "mid")
+                        it.startsWith("a=mid:") -> "a=mid:$size"
+                        else -> it
+                    } + "\r\n"
+                }
+            }
+        setRemoteDescription(RtcDescription("offer", head.replace("BUNDLE $mid", "BUNDLE ${sizes.joinToString(" ")}") + own))
+        val answer = createAnswer()
+        setLocalDescription(answer)
+        val parts = answer.sdp.split("m=video")
+        val first =
+            parts[1].replace("a=mid:${sizes[0]}\r\n", "a=mid:$mid\r\n").split("\r\n").filter { it.isNotEmpty() }.joinToString("") {
+                (if (it.endsWith(about + "mid")) "$named\r\n$line" else it) + "\r\n"
+            }
+        return RtcDescription(
+            "answer",
+            parts[0].replace("BUNDLE ${sizes.joinToString(" ")}", "BUNDLE $mid") + "m=video" + first +
+                sizes.joinToString("") { "a=rid:$it recv\r\n" } + "a=simulcast:recv ${sizes.joinToString(";")}\r\n",
+        )
+    }
+
+    /** Every size of a video is encrypted, from the first frame on, with another key, and when the larger ones are switched off and on again */
+    @Throws(Exception::class)
+    suspend fun encryptsEverySize() {
+        val events = object : RtcEngine.Events {}
+        val engine = newEngine(events)
+        val strangers = newEngine(events)
+        val sender = Side(engine, true)
+        val stranger = Side(strangers)
+        sender.other = stranger
+        stranger.other = sender
+        val sizes = listOf("f", "h", "q")
+        val taps = sizes.map { Tap(strangers, stranger) }
+        try {
+            stranger.onLines = { for ((i, it) in taps.withIndex()) it.begin(-1 - i) }
+            // all go one way, whose line has another name there
+            stranger.rename = { RtcCandidate(it.sdp, sender.connection.transceivers().single().mid, 0) }
+            sender.rename = { RtcCandidate(it.sdp, sizes[0], 0) }
+            for (it in listOf(sender, stranger)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = sender.connection.page
+            page.run(PICTURES)
+            page.run("drawn.size(960, 540, 0)")
+            /** How many frames of each size the web view sent */
+            suspend fun sent(): Map<String, Int> =
+                sender.connection.stats().split("},{").filter { "\"rid\"" in it && "\"framesSent\"" in it }.associate { size ->
+                    size.substringAfter("\"rid\":\"").substringBefore('"') to
+                        size.substringAfter("\"framesSent\":").takeWhile { it.isDigit() }.toInt()
+                }
+
+            /**
+             * Fails unless every size that the web view sends arrives encrypted now. A slow device leaves out the largest first, also without encryption, but never the smallest.
+             */
+            suspend fun arrive(what: String) {
+                val before = sent()
+                val had = taps.map { it.sealed }
+                withTimeoutOrNull(30.seconds) { for ((i, it) in taps.withIndex()) it.waitFor(had[i] + 5) }
+                val came = taps.mapIndexed { i, it -> it.sealed - had[i] }
+                val now = sent()
+                val left = sizes.filterIndexed { i, it -> came[i] <= 5 }
+                check("q" !in left) { "Not even the smallest size came $what: $came, sent $before and then $now" }
+                for (it in left) {
+                    // some can be on their way
+                    check((now[it] ?: 0) - (before[it] ?: 0) - came[sizes.indexOf(it)] <= 5) {
+                        "Size $it was sent $what, and didn't arrive: $came, sent $before and then $now"
+                    }
+                }
+                println(
+                    "Sizes $what: ${if (left.isEmpty()) "all encrypted" else "the web view left out $left"}; $came came, $now sent in all",
+                )
+            }
+
+            fun encodings(all: Boolean) = sizes.mapIndexed { i, it ->
+                RtcEncoding(
+                    rid = it,
+                    isActive = all || i == 2,
+                    scaleDownBy = listOf(1.0, 2.0, 4.0)[i],
+                    maxBitrate = listOf(900_000, 300_000, 100_000)[i],
+                )
+            }
+            val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), encodings(true))
+            page.run("connections.forEach((it, n) => gives(it.senderOf(1), drawn.track, n))")
+            val offer = sender.connection.createOffer()
+            sender.connection.setLocalDescription(offer)
+            sender.connection.setRemoteDescription(stranger.connection.answerSizes(offer, sizes))
+            sender.connection.askStats(RtcConnection.Report { sender.ready() })
+            stranger.connection.askStats(RtcConnection.Report { stranger.ready() })
+            soon("connection") { stranger.state.first { it == "connected" } }
+            taps[0].check("before there's a cryptor", plain = false, sealed = false)
+            val crypt = Crypt(line.sender::encrypt)
+            crypt.it.turn(true)
+            crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+            arrive("with a key")
+            crypt.it.setKey(1, "another one".encodeToByteArray())
+            crypt.it.use(1)
+            arrive("with another key")
+            check(line.sender.setParameters(encodings(false), null)) { "It can't switch sizes off" }
+            taps[0].check("of a size that's switched off", plain = false, sealed = false)
+            soon("frames of the size that's left") { taps[2].waitFor(taps[2].sealed + 5) }
+            check(line.sender.setParameters(encodings(true), null)) { "It can't switch sizes on" }
+            arrive("once all are on again")
+            val all = sent()
+            for ((i, it) in taps.withIndex()) it.checkAll(sent = (all[sizes[i]] ?: 0) > 0)
+        } finally {
+            for (it in listOf(sender, stranger)) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
     /** Where there are no cameras yet, that's said, and nothing pretends to work; false where there are */
     @Throws(Exception::class)
     suspend fun refusesPictures(): Boolean {
@@ -447,18 +1165,23 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             """
             window.drawn = (() => {
               const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), colors = ['#f00', '#0f0', '#00f', '#fff'];
-              let turn = 0, n = 0;
+              let turn = 0, n = 0, squares = null;
               const draw = () => {
                 const w = canvas.width, h = canvas.height;
                 for (let i = 0; i < 4; i++) {
                   pen.fillStyle = colors[(i + turn) % 4];
                   pen.fillRect(i % 2 * w / 2, Math.floor(i / 2) * h / 2, w / 2, h / 2);
                 }
+                // six rows of eight, dark or light
+                if (squares) squares.forEach((it, i) => {
+                  pen.fillStyle = it ? '#eee' : '#111';
+                  pen.fillRect(i % 8 * w / 8, Math.floor(i / 8) * h / 6, w / 8, h / 6);
+                });
                 pen.fillStyle = '#000';
                 pen.fillRect(w * 0.45, n++ * 4 % h, w * 0.1, h * 0.1);
               };
               setInterval(draw, 66);
-              return { track: canvas.captureStream(15).getVideoTracks()[0], size: (w, h, t) => { canvas.width = w; canvas.height = h; turn = t; draw(); } };
+              return { pattern: (it) => { squares = it; draw(); }, track: canvas.captureStream(15).getVideoTracks()[0], size: (w, h, t) => { canvas.width = w; canvas.height = h; turn = t; draw(); } };
             })();
             """.trimIndent()
 

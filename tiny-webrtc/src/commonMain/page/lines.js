@@ -16,12 +16,14 @@ const settled = (key) => { moved.delete(key); };
 const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
 const isStopped = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
+// whether all that this connection sends and plays has to go through cryptors.js, which is so before it's made; functions here call tracks [number] too
+const isSealed = sealed.has(number);
 function addLine(key, t, stream, ids) {
   const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false, dtmf: null };
   // gives the sender the microphone's track, or what it has without one
   it.give = (live) => {
     const track = live || (it.track ? it.silent = it.silent || placeholder(kindOf(t)) : null);
-    t.sender.replaceTrack(track).catch(() => {
+    gives(t.sender, track, number).catch(() => {
       // the line ended just now, so nothing may be recorded for it
       if (live && it.uses && it.uses.live === live) leave(it);
     });
@@ -68,6 +70,8 @@ function addTransceiver(key, kind, number, id, streams, direction, encodings) {
   it.silent = silent;
   it.track = number === null ? null : tracks.get(number);
   settleLine(it);
+  // the web view has it already, past what gives tracks
+  if (isSealed && silent && (!it.uses || !it.uses.live)) it.give(null);
 }
 // puts the app's track [number] into a line in place of the one before, or none if it's null
 function setTrack(key, number) {
@@ -163,7 +167,7 @@ const resumeLine = (it) => {
 };
 const resumeAll = () => lines.forEach(resumeLine);
 // the receivers of what should be heard now
-const playedNow = () => Array.from(lines.values()).filter((it) => it.audio && !it.audio.paused).map((it) => it.t.receiver);
+const playedNow = () => Array.from(lines.values()).filter((it) => it.audio && !it.audio.paused && (!isSealed || isReadable(it.t.receiver))).map((it) => it.t.receiver);
 // gives what plays new streams, which find an output if there's one; how loud it is stays as it was
 function startAgain() {
   lines.forEach((it) => { if (it.audio) it.audio.srcObject = null; });

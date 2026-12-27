@@ -41,6 +41,10 @@ abstract class SizeTask : DefaultTask() {
     @get:InputDirectory
     abstract val filmed: DirectoryProperty
 
+    /** The folder with the APK of the app that also encrypts that through tiny-webrtc-compat */
+    @get:InputDirectory
+    abstract val sealed: DirectoryProperty
+
     /** The folder with the APK of the app that also encrypts audio and video */
     @get:InputDirectory
     abstract val encrypted: DirectoryProperty
@@ -72,6 +76,7 @@ abstract class SizeTask : DefaultTask() {
             "engine" to apk(engine),
             "compat" to apk(compat),
             "filmed" to apk(filmed),
+            "sealed" to apk(sealed),
         )
         val now = apps.mapValues { (_, app) -> (app.length() - apk(without).length()) / 1000.0 }
         val file = sizes.get().asFile
@@ -110,7 +115,7 @@ abstract class SizeTask : DefaultTask() {
                 }
             }
         }
-        for (name in listOf("compat", "filmed")) {
+        for (name in listOf("compat", "filmed", "sealed")) {
             val found = PIXELS.filter(code(apps.getValue(name))::contains)
             if (found.isNotEmpty()) {
                 problems +=
@@ -158,6 +163,7 @@ abstract class SizeTask : DefaultTask() {
             "engine" to "the engine, with the microphone and a view",
             "compat" to "data channels only, through tiny-webrtc-compat",
             "filmed" to "audio, video and the camera, through tiny-webrtc-compat",
+            "sealed" to "the same, encrypted with a FrameCryptor",
         )
 
         /** The page's scripts that each of them has; copies.js is only for iOS */
@@ -190,6 +196,7 @@ abstract class SizeTask : DefaultTask() {
                 "engine" to engine,
                 "compat" to engine,
                 "filmed" to engine,
+                "sealed" to engine + setOf("cryptor.js", "cryptors.js"),
             )
         }
     }

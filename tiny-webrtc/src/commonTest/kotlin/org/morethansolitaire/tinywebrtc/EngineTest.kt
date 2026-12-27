@@ -4,6 +4,9 @@ import kotlinx.coroutines.Runnable
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.OwnPicture
+import org.morethansolitaire.tinywebrtc.engine.RtcConfig
+import org.morethansolitaire.tinywebrtc.engine.RtcConnection
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource
@@ -566,6 +569,55 @@ class EngineTest {
         assertEquals(0, codecs.of(sends = true, isAudio = false)?.codecs?.size)
         codecs.ask()
         assertEquals(emptyList(), run())
+    }
+
+    /** Connects, encrypted or not, and begins that at once, as an app can; returns what the page was told since the last [run], without what's muted */
+    private fun begins(encrypts: Boolean): List<String> {
+        engine.connect(encrypts).start(RtcConfig(), rollsBack = false, object : RtcConnection.Events {})
+        return run().filter { "mute" !in it }.map {
+            if ("function addCryptor" in
+                it
+            ) {
+                "${it[0]}: what encrypts"
+            } else {
+                it.substringBefore(", ")
+            }
+        }
+    }
+
+    @Test
+    fun aConnectionThatEncryptsIsShutBeforeItBegins() {
+        assertEquals(listOf("1: what encrypts", "1: sealed.add(1)", "1: begin(1"), begins(encrypts = true))
+        assertEquals(listOf("1: sealed.add(2)", "1: begin(2"), begins(encrypts = true))
+    }
+
+    @Test
+    fun eachConnectionIsWhatItWasMadeAs() {
+        assertEquals(listOf("1: begin(1"), begins(encrypts = false))
+        assertEquals(listOf("1: what encrypts", "1: sealed.add(2)", "1: begin(2"), begins(encrypts = true))
+        assertEquals(listOf("1: begin(3"), begins(encrypts = false))
+    }
+
+    @Test
+    fun inTheNextPageTheyAreShutTooAndTheNumbersOfTheLastCountForNothing() {
+        begins(encrypts = true)
+        pages.last().dies()
+        run()
+        // it has the number of the one that encrypted
+        assertEquals(listOf("2: what encrypts", "2: begin(1"), begins(encrypts = false))
+        assertEquals(listOf("2: sealed.add(2)", "2: begin(2"), begins(encrypts = true))
+        val rules = RtcCryptorRules(byteArrayOf(1))
+        assertFailsWith<IllegalStateException> { engine.cryptors().add(engine.page(), 1, 1, sends = true, rules) }
+        engine.cryptors().add(engine.page(), 2, 1, sends = true, rules)
+    }
+
+    @Test
+    fun whereItCantEncryptThatIsSaid() {
+        val there =
+            RtcEngine({ FakePage(pages.size + 1).also { pages += it } }, thread, object : RtcEngine.Events {}, cannotEncrypt = "Not here")
+        assertEquals("Not here", assertFailsWith<UnsupportedOperationException> { there.connect(encrypts = true) }.message)
+        there.connect()
+        assertFalse(run().any { "sealed.add" in it })
     }
 
     @Test

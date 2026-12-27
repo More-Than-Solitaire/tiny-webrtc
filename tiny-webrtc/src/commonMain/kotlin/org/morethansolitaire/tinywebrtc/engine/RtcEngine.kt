@@ -18,10 +18,12 @@ public class RtcEngine internal constructor(
     private val events: Events,
     /** Why there are no cameras and pictures of the app's own on this platform, or null if there are */
     private val noPictures: String? = null,
+    /** Why audio and video can't be encrypted on this platform, or null if they can */
+    private val cannotEncrypt: String? = null,
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
     // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
-    // Nothing calls the app while it holds one, not even to release a picture, but for RtcTrack.Viewer, which mustn't wait. In tiny-webrtc-compat, a capturer's lock and that of
+    // Nothing calls the app while it holds one, not even to release a picture, but for RtcTrack.Viewer, which mustn't wait. In tiny-webrtc-compat, the locks of a capturer and a FrameCryptorKeyProvider and that of
     // TrackPixels.all come before all of these.
 
     /** Makes pages */
@@ -116,6 +118,10 @@ public class RtcEngine internal constructor(
     @Volatile
     private var voice: Voice? = null
 
+    /** Encrypts what connections send and decrypts what they receive, or null if the app didn't ask for that */
+    @Volatile
+    private var cryptors: Cryptors? = null
+
     /** Whether the app was told that nothing is played for want of a sound output; only used on the engine's thread */
     private var isUnplayed = false
 
@@ -142,6 +148,7 @@ public class RtcEngine internal constructor(
         page = next
         tellMuted(next)
         voice?.start(next)
+        cryptors?.start(next)
         sounds?.follow(Sounds.MICROPHONE, next)
         next
     }
@@ -201,17 +208,46 @@ public class RtcEngine internal constructor(
         return RtcVideoSource(this, lock.hold { ++sources })
     }
 
+    /** What encrypts, which there is once a connection does; throws an [IllegalStateException] before */
+    internal fun cryptors(): Cryptors = checkNotNull(cryptors) { "The connection was made without encryption." }
+
+    /** The same, and there is one from now on */
+    private fun cryptorsOrNew(): Cryptors = lock.hold {
+        cryptors ?: Cryptors(this).also { made ->
+            cryptors = made
+            val now = page
+            if (now != null && now.isAlive) made.start(now)
+        }
+    }
+
     /**
      * A new connection, which [RtcConnection.start] opens
      * @throws IllegalStateException if this is closed
      */
-    public fun connect(): RtcConnection {
+    public fun connect(): RtcConnection = connect(encrypts = false)
+
+    /**
+     * The same, and if it [encrypts], it sends and plays nothing but what goes through an [RtcCryptor] of [RtcSender.encrypt] or [RtcTransceiver.decrypt], as long as it's there. What's meant to go
+     * out as it is needs one too, which is switched off. That takes a web view with Chrome 109; in an older one, it fails at once.
+     * @throws IllegalStateException if this is closed
+     * @throws UnsupportedOperationException if it's to encrypt on iOS, where that hasn't been tried on a real iPhone yet
+     */
+    public fun connect(encrypts: Boolean): RtcConnection {
+        if (encrypts && cannotEncrypt != null) throw UnsupportedOperationException(cannotEncrypt)
+        val cryptors = if (encrypts) cryptorsOrNew() else null
         while (true) {
             val page = page()
             // the page can go right now, and then there's a new one
             var connection: RtcConnection? = null
-            page.add { RtcConnection(this, page, thread, it).also { made -> connection = made }.link }
-            return connection ?: continue
+            var number = 0
+            page.add {
+                number = it
+                RtcConnection(this, page, thread, it).also { made -> connection = made }.link
+            }
+            val made = connection ?: continue
+            // the page has to know that before the app can begin
+            cryptors?.seal(page, number)
+            return made
         }
     }
 
@@ -337,6 +373,8 @@ public class RtcEngine internal constructor(
                 lock.hold { drawings[key] }?.drawn()
                 if (value.isNotEmpty()) events.onProblem("A frame couldn't be drawn: $value", true)
             }
+
+            "seal" -> cryptors?.onPosted(key, value)
 
             // the page looks every 2 seconds, and once is enough for whoever reads the log
             "unplayed" -> {

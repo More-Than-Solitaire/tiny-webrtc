@@ -26,8 +26,8 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 | | It's for you if | Where | Adds² |
 |---|---|---|---|
 | **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 109 KB, 147 KB with audio and video |
-| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | 93 KB with the microphone and a view |
-| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 94 KB, 120 KB with audio, video and the camera |
+| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | 94 KB with the microphone and a view |
+| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 95 KB, 121 KB with audio, video and the camera |
 
 The first two are in the same artifact, and an app only gets the code of what it uses.
 
@@ -646,8 +646,11 @@ On Android, `track.frames` and `track.drawOn(surface, width, height)` give an ap
 0.2 seconds.
 
 `track.addSampleListener` gives the sound of any track as samples, and `engine.addMicrophoneListener` what the microphone hears. With `engine.changeMicrophone`, called before the first
-track and connection, an app changes what the microphone sends, such as to take out noise in its own way. Whatever it doesn't give back in time is sent as silence, never as it was. The
-sound is some 0.1 seconds later then: 110 ms on the one phone where that was measured.
+track and connection, an app changes what the microphone sends, such as to take out noise in its own way. Whatever it doesn't give back in time is sent as silence, never as it was, and the
+log says so once if it's too slow for all of it. The sound is some 0.1 seconds later then: 110 ms on the one phone where that was measured.
+
+On Android, a connection of `engine.connect(encrypts = true)` encrypts audio and video from device to device: it sends and plays only what goes through `RtcSender.encrypt` and
+`RtcTransceiver.decrypt`. That takes a web view with Chrome 109. **Nobody independent has reviewed it**; [what such encryption doesn't do](#encrypted-from-device-to-device) goes for this one too.
 
 **It's marked with `@EngineApi`, as any version can change it,** and there's far more to get wrong. What happens is told on the main thread, or on an `EngineThread` of your own.
 
@@ -656,6 +659,7 @@ sound is some 0.1 seconds later then: 110 ms on the one phone where that was mea
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
 | Showing a track, its sound as samples, changing the microphone's | yes | yes, in the simulator. H.265 is left out unless your app asks for it with `prefer`, as its pictures never came there |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
+| Encrypting from device to device | yes, with Chrome 109 | not yet: `connect(encrypts = true)` throws an `UnsupportedOperationException` |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
 | The pictures of a track as data, `frames` | yes, also `drawOn` a surface | not yet |
 

@@ -37,6 +37,8 @@ android {
         create("compat")
         // the same with a camera and a view, but nothing that wants pixels
         create("filmed")
+        // the same, encrypted with a FrameCryptor
+        create("sealed")
     }
     lint {
         // the library's own lint looks at what matters
@@ -52,6 +54,7 @@ dependencies {
     "chosenImplementation"(project(":tiny-webrtc"))
     "compatImplementation"(project(":tiny-webrtc-compat"))
     "filmedImplementation"(project(":tiny-webrtc-compat"))
+    "sealedImplementation"(project(":tiny-webrtc-compat"))
     "encryptedImplementation"(project(":tiny-webrtc"))
     "engineImplementation"(project(":tiny-webrtc"))
 }
@@ -81,6 +84,7 @@ androidComponents {
                 "chosen" -> chosen = apk
                 "compat" -> compat = apk
                 "filmed" -> filmed = apk
+                "sealed" -> sealed = apk
                 "encrypted" -> encrypted = apk
                 "engine" -> engine = apk
             }

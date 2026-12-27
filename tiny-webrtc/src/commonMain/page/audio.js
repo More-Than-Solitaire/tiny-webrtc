@@ -8,7 +8,9 @@ extras.stats.push(audioStats);
 const voices = new Map();
 let volume = 1;
 let isTold = false;
-const sounding = watchOutput(() => (ending ? [] : Array.from(voices.values()).filter((it) => !it.audio.paused).map((it) => it.line.receiver)), () => {
+// Whether something of the track [key] gets as far as the decoder. What encryption.js can't decrypt doesn't, and isn't heard for that and not for want of an output.
+let comesThrough = () => true;
+const sounding = watchOutput(() => (ending ? [] : Array.from(voices.keys()).filter((key) => !voices.get(key).audio.paused && comesThrough(key)).map((key) => voices.get(key).line.receiver)), () => {
   if (!isTold) post('warn', 'playing\n' + NO_OUTPUT);
   isTold = true;
   post('silent');
