@@ -502,6 +502,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             seesAll.check("with another key", sees = true)
             // the app asks for just this
             crypts[0].it.turn(false)
+            delay(500.milliseconds)
+            // a web view before Chrome 124 that got only what it can't read doesn't ask for a whole picture any more, and can't start without one
+            page.run(
+                "(() => { const sender = at(1).senderOf(1), is = (on) => { const all = sender.getParameters(); all.encodings[0].active = on; return sender.setParameters(all); }; " +
+                    "is(false).then(() => is(true)); })()",
+            )
             seesPlain.check("though it's switched off", sees = true)
             crypts[0].it.turn(true)
             while (soon("OK once it's on again") { crypts[0].states.receive() } != "OK") continue
