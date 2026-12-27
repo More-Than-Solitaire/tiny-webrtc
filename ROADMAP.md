@@ -87,6 +87,9 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **Sound and pictures of one moment** came 95 to 180 ms apart on a phone and 250 on an emulator of Android 15, the sound later. As one stream, which WebRTC
   keeps together, that was within 66 ms on the phone, but the pictures took some 0.3 s instead of 0.2. In iOS's simulator it made things worse, so
   it's only done on Android. The microphone and the camera without `sound` aren't one stream either.
+- **Dial tones only go out along with sound.** Without a track, or with one that nothing plays into, a web view says that each tone was sent and over, and not a single packet leaves (Chrome 159). So the
+  page sends silence beside them, from an oscillator with no volume. With Opus, a WebRTC that receives a tone at the very start of the sound didn't play it in 5 of 5 tries, and from 50 ms on it always did, so the silence goes
+  0.3 seconds ahead. Tones don't go through what encrypts, which is why there are none with encryption.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
   with gaps of seconds, but a test can keep an app awake that iOS would pause.
 

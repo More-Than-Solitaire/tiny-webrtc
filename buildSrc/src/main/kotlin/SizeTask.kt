@@ -135,7 +135,17 @@ abstract class SizeTask : DefaultTask() {
             mapOf(
                 "data" to data,
                 "everything" to media,
-                "chosen" to media + setOf("sound.js", "pictures.js", "senders.js", "limits.js", "codecs.js", "support.js"),
+                "chosen" to
+                    media + setOf(
+                        "sound.js",
+                        "pictures.js",
+                        "senders.js",
+                        "limits.js",
+                        "codecs.js",
+                        "support.js",
+                        "tones.js",
+                        "servers.js",
+                    ),
                 "encrypted" to media + setOf("cryptor.js", "encryption.js"),
             )
         }

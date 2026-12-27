@@ -58,7 +58,7 @@ function openPlayer() {
   const begin = () => (it === player && !it.currentTime ? later(10).then(begin) : null);
   ready = Promise.resolve().then(begin);
   mixing = mixVoice;
-  speak(sent.audio || null).catch(() => {});
+  speak(speaking).catch(() => {});
   // the network's rate has to be found first
   adapt(it, 10, 30);
 }

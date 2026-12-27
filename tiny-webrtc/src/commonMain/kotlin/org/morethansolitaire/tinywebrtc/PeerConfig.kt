@@ -5,7 +5,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /** How a [PeerConnection] finds the other side, and what its main channel is like */
 public class PeerConfig(
-    /** STUN and TURN servers; with none, only devices that reach each other directly can connect */
+    /** STUN and TURN servers; with none, only devices that reach each other directly can connect. [PeerConnection.setIceServers] changes them. */
     public val iceServers: List<IceServer> = emptyList(),
     /**
      * [PeerConnection.channel]; only the side that makes the offer decides this, unless it has an [id][ChannelConfig.id], which both give. Null for a
@@ -35,13 +35,14 @@ public class PeerConfig(
     public val audio: AudioConfig? = null,
     /** The same for video: receives it in [PeerConnection.remoteVideo], and can send the camera */
     public val video: VideoConfig? = null,
-    /** Encrypts [audio] and [video] from this device to the others', if it isn't null; that can't be done with [VideoCodec.AV1], nor with sound but for [AudioCodec.OPUS] */
+    /** Encrypts [audio] and [video] from this device to the others', if it isn't null; that can't be done with [VideoCodec.AV1], nor with sound but for [AudioCodec.OPUS], nor with dial tones */
     public val encryption: EncryptionConfig? = null,
 ) {
     init {
         require(channel != null || audio != null || video != null) { "A connection needs a channel, audio or video" }
         require(encryption == null || audio != null || video != null) { "Only audio and video are encrypted, and there's neither" }
         require(encryption == null || audio?.codecs.orEmpty().all { it == AudioCodec.OPUS }) { "Only OPUS can be encrypted" }
+        require(encryption == null || audio?.tones != true) { "Dial tones can't be encrypted" }
         require(encryption == null || VideoCodec.AV1 !in video?.codecs.orEmpty()) { "AV1 can't be encrypted" }
         channel?.checkAnnounced()
     }
@@ -61,6 +62,8 @@ public class AudioConfig(
      * side gets the pictures a little later on Android, so that the sound fits.
      */
     public val sound: Boolean = false,
+    /** Whether it can also send dial tones, with [PeerConnection.sendTones], which takes no permission */
+    public val tones: Boolean = false,
     /**
      * The formats this side would like, the best first, or null to leave it to the web view, as most apps should. It sends with the first one that the other side takes too, and asks the other side to do the same,
      * which goes by its own list if it has one. That's only a preference, **no way to rule a format out**: the others come after these, so that a call never
