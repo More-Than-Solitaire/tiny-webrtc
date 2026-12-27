@@ -19,9 +19,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
+import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.TrackDrawing
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 
 /** The engine draws the other side's track, whose pictures the page makes, on surfaces of the app's */
@@ -34,9 +37,14 @@ class TrackDrawingTest {
     /** The engine of the test */
     private lateinit var engine: RtcEngine
 
+    /** The engine's thread, which isn't the main one, as in tiny-webrtc-compat */
+    private val engineThread = OwnThread()
+
     /** The tests with whose pictures this works */
     private val tests =
-        EngineTests { events -> RtcEngine(InstrumentationRegistry.getInstrumentation().targetContext, events).also { engine = it } }
+        EngineTests { events ->
+            RtcEngine(InstrumentationRegistry.getInstrumentation().targetContext, events, engineThread).also { engine = it }
+        }
 
     /** Where pictures arrive */
     private val thread = HandlerThread("pictures").apply { start() }
@@ -44,6 +52,33 @@ class TrackDrawingTest {
     @After
     fun end() {
         thread.quit()
+    }
+
+    /** A thread of its own for an engine */
+    private class OwnThread : EngineThread {
+        /** The thread */
+        private val thread = HandlerThread("engine").apply { start() }
+
+        /** Puts something on it */
+        private val handler = Handler(thread.looper)
+
+        override fun post(block: Runnable): Boolean = handler.post(block)
+
+        override fun call(block: Runnable) {
+            if (Looper.myLooper() == thread.looper) return block.run()
+            val done = CountDownLatch(1)
+            if (post { block.run().also { done.countDown() } }) done.await()
+        }
+
+        override fun postDelayed(block: Runnable, delayMs: Long) {
+            handler.postDelayed(block, delayMs)
+        }
+
+        override fun cancel(block: Runnable) = handler.removeCallbacks(block)
+
+        override fun end() {
+            thread.quitSafely()
+        }
     }
 
     /** What's drawn, as `160x120 rgbw` with the colors at the corners, or `-` for black */
@@ -154,6 +189,29 @@ class TrackDrawingTest {
         println("TrackDrawingTest: black began after ${(System.nanoTime() - from) / 1_000_000} ms")
         track.removeViewer(other)
         onMain { other.close() }
+    }
+
+    /** As when an app asks for the pixels of a frame on that thread, and waits for them there */
+    @Test
+    fun beginsWhileTheEnginesThreadWaits() = drawing { _, track, _, _ ->
+        // the second time with a size that the pictures haven't got
+        for ((width, height) in listOf(160 to 120, 320 to 240)) {
+            val pictures = Pictures()
+            val drawing = onMain { TrackDrawing(engine, pictures, width, height) }
+            val isThere = CountDownLatch(1)
+            val hasWaited = CompletableDeferred<Boolean>()
+            engineThread.post {
+                track.addViewer(drawing)
+                hasWaited.complete(isThere.await(10, TimeUnit.SECONDS))
+            }
+            assertEquals("${width}x$height rgbw", pictures.next(1).single().second)
+            isThere.countDown()
+            assertTrue(hasWaited.await())
+            // and the page has the last word
+            pictures.until("160x120 rgbw")
+            track.removeViewer(drawing)
+            onMain { drawing.close() }
+        }
     }
 
     @Test

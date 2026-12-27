@@ -10,10 +10,18 @@ import org.morethansolitaire.tinywebrtc.VideoWindow
 /**
  * Has the pictures of a track drawn on surfaces of the app's, for tiny-webrtc-compat: give it to [RtcTrack.addViewer]. Each picture is the right way up and as large as its surface. If they
  * change their size, there's none for some 0.2 seconds. Up to a few before that are as large as those before still, and cut off if they have another shape. A track that's turned off gives
- * black ones. On emulators, the web view also paints up to four of one color when the size changes, which wasn't seen on a phone.
+ * black ones. With a first [width] and [height], if they aren't 0, it begins without waiting for the page to tell them, so that the engine's thread may wait for the first picture; if they're
+ * wrong, that's another size. On emulators, the web view also paints up to four of one color when the size changes, which wasn't seen on a phone.
  */
 @EngineApi
-internal class TrackDrawing(private val engine: RtcEngine, private val target: Target) : RtcTrack.Viewer {
+internal class TrackDrawing
+@JvmOverloads
+constructor(
+    private val engine: RtcEngine,
+    private val target: Target,
+    private val width: Int = 0,
+    private val height: Int = 0,
+) : RtcTrack.Viewer {
     /** Has the surfaces; called on the main thread */
     interface Target {
         /** What to draw on from now on, which has to take pictures of this size; nothing comes on the one before any more */
@@ -54,6 +62,7 @@ internal class TrackDrawing(private val engine: RtcEngine, private val target: T
             this.page = page
             feed = checkNotNull(track.feed) { "Sound can't be drawn" }
             page.run(Views.watch(watch, feed))
+            if (width > 0 && height > 0) resized(width, height)
         }
     }
 
