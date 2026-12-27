@@ -36,6 +36,7 @@ import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.CountDownLatch;
@@ -85,6 +86,7 @@ public class FramesTest {
 
   @Before
   public void setUp() {
+    FLASHES.clear();
     PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions());
     factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     source = factory.createVideoSource(true);
@@ -468,12 +470,27 @@ public class FramesTest {
     }
   }
 
-  /** Waits until {@code seen} has a frame that looks like this, and says what the last ones were if it never does */
+  /** The frames of one color among those that a test had read while there was none such to be seen, which an app would have as a flash in a recorded file */
+  private static final List<String> FLASHES = Collections.synchronizedList(new ArrayList<>());
+
+  /** Whether {@code look} has one color in all corners */
+  private static boolean isPlain(String look) {
+    return new HashSet<>(Arrays.asList(look.replaceAll(", ", ",").split(" ")).subList(1, 5)).size() == 1;
+  }
+
+  /** Fails if any came on a phone; emulators have some, which the log counts */
+  private static void countFlashes(int of) {
+    Logging.w("FramesTest", "Of at least " + of + " frames, " + FLASHES.size() + " had one color: " + FLASHES);
+    if (!Build.HARDWARE.equals("ranchu")) assertEquals("[]", FLASHES.toString());
+  }
+
+  /** Waits until {@code seen} has a frame that looks like this, and says what the last ones were if it never does. Those of one color before that are {@link #FLASHES}. */
   private static void waitFor(BlockingQueue<Optional<String>> seen, String wanted) throws Exception {
     List<Object> all = new ArrayList<>();
     for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S / 3); System.nanoTime() < end; ) {
       Optional<String> now = seen.poll(1, TimeUnit.SECONDS);
       if (now != null && now.equals(Optional.of(wanted))) return;
+      if (now != null && now.isPresent() && isPlain(now.get())) FLASHES.add(now.get());
       all.add(now);
     }
     throw new AssertionError("None of " + all.size() + " was " + wanted + ": " + all.subList(Math.max(0, all.size() - 5), all.size()));
@@ -516,10 +533,24 @@ public class FramesTest {
     Optional<String> first = sink.seen.poll(PATIENCE_S, TimeUnit.SECONDS);
     assertNotNull("No frame came", first);
     assertTrue("The first one had no pixels", first.isPresent());
+    if (isPlain(first.get())) FLASHES.add("the first, " + first.get());
     sink.waitFor("640x360 " + CORNERS);
     // others in between can be cut off, as the web view needs a moment for another size
     next.set(() -> corners(360, 640));
     sink.waitFor("360x640 " + CORNERS);
+    // back and forth, which is when a web view could paint something else
+    for (int i = 0; i < 5; i++) {
+      next.set(() -> corners(640, 360));
+      sink.waitFor("640x360 " + CORNERS);
+      next.set(() -> corners(360, 640));
+      sink.waitFor("360x640 " + CORNERS);
+    }
+    // and while nothing changes, for 2 seconds
+    int still = sink.count.get();
+    sleep(2000);
+    for (Optional<String> it; (it = sink.seen.poll()) != null; ) if (!it.equals(Optional.of("360x640 " + CORNERS))) FLASHES.add("among still ones, " + it);
+    assertTrue(sink.count.get() > still);
+    countFlashes(sink.count.get());
     next.set(() -> JavaI420Buffer.black(360, 640));
     sink.seen.clear();
     sleep(1000);
@@ -592,6 +623,7 @@ public class FramesTest {
     });
     assertEquals(Optional.empty(), seen.poll(PATIENCE_S, TimeUnit.SECONDS));
     waitFor(seen, "640x360 " + CORNERS);
+    countFlashes(1);
     stop.run();
   }
 
@@ -611,6 +643,7 @@ public class FramesTest {
       if (it != null) it.release();
     });
     waitFor(seen, "640x360 " + CORNERS);
+    countFlashes(1);
     stop.run();
     on.dispose();
     next.dispose();
