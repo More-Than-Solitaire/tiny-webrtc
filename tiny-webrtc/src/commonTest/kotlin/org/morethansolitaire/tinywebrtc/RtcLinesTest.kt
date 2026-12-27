@@ -508,10 +508,10 @@ class RtcLinesTest {
     /** What a cryptor needs to know */
     private val rules = RtcCryptorRules("salt".encodeToByteArray())
 
-    /** Asks for encryption, which counts for the connection 3, and makes a line */
+    /** Has the connection 3 encrypt, and makes a line in it */
     private fun sealed(): RtcTransceiver {
-        engine.encrypts()
-        // as if the connections before it had been from before that
+        engine.connect(encrypts = true)
+        engine.cryptors().seal(page, 3)
         val it = lines.add(RtcTrack.VIDEO, null, RtcDirection.SEND_RECV, emptyList(), emptyList())
         scripts.clear()
         return it

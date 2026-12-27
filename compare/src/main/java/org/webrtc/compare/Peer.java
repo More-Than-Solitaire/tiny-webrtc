@@ -250,6 +250,7 @@ public class Peer implements PeerConnection.Observer {
           it.dispose();
         }
         connection.dispose();
+        if (keys != null) keys.dispose();
         factory.dispose();
         break;
       default:

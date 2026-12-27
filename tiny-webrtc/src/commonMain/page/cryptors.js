@@ -1,5 +1,5 @@
 // Encryption for the engine's connections, sender by sender and receiver by receiver, as Stream's version of Google's library has it. The engine only runs this, after cryptor.js, in
-// an app that asks for it, and has set `seals` before. What a line sends and receives goes through a worker, where each has a cryptor by a number that the app gave.
+// an app that asks for it, and has put its connections into `sealed`. What a line sends and receives goes through a worker, where each has a cryptor by a number that the app gave.
 // The part of it in the worker, which has cryptor.js too and tells the page with [report]. A new cryptor lets nothing through until the app switches it on or off.
 function sealer(report) {
   const all = new Map(), lines = new Map();
@@ -155,7 +155,7 @@ function settleSender(sender) {
   return sender.replaceTrack(it && it.sends ? wanted.get(sender) || null : null);
 }
 const settleOf = (it) => { if (it.sender) settleSender(it.sender).catch(() => {}); };
-// connections from before are the web view's to send with as always
+// other connections are the web view's to send with as always
 const gave = gives;
 gives = (sender, track, connection) => {
   if (!sealed.has(connection)) return gave(sender, track);
@@ -187,7 +187,7 @@ let sealedCount = 0;
 function addCryptor(number, connection, key, sends, rules) {
   try {
     const its = at(connection), end = sends ? its.senderOf(key) : its.receiverOf(key);
-    if (!sealed.has(connection)) throw new Error('The connection was made before encryption was asked for');
+    if (!sealed.has(connection)) throw new Error('The connection was made without encryption');
     cryptors.forEach((it, old) => { if (it.end === end) cryptors.delete(old); });
     if (sends) settleSender(end).catch(() => {});
     const isNew = !sealedLines.has(end), line = isNew ? ++sealedCount : sealedLines.get(end);

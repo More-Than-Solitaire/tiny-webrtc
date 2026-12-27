@@ -375,8 +375,7 @@ public class PeerConnectionFactory {
     codecs.ask();
     synchronized (this) {
       if (disposed) throw new IllegalStateException("PeerConnectionFactory has been disposed.");
-      if (FrameCryptorFactory.isAskedFor) engine.encrypts();
-      return new PeerConnection(engine.connect(), thread, codecs, rtcConfig, settings, observer);
+      return new PeerConnection(engine.connect(FrameCryptorFactory.isAskedFor()), thread, codecs, rtcConfig, settings, observer);
     }
   }
 

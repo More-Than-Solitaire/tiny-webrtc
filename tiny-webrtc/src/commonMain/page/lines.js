@@ -62,7 +62,7 @@ function addTransceiver(key, kind, number, id, streams, direction, encodings) {
   it.track = number === null ? null : tracks.get(number);
   settleLine(it);
   // the web view has it already, past what gives tracks
-  if (seals && silent && (!it.uses || !it.uses.live)) it.give(null);
+  if (sealed.has(number) && silent && (!it.uses || !it.uses.live)) it.give(null);
 }
 // puts the app's track [number] into a line in place of the one before, or none if it's null
 function setTrack(key, number) {

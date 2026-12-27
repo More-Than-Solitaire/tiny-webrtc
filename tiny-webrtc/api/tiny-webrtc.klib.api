@@ -441,6 +441,8 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcConnection { // org.moret
 }
 
 final class org.morethansolitaire.tinywebrtc.engine/RtcCryptor { // org.morethansolitaire.tinywebrtc.engine/RtcCryptor|null[0]
+    final var isOver // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.isOver|{}isOver[0]
+        final fun <get-isOver>(): kotlin/Boolean // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.isOver.<get-isOver>|<get-isOver>(){}[0]
     final var listener // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.listener|{}listener[0]
         final fun <get-listener>(): org.morethansolitaire.tinywebrtc.engine/RtcCryptor.Listener? // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.listener.<get-listener>|<get-listener>(){}[0]
         final fun <set-listener>(org.morethansolitaire.tinywebrtc.engine/RtcCryptor.Listener?) // org.morethansolitaire.tinywebrtc.engine/RtcCryptor.listener.<set-listener>|<set-listener>(org.morethansolitaire.tinywebrtc.engine.RtcCryptor.Listener?){}[0]

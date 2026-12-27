@@ -28,7 +28,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-import org.webrtc.Encryption;
 import org.webrtc.FrameCryptorFactory;
 import org.webrtc.MadeUp;
 
@@ -157,7 +156,6 @@ public class BesideGoogleTest {
     ours.run("dispose");
     googles.run("dispose");
     context.unbindService(binding);
-    Encryption.forget();
   }
 
   /** Something to be tried with each library as the one that makes the offer */

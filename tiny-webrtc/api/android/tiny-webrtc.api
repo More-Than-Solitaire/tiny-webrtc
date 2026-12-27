@@ -548,6 +548,7 @@ public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcConne
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcCryptor {
 	public final fun getListener ()Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptor$Listener;
+	public final fun isOver ()Z
 	public final fun setKey (I[B)V
 	public final fun setListener (Lorg/morethansolitaire/tinywebrtc/engine/RtcCryptor$Listener;)V
 	public final fun setTrailer ([B)V

@@ -147,7 +147,7 @@ public class RtcSender internal constructor(
 
     /**
      * Encrypts what it sends from now on, whichever track it is, with these [rules]; the one before is out of use.
-     * @throws IllegalStateException if [RtcEngine.encrypts] wasn't called before the connection was made, or that's over
+     * @throws IllegalStateException if the connection was made without encryption, or is over
      */
     public fun encrypt(rules: RtcCryptorRules): RtcCryptor = lines.seal(transceiver, true, rules)
 }
@@ -229,7 +229,7 @@ public class RtcTransceiver internal constructor(
 
     /**
      * Decrypts what arrives in it from now on, with these [rules]; the one before is out of use.
-     * @throws IllegalStateException if [RtcEngine.encrypts] wasn't called before the connection was made, or that's over
+     * @throws IllegalStateException if the connection was made without encryption, or is over
      */
     public fun decrypt(rules: RtcCryptorRules): RtcCryptor = lines.seal(this, false, rules)
 

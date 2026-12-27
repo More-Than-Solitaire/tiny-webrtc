@@ -199,7 +199,7 @@ function sealed({ standard = true, loads = true, streams = true, chrome = 124, s
   });
   Object.assign(it.context.window, { isSecureContext: secure, crypto: it.context.crypto });
   if (standard) it.context.window.RTCRtpScriptTransform = it.context.RTCRtpScriptTransform = class { constructor(_, options) { transforms.push(options); } };
-  it.js('seals = true');
+  it.js('sealed.add(2)');
   if (loads) it.js(`${script('cryptor', 'PeerPage')}\n${own('cryptors')}`);
   it.js('begin(2, {}, false)');
   return Object.assign(it, {
@@ -215,7 +215,7 @@ function sealed({ standard = true, loads = true, streams = true, chrome = 124, s
 const cryptor = (it, number = 5, more = '') => it.js(`addCryptor(${number}, 2, 1, true, { salt: [], window: 0, tolerance: -1, trailer: [], drops: false${more} })`);
 const KEY64 = Buffer.from(KEY).toString('base64');
 
-test('a connection from after the app asked for encryption sends nothing before its cryptor, the key and the switch', async () => {
+test('a connection that encrypts sends nothing before its cryptor, the key and the switch', async () => {
   const it = sealed();
   assert.deepEqual(it.configurations.map((one) => one.encodedInsertableStreams), [true]);
   it.js("at(2).addTrack(1, 7, 'mic', ['me'])");
@@ -409,14 +409,15 @@ test('another cryptor for the same sender takes its place, and starts shut', asy
   assert.equal(it.sends(), null);
 });
 
-test('a connection from before sends as always, and takes no cryptor', async () => {
+test('a connection without encryption sends as always, also beside one with it, and takes no cryptor', async () => {
   const it = sealed();
   const old = it.js('at(1)');
   assert.ok(old);
-  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  it.js("at(1).addTrack(1, 7, 'mic', ['me']); at(2).addTrack(1, 7, 'mic', ['me'])");
   await it.settled();
+  assert.deepEqual([!!it.js('at(1).senderOf(1).track'), it.js('at(2).senderOf(1).track')], [true, null]);
   it.js('addCryptor(5, 1, 1, true, { salt: [], drops: false })');
-  assert.match(it.posts.at(-1), /^0 seal 5\nfailed .*made before encryption/);
+  assert.match(it.posts.at(-1), /^0 seal 5\nfailed .*made without encryption/);
   assert.deepEqual(it.told(), []);
 });
 

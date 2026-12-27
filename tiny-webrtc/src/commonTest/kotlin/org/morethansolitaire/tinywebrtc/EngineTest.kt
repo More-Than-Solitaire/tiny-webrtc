@@ -4,6 +4,9 @@ import kotlinx.coroutines.Runnable
 import org.morethansolitaire.tinywebrtc.engine.EngineThread
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage
 import org.morethansolitaire.tinywebrtc.engine.OwnPicture
+import org.morethansolitaire.tinywebrtc.engine.RtcConfig
+import org.morethansolitaire.tinywebrtc.engine.RtcConnection
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource
@@ -568,46 +571,53 @@ class EngineTest {
         assertEquals(emptyList(), run())
     }
 
-    /** Fails unless [ran], what a page was told, shuts it first, and then has what encrypts, once */
-    private fun assertShuts(ran: List<String>, page: Int) {
-        val before = ran.takeWhile { it != "$page: seals = true" }
-        assertTrue(before.size < ran.size, "It isn't shut")
-        assertEquals(emptyList(), before.filter { "mute" !in it }, "Something came before it")
-        assertEquals(1, ran.count { "function addCryptor" in it })
+    /** Connects, encrypted or not, and begins that at once, as an app can; returns what the page was told since the last [run], without what's muted */
+    private fun begins(encrypts: Boolean): List<String> {
+        engine.connect(encrypts).start(RtcConfig(), rollsBack = false, object : RtcConnection.Events {})
+        return run().filter { "mute" !in it }.map {
+            if ("function addCryptor" in
+                it
+            ) {
+                "${it[0]}: what encrypts"
+            } else {
+                it.substringBefore(", ")
+            }
+        }
     }
 
     @Test
-    fun everyPageIsShutBeforeAnythingElseOnceItEncrypts() {
-        engine.encrypts()
-        engine.page()
-        assertShuts(run(), 1)
+    fun aConnectionThatEncryptsIsShutBeforeItBegins() {
+        assertEquals(listOf("1: what encrypts", "1: sealed.add(1)", "1: begin(1"), begins(encrypts = true))
+        assertEquals(listOf("1: sealed.add(2)", "1: begin(2"), begins(encrypts = true))
+    }
+
+    @Test
+    fun eachConnectionIsWhatItWasMadeAs() {
+        assertEquals(listOf("1: begin(1"), begins(encrypts = false))
+        assertEquals(listOf("1: what encrypts", "1: sealed.add(2)", "1: begin(2"), begins(encrypts = true))
+        assertEquals(listOf("1: begin(3"), begins(encrypts = false))
+    }
+
+    @Test
+    fun inTheNextPageTheyAreShutTooAndTheNumbersOfTheLastCountForNothing() {
+        begins(encrypts = true)
         pages.last().dies()
         run()
-        engine.page()
-        assertShuts(run(), 2)
+        // it has the number of the one that encrypted
+        assertEquals(listOf("2: what encrypts", "2: begin(1"), begins(encrypts = false))
+        assertEquals(listOf("2: sealed.add(2)", "2: begin(2"), begins(encrypts = true))
+        val rules = RtcCryptorRules(byteArrayOf(1))
+        assertFailsWith<IllegalStateException> { engine.cryptors().add(engine.page(), 1, 1, sends = true, rules) }
+        engine.cryptors().add(engine.page(), 2, 1, sends = true, rules)
     }
 
     @Test
-    fun aPageThatIsThereAlreadyIsShutAtOnce() {
-        open()
-        engine.encrypts()
-        engine.encrypts()
-        assertShuts(run(), 1)
-    }
-
-    @Test
-    fun whereItCantEncryptThatIsSaidAndNoPageIsShut() {
+    fun whereItCantEncryptThatIsSaid() {
         val there =
             RtcEngine({ FakePage(pages.size + 1).also { pages += it } }, thread, object : RtcEngine.Events {}, cannotEncrypt = "Not here")
-        assertEquals("Not here", assertFailsWith<UnsupportedOperationException> { there.encrypts() }.message)
-        there.page()
-        assertFalse(run().any { "seals = true" in it })
-    }
-
-    @Test
-    fun withoutEncryptionThePageKnowsNothingOfIt() {
-        engine.page()
-        assertFalse(run().any { "seals = true" in it || "function addCryptor" in it })
+        assertEquals("Not here", assertFailsWith<UnsupportedOperationException> { there.connect(encrypts = true) }.message)
+        there.connect()
+        assertFalse(run().any { "sealed.add" in it })
     }
 
     @Test

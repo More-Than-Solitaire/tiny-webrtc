@@ -110,23 +110,21 @@ plays them has to be in every app.
 `FrameCryptorFactory`, `FrameCryptorKeyProvider` and `FrameCryptor` of Stream's version encrypt audio and video from device to device, in LiveKit's format, so that a server in between can't
 hear or see them. **Nobody independent has reviewed this,** nor how safe the format is. It takes a web view with Chrome 109: before, `createFrameCryptorKeyProvider` throws an `UnsupportedOperationException`. Messages in data channels aren't covered.
 
-**Make the key provider first.** Every connection that any factory makes after that sends and plays only what goes through a `FrameCryptor`; for one from before, `createFrameCryptorForRtpSender` and
-`…ForRtpReceiver` throw. So a track that should go out as it is, or that arrives so, needs a `FrameCryptor` too, with `setEnabled(false)`.
-**That holds until the app's process ends, also after `dispose()`,** so an app that also makes calls without encryption has to do that in all of them.
+**Make the key provider first.** Every connection that any factory makes while there's one sends and plays only what goes through a `FrameCryptor`, for as long as that connection is there; for any other,
+`createFrameCryptorForRtpSender` and `…ForRtpReceiver` throw. So a track that should go out as it is, or that arrives so, needs a `FrameCryptor` too, with `setEnabled(false)`.
+**Call `dispose()` on each key provider after its calls:** once there's none left, new connections send everything as it is again. If your app forgets one, they stay silent without a `FrameCryptor`.
 
 What goes out in each case; the middle column is what we measured with `stream-webrtc-android` 1.3.10 on a phone and on emulators, with a receiver that has no key (`FrameCryptorTest` in `compare/`):
 
 | | `stream-webrtc-android` 1.3.10 | Here |
 |---|---|---|
 | The sender has no `FrameCryptor` | As it is | Nothing |
-| It has one, and `setEnabled` wasn't called yet | Depends on the device, whatever `discardFrameWhenCryptorNotReady` says¹: as it is on a phone and with Android 15, nothing with Android 9 and 10 | Nothing |
+| It has one, and `setEnabled` wasn't called yet | Depends on the device, whatever `discardFrameWhenCryptorNotReady` says: as it is on a phone and with Android 15, nothing with Android 9 and 10 | Nothing |
 | `setEnabled(true)` | Encrypted | Encrypted |
 | It gets another track | Encrypted | Encrypted |
 | There's no key with its index | Nothing, and `MISSINGKEY` | Nothing, and `MISSINGKEY` |
 | After `setEnabled(false)` | As it is on a phone and with Android 15; the others weren't tried | As it is, which the log says once; nothing with `discardFrameWhenCryptorNotReady` |
 | After `dispose()` | Encrypted, as before | Encrypted, as before |
-
-¹ The source we think it was built from copies its options without this one, which then has any value. The newest source copies it.
 
 - **Switching on again after `setEnabled(false)` takes a moment:** pictures and sound that were already on their way still go out as they are, until the observer hears `OK`. What left before
   can still arrive just after it, as nobody can call it back. At the start of a call there's

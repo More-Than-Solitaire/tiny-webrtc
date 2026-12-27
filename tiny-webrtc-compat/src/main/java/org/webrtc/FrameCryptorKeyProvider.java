@@ -120,10 +120,13 @@ public class FrameCryptorKeyProvider {
     for (FrameCryptor it : cryptors()) it.its.setTrailer(trailer);
   }
 
-  /** Gives this object up; those that have its keys go on with them */
-  public void dispose() {
+  /**
+   * Gives this object up. Cryptors that have its keys go on with them, and connections that encrypt go on doing so. Those made after the last key provider was disposed of don't, so they send and play
+   * everything as it is.
+   */
+  public synchronized void dispose() {
     handle.check();
-    handle.dispose();
+    if (handle.dispose()) FrameCryptorFactory.forget();
   }
 
   /** How a new cryptor goes about it */

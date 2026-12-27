@@ -41,9 +41,9 @@ import kotlin.time.Duration.Companion.seconds
 @OptIn(EngineApi::class)
 class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     /** One side: a connection, and what it told */
-    private class Side(engine: RtcEngine) : RtcConnection.Events {
+    private class Side(engine: RtcEngine, encrypts: Boolean = false) : RtcConnection.Events {
         /** The connection */
-        val connection = engine.connect()
+        val connection = engine.connect(encrypts)
 
         /** The other side, which gets the candidates */
         lateinit var other: Side
@@ -471,7 +471,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         init {
             // so that the web view lets the page have the frames; the engine itself doesn't know
-            side.connection.page.run("seals = true")
+            side.connection.page.run("sealed.add(1)")
         }
 
         /** Begins, once the other side sends in a line here, the one with this [key] */
@@ -577,8 +577,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val events = object : RtcEngine.Events {}
         val engine = newEngine(events)
         val strangers = newEngine(events)
-        engine.encrypts()
-        val sides = listOf(Side(engine), Side(strangers), Side(engine), Side(engine))
+        val sides = listOf(Side(engine, true), Side(strangers), Side(engine, true), Side(engine, true))
         val (toStranger, stranger, toFriend, friend) = sides
         toStranger.other = stranger
         stranger.other = toStranger
@@ -694,8 +693,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
         val engine = newEngine(events)
         val strangers = newEngine(events)
-        engine.encrypts()
-        val sender = Side(engine)
+        val sender = Side(engine, true)
         val stranger = Side(strangers)
         sender.other = stranger
         stranger.other = sender
@@ -748,8 +746,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val events = object : RtcEngine.Events {}
         val engine = newEngine(events)
         val strangers = newEngine(events)
-        engine.encrypts()
-        val sides = listOf(Side(engine), Side(strangers), Side(engine), Side(engine))
+        val sides = listOf(Side(engine, true), Side(strangers), Side(engine, true), Side(engine, true))
         val (toStranger, stranger, toFriend, friend) = sides
         toStranger.other = stranger
         stranger.other = toStranger
@@ -824,8 +821,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val events = object : RtcEngine.Events {}
         val engine = newEngine(events)
         val strangers = newEngine(events)
-        engine.encrypts()
-        val sender = Side(engine)
+        val sender = Side(engine, true)
         val stranger = Side(strangers)
         sender.other = stranger
         stranger.other = sender
@@ -966,8 +962,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val events = object : RtcEngine.Events {}
         val engine = newEngine(events)
         val strangers = newEngine(events)
-        engine.encrypts()
-        val sender = Side(engine)
+        val sender = Side(engine, true)
         val stranger = Side(strangers)
         sender.other = stranger
         stranger.other = sender

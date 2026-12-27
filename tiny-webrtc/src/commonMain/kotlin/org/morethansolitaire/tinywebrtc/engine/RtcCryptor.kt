@@ -76,24 +76,29 @@ internal class Cryptors(private val engine: RtcEngine) {
     /** Those that something goes through, by their numbers */
     private val all = HashMap<Int, RtcCryptor>()
 
-    /** The page that was there before, and how many connections it had, which send and play as always */
-    private var before: Pair<FactoryPage, Int>? = null
+    /** The page that's there, and the numbers of its connections that encrypt; those of one that's gone are over */
+    private var page: FactoryPage? = null
+    private val sealed = HashSet<Int>()
 
-    /** Has what connections of [page] send and play from now on go through cryptors */
-    fun start(page: FactoryPage) {
-        lock.hold { before = page to page.connectionsMade }
-        // by itself, so that nothing is sent and played at all if the web view can't run the script
-        page.run("seals = true")
-        page.run("${PageScripts.CRYPTOR}\n${PageScripts.CRYPTORS}")
+    /** Has [page], which is a new one or has no connection that encrypts yet, get what does it */
+    fun start(page: FactoryPage) = page.run("${PageScripts.CRYPTOR}\n${PageScripts.CRYPTORS}")
+
+    /** Has [page] send and play nothing of its [connection] but what goes through cryptors, before that begins. It's by itself, so that it counts also if the web view can't run the script above. */
+    fun seal(page: FactoryPage, connection: Int) {
+        lock.hold {
+            if (this.page !== page) sealed.clear()
+            this.page = page
+            sealed += connection
+        }
+        page.run("sealed.add($connection)")
     }
 
     /** A cryptor for what the line [key] of the [connection] of [page] sends, or receives */
     fun add(page: FactoryPage, connection: Int, key: Int, sends: Boolean, rules: RtcCryptorRules): RtcCryptor {
         val (number, cryptor) =
             lock.hold {
-                val old = before
-                check(old == null || old.first !== page || connection > old.second) {
-                    "The connection is from before RtcEngine.encrypts was called, so its web view sends and plays past what encrypts."
+                check(this.page === page && connection in sealed) {
+                    "The connection was made without encryption, so its web view sends and plays past what encrypts."
                 }
                 val number = ++made
                 number to RtcCryptor(page, number).also { all[number] = it }
