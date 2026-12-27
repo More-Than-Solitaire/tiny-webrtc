@@ -35,6 +35,8 @@
   only filmed with the made-up cameras of emulators so far,** so nobody knows yet how it does on a real phone.
 - In `tiny-webrtc-compat`, `adaptOutputFormat` also counts for a camera that's already on. All versions so far ignored it then, and only took it into account when the camera opened. And
   `VideoSource.state()` goes by its capturer, as with Google's library: `INITIALIZING`, `LIVE` or `ENDED`, and so does the `state()` of its tracks. Both were always `LIVE`.
+- **`tiny-webrtc-compat` gives an app the pixels of what arrives, and of its own camera,** such as to record or analyze them: `toI420()` of a frame, which threw before. The web view draws the
+  track a second time for that, for some half a processor core, as long as somebody reads them. An app that never does has no code for it. Frames of one track can be sent on in another.
 - **`tiny-webrtc-compat` lets an app change the microphone's sound** before it's sent, with the `AudioRecordDataCallback` of Stream's version. It was missing. The sound arrives some 110 ms
   later on a mid-range phone, which the log says once. What the app didn't give back in time is silence, and never the sound as it was. `RtcEngine.changeMicrophone` does the same with the engine.
 - `RtcTrack.addSampleListener` and `RtcEngine.addMicrophoneListener` do the same with the engine, on iOS too, and `RtcTransceiver.parameters()` has what both sides agreed on.

@@ -304,7 +304,6 @@ public class VideoTest {
     for (int i = 0; i < 600 && proxy.last == null; i++) Thread.sleep(100);
     VideoFrame frame = proxy.last;
     assertEquals("640x480", frame.getRotatedWidth() + "x" + frame.getRotatedHeight());
-    assertThrows(UnsupportedOperationException.class, () -> frame.getBuffer().toI420());
     VideoFrame.Buffer half = frame.getBuffer().cropAndScale(0, 0, 640, 480, 320, 240);
     assertEquals(320, half.getWidth());
     half.release();
@@ -737,15 +736,13 @@ public class VideoTest {
 
   /** Frames beside a camera's and codecs would be lost without a word */
   @Test
-  public void whatHasPixelsThrows() throws Exception {
+  public void codecsOfTheAppsOwnAndFramesBesideACamerasThrow() throws Exception {
     start();
     // a source has a camera or the app's own frames
     VideoFrame frame = new VideoFrame(JavaI420Buffer.black(64, 36), 0, 0);
     assertThrows(IllegalStateException.class, () -> source.getCapturerObserver().onFrameCaptured(frame));
     frame.release();
     capturer.stopCapture();
-    VideoFrame empty = new VideoFrame(new PageBuffer(track.its, 2, 2), 0, 0);
-    assertThrows(UnsupportedOperationException.class, () -> source.getCapturerObserver().onFrameCaptured(empty));
     assertThrows(UnsupportedOperationException.class, () -> PeerConnectionFactory.builder().setVideoEncoderFactory(new VideoEncoderFactory() {
       @Override public VideoEncoder createEncoder(VideoCodecInfo info) { return null; }
       @Override public VideoCodecInfo[] getSupportedCodecs() { return new VideoCodecInfo[0]; }

@@ -20,8 +20,9 @@ however the device is held. Real phones have more lenses and other sensors, so t
 **Nor has sharing the screen,** only on the emulators of Android 9, 10 and 15. An app's own frames, the choice of codecs and DTMF have been tried on a phone too, with made-up pictures
 and tones.
 
-**What arrives stays in the web view,** and so does what the camera sees unless the app asks for it. An app can show it, send it and count its frames, but not read, draw or change it.
-Frames that the app makes itself, or gets of the screen, are its own until it sends them.
+**What arrives stays in the web view until an app reads it.** An app can show a track, send it and count its frames without that. The first `toI420()` of a frame has the web view draw the
+track a second time, and from then on each frame has its own pixels. That takes some half a processor core for each track, until nobody has read any for 5 seconds, and the log says it once.
+On the main thread, `toI420()` gives null for the first frames, as the web view needs that thread to draw them. Frames that the app makes itself, or gets of the screen, always have theirs.
 
 **With a `VideoProcessor`, or a `CapturerObserver` of the app's own, the camera's pictures are the app's:** Google's own capturer films then, in the app's process, and what the app
 sends of it goes into the web view as JPEG. That's much slower: a mid-range phone can do it 30 times a second at 720 by 1280, and 12 times at 1080 by 2400, so ask for a smaller picture. The
@@ -39,7 +40,7 @@ pictures are upright, how fast they come, or how the camera changes hands if you
    | If your app | then |
    |---|---|
    | waits on the main thread for an observer | move the waiting elsewhere, as nothing would ever come |
-   | calls `toI420()` on frames of the camera or the other side, to record, filter or analyze them | keep Google's library: they have no pixels here |
+   | calls `toI420()` on frames of the camera or the other side, to record, filter or analyze them | don't do it on the main thread, take null for an answer, and try it on a slow phone |
    | has a `VideoProcessor` or a `CapturerObserver` of its own between the camera and WebRTC | try it on a slow phone, as this takes far more work here, and film smaller if it's too much |
    | has a `VideoEncoderFactory` or `VideoDecoderFactory` of its own | leave it out, and choose among the web view's codecs with `setCodecPreferences` |
    | has a `FrameEncryptor` | keep Google's library: it's native code |
@@ -79,7 +80,7 @@ plays them has to be in every app.
 | `SurfaceViewRenderer` | It's a `FrameLayout` with a web view in it, not a `SurfaceView`, but has the methods of one that apps call. `getHolder()` tells its callbacks when the renderer is there and how large it is; asking it for the surface throws, and so does `setSecure(true)` (`FLAG_SECURE` keeps a whole window out of screenshots) |
 | `onFirstFrameRendered` | Comes when the renderer's own web view shows a picture, once for each `init`. `onFrameResolutionChanged` has the size as it's seen, so the rotation is always 0 |
 | When a video ends | The last picture stays until `clearImage()`, `release()` or the renderer leaves its window, as with Google's library, also if the app only stops handing on the frames |
-| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once, and there are no pixels in them: `toI420()` throws. It can hand them on to a renderer, which then shows their track. Frames that the app sends itself come to the sinks of their track at once and with their pixels |
+| `VideoSink` | A renderer is best the sink of the track itself. A sink of the app's own hears of every frame with its size, but ten times a second and several at once. Once it calls `toI420()`, each comes by itself, as it's drawn. That first call can take 2 seconds and gives null if there's no picture by then, such as in the background. Below 720p, strong colors are a little different, as a display shows them: a pure green has some red in it. It can hand them on to a renderer, which then shows their track. Frames that the app sends itself come to the sinks of their track at once and with their pixels |
 | Frames of the app's own | `onFrameCaptured` takes every buffer of Google's library, and what's drawn on the texture of a `SurfaceTextureHelper`. Each goes to the web view as a JPEG, 30 a second at most. A mid-range phone sent 30 a second at 720 by 1280, and 12 at 1080 by 2400; those in between are left out, never the last one. So a slide or a screen that stands still arrives, and is sent again for whoever comes later |
 | The screen | `ScreenCapturerAndroid` is Google's own class. Its frames go the same way |
 | One `VideoSource` | Has either a camera of this library or the app's own frames, and `onFrameCaptured` throws while a camera is on |
@@ -123,9 +124,8 @@ plays them has to be in every app.
 keep addresses secret; `PLAN_B`; certificates of the app's own and `SSLCertificateVerifier`; and everything that's a pointer to native code, which a web view can't
 run. That includes a `FrameEncryptor`, and so `CryptoOptions.SFrame.requireFrameEncryption`, and an `AudioDeviceModule` of the app's own.
 
-For video, that's what has to do with pixels that stay in the web view: a `GlDrawer`,
-`VideoEncoderFactory` or `VideoDecoderFactory` of the app's own; a `FrameListener`, an `EglRenderer`, frames of the app's own that it hands to a renderer, and frames of another track
-that it sends on. `EglBase` works, as apps make one for the renderers, but nothing needs it.
+For video, that's what would draw or code by itself: a `GlDrawer`,
+`VideoEncoderFactory` or `VideoDecoderFactory` of the app's own; a `FrameListener`, an `EglRenderer`, and frames of the app's own that it hands to a renderer. `EglBase` works, as apps make one for the renderers, but nothing needs it.
 
 ### What stays impossible
 

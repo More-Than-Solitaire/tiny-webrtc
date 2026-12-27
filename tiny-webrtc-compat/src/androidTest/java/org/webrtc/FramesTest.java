@@ -1,5 +1,13 @@
 package org.webrtc;
 
+import android.os.Looper;
+import android.os.Handler;
+import java.util.Arrays;
+import java.util.Optional;
+import java.util.stream.IntStream;
+import java.util.function.Supplier;
+import java.util.function.IntPredicate;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -410,6 +418,202 @@ public class FramesTest {
     source.setVideoProcessor(null);
     assertNull(sink[0]);
     assertEquals("[started true, stopped]", told.toString());
+  }
+
+  /** The colors in the middle of the four corners of {@code it}, as {@link #CORNERS} has them, and its size */
+  private static String look(VideoFrame.I420Buffer it) {
+    StringBuilder all = new StringBuilder(it.getWidth() + "x" + it.getHeight());
+    for (int k = 0; k < 4; k++) {
+      int x = it.getWidth() * (1 + k % 2 * 2) / 4, y = it.getHeight() * (1 + k / 2 * 2) / 4;
+      int[] seen = {it.getDataY().get(y * it.getStrideY() + x) & 255, it.getDataU().get(y / 2 * it.getStrideU() + x / 2) & 255, it.getDataV().get(y / 2 * it.getStrideV() + x / 2) & 255};
+      String[] names = CORNERS.split(" ");
+      String name = Arrays.toString(seen);
+      for (int i = 0; i < 4; i++) if (IntStream.of(0, 1, 2).allMatch(isLike(seen, YUV[i]))) name = names[i];
+      all.append(" ").append(name);
+    }
+    return all.toString();
+  }
+
+  /** Whether each of three values is about the same in both: a display shows the green of a small video as another one, as its colors are those of old televisions */
+  private static IntPredicate isLike(int[] one, int[] other) {
+    return at -> Math.abs(one[at] - other[at]) < 45;
+  }
+
+  /** Reads the pixels of each frame, and notes what's odd: two threads at once, or changing ones */
+  private static class Reading implements VideoSink {
+    /** What each frame looked like, or null for one without pixels */
+    final BlockingQueue<Optional<String>> seen = new LinkedBlockingQueue<>();
+    final AtomicInteger count = new AtomicInteger();
+    volatile boolean reads = true;
+    volatile String problem;
+    private final AtomicReference<Thread> thread = new AtomicReference<>();
+    private final AtomicBoolean isIn = new AtomicBoolean();
+
+    @Override
+    public void onFrame(VideoFrame frame) {
+      if (!isIn.compareAndSet(false, true)) problem = "Called by two threads at once";
+      if (!thread.compareAndSet(null, Thread.currentThread()) && thread.get() != Thread.currentThread()) problem = "Called by " + Thread.currentThread() + " after " + thread;
+      count.incrementAndGet();
+      if (reads) {
+        VideoFrame.I420Buffer it = frame.getBuffer().toI420();
+        seen.add(Optional.ofNullable(it).map(FramesTest::look));
+        if (it != null) it.release();
+      }
+      isIn.set(false);
+    }
+
+    /** Waits for a frame that looks like this */
+    void waitFor(String wanted) throws Exception {
+      FramesTest.waitFor(seen, wanted);
+    }
+  }
+
+  /** Waits until {@code seen} has a frame that looks like this, and says what the last ones were if it never does */
+  private static void waitFor(BlockingQueue<Optional<String>> seen, String wanted) throws Exception {
+    List<Object> all = new ArrayList<>();
+    for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S / 3); System.nanoTime() < end; ) {
+      Optional<String> now = seen.poll(1, TimeUnit.SECONDS);
+      if (now != null && now.equals(Optional.of(wanted))) return;
+      all.add(now);
+    }
+    throw new AssertionError("None of " + all.size() + " was " + wanted + ": " + all.subList(Math.max(0, all.size() - 5), all.size()));
+  }
+
+  /** Sends the frame that {@code next} gives every 40 ms, until what's returned is run */
+  private Runnable film(AtomicReference<Supplier<VideoFrame.Buffer>> next) {
+    AtomicBoolean isOver = new AtomicBoolean();
+    Thread films = new Thread(() -> {
+      while (!isOver.get()) {
+        send(next.get().get(), 0);
+        sleep(40);
+      }
+    });
+    films.start();
+    return () -> {
+      isOver.set(true);
+      try {
+        films.join();
+      } catch (InterruptedException e) {
+        throw new AssertionError(e);
+      }
+    };
+  }
+
+  private static VideoTrack arriving(Side side) {
+    return (VideoTrack) side.connection.getTransceivers().get(0).getReceiver().track();
+  }
+
+  /** To record, filter or analyze it; from the first frame on, each with its own pixels, and only as long as somebody reads them */
+  @Test
+  public void whatArrivesHasPixelsOnceSomebodyReadsThem() throws Exception {
+    Side them = connect();
+    AtomicReference<Supplier<VideoFrame.Buffer>> next = new AtomicReference<>(() -> corners(640, 360));
+    Runnable stop = film(next);
+    them.sees(CORNERS, "640x360");
+    VideoTrack arrives = arriving(them);
+    Reading sink = new Reading();
+    arrives.addSink(sink);
+    Optional<String> first = sink.seen.poll(PATIENCE_S, TimeUnit.SECONDS);
+    assertNotNull("No frame came", first);
+    assertTrue("The first one had no pixels", first.isPresent());
+    sink.waitFor("640x360 " + CORNERS);
+    // others in between can be cut off, as the web view needs a moment for another size
+    next.set(() -> corners(360, 640));
+    sink.waitFor("360x640 " + CORNERS);
+    next.set(() -> JavaI420Buffer.black(360, 640));
+    sink.seen.clear();
+    sleep(1000);
+    int before = sink.count.get();
+    sleep(2000);
+    int count = sink.count.get() - before;
+    assertTrue(count + " frames in 2 s", count >= 20);
+    assertEquals(null, sink.problem);
+    assertTrue(TrackPixels.isDrawing(arrives.its));
+    // nobody reads them any more, so the web view doesn't draw them twice, and the frames go on
+    sink.reads = false;
+    sleep(8000);
+    assertNull(TrackPixels.of(arrives.its));
+    before = sink.count.get();
+    sleep(1000);
+    assertTrue("No frames any more", sink.count.get() > before);
+    // and again
+    next.set(() -> corners(640, 360));
+    sink.seen.clear();
+    sink.reads = true;
+    sink.waitFor("640x360 " + CORNERS);
+    assertEquals(null, sink.problem);
+    // the track ends while it's drawn
+    stop.run();
+    them.connection.dispose();
+    sides.remove(them);
+    for (int i = 0; i < 100 && TrackPixels.of(arrives.its) != null; i++) sleep(100);
+    assertNull(TrackPixels.of(arrives.its));
+  }
+
+  /** Whoever wants a part gets that part, also if it's cut before anybody reads a pixel */
+  @Test
+  public void aPartOfWhatArrivesIsThatPart() throws Exception {
+    Side them = connect();
+    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+    them.sees(CORNERS, "640x360");
+    CompletableFuture<String> seen = new CompletableFuture<>();
+    arriving(them).addSink(frame -> {
+      if (seen.isDone() || frame.getBuffer().getWidth() != 640) return;
+      // the lower half on the right, and of that the half on the left, so all of it is white
+      VideoFrame.Buffer half = frame.getBuffer().cropAndScale(320, 180, 320, 180, 160, 90), part = half.cropAndScale(0, 0, 80, 90, 80, 90);
+      half.release();
+      VideoFrame.I420Buffer it = part.toI420(), again = part.toI420();
+      part.release();
+      if (it == null || again == null) return;
+      seen.complete(look(it));
+      it.release();
+      again.release();
+    });
+    assertEquals("80x90 white white white white", seen.get(PATIENCE_S, TimeUnit.SECONDS));
+    stop.run();
+  }
+
+  /** The web view draws on the main thread, so nothing there can wait for it */
+  @Test
+  public void onTheMainThreadThereAreNoPixelsAtFirst() throws Exception {
+    Side them = connect();
+    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+    them.sees(CORNERS, "640x360");
+    BlockingQueue<Optional<String>> seen = new LinkedBlockingQueue<>();
+    Handler main = new Handler(Looper.getMainLooper());
+    arriving(them).addSink(frame -> {
+      frame.retain();
+      main.post(() -> {
+        VideoFrame.I420Buffer it = frame.getBuffer().toI420();
+        seen.add(Optional.ofNullable(it).map(FramesTest::look));
+        if (it != null) it.release();
+        frame.release();
+      });
+    });
+    assertEquals(Optional.empty(), seen.poll(PATIENCE_S, TimeUnit.SECONDS));
+    waitFor(seen, "640x360 " + CORNERS);
+    stop.run();
+  }
+
+  /** As a server in the app would do it, or one that hands on a call */
+  @Test
+  public void whatArrivesCanBeSentOnAsFramesOfTheAppsOwn() throws Exception {
+    Side them = connect();
+    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+    them.sees(CORNERS, "640x360");
+    VideoSource next = factory.createVideoSource(false);
+    VideoTrack on = factory.createVideoTrack("on", next);
+    BlockingQueue<Optional<String>> seen = new LinkedBlockingQueue<>();
+    arriving(them).addSink(next.getCapturerObserver()::onFrameCaptured);
+    on.addSink(frame -> {
+      VideoFrame.I420Buffer it = frame.getBuffer().toI420();
+      seen.add(Optional.ofNullable(it).map(FramesTest::look));
+      if (it != null) it.release();
+    });
+    waitFor(seen, "640x360 " + CORNERS);
+    stop.run();
+    on.dispose();
+    next.dispose();
   }
 
   /** Hides everything: gives a small black frame for each. What it's told to do in between is the test's. */
