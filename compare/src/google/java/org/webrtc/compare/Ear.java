@@ -12,8 +12,8 @@ final class Ear implements AudioTrackSink {
   /** How many pieces of a second are looked at by themselves */
   private static final int PIECES = 500;
 
-  /** How many of them have to be quiet, so that a tone is over */
-  private static final int REST = 10;
+  /** How many of them have to be quiet, so that a tone is over: 60 ms, as a busy device gets a tone in pieces, and there are some 110 between two */
+  private static final int REST = 30;
 
   /** The length of each tone so far, in pieces; guarded by this */
   private final List<Integer> all = new ArrayList<>();
