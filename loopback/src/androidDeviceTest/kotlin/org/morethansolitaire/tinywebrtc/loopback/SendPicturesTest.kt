@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.devices.allow
 
 /** [SendPicturesTests] in the device's WebView */
 class SendPicturesTest {
@@ -131,7 +132,7 @@ class SendPicturesTest {
     fun givesWayToTheCameraAndTakesItBack() {
         assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
         assumeCamera()
-        instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.CAMERA)
+        allow(Manifest.permission.CAMERA)
         screens.activity()
         inWebPage { tests.givesWayToTheCameraAndTakesItBack(it) }
     }

@@ -29,6 +29,7 @@ import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoLayer
+import org.morethansolitaire.tinywebrtc.devices.allow
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
@@ -373,7 +374,7 @@ class CallServerTest {
     private fun allowDevices() {
         assumeEmulator()
         listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).forEach {
-            instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, it)
+            allow(it)
         }
         screens.activity()
     }

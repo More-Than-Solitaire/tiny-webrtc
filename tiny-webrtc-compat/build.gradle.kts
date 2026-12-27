@@ -13,7 +13,7 @@ android {
     compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "org.morethansolitaire.tinywebrtc.devices.GuardedRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -21,6 +21,8 @@ android {
     }
     // the tests' devices, which those of compare/ have too
     sourceSets.getByName("androidTest").java.srcDir("src/madeUp/java")
+    // what keeps them from a real device's camera and microphone
+    sourceSets.getByName("androidTest").kotlin.directories.add("../device-tests/src")
 }
 
 // fails if a class or a method of Google's is missing that api/missing.txt doesn't have, or the other way round

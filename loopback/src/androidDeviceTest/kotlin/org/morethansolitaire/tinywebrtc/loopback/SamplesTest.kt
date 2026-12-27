@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.devices.allow
 
 /** [SamplesTests] in the device's WebView, which plays nothing. The microphone is only used on emulators, where it's made up. */
 class SamplesTest {
@@ -45,10 +46,7 @@ class SamplesTest {
     @Test
     fun givesTheMicrophone() {
         assumeEmulator()
-        // Android before 9 has it from the installation
-        if (Build.VERSION.SDK_INT >= 28) {
-            instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
-        }
+        allow(Manifest.permission.RECORD_AUDIO)
         runBlocking { tests.givesTheMicrophone() }
     }
 }

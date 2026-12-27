@@ -10,7 +10,7 @@ android {
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.compileSdk.get().toInt()
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "org.morethansolitaire.tinywebrtc.devices.GuardedRunner"
         ndk {
             // those of phones and of the emulators in CI
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -30,6 +30,8 @@ android {
     }
     // the tests' devices, which tiny-webrtc-compat's own tests have too
     sourceSets.getByName("androidTestCompat").java.srcDir("../tiny-webrtc-compat/src/madeUp/java")
+    // what keeps them from a real device's camera and microphone
+    sourceSets.getByName("androidTest").kotlin.directories.add("../device-tests/src")
 }
 
 // Google's tests as they are in tiny-webrtc-compat, which runs them itself
