@@ -35,7 +35,7 @@ public class PeerConfig(
     public val audio: AudioConfig? = null,
     /** The same for video: receives it in [PeerConnection.remoteVideo], and can send the camera */
     public val video: VideoConfig? = null,
-    /** Encrypts [audio] and [video] from this device to the others', if it isn't null; that can't be done with [VideoCodec.AV1], nor with sound but for [AudioCodec.OPUS], nor with dial tones */
+    /** Encrypts [audio] and [video] from this device to the others', if it isn't null; that can't be done with [VideoCodec.AV1], nor with sound but for [AudioCodec.OPUS], dial tones or [layers][VideoConfig.layers] */
     public val encryption: EncryptionConfig? = null,
 ) {
     init {
@@ -43,6 +43,7 @@ public class PeerConfig(
         require(encryption == null || audio != null || video != null) { "Only audio and video are encrypted, and there's neither" }
         require(encryption == null || audio?.codecs.orEmpty().all { it == AudioCodec.OPUS }) { "Only OPUS can be encrypted" }
         require(encryption == null || audio?.tones != true) { "Dial tones can't be encrypted" }
+        require(encryption == null || video?.layers == null) { "A video in several sizes can't be encrypted yet" }
         require(encryption == null || VideoCodec.AV1 !in video?.codecs.orEmpty()) { "AV1 can't be encrypted" }
         channel?.checkAnnounced()
     }
@@ -104,9 +105,43 @@ public class VideoConfig(
     public val codecs: List<VideoCodec>? = null,
     /** The most bits a second this side sends at first, from 10,000 on, or null for as many as WebRTC finds room for; [PeerConnection.limitVideo] changes it */
     public val maxBitrate: Int? = null,
+    /**
+     * The sizes this side sends its video in at the same time (simulcast), up to 3 and the largest first, so that a call server can hand each person the one that fits; null
+     * for one. A side that takes only one, such as another app with this library, gets the first. If a server's offer names those it wants, the ones with the same [name][VideoLayer.name] are sent. A web view that's too old
+     * for it ([MediaSupport.layers]) sends the first only, and the log says so.
+     */
+    public val layers: List<VideoLayer>? = null,
 ) {
     init {
         checkIncoming(maxIncoming)
+        checkBitrate(maxBitrate)
+        layers?.let(::checkLayers)
+    }
+}
+
+/** Throws an [IllegalArgumentException] if a video can't be sent in these sizes together */
+private fun checkLayers(layers: List<VideoLayer>) {
+    require(layers.size in 1..3) { "There can be 1 to 3 layers, and it's ${layers.size}" }
+    require(layers.map { it.name }.distinct().size == layers.size) { "Each layer needs a name of its own" }
+    require(layers.zipWithNext().all { (larger, smaller) -> larger.scaleDownBy <= smaller.scaleDownBy }) {
+        "The largest layer has to be the first"
+    }
+}
+
+/** One of the sizes a video is sent in ([VideoConfig.layers]) */
+public class VideoLayer(
+    /** What the server knows it by (`rid`): up to 16 letters and digits, such as LiveKit's `f`, `h` and `q` for the full, half and quarter size */
+    public val name: String,
+    /** By how much the picture is less wide and less high than what the app gives, from 1 to 100 */
+    public val scaleDownBy: Double = 1.0,
+    /** The most bits a second for it, from 10,000 on, or null to leave it to WebRTC; [VideoConfig.maxBitrate] is for all together */
+    public val maxBitrate: Int? = null,
+) {
+    init {
+        require(name.length in 1..16 && name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) {
+            "A layer's name can have up to 16 letters and digits, and it's $name"
+        }
+        require(scaleDownBy in 1.0..100.0) { "scaleDownBy must be from 1 to 100, and it's $scaleDownBy" }
         checkBitrate(maxBitrate)
     }
 }

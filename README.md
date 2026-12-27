@@ -622,11 +622,28 @@ peer.limitVideo(300_000) // such as while the phone pays for its network; null f
   - For sound, `PCMU` or `PCMA` only for a telephone gateway that has no Opus. All but Opus sound worse and take more.
 - **It's a preference, and doesn't rule a codec out.** Each side sends with the first codec in its own list that the other side takes, or, without a list, by the other side's. All others come
   after those, so a call never fails for it. `peer.stats().videoCodec` and `audioCodec` say what this side really sends with.
-- **An app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing.
+- **An app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing. The same goes for dial tones and a video in several sizes.
 - `webRtc.mediaSupport()` tells which codecs the device's web view has. Every one has `VP8`, `VP9` and all of `AudioCodec`.
 - **If no picture comes out of the device's encoder**, this side goes on with the next codec after some seconds, and says so in the log. That was so for `H264` with small pictures on
   Android 13's emulator.
 - A limit can change at any time and takes no new offer. The video gets there within some 2 seconds, and takes longer to go up again.
+
+### One video in several sizes
+
+A call server can hand each person the size that fits their screen and network, if it gets the video in several (simulcast):
+
+```kotlin
+VideoConfig(
+    camera = true,
+    layers = listOf(VideoLayer("f"), VideoLayer("h", scaleDownBy = 2.0), VideoLayer("q", scaleDownBy = 4.0)), // the names your server has for them
+)
+```
+
+- Up to three, the largest first. A side that takes only one, such as another app with this library, gets the first.
+- A limit is for all of them together. The small ones get their bits first, and the large ones aren't sent when there are too few.
+- **It takes a web view with Chrome 91 or later**, which phones have, as they update theirs. Older ones send the first size only, and the log says so; `mediaSupport().layers` tells.
+- It can't be combined with [encryption](#encrypted-from-device-to-device) yet.
+- WebRTC leaves out the large sizes of a small picture by itself: three need some 960 by 540.
 
 ### Group calls
 
@@ -683,7 +700,6 @@ peer.stats().audioTracks // how loud each one is
 - Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
   answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
-- Sending one video in several sizes (simulcast).
 - Handing the other side's pictures and sound to your app as data. They're only shown and played.
 
 If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.

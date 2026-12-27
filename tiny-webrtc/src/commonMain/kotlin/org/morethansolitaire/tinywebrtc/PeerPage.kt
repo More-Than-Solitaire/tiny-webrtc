@@ -77,6 +77,12 @@ internal object PeerPage {
     /** How many WebRTC gives audio by itself, in kbit/s, of which 30 or so are used */
     const val VOICE_KBITS = 32
 
+    /** The oldest Chrome that sends a video in several sizes */
+    const val LAYERS_FROM = 91
+
+    /** The least one of these sizes can have to be sent, in kbit/s, as WebRTC sends none with less */
+    const val LAYER_KBITS = 30
+
     /** The most WebRTC gives video by itself, in kbit/s; it's less for small pictures */
     const val VIDEO_KBITS = 2500
 
@@ -107,6 +113,10 @@ internal object PeerPage {
      */
     class Event(val type: String, val channel: Int, val value: String)
 
+    /** Whether the page for this [config] needs [LIMITS] from the start */
+    private fun needsLimits(config: PeerConfig) =
+        config.audio?.maxBitrate != null || config.video?.maxBitrate != null || config.audio?.sound == true || config.video?.layers != null
+
     /** The scripts for limits, which can run in a page again and again: it has them from the start only if there is one, or anything else that needs them */
     private val LIMITS: String get() = "${PageScripts.SENDERS}\n${PageScripts.LIMITS}\n"
 
@@ -114,13 +124,14 @@ internal object PeerPage {
     val SUPPORT: String
         get() = page("${PageScripts.SUPPORT}\ntellSupport()")
 
-    /** What the web view can do, from the [value] of a `support` event: the names of the codecs it sends and shows video with, and sends sound with */
+    /** What the web view can do, from the [value] of a `support` event: the names of the codecs it sends and shows video with, and sends sound with, and whether there are layers */
     fun support(value: String): MediaSupport {
-        val (sent, received, audio) = value.split('\n').map { it.split(' ') }
+        val (sent, received, audio, layers) = value.split('\n').map { it.split(' ') }
         return MediaSupport(
             VideoCodec.entries.filter { it.name in sent }.toSet(),
             VideoCodec.entries.filter { it.name in received }.toSet(),
             AudioCodec.entries.filter { it.name in audio }.toSet(),
+            layers.single().toBoolean(),
         )
     }
 
@@ -138,13 +149,14 @@ internal object PeerPage {
             PageScripts.PEER + "\n" +
             (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
             (if (config.audio == null) "" else PageScripts.AUDIO + "\n") +
-            (if (config.audio?.maxBitrate == null && config.video?.maxBitrate == null && config.audio?.sound != true) "" else LIMITS) +
+            (if (needsLimits(config)) LIMITS else "") +
             (if (config.audio?.sound == true || config.audio?.samples == true) PageScripts.OUTPUT + "\n" else "") +
             (if (config.audio?.sound == true) PageScripts.SOUND + "\n" else "") +
             (if (config.audio?.tones == true) PageScripts.TONES + "\n" else "") +
             (if (config.audio?.samples == true) PageScripts.TAPS + "\n" + PageScripts.SAMPLES + "\n" else "") +
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
+            (if (config.video?.layers == null) "" else PageScripts.LAYERS + "\n") +
             (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
             (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
             start,
@@ -311,7 +323,8 @@ internal object PeerPage {
                 },
                 config.video?.let {
                     val sends = it.camera || it.pictures
-                    "video: { most: ${it.maxIncoming}, sends: $sends${codecs(it.codecs)}${limit(it.maxBitrate)} }"
+                    val more = codecs(it.codecs) + limit(it.maxBitrate) + layers(it.layers)
+                    "video: { most: ${it.maxIncoming}, sends: $sends$more }"
                 },
             )
         return if (wants.isEmpty()) patience else patience + wants.joinToString(prefix = "wants = { ", postfix = " }; ")
@@ -323,6 +336,15 @@ internal object PeerPage {
 
     /** The same for the most bits a second it's sent with; nothing if that's null */
     private fun limit(most: Int?): String = if (most == null) "" else ", limit: $most"
+
+    /** The same for the sizes a video is sent in */
+    private fun layers(all: List<VideoLayer>?): String = if (all == null) {
+        ""
+    } else {
+        all.joinToString(prefix = ", layers: [", postfix = "]") {
+            "{ rid: '${it.name}', scale: ${it.scaleDownBy}${limit(it.maxBitrate)} }"
+        }
+    }
 
     /** The script that uses the [settings], as [configuration] gives them, from the next ICE restart on; it posts `accepted` or `rejected` for the step [number] */
     fun servers(number: Int, settings: String): String = "${PageScripts.SERVERS}\nsetServers($number, $settings)"

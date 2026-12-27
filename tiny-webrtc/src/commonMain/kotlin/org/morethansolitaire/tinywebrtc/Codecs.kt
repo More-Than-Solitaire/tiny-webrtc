@@ -38,4 +38,6 @@ public class MediaSupport(
     public val receivedVideo: Set<VideoCodec>,
     /** What it can send and play sound with */
     public val audio: Set<AudioCodec>,
+    /** Whether it can send one video in several sizes, as [VideoConfig.layers] says */
+    public val layers: Boolean,
 )
