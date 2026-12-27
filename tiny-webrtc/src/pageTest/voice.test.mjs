@@ -6,11 +6,11 @@ import vm from 'node:vm';
 import { FakeMedia, FakeTrack, page, theirs } from './engine.mjs';
 import { functionOf, script } from './script.mjs';
 
-/** The worklet, at 48,000 samples a second, so 960 in a block. `run` lets so many ms pass with the microphone at 0.5, and returns what went out, and `asked` has what the app still has to answer. */
+/** The worklet, at 48,000 samples a second, so 960 in a block. `run` lets so many ms pass with the microphone at 0.5, and returns what went out, `asked` has what the app still has to answer, and `slow` how often it was told that it's too slow. */
 function worklet() {
   let Type = null;
-  const asked = [];
-  class AudioWorkletProcessor { port = { postMessage: (it) => asked.push(it) }; }
+  const asked = [], slow = [];
+  class AudioWorkletProcessor { port = { postMessage: (it) => (it ? asked : slow).push(it) }; }
   vm.runInNewContext(`${functionOf('voice', 'changer')} changer()`, { AudioWorkletProcessor, sampleRate: 48000, registerProcessor: (name, type) => { Type = type; }, Int16Array, Float32Array, Map, Math });
   const it = new Type();
   const answer = (number, value) => it.port.onmessage({ data: { number, sound: new Int16Array(value === undefined ? 0 : 960).fill(value) } });
@@ -23,7 +23,28 @@ function worklet() {
     }
     return all;
   };
-  return { it, asked, answer, run };
+  return { it, asked, slow, answer, run };
+}
+/** How much goes out in the last 20 of 40 seconds, from 0 to 1, if the app needs `each` ms for a block, a multiple of 8, one after the other, and stops for `pause` ms every 2.4 seconds */
+function share({ each, pause = 0 }) {
+  const { asked, slow, answer, run } = worklet(), all = [];
+  let free = 0, next = 2400, busy = null;
+  for (let now = 0; now < 40000; now += 8) {
+    const out = run(8);
+    assert.ok(!out.includes(0.5));
+    if (now >= 20000) all.push(...out);
+    while (busy || asked.length) {
+      if (!busy) {
+        if (now > next) { free = Math.max(free, now) + pause; next = now + 2400; }
+        busy = { number: asked.shift().number, done: free = Math.max(free, now) + each };
+      }
+      if (busy.done > now) break;
+      // loud enough not to be left out
+      answer(busy.number, 1000);
+      busy = null;
+    }
+  }
+  return { share: all.filter((it) => it).length / all.length, told: slow.length };
 }
 /** The runs of equal samples in `all`, as value times ms */
 const runs = (all) => {
@@ -106,6 +127,20 @@ test('after a slow start, it leaves out quiet blocks until it waits no longer th
   assert.deepEqual(loud, given.filter((one) => one >= loud[0] && one <= loud.at(-1)));
 });
 
+test('an app that is a little too slow has what it can do sent, and hears of it once, instead of silence for good', () => {
+  for (const [each, least] of [[24, 0.6], [40, 0.4], [96, 0.1]]) {
+    const found = share({ each });
+    assert.ok(found.share > least, `${each} ms: ${found.share}`);
+    assert.equal(found.told, 1);
+  }
+  assert.deepEqual(share({ each: 16 }), { share: 1, told: 0 });
+});
+
+test('an app that only pauses now and then has most of it sent', () => {
+  assert.ok(share({ each: 8, pause: 700 }).share > 0.6, 'silent');
+  assert.equal(share({ each: 8, pause: 100 }).share, 1);
+});
+
 test('one that comes when its time is long over is left out', () => {
   const { it, asked, answer, run } = worklet();
   run(400);
@@ -156,6 +191,9 @@ test('a sender gets the changed track, the microphone goes nowhere else, and clo
   it.js('turnTrack(7, false)');
   node.port.onmessage({ data: { number: 4, sound: Uint8Array.from([1, 2]).buffer } });
   assert.deepEqual(it.told('voice'), ['1 3 48000 AQI=', '1 4 48000 ']);
+  // the worklet says that the app is too slow
+  node.port.onmessage({ data: null });
+  assert.match(it.told('voiceless')[0], /more than 200 ms/);
   it.js("giveVoice(1, 3, 'AwQ='); giveVoice(2, 3, 'AwQ=')");
   assert.deepEqual(node.port.sent.map((one) => [one.number, Array.from(one.sound)]), [[3, [0x0403]]]);
   it.js('at(1).setTrack(1, null)');
