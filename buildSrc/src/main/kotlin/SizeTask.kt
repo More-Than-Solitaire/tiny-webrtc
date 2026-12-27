@@ -96,9 +96,11 @@ abstract class SizeTask : DefaultTask() {
             val code = code(apps.getValue(name))
             // two scripts that are never in the same page can call something the same
             val shared = own.flatMap(::functions).toSet()
-            for (script in scripts.get().asFile.list().orEmpty().filter { it.endsWith(".js") }.sorted()) {
+            val all = scripts.get().asFile.list().orEmpty().filter { it.endsWith(".js") }.sorted()
+            for (script in all) {
                 val (found, missing) = functions(script).partition(code::contains)
-                val foreign = found - shared
+                // one that another script has as well could be from there
+                val foreign = found - shared - (all - script).flatMap(::functions).toSet()
                 if (script !in own && foreign.isNotEmpty()) {
                     problems += "An app that uses ${USES[name]} has code of $script in it, which it can't use: ${foreign.joinToString()}"
                 }

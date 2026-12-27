@@ -103,9 +103,9 @@ public class RtpSender {
     return its.id;
   }
 
-  /** Throws an {@link UnsupportedOperationException}: an app would go on as if it were encrypted */
+  /** Throws an {@link UnsupportedOperationException} unless it's null: an app would go on as if it were encrypted */
   public void setFrameEncryptor(FrameEncryptor frameEncryptor) {
-    throw Unavailable.refuse("FrameEncryptor", "it's native code");
+    if (frameEncryptor != null) throw Unavailable.refuse("FrameEncryptor", "it's native code");
   }
 
   /** Gives this object up; the line goes on sending */

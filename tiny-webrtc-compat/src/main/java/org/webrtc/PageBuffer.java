@@ -74,8 +74,8 @@ final class PageBuffer implements VideoFrame.Buffer {
   }
 
   /**
-   * The pixels, or null if there are none. The first call for a track waits for the web view to draw its next picture, 2 seconds at most, and gives null on the main thread. That costs some half
-   * a processor core as long as somebody reads them.
+   * The pixels, or null if there are none. The first call for a track waits for the web view to draw its next picture, 2 seconds at most, and gives null on the main thread. That costs
+   * 0.5 to 0.8 of a processor core as long as somebody reads them.
    */
   @Nullable
   @Override
