@@ -27,7 +27,6 @@ import android.graphics.Paint;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
-import android.os.ParcelFileDescriptor;
 import android.util.DisplayMetrics;
 import android.view.Surface;
 import android.view.View;
@@ -55,6 +54,7 @@ import org.junit.Test;
 import org.junit.rules.Timeout;
 import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack;
+import org.morethansolitaire.tinywebrtc.devices.GuardedRunnerKt;
 
 /** Frames that an app makes itself, looked at where they arrive. Each has another color in each corner, so that a frame that's turned, mirrored or cut shows it. */
 public class FramesTest {
@@ -945,13 +945,10 @@ public class FramesTest {
   /** What Google's sample does to share the screen, with Google's own class for it. Only in emulators, whose screen is nobody's. */
   @Test
   public void theScreenArrivesAndIsGoneOnceItsCapturerStops() throws Exception {
-    assumeTrue("It's somebody's screen", Build.HARDWARE.equals("ranchu"));
+    assumeTrue("It's somebody's screen", GuardedRunnerKt.isEmulator());
     Instrumentation device = InstrumentationRegistry.getInstrumentation();
     // so that nobody has to say yes
-    try (ParcelFileDescriptor.AutoCloseInputStream it = new ParcelFileDescriptor.AutoCloseInputStream(
-        device.getUiAutomation().executeShellCommand("appops set " + context.getPackageName() + " PROJECT_MEDIA allow"))) {
-      while (it.read() >= 0);
-    }
+    GuardedRunnerKt.allowTheScreen();
     ViewActivity activity = (ViewActivity) device.startActivitySync(new Intent(context, ViewActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     boolean[] isTurned = new boolean[1];
     View view = new View(activity) {

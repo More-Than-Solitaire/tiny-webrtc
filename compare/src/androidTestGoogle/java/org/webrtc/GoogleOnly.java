@@ -5,7 +5,6 @@ import static org.junit.Assume.assumeTrue;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.os.Build;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 /** What Google's tests load, which is what the published library is called */
@@ -25,7 +24,7 @@ class WebViewVersion {
 class MadeUp {
   /** Skips the test unless this is an emulator, whose camera and microphone are nobody's */
   static void assumeEmulator() {
-    assumeTrue("No real camera or microphone may record", Build.HARDWARE.equals("ranchu"));
+    assumeTrue("No real camera or microphone may record", org.morethansolitaire.tinywebrtc.devices.GuardedRunnerKt.isEmulator());
   }
 
   /** The same, as nothing here can be made up */

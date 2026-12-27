@@ -618,7 +618,7 @@ public class AudioTest {
   public void theRealMicrophoneNeedsThePermission() throws Exception {
     Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     boolean isAllowed = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-    assumeTrue("The microphone of a real device isn't for tests", !isAllowed || android.os.Build.HARDWARE.contains("ranchu"));
+    assumeTrue("The microphone of a real device isn't for tests", !isAllowed || org.morethansolitaire.tinywebrtc.devices.GuardedRunnerKt.isEmulator());
     isReal = true;
     Side us = new Side(), them = new Side();
     us.connection.addTrack(track);

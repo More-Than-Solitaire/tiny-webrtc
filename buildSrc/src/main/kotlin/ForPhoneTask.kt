@@ -7,7 +7,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 
 /**
- * Takes the camera and the microphone out of the manifest of a test app that's for a real device, with `-PforPhone`. What an app doesn't declare, nobody can give it: not Gradle, not `adb install -g`, and no
+ * Takes the camera, the microphone and sharing the screen out of the manifest of a test app that's for a real device, with `-PforPhone`. What an app doesn't declare, nobody can give it: not Gradle, not `adb install -g`, and no
  * test. GuardedRunner runs no other app there.
  */
 abstract class ForPhoneTask : DefaultTask() {
@@ -16,18 +16,16 @@ abstract class ForPhoneTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val manifest: RegularFileProperty
 
-    /** The one without both */
+    /** The one without these */
     @get:OutputFile
     abstract val without: RegularFileProperty
 
     /** Writes it */
     @TaskAction
     fun remove() {
-        val text = manifest.get().asFile.readText()
-        val left = text.replace(Regex("""<uses-permission[^>]*android\.permission\.(CAMERA|RECORD_AUDIO)"[^>]*/>"""), "")
-        check(!left.contains("android.permission.CAMERA") && !left.contains("android.permission.RECORD_AUDIO")) {
-            "They're still in $manifest"
-        }
+        val names = "android\\.permission\\.(CAMERA|RECORD_AUDIO|FOREGROUND_SERVICE_MEDIA_PROJECTION)\""
+        val left = manifest.get().asFile.readText().replace(Regex("<uses-permission[^>]*$names[^>]*/>"), "")
+        check(!left.contains(Regex(names))) { "They're still in $manifest" }
         without.get().asFile.writeText(left)
     }
 }

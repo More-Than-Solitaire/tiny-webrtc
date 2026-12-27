@@ -167,7 +167,7 @@ class VideoTest {
 
     @Test
     fun sendsAnEmulatorsCameraInNoWindow() = runBlocking<Unit> {
-        assumeTrue("Only for a camera that's made up", Build.HARDWARE == "ranchu")
+        assumeEmulator()
         assumeCamera()
         allow(Manifest.permission.CAMERA)
         val (sender, viewer) = page(VideoPage.ADDRESS, maySee = true) to page()

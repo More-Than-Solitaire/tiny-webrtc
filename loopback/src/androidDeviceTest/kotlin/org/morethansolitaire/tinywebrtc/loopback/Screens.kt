@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import org.junit.rules.ExternalResource
+import org.morethansolitaire.tinywebrtc.devices.pictureOfTheScreen
 import java.io.File
 
 /** The screens of a test, which close after it, and what's to be seen on them; it takes Android 8 to see that */
@@ -63,7 +64,7 @@ class Screens : ExternalResource() {
         val focus = shell("dumpsys window").lines().filter { "mCurrentFocus" in it }.joinToString { it.trim() }
         InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { folder ->
             val file = File(folder, "$name.png")
-            instrumentation.uiAutomation.takeScreenshot()?.let { screen ->
+            pictureOfTheScreen()?.let { screen ->
                 file.outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
         }

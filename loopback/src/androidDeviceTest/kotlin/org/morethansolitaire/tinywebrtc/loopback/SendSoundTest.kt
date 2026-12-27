@@ -7,7 +7,6 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.os.Process
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -16,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.devices.allow
+import org.morethansolitaire.tinywebrtc.devices.allowTheScreen
 import java.io.ByteArrayOutputStream
 import kotlin.math.PI
 import kotlin.math.sin
@@ -64,7 +64,7 @@ class SendSoundTest {
 
     @Test
     fun goesOnBesideTheMicrophone() {
-        assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         allow(Manifest.permission.RECORD_AUDIO)
         inWebPage { tests.goesOnBesideTheMicrophone(it) }
     }
@@ -82,13 +82,11 @@ class SendSoundTest {
      */
     @Test
     fun sharesTheSoundOfTheScreen() {
-        assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         assumeTrue("It's there from Android 10 on", Build.VERSION.SDK_INT >= 29)
         val context = instrumentation.targetContext
         allow(Manifest.permission.RECORD_AUDIO)
-        ParcelFileDescriptor.AutoCloseInputStream(
-            instrumentation.uiAutomation.executeShellCommand("appops set ${context.packageName} PROJECT_MEDIA allow"),
-        ).use { it.readBytes() }
+        allowTheScreen()
         val screen = screens.activity()
         val player = playingATone()
         try {

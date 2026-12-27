@@ -8,10 +8,8 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
@@ -19,12 +17,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.devices.allow
+import org.morethansolitaire.tinywebrtc.devices.allowTheScreen
 
 /** [SendPicturesTests] in the device's WebView */
 class SendPicturesTest {
@@ -92,11 +90,9 @@ class SendPicturesTest {
     /** The whole example of docs/sharing-the-screen.md, with the emulator's own screen */
     @Test
     fun sharesTheScreen() {
-        assumeTrue("It's somebody's screen", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         val context = instrumentation.targetContext
-        ParcelFileDescriptor.AutoCloseInputStream(
-            instrumentation.uiAutomation.executeShellCommand("appops set ${context.packageName} PROJECT_MEDIA allow"),
-        ).use { it.readBytes() }
+        allowTheScreen()
         val screen = screens.activity()
         val shown =
             object : View(screen) {
@@ -130,7 +126,7 @@ class SendPicturesTest {
 
     @Test
     fun givesWayToTheCameraAndTakesItBack() {
-        assumeTrue("It's a real device", Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assumeEmulator()
         assumeCamera()
         allow(Manifest.permission.CAMERA)
         screens.activity()

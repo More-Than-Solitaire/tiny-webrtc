@@ -94,7 +94,7 @@ public class EmulatorCameraTest {
 
   @Before
   public void setUp() {
-    assumeTrue("No real camera may film", Build.HARDWARE.equals("ranchu"));
+    assumeTrue("No real camera may film", org.morethansolitaire.tinywebrtc.devices.GuardedRunnerKt.isEmulator());
     assumeTrue("The emulator itself would end", Build.VERSION.SDK_INT >= 29);
     thread = new HandlerThread("cameras");
     thread.start();

@@ -17,3 +17,9 @@ if [ "$calm" -lt 2 ]; then
 else
   echo "Waited $(passed) seconds for the emulator to be calm"
 fi
+# An app of Android's that was too slow meanwhile, such as the launcher, leaves a dialog that darkens the whole screen until somebody answers it. A test that shares the screen would see that.
+adb shell dumpsys window | tr -d '\r' | grep -oE 'Application (Not Responding|Error): [A-Za-z0-9_.]+' | sort -u | while read -r dialog; do
+  echo "::notice::Closed a dialog: $dialog"
+  # or it would read the rest of the list
+  adb shell am force-stop "${dialog##* }" < /dev/null
+done
