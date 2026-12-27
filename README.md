@@ -320,6 +320,9 @@ launch { peer.sendSound { nextSamples() } } // 16-bit ones of one channel, 48,00
 - **A held note can fade away on Android** after some seconds if the other side asks for DTX, which saves data during silence: WebRTC takes the note for noise.
   LiveKit asks for it unless your app sets `disableDtx` when it adds the track. A tone that changed ten times a second stayed as it was.
 - `sendSound` throws if the other side takes no audio. When the connection closes, it returns.
+- **An app has about ten sound outputs**, all its web views together. Each `sendSound` takes one until it ends, a connection with dial tones one until it closes, one that
+  gives samples one while your app collects them, and so does any page of the app that makes sound of its own (`AudioContext`).
+  Beyond that, `sendSound` waits until one is free, and the device's log says so.
 - On Android, it goes on in the background.
 
 ### Dial tones

@@ -90,12 +90,14 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **Sound and pictures of one moment** came 95 to 180 ms apart on a phone and 250 on an emulator of Android 15, the sound later. As one stream, which WebRTC
   keeps together, that was within 66 ms on the phone, but the pictures took some 0.3 s instead of 0.2. In iOS's simulator it made things worse, so
   it's only done on Android. The microphone and the camera without `sound` aren't one stream either.
+- **An app gets 10 running `AudioContext`s, all its pages together**, in Chrome 69, 74, 109, 124 and 159 alike. The next one isn't refused: its clock stands still. Up to 124 its state says "running" all the same, and in 159 "suspended".
+  Closing another one doesn't get it going, nor does `resume()`, not even every second; a new one runs. So `outputs.js` opens one after the other until one does.
 - **Dial tones only go out along with sound.** Without a track, or with one that nothing plays into, a web view says that each tone was sent and over, and not a single packet leaves (Chrome 159). So the
   page sends silence beside them, from an oscillator with no volume. With Opus, a WebRTC that receives a tone at the very start of the sound didn't play it in 5 of 5 tries, and from 50 ms on it always did, so 0.3 seconds
   of silence go ahead, counted in packets, as those can start later than what makes the silence. Tones don't go through what encrypts, which is why there are none with encryption.
 - **Beside Opus, web views send dial tones that last a sixth of what they should.** Both sides offer them by two clocks, 48000 and 8000, and Chrome takes 8000, though Opus goes by 48000. In a plain page
-  (Chrome 159), one of 500 ms was heard for some 120, and for 500 once the other side only had 48000. Through this library, one of 100 ms was heard for 47 to 56 in Chrome 69, 74, 109, 113, 120 and 124, and
-  for 124 to 139 since `clocks.js` takes those by the other clock out of what the web view gets to see. With PCMU it was right before. WebRTC's tracker has it as
+  (Chrome 159), one of 500 ms was heard for some 120, and for 500 once the other side only had 48000. Through this library, one of 100 ms was heard for 36 to 61 in Chrome 69 to 159 and on iOS, and
+  for 111 to 139 since `clocks.js` takes those by the other clock out of what the web view gets to see. With PCMU it was right before. WebRTC's tracker has it as
   [42225680](https://issues.webrtc.org/issues/42225680), where taking them out of the answer alone didn't help the side that answers. A side that has only 8000 beside Opus still gets them short.
 - **A dial tone that has begun can't be taken back**, and it's only counted down while sound goes out. Without any, its rest came before the next ones: "08" after a "5" that was cut was heard as "50".
 - **After a pause in the sound, a WebRTC that receives dial tones cuts them.** The sender's clock stands still while nothing goes out, and the receiver's goes on. After 1 to 1.5 seconds without sound, 51 of 62

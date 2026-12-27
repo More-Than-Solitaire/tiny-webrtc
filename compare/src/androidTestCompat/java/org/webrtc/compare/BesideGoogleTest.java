@@ -87,6 +87,11 @@ public class BesideGoogleTest {
     }
   }
 
+  /** The one in this app */
+  private abstract static class Ours extends Side {
+    final Peer peer = new Peer(InstrumentationRegistry.getInstrumentation().getTargetContext(), this::onEvent);
+  }
+
   private Context context;
   private ServiceConnection binding;
 
@@ -125,8 +130,7 @@ public class BesideGoogleTest {
         PeerService.send(to, back, order);
       }
     };
-    ours = new Side() {
-      private final Peer peer = new Peer(context, this::onEvent);
+    ours = new Ours() {
 
       {
         MadeUp.devices(peer.connection());
@@ -242,6 +246,28 @@ public class BesideGoogleTest {
     String speaker = offering.next();
     assertTrue(speaker, speaker.startsWith("speaker ") && speaker.endsWith(" second"));
     if (answering == ours) hears(googles, "true");
+  }
+
+  /** Google's library cuts such a tone to some 17 ms if it sends it itself, beside Opus */
+  @Test
+  public void aToneOfOursIsHeardAsLongAsAsked() throws Exception {
+    MadeUp.quiet(((Ours) ours).peer.connection());
+    ours.run("speak", "first-track", "first");
+    ours.run("start");
+    googles.waitFor("connection CONNECTED");
+    // tones right at the start of the sound can be lost
+    Thread.sleep(2_000);
+    googles.run("ear");
+    ours.run("dial", "1234567890", "100", "150");
+    ours.waitFor("dialed true");
+    Thread.sleep(4_000);
+    googles.run("heard");
+    String heard;
+    do heard = googles.next(); while (!heard.startsWith("heard"));
+    int[] lengths = Arrays.stream(heard.substring(6).split(" ")).mapToInt(Integer::parseInt).sorted().toArray();
+    assertEquals(heard, 10, lengths.length);
+    // what hears them adds some 40 ms at the end
+    assertTrue(heard, lengths[5] >= 90 && lengths[5] <= 200);
   }
 
   /** Each side films, in red here and in green there; what's seen here has no color, as only the page could tell it */
