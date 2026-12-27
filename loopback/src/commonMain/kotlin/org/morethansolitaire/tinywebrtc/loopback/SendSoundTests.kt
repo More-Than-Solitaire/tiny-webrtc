@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.morethansolitaire.tinywebrtc.AudioCodec
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.MicrophoneState
 import org.morethansolitaire.tinywebrtc.PeerConfig
@@ -241,9 +242,6 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             check(offering.send("hello") && answering.nextText() == "hello") { "Not what was sent" }
         }
 
-    /** A block of [size] samples, [rate] a second, with a tone at [hertz], which goes on in the next one if [size] is a whole number of waves */
-    private fun tone(rate: Int, size: Int, hertz: Int) = ShortArray(size) { (sin(2 * PI * hertz * it / rate) * 9_830).toInt().toShort() }
-
     /** Runs [block] while [peer] sends what [next] gives, [samples] again and again by default */
     private suspend fun sending(
         peer: PeerConnection,
@@ -274,6 +272,20 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             block(peer)
         } finally {
             peer.close()
+        }
+    }
+
+    /** Sends it with the codec the app likes best, which the page takes too, and which the stats tell */
+    @Throws(Exception::class)
+    suspend fun sendsWithTheCodecItLikes(page: WebPage) {
+        for (codecs in listOf(listOf(AudioCodec.PCMU), listOf(AudioCodec.G722, AudioCodec.PCMA), emptyList())) {
+            listening(page, AudioConfig(sound = true, codecs = codecs)) { peer ->
+                sending(peer, 48_000, tone(48_000, 960, 1000)) {
+                    page.hears(1000)
+                    val used = peer.stats().audioCodec
+                    check(used == (codecs.firstOrNull() ?: AudioCodec.OPUS)) { "With $codecs, it sends with $used" }
+                }
+            }
         }
     }
 
@@ -356,3 +368,6 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
             """.trimIndent()
     }
 }
+
+/** A block of [size] samples, [rate] a second, with a tone at [hertz], which goes on in the next one if [size] is a whole number of waves */
+internal fun tone(rate: Int, size: Int, hertz: Int) = ShortArray(size) { (sin(2 * PI * hertz * it / rate) * 9_830).toInt().toShort() }

@@ -529,6 +529,32 @@ doesn't know it, as it's another app's, which hasn't been tried. So use headphon
 On iOS an app can only send its own screen and sound, as the system stops the web view while another app is in front. To send the screen and the camera at once, use a
 connection for each.
 
+### Codecs and limits
+
+A connection can like some codecs better than others, and send no more than so many bits a second:
+
+```kotlin
+val config = PeerConfig(
+    audio = AudioConfig(microphone = true),
+    video = VideoConfig(camera = true, codecs = listOf(VideoCodec.VP9, VideoCodec.VP8), maxBitrate = 1_000_000),
+)
+…
+peer.limitVideo(300_000) // such as while the phone pays for its network; null for no limit
+```
+
+- **Most apps should leave `codecs` alone.** Without it, a web view sends VP8 and Opus, which every other one can play. Ask for another only with a reason:
+  - `H264` if calls are long and heat or battery matter, as most phones have a chip for it, or if the other side needs it.
+  - `VP9` if the network is slow and the phones are fast: it needs fewer bits for the same picture, and more work.
+  - `AV1` needs the fewest bits and by far the most work, and few web views can send it.
+  - For sound, `PCMU` or `PCMA` only for a telephone gateway that has no Opus. All but Opus sound worse and take more.
+- **It's a preference, and doesn't rule a codec out.** Each side sends with the first codec in its own list that the other side takes, or, without a list, by the other side's. All others come
+  after those, so a call never fails for it. `peer.stats().videoCodec` and `audioCodec` say what this side really sends with.
+- **An app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing.
+- `webRtc.mediaSupport()` tells which codecs the device's web view has. Every one has `VP8`, `VP9` and all of `AudioCodec`.
+- **If no picture comes out of the device's encoder**, this side goes on with the next codec after some seconds, and says so in the log. That was so for `H264` with small pictures on
+  Android 13's emulator.
+- A limit can change at any time and takes no new offer. The video gets there within some 2 seconds, and takes longer to go up again.
+
 ### Group calls
 
 In a call of several people, a server usually sends you everybody's video and sound on one connection. Say how many you want at most, up to 32 each:
@@ -584,7 +610,7 @@ peer.stats().audioTracks // how loud each one is
 - Moving a connection to another server or device, as when a call server hands a call over to the next. The new one's offers and
   answers are refused, as it knows nothing of the channels that are open. Make a new connection there instead.
 - Provisional answers (`pranswer`), and taking back an offer. When both sides make one, it's sorted out by itself.
-- Choosing the codec or the most bits a video may take, sending one video in several sizes (simulcast), and dial tones (DTMF).
+- Sending one video in several sizes (simulcast), and dial tones (DTMF).
 - Handing the other side's pictures and sound to your app as data. They're only shown and played.
 
 If you need one of the first list, use a WebRTC library that brings its own. For the second, open an issue.

@@ -8,9 +8,10 @@ extras.checking.push(checkIds);
 extras.answering.push(takeMedia);
 extras.answered.push(updateTracks);
 extras.answered.push(watchEnd);
+extras.stats.push(sentCodecs);
 extras.refused.push(keepLines);
-// what this side does with each kind of media: how many lines it receives in at most, and whether it can send; a kind it does nothing
-// with isn't in here
+// What this side does with each kind of media: how many lines it receives in at most, whether it can send, the codecs it likes best if any, and the most bits a
+// second it sends if there's a limit. A kind it does nothing with isn't in here.
 let wants = {};
 // for each kind the line this side sends in, as a transceiver, and those it receives in; servers often have others for each direction
 const media = {}, incoming = {};
@@ -25,6 +26,12 @@ const reused = new Set();
 const players = {};
 // what each kind's line needs before it's offered or answered, if anything
 const setups = {};
+// Has the line for [kind] only use the codecs that [fits], in the order the app likes them. Web views from before 2020 can't be told.
+let inFavor = (kind, codecs) => codecs;
+function prefer(line, kind, fits) {
+  const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities(kind);
+  if (all && line.setCodecPreferences) line.setCodecPreferences(inFavor(kind, all.codecs.filter((codec) => fits(codec.mimeType))));
+}
 // adds a line for each kind that's wanted, always in this order, after the one of the channels
 function addMedia() {
   ['audio', 'video'].forEach((kind) => {
@@ -123,6 +130,17 @@ function watchEnd() {
 function transmit(kind, track) {
   sent[kind] = track;
   return media[kind] ? media[kind].sender.replaceTrack(track) : Promise.resolve();
+}
+// what this side sends each kind with, for the app's stats: `codec`, the kind and the name
+function sentCodecs() {
+  return ask(pc).then((all) => {
+    const lines = [];
+    all.forEach((s) => {
+      const type = s.type === 'outbound-rtp' && !s.isRemote && s.bytesSent > 0 && (all.get(s.codecId) || {}).mimeType;
+      if (type) lines.push('codec ' + type.replace('/', ' ').toUpperCase());
+    });
+    return lines;
+  });
 }
 // goes on sending in the lines that are in use now
 function moveTracks() {

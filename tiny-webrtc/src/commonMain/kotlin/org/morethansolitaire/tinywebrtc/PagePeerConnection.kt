@@ -178,7 +178,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels(), media))
 
-                    "tracks", "video", "camera", "microphone", "decrypted" -> media?.onPosted(event)
+                    "tracks", "video", "camera", "microphone", "decrypted", "warn" -> media?.onPosted(event)
 
                     // one that isn't there any more failed, or the connection ended
                     else -> channels.value[event.channel]?.let { onChannel(it, event) }
@@ -713,6 +713,22 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     // before there's a page, there's no microphone to stop
     override fun stopMicrophone() {
         if (config.audio != null && waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
+    }
+
+    override suspend fun limitVideo(maxBitrate: Int?) {
+        check(config.video != null) { "A limit for video needs PeerConfig(video = VideoConfig())" }
+        limit("video", maxBitrate)
+    }
+
+    override suspend fun limitAudio(maxBitrate: Int?) {
+        check(config.audio != null) { "A limit for audio needs PeerConfig(audio = AudioConfig())" }
+        limit("audio", maxBitrate)
+    }
+
+    /** Has the page send its [kind] with at most [most] bits a second, or as many as it can if that's null */
+    private suspend fun limit(kind: String, most: Int?) {
+        checkBitrate(most)
+        change { PeerPage.limit(it, kind, most) }
     }
 
     override suspend fun stats(): ConnectionStats {

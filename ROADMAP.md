@@ -105,6 +105,12 @@ iOS **only in the simulator** (iOS 26.2).
 | Permission of the page, to send the camera | `WebChromeClient.onPermissionRequest` | The media capture method of `WKUIDelegate`, from iOS 15 |
 | Codecs | 2019: VP8 and VP9. 2024: H.264 too, and it can show AV1 | H.264, H.265, VP8 and VP9 |
 
+- **Which codec is sent.** Every web view sends with the first codec of the *other side's* description that it can, from Chrome 69 to 159 and in iOS's simulator. So a page puts that
+  description in the order its app likes before the web view gets it, and neither side needs to know of the other's list. `setCodecPreferences` only changes what this side asks for, and
+  Chrome 69 and 74 don't have it, so there this side's own description is put in order.
+- **An encoder can take every picture and give none, without an error**: H.264 on Android 13's emulator (Chrome 109) with 320 by 240 in 49 of 49 tries, and with 640 by 480 in 6 of 38; VP8 gave some in all of 51. All that
+  shows it is that `framesEncoded` stands still while the source's `frames` go up. Taking the other side's description again, in another order and with an offer that never leaves the page, changes the codec. On
+  Android 14 and 15 (Chrome 113 and 124) WebRTC finds that encoder broken and goes on with VP8 by itself. A real phone (Chrome 159) sent H.264 in both sizes.
 - **A web view for each video, fed by one hidden page.** The page opens another with `window.open`, the app gives that one a web view of its own,
   and the hidden page puts the track in its `<video>`. The connection never moves, so nothing that happens to the views on the screen can touch it,
   and one can be ended without the others noticing. The camera's own preview works the same way. On Android, two more views took under 20 MB
