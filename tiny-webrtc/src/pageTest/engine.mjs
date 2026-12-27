@@ -50,7 +50,8 @@ let made = 0;
 export class FakeTrack {
   constructor(name) { Object.assign(this, { name, id: `web-track-${++made}`, enabled: true, stopped: false }); }
   stop() { this.stopped = true; }
-  clone() { return new FakeTrack(this.name); }
+  clone() { return Object.assign(new FakeTrack(this.name), { limits: this.limits }); }
+  async applyConstraints(to) { this.limits = to; }
 }
 /** An element of a page, all of them in `all`; it's one for videos, or a canvas */
 export class FakeElement {

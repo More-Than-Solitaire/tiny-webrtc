@@ -29,5 +29,8 @@ class EngineTest {
     fun soundIsGivenAsSamples() = runBlocking { tests.soundIsGivenAsSamples() }
 
     @Test
+    fun theMicrophonesSoundCanBeChanged() = runBlocking { tests.theMicrophonesSoundCanBeChanged() }
+
+    @Test
     fun hasPictures() = runBlocking { assertFalse(tests.refusesPictures()) }
 }

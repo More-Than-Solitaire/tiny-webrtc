@@ -9,7 +9,7 @@ final class Sink implements RtcTrack.FrameListener {
   private final RtcTrack track;
 
   /** Who gets them */
-  private final VideoSink sink;
+  final VideoSink sink;
 
   /** Has {@code sink} get the frames of {@code track}, once it's among its listeners */
   Sink(RtcTrack track, VideoSink sink) {
@@ -19,7 +19,8 @@ final class Sink implements RtcTrack.FrameListener {
 
   @Override
   public void onFrames(int count, int width, int height) {
-    for (int i = 0; i < count; i++) {
+    // each of these comes by itself with its pixels while somebody reads them, which can begin with one of those here
+    for (int i = 0; i < count && !TrackPixels.isDrawing(track); i++) {
       VideoFrame frame = new VideoFrame(new PageBuffer(track, width, height), 0, System.nanoTime());
       sink.onFrame(frame);
       frame.release();

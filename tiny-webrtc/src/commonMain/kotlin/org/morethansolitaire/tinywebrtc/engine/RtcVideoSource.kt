@@ -1,6 +1,8 @@
 package org.morethansolitaire.tinywebrtc.engine
 
 import org.morethansolitaire.tinywebrtc.Device
+import kotlin.concurrent.Volatile
+import kotlin.jvm.JvmField
 import kotlin.jvm.JvmName
 
 /** What gives tracks their pictures: a camera of the web view, or pictures that the app makes itself, one of them at a time. Any thread may call this. */
@@ -66,6 +68,11 @@ public class RtcVideoSource internal constructor(
 
     /** Has the page draw the app's own pictures, or null before the first */
     private var drawing: Drawing? = null
+
+    /** Whether what gave it pictures has stopped; only tiny-webrtc-compat says so */
+    @JvmField
+    @Volatile
+    internal var isStopped: Boolean = false
 
     /** Whether a camera is on */
     public val isFilming: Boolean get() = lock.hold { starts[made]?.isStopping == false }

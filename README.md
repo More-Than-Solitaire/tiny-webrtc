@@ -26,8 +26,8 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 | | It's for you if | Where | Adds² |
 |---|---|---|---|
 | **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 109 KB, 144 KB with audio and video |
-| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | 89 KB with the microphone and a view |
-| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 91 KB |
+| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | 90 KB with the microphone and a view |
+| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 91 KB, 118 KB with audio, video and the camera |
 
 The first two are in the same artifact, and an app only gets the code of what it uses.
 
@@ -641,12 +641,16 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 On Android, `track.frames` and `track.drawOn(surface, width, height)` give an app the pictures of any track, as [those of a `VideoTrack`](#a-videos-pictures) do. After another size, there's none for some
 0.2 seconds.
 
+`track.addSampleListener` gives the sound of any track as samples, and `engine.addMicrophoneListener` what the microphone hears. With `engine.changeMicrophone`, called before the first
+track and connection, an app changes what the microphone sends, such as to take out noise in its own way. Whatever it doesn't give back in time is sent as silence, never as it was. The
+sound is some 0.1 seconds later then: 110 ms on the one phone where that was measured.
+
 **It's marked with `@EngineApi`, as any version can change it,** and there's far more to get wrong. What happens is told on the main thread, or on an `EngineThread` of your own.
 
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
-| Showing a track, its sound as samples | yes | yes, in the simulator |
+| Showing a track, its sound as samples, changing the microphone's | yes | yes, in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
 | The pictures of a track as data, `frames` | yes, also `drawOn` a surface | not yet |
@@ -684,6 +688,8 @@ Tests can't tell how these go, so try them yourself before you rely on them, and
   camera, and how much a phone has to work.
 - **A call with a real Android phone's camera and microphone.** The tests use those of emulators, as nothing real may be recorded for a test. On a phone, they were only opened and closed again. That goes
   for `TinyWebRtc`, the engine and `tiny-webrtc-compat`, and most of all for phones with several lenses.
+- **Google's own camera capturers in `tiny-webrtc-compat`**, which film when an app has a `VideoProcessor` or a `CapturerObserver` of its own: only with the cameras that emulators make up. So nobody knows
+  yet whether a real camera's pictures are upright then, or how fast they come.
 - **Sharing a real phone's screen**, with any of them.
 - **A phone that changes between Wi-Fi and mobile data.** The tests only simulate that.
 - **Two cameras at once** on Android.

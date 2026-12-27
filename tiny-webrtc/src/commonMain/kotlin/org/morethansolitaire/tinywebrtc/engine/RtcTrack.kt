@@ -11,7 +11,7 @@ import kotlin.jvm.JvmName
 @EngineApi
 public class RtcTrack private constructor(
     /** What it's in */
-    internal val engine: RtcEngine,
+    @JvmField internal val engine: RtcEngine,
     /** `audio` or `video` */
     @JvmField public val kind: String,
     /** What the app calls it, or the other side */
@@ -91,6 +91,10 @@ public class RtcTrack private constructor(
     public var isEnded: Boolean = false
         private set
 
+    /** Whether what gave it pictures has stopped, so that there are none until something films for its source again; never for sound and the other side's */
+    @get:JvmName("isStopped")
+    internal val isStopped: Boolean get() = source?.isStopped == true
+
     /** Whether its frames are the app's own, which nobody needs the page to know of */
     internal val hasOwnFrames: Boolean get() = source?.isDrawing == true
 
@@ -131,7 +135,7 @@ public class RtcTrack private constructor(
      */
     public fun addSampleListener(listener: SampleListener): Unit = lock.hold { if (!isEnded) engine.sounds().add(feed, page(), listener) }
 
-    /** Has [listener] get nothing more */
+    /** Has [listener] get nothing more. A call that has already begun on the engine's thread goes on to its end, unless this is called there. */
     public fun removeSampleListener(listener: SampleListener) {
         engine.soundsOrNull()?.remove(feed, listener)
     }

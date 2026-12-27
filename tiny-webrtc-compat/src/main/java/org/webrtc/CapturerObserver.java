@@ -24,4 +24,12 @@ public interface CapturerObserver {
 
   /** Delivers a captured frame. */
   void onFrameCaptured(VideoFrame frame);
+
+  /**
+   * Not for apps: who films for this observer so that it gets pixels, or null if the web view does. {@link VideoSource}'s own observer has another answer, so if no other class
+   * implements this, R8 finds nobody who could need it, and leaves it out.
+   */
+  default OwnCapturer.Maker ownCapturer() {
+    return OwnCapturer.MAKER;
+  }
 }
