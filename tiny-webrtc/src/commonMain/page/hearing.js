@@ -1,4 +1,4 @@
-// Gives the app the sound of the engine's tracks as samples. An engine's page gets this once somebody listens, with taps.js after it, for which it has two things.
+// Gives the app the sound of the engine's tracks as samples. An engine's page gets this once somebody listens, with outputs.js and taps.js after it, for which it has two things.
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
 const post = (type, value) => tellFactory(type, value);
 // who listens, by the name of the sound, which are those of the feeds, and 0/0 for whatever has the microphone open: how many blocks there were, and the track it's heard on now, with how

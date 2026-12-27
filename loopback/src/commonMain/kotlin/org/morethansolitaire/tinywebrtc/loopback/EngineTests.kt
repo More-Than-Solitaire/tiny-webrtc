@@ -321,6 +321,47 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(isDone == true) { "It should be ${if (isLoud) "loud" else "silent"}, and hears $last" }
     }
 
+    /** Tells how many frames the other side sends, and how large they are, also after they have another size, until nobody wants to know */
+    @Throws(Exception::class)
+    suspend fun countsTheFramesOfTheOtherSide() = withPictures { track, draw ->
+        val told = MutableStateFlow(0 to "")
+        val listener = RtcTrack.FrameListener { count, width, height ->
+            check(count > 0) { "It told of $count" }
+            told.value = told.value.first + count to "$width x $height"
+        }
+        track.addFrameListener(listener)
+        soon("20 frames of the first size") { told.first { it.first >= 20 && it.second == "160 x 120" } }
+        draw(120, 160, 1)
+        soon("frames of the second size") { told.first { it.second == "120 x 160" } }
+        val before = told.value.first
+        delay(2_000.milliseconds)
+        // 15 a second are drawn
+        check(told.value.first - before in 5..45) { "It told of ${told.value.first - before} in 2 seconds" }
+        track.removeFrameListener(listener)
+        delay(500.milliseconds)
+        val after = told.value.first
+        delay(500.milliseconds)
+        check(told.value.first == after) { "It goes on" }
+    }
+
+    /**
+     * Does [block] with the other side's track, which shows a picture that moves, red, green, blue and white at the corners, 160 by 120, and with what draws one of another size from then
+     * on, turned so many times. The page makes it, as the engine has no pictures of its own everywhere.
+     */
+    suspend fun withPictures(block: suspend (RtcTrack, draw: (width: Int, height: Int, turn: Int) -> Unit) -> Unit) =
+        withTwo { _, one, two ->
+            val page = one.connection.page
+            page.run(PICTURES)
+            val line = one.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            agree(one, two)
+            val track = soon("line") { two.received.first { it.isNotEmpty() }.single() }.remoteTrack
+            soon("connection") { two.state.first { it == "connected" } }
+            // only the first one has a line of its own making
+            page.run("drawn.size(160, 120, 0); connections.values().next().value.senderOf(1).replaceTrack(drawn.track)")
+            check(line === one.connection.transceivers().single())
+            block(track) { width, height, turn -> page.run("drawn.size($width, $height, $turn)") }
+        }
+
     /** Where there are no cameras yet, that's said, and nothing pretends to work; false where there are */
     @Throws(Exception::class)
     suspend fun refusesPictures(): Boolean {
@@ -337,6 +378,26 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     private companion object {
+        /** Draws a picture that moves, 15 a second */
+        val PICTURES =
+            """
+            window.drawn = (() => {
+              const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), colors = ['#f00', '#0f0', '#00f', '#fff'];
+              let turn = 0, n = 0;
+              const draw = () => {
+                const w = canvas.width, h = canvas.height;
+                for (let i = 0; i < 4; i++) {
+                  pen.fillStyle = colors[(i + turn) % 4];
+                  pen.fillRect(i % 2 * w / 2, Math.floor(i / 2) * h / 2, w / 2, h / 2);
+                }
+                pen.fillStyle = '#000';
+                pen.fillRect(w * 0.45, n++ * 4 % h, w * 0.1, h * 0.1);
+              };
+              setInterval(draw, 66);
+              return { track: canvas.captureStream(15).getVideoTracks()[0], size: (w, h, t) => { canvas.width = w; canvas.height = h; turn = t; draw(); } };
+            })();
+            """.trimIndent()
+
         /**
          * Has the page's microphone be a tone, so that nothing real is recorded, and the stats of a connection say how loud what arrives is, from 0 to 1: a web view's own don't count what it
          * mutes

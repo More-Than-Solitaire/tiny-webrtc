@@ -18,7 +18,8 @@ import kotlin.coroutines.suspendCoroutine
 
 /**
  * Draws the video on [surface], such as that of a `MediaCodec` or a `SurfaceTexture`, until this is cancelled, or the video ends and it returns. A video of another shape than [width] by
- * [height] pixels, which is the size of the surface, is fitted into it, with a black rest. The app needn't be on screen. It costs as much as another [VideoView].
+ * [height] pixels, which is the size of the surface, is fitted into it, with a black rest. The app needn't be on screen. Once it returned, nothing is drawn on [surface] any more, but only some 20 ms later can something
+ * else than this draw there. It costs as much as another [VideoView].
  * @throws IllegalArgumentException if [width] or [height] isn't above 0
  */
 public suspend fun VideoTrack.drawOn(surface: Surface, width: Int, height: Int) {

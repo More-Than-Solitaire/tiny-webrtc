@@ -40,7 +40,7 @@ internal class Sounds(private val engine: RtcEngine) {
     private fun start(name: String, page: FactoryPage) {
         if (this.page !== page) {
             this.page = page
-            page.run("${PageScripts.HEARING}\n${PageScripts.TAPS}")
+            page.run("${PageScripts.HEARING}\n${PageScripts.OUTPUTS}\n${PageScripts.TAPS}")
         }
         page.run("listen(${FactoryPage.quote(name)})")
     }

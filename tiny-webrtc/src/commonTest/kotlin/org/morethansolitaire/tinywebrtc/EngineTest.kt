@@ -219,7 +219,7 @@ class EngineTest {
         open()
         val (one, two) = listOf(engine.microphone("one"), engine.microphone("two"))
         val (a, b, c) = listOf("a", "b", "c").map(::ear)
-        val scripts = "1: ${PageScripts.HEARING}\n${PageScripts.TAPS}"
+        val scripts = "1: ${PageScripts.HEARING}\n${PageScripts.OUTPUTS}\n${PageScripts.TAPS}"
         one.addSampleListener(a)
         one.addSampleListener(b)
         engine.addMicrophoneListener(c)
@@ -269,7 +269,7 @@ class EngineTest {
         pages[0].dies()
         run()
         track.page()
-        val scripts = "2: ${PageScripts.HEARING}\n${PageScripts.TAPS}"
+        val scripts = "2: ${PageScripts.HEARING}\n${PageScripts.OUTPUTS}\n${PageScripts.TAPS}"
         val (first, any) = listOf("0/1", "0/0").map(FactoryPage::quote)
         assertEquals(
             listOf(
@@ -513,10 +513,24 @@ class EngineTest {
     @Test
     fun aPlatformWithoutPicturesSaysSo() {
         val without = RtcEngine({ FakePage(0) }, thread, object : RtcEngine.Events {}, "None here")
-        for (use in listOf({ without.source() }, { without.microphone("mic").addFrameListener { _, _, _ -> } })) {
-            assertEquals("None here", assertFailsWith<UnsupportedOperationException> { use() }.message)
-        }
+        assertEquals("None here", assertFailsWith<UnsupportedOperationException> { without.source() }.message)
         assertEquals(emptyList(), run())
+    }
+
+    @Test
+    fun whoAsksForASizeHearsOfItUntilTheyDoNotWantTo() {
+        val page = engine.connect().page
+        val heard = ArrayList<String>()
+        val (one, two) = List(2) { n -> engine.hearSize { width, height -> heard += "$n: $width x $height" } }
+        assertTrue(one < 0 && two < 0 && one != two)
+        page.onPosted("ready")
+        for (number in listOf(one, two, 3)) page.onPosted("0 shown $number\n640 480")
+        // the last one is a view of the app's
+        assertEquals(listOf("view 3 shows 640 x 480"), run().filter { "view" in it })
+        engine.stopHearing(one)
+        page.onPosted("0 shown $one\n320 240")
+        run()
+        assertEquals(listOf("0: 640 x 480", "1: 640 x 480"), heard)
     }
 
     private companion object {

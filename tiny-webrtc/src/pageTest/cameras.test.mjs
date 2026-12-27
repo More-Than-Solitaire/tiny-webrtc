@@ -292,6 +292,27 @@ test('each frame is told of once, until nobody wants to know any more', async ()
   assert.equal(told().length, 2);
 });
 
+test("where elements do not count the frames, as in Safari, the page does, and it never tells of anything but a number", async () => {
+  const it = page(), told = () => it.posts.filter((post) => post.startsWith('0 frames')).map((post) => post.split('\n')[1]);
+  it.context.stream = new FakeTrack('theirs');
+  FakeElement.counts = false;
+  try { it.js("setFeed('1/1', stream); countFrames('1/1')"); } finally { FakeElement.counts = true; }
+  const element = Object.assign(FakeElement.all.at(-1), { videoWidth: 640, videoHeight: 480 });
+  await new Promise((done) => setTimeout(done, 150));
+  assert.deepEqual(told(), []);
+  for (let i = 0; i < 3; i++) element.waits();
+  await new Promise((done) => setTimeout(done, 150));
+  element.waits();
+  await new Promise((done) => setTimeout(done, 150));
+  assert.deepEqual(told(), ['1/1 3 640 480', '1/1 1 640 480']);
+  // the next stream begins anew, and the element of the one before asks for nothing more
+  it.js("setFeed('1/1', stream)");
+  const { waits } = element;
+  waits();
+  assert.equal(element.waits, waits);
+  it.js("stopCounting('1/1')");
+});
+
 test('a view that opens while it is paused stands still from the start', async () => {
   const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
   it.context.one = new FakeTrack('one');
@@ -309,6 +330,38 @@ test("this side's own frames are told before the other side's, in whatever order
   await new Promise((done) => setTimeout(done, 250));
   assert.deepEqual(it.posts.filter((post) => post.startsWith('0 frames')).map((post) => post.split('\n')[1]), ['0/2 1 4 3', '1/1 1 4 3']);
   it.js("stopCounting('1/1'); stopCounting('0/2')");
+});
+
+test('the size of a feed is told without a view, whichever stream it has, until nobody wants it any more', () => {
+  const it = page(), told = () => it.posts.filter((post) => post.startsWith('0 shown')).map((post) => post.slice(8));
+  it.context.one = new FakeTrack('one');
+  it.context.two = new FakeTrack('two');
+  it.js("setFeed('0/2', one); watchSize(-1, '0/2')");
+  const element = FakeElement.all.at(-1);
+  assert.deepEqual([element.srcObject.tracks[0].name, element.isThere], ['one', true]);
+  element.onloadeddata();
+  Object.assign(element, { videoWidth: 640, videoHeight: 480 });
+  element.onloadeddata();
+  it.js("setFeed('0/2', two)");
+  assert.equal(element.srcObject.tracks[0].name, 'two');
+  Object.assign(element, { videoWidth: 480, videoHeight: 640 });
+  element.onresize();
+  it.js('closeView(-1); closeView(-1)');
+  element.onresize();
+  assert.deepEqual(told(), ['-1\n640 480', '-1\n480 640']);
+  assert.deepEqual([element.srcObject, element.isThere], [null, false]);
+});
+
+test('a view keeps the last picture when its feed ends, and goes on with the next one of that name', () => {
+  const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
+  it.context.one = new FakeTrack('one');
+  it.js("setFeed('1/1', one); openView(7, '1/1', true, false); fill()");
+  const element = FakeElement.all.at(-1);
+  assert.equal(element.paused, false);
+  it.js("dropFeed('1/1')");
+  assert.deepEqual([element.paused, element.srcObject.tracks[0].name], [true, 'one']);
+  it.js("setFeed('1/1', one)");
+  assert.equal(element.paused, false);
 });
 
 test('a view shows what its feed has, and keeps the last picture until the app takes it away', async () => {

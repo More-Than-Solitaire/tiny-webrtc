@@ -58,9 +58,9 @@ function supply(it) {
 function endVideo(it) {
   it.source.tracks.delete(it);
   it.users.forEach((give) => give(null));
+  dropFeed('0/' + it.number);
   if (it.live) it.live.stop();
   it.live = null;
-  dropFeed('0/' + it.number);
   freeSource(it.source);
 }
 // Opens the camera for a source. What's told of it has the number that the app gave this [start], as the app may have gone on by then. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
@@ -253,6 +253,8 @@ function setFeed(name, track) {
   if (counter) counter.look(stream);
 }
 function dropFeed(name) {
+  // the last picture stays, as with Google's library, though its track is about to end, which would leave a black one
+  views.forEach((it) => { if (it.name === name && it.element) it.element.pause(); });
   feeds.delete(name);
   stopCounting(name);
 }
@@ -271,12 +273,20 @@ const counters = new Map();
 let isCounting = false;
 function countFrames(name) {
   if (counters.has(name)) return;
-  let element = null, before = 0;
+  let element = null, before = 0, seen = 0;
   const it = {
     look: (stream) => {
       it.end();
-      before = 0;
-      element = play(document, stream);
+      before = seen = 0;
+      const mine = element = play(document, stream);
+      // Safari's elements don't count those of a stream. This leaves out some while the page is busy, so it's only for those.
+      if (mine.webkitDecodedFrameCount !== undefined || !mine.requestVideoFrameCallback) return;
+      const next = () => {
+        if (element !== mine) return;
+        seen++;
+        mine.requestVideoFrameCallback(next);
+      };
+      mine.requestVideoFrameCallback(next);
     },
     end: () => {
       if (!element) return;
@@ -286,8 +296,9 @@ function countFrames(name) {
       element = null;
     },
     tell: () => {
-      const now = element ? element.webkitDecodedFrameCount : 0;
-      if (now <= before || !element.videoWidth) return;
+      const counted = element && element.webkitDecodedFrameCount, now = counted === undefined ? seen : counted;
+      // also if there's no number at all
+      if (!(now > before) || !element.videoWidth) return;
       tellFactory('frames', [name, now - before, element.videoWidth, element.videoHeight].join(' '));
       before = now;
     },
@@ -309,7 +320,8 @@ function stopCounting(name) {
   counters.delete(name);
   if (it) it.end();
 }
-// The app's views by its numbers: the page of its own that each is in, once it has a web view, the element there, the feed it shows, whether it goes on, and whether it's mirrored.
+// The app's views by its numbers: the page of its own that each is in, once it has a web view, or null if it only tells its size, the element there, the feed it shows, whether it goes on,
+// and whether it's mirrored.
 const views = new Map();
 const opening = [];
 let opened = 0;
@@ -339,12 +351,23 @@ function fill() {
     if (!it.isOn) it.element.pause();
     // Google's renderer cuts off what doesn't fit, and the view has the picture's shape if it may choose
     Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'cover' });
-    const tell = () => { if (views.get(it.number) === it && it.element.videoWidth) tellFactory('shown', it.element.videoWidth + ' ' + it.element.videoHeight, it.number); };
-    it.element.onloadeddata = it.element.onresize = tell;
+    tellSize(it);
     dressView(it.number, it.isMirrored);
     fillView(it);
   };
   put();
+}
+// Tells how large the picture of a view is, once there's the first one and whenever that changes.
+function tellSize(it) {
+  const tell = () => { if (views.get(it.number) === it && it.element.videoWidth) tellFactory('shown', it.element.videoWidth + ' ' + it.element.videoHeight, it.number); };
+  it.element.onloadeddata = it.element.onresize = tell;
+}
+// Only tells how large a feed's pictures are, as a view that nobody sees, until closeView.
+function watchSize(number, name) {
+  const it = { number: number, view: null, element: play(document, null), name: name, isOn: true, isMirrored: false };
+  views.set(number, it);
+  tellSize(it);
+  fillView(it);
 }
 function fillView(it) {
   const stream = feeds.get(it.name);
@@ -384,5 +407,7 @@ function clearView(number) {
 function closeView(number) {
   const it = views.get(number);
   views.delete(number);
-  if (it && it.element) it.element.srcObject = null;
+  if (!it || !it.element) return;
+  it.element.srcObject = null;
+  if (!it.view) it.element.remove();
 }

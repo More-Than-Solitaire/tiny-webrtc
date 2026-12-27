@@ -56,12 +56,16 @@ export class FakeTrack {
 /** An element of a page, all of them in `all`; it's one for videos, or a canvas */
 export class FakeElement {
   static all = [];
+  /** Whether they count the frames of a stream, which Safari's don't */
+  static counts = true;
   style = {};
   paused = true;
   srcObject = null;
-  webkitDecodedFrameCount = 0;
+  webkitDecodedFrameCount = FakeElement.counts ? 0 : undefined;
   constructor(kind) { Object.assign(this, { kind, isThere: false }); FakeElement.all.push(this); }
   setAttribute() {}
+  /** What's called with the next frame, once */
+  requestVideoFrameCallback(it) { this.waits = it; }
   remove() { this.isThere = false; }
   async play() { this.paused = false; }
   pause() { this.paused = true; }

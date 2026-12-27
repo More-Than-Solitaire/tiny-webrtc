@@ -12,8 +12,9 @@ import platform.darwin.dispatch_time
 
 /** An engine with iOS's WKWebView, which tells [events] what happens on [thread]. It has channels and audio so far, and no cameras or pictures: those are in `TinyWebRtc`. */
 @EngineApi
-public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine =
-    RtcEngine({ newScriptPage() }, thread, events, "The engine has no cameras, pictures or frames on iOS yet, so use TinyWebRtc for them")
+public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine = RtcEngine({
+    newScriptPage()
+}, thread, events, "The engine has no cameras and no pictures of the app's own on iOS yet, so use TinyWebRtc for them")
 
 @EngineApi
 public actual fun mainThread(): EngineThread = MainThread
