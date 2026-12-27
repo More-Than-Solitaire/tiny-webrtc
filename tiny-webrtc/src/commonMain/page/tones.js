@@ -1,5 +1,5 @@
 // Goes after audio.js, and codecs.js if there, in the pages of connections that can send dial tones
-extras.closing.push(() => endTones(dialing));
+extras.closing.push(() => { soundsUntil = 0; endTones(dialing); hush(); });
 // Both sides have tones by two clocks, 48000 and 8000, and Chrome sends those of 8000 also beside Opus, whose clock is 48000. They then last a sixth of what they should, as
 // it counts the one by the other. So the web view gets to see only those that go with the codec it sends with, if there are any.
 const untuned = prepare;
@@ -22,6 +22,9 @@ prepare = (sdp) => untuned(sdp).split(/^(?=m=)/m).map((part) => {
 }).join('');
 // the step whose tones are sent, or 0; what sends them, which Chrome 69 would throw away in the middle with its listener if nobody held it; and what makes silence
 let dialing = 0, dialer = null, quiet = null;
+// WebRTC can't take back a tone that has begun, and only counts it down while sound goes out. Without any, the rest of it would come before the next tones, as one more
+// digit. So the silence goes on until then, and what comes next waits for that: until when the tone goes, in ms, with some more for a slow device; and what ends the silence.
+let soundsUntil = 0, hushed = Promise.resolve();
 // Sends [tones], each for [duration] ms with [gap] ms between them, as the step [number], which is over when they are. It waits for the connection first.
 function sendTones(number, tones, duration, gap) {
   dialing = number;
@@ -47,7 +50,7 @@ function sendTones(number, tones, duration, gap) {
     if (!tries) throw 'The other side takes no dial tones';
     return ready(linkState() === 'connected' ? tries - 1 : 50);
   });
-  Promise.resolve().then(check).then(() => ready(50)).then(() => {
+  hushed.then(check).then(() => ready(50)).then(() => {
     // Tones only go out along with sound. Without any, a web view says that it sent them, and nothing arrives. Silence is enough, but something has to make it.
     quiet = new (window.AudioContext || window.webkitAudioContext)();
     quiet.resume().catch(() => {});
@@ -60,7 +63,10 @@ function sendTones(number, tones, duration, gap) {
     return sent.audio || speak(null);
   }).then(() => sounding(200)).then(() => new Promise((done, refuse) => {
     check();
-    dialer.ontonechange = (e) => { if (!e.tone) done(); };
+    dialer.ontonechange = (e) => {
+      if (!e.tone) done();
+      else if (e.tone !== ',') soundsUntil = performance.now() + duration + 300;
+    };
     dialer.insertDTMF(tones, duration, gap);
     const time = Array.from(tones).reduce((sum, tone) => sum + (tone === ',' ? 2000 : duration + gap), 0);
     later(time + 10000).then(() => refuse('The web view stopped in the middle of the tones'));
@@ -75,6 +81,10 @@ function endTones(number) {
     try { dialer.insertDTMF(''); } catch (e) { /* the line is over, and so are its tones */ }
     dialer = null;
   }
+  hushed = later(Math.max(0, soundsUntil - performance.now())).then(hush);
+}
+// Ends the silence beside the tones, if there's some
+function hush() {
   if (!quiet) return;
   const track = filler, close = () => { it.close().catch(() => {}); }, it = quiet;
   filler = quiet = null;

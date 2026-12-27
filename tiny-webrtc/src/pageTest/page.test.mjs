@@ -2647,6 +2647,7 @@ async function dialing({ takes = true, wants = SENDS, late = 0 } = {}) {
     return new Map([['out', { type: 'outbound-rtp', kind: 'audio', packetsSent: Math.floor(packets) }], ['picture', { type: 'outbound-rtp', kind: 'video', packetsSent: page.now }]]);
   };
   page.js('pc.getStats = sentAudio');
+  page.context.performance = { now: () => page.now };
   let left = '', series = 0;
   page.context.dtmf = {
     canInsertDTMF: takes, ontonechange: null,
@@ -2679,7 +2680,8 @@ test('dial tones are over once the web view says so, with silence beside them if
   await page.run(300);
   assert.deepEqual(page.types(5), ['accepted']);
   assert.ok(beside.every((it) => it && it === page.players[0].track));
-  // which ends with them
+  // which ends soon after them
+  await page.run(300);
   assert.deepEqual([page.js('sent.audio'), page.players[0].closed], [null, true]);
   page.js("sendTones(6, '3', 100, 70)");
   await page.run(1000);
@@ -2698,6 +2700,24 @@ test('dial tones wait until sound really goes out, however late', async () => {
   assert.deepEqual(heard, []);
   await page.run(1500);
   assert.deepEqual([heard.join(''), page.types(5)], ['08', ['accepted']]);
+});
+
+test('a tone that is cut in the middle goes to its end, and what comes next waits for that, or it would be one more digit', async () => {
+  const { page, heard } = await dialing();
+  page.js("sendTones(5, '55555', 1000, 70)");
+  await page.run(5000, { done: () => heard.length === 1 });
+  await page.run(200);
+  page.js("endTones(5); sendTones(6, '08', 100, 70)");
+  await page.run(700);
+  assert.deepEqual([heard.join(''), page.js('sent.audio'), page.players.length], ['5', page.players[0].track, 1]);
+  await page.run(2000);
+  assert.deepEqual([heard.join(''), page.types(6), page.players.map((it) => it.closed)], ['508', ['accepted'], [true, true]]);
+  // the end of the connection waits for nothing
+  page.js("sendTones(7, '55555', 1000, 70)");
+  await page.run(5000, { done: () => heard.length === 4 });
+  page.js('shut()');
+  await page.run(20);
+  assert.ok(page.players.every((it) => it.closed));
 });
 
 test('dial tones go on beside the microphone and the sound, whichever starts or stops meanwhile', async () => {
