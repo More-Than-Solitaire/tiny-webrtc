@@ -14,10 +14,7 @@ const sure = new WeakSet(), confirmed = new Map(), taking = new Map();
 const isGuarded = (end) => sure.has(end) && (!window.RTCRtpScriptTransform || !!end.transform);
 // LiveKit's format has nothing for AV1, and leaves a byte readable that's sound itself in others than Opus, which RED only repeats
 if (setups.video) without = /h265|av1/i;
-if (players.audio) setups.audio = (line) => {
-  const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('audio');
-  if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => /^audio\/(opus|red)$/i.test(codec.mimeType)));
-};
+if (players.audio) setups.audio = (line) => prefer(line, 'audio', (type) => /^audio\/(opus|red)$/i.test(type));
 extras.connecting.push((configuration) => {
   // Where the web view knows this, it sends and plays nothing of a line that isn't guarded. Safari doesn't, and has nothing like it.
   configuration.encodedInsertableStreams = true;

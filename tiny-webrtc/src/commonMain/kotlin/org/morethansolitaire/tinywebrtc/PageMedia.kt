@@ -31,6 +31,9 @@ internal class PageMedia(
     /** Whether the microphone is sent */
     val microphone = MutableStateFlow(MicrophoneState.OFF)
 
+    /** What the log says about it */
+    private val warnings = Warnings()
+
     /** Tells a track which key it can be decrypted with, from the [value] of a `decrypted` event: its number, and the key's index or nothing */
     private fun decrypted(value: String) {
         val (name, key) = value.split(' ')
@@ -55,6 +58,7 @@ internal class PageMedia(
             "video" -> resized(event.value)
             "camera" -> camera(CameraState.valueOf(event.value))
             "microphone" -> microphone.value = MicrophoneState.valueOf(event.value)
+            "warn" -> warnings.once(event.value.substringBefore('\n'), event.value.substringAfter('\n'))
         }
         if (encrypts && event.type == "decrypted") decrypted(event.value)
         // it may have ended before it could see this
@@ -105,7 +109,7 @@ internal class PageMedia(
     private fun video(now: List<VideoTrack>) {
         val before = remoteVideos.getAndUpdate { now }
         remoteVideo.value = now.firstOrNull()
-        before.forEach { if (it !in now) it.resized(null) }
+        before.forEach { if (it !in now) it.end() }
     }
 
     /** Follows the size of either side's video, from the [value] of a `video` event */
@@ -118,7 +122,7 @@ internal class PageMedia(
     /** Follows the camera, which is [state] now */
     private fun camera(state: CameraState) {
         if (state == CameraState.OFF) {
-            localVideo.getAndUpdate { null }?.resized(null)
+            localVideo.getAndUpdate { null }?.end()
         } else if (localVideo.value == null) {
             localVideo.value = VideoTrack(page, VideoScript.LOCAL)
         }

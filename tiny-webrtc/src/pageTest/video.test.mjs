@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { functionOf, names, script } from './script.mjs';
 
 /** The functions of the script for media that send a track, and say whether the other side takes it, which the camera uses too */
-const SENDING = functionOf('media', 'isReceived') + functionOf('media', 'transmit');
+const SENDING = functionOf('media', 'isReceived') + functionOf('media', 'transmit') + functionOf('media', 'prefer') + 'let inFavor = (kind, codecs) => codecs;\n';
 
 /** The script, as it ships */
 const SCRIPT = script('video', 'VideoScript') + '\n' + script('pictures', 'VideoScript');
@@ -561,11 +561,12 @@ test('a camera the app is changing to when it leaves is the one that opens when 
 });
 
 test('no two scripts, which can be in one page, have a function or variable of the same name', () => {
-  const all = ['channels', 'peer', 'media', 'audio', 'sound', 'taps', 'samples', 'video', 'pictures', 'cryptor', 'encryption'].flatMap(names);
+  // servers.js comes into a page later
+  const page = ['channels', 'peer', 'media', 'audio', 'senders', 'limits', 'sound', 'tones', 'taps', 'samples', 'video', 'pictures', 'cryptor', 'encryption', 'codecs', 'servers'];
+  const all = page.flatMap(names);
   assert.ok(all.length > 80);
   assert.deepEqual(all.filter((name, i) => all.indexOf(name) !== i), []);
   // that only knows the first name of a line; this throws for the others, unless both are functions
   const owner = (name) => (['video', 'pictures'].includes(name) ? 'VideoScript' : 'PeerPage');
-  const page = ['channels', 'peer', 'media', 'audio', 'sound', 'taps', 'samples', 'video', 'pictures', 'cryptor', 'encryption'];
   assert.doesNotThrow(() => new vm.Script(page.map((name) => script(name, owner(name))).join('\n')));
 });

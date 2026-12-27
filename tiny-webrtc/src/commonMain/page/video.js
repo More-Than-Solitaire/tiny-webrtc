@@ -10,11 +10,8 @@ extras.closing.push(stopCamera);
 // the codecs neither side gets to use
 let without = /h265/i;
 // Leaves out H.265, for both sides. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a whole
-// picture, without which the others can't be shown. Web views from before 2020 can't leave out a codec, and don't have this one.
-setups.video = (line) => {
-  const all = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities && RTCRtpReceiver.getCapabilities('video');
-  if (all && line.setCodecPreferences) line.setCodecPreferences(all.codecs.filter((codec) => !without.test(codec.mimeType)));
-};
+// picture, without which the others can't be shown. Web views that can't leave out a codec don't have this one.
+setups.video = (line) => prefer(line, 'video', (type) => !without.test(type));
 // How many pictures of the other side there were in a line, whose video is in [element], or null before it has one. Chrome's elements count them, which costs nothing,
 // while the stats of nine videos keep an old device busy. Those of Chrome 74 have the same number twice.
 function pictures(line, element) {
@@ -91,10 +88,10 @@ const opening = [];
 // the elements that show a video, with the pages they're in
 let shown = [];
 // Shows a video in a web view of its own, which the app makes for the page this opens. That page is this one's, so it can be given the
-// stream, which no other page can. Returns whether the web view lets it.
-function show(name, fit) {
+// stream, which no other page can. What the video leaves free has the color [rest], if there's one. Returns whether the web view lets it.
+function show(name, fit, rest) {
   const view = window.open('', 'video' + opened++);
-  opening.push({ view: view, name: name, fit: fit });
+  opening.push({ view: view, name: name, fit: fit, rest: rest || '' });
   return !!view;
 }
 // goes on with the page opened first, once it has the web view the app gave it
@@ -113,7 +110,7 @@ function fill() {
     const video = videos.get(it.name);
     const element = play(page, video && video.isReady ? video.stream : null);
     shown.push({ name: it.name, element: element, view: it.view });
-    Object.assign(element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: it.fit });
+    Object.assign(element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', objectFit: it.fit, background: it.rest });
   };
   put();
 }

@@ -3,6 +3,8 @@ package org.morethansolitaire.tinywebrtc
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Where a [PeerConnection] or a [DataChannel] stands */
 public enum class PeerConnectionState {
@@ -290,8 +292,38 @@ public interface PeerConnection {
      */
     public suspend fun sendSound(sampleRate: Int = 48_000, next: suspend () -> ShortArray)
 
+    /**
+     * Sends dial tones (DTMF), if [PeerConfig.audio] has [tones][AudioConfig.tones], such as to a telephone menu behind a gateway, and returns once they're over. They can
+     * be digits, `A` to `D`, `*` and `#`, and `,` for a pause of 2 seconds. Each is [duration] long, from 40 ms to 6 seconds, with a [gap] of 30 ms to 6 seconds after it. The other
+     * side hears nothing else of this one meanwhile. If there's no connection yet, they wait for it, and a second call waits for the first. If this is cancelled, the rest isn't sent.
+     * @throws PeerConnectionException if the other side takes no audio or no tones, or the connection closes first, after which some may have been sent
+     * @throws IllegalArgumentException if there's anything else in [tones], or a time isn't in its range
+     * @throws IllegalStateException if [PeerConfig.audio] doesn't have that, or there's no offer or answer yet
+     */
+    public suspend fun sendTones(tones: String, duration: Duration = 100.milliseconds, gap: Duration = 70.milliseconds)
+
+    /**
+     * Uses other STUN and TURN servers, such as with a new password, and other ways to the other side if [iceTransportPolicy] isn't null. The connection goes on as it is, and they
+     * count from the next ICE restart on, so call [restartIce] to use them now. A direct way that's in use stays so, though, also with [IceTransportPolicy.RELAY]: to hide this device's
+     * address, start with that, and allow [IceTransportPolicy.ALL] later. Before the first offer or answer, they count from that on.
+     * @throws PeerConnectionException if WebRTC can't read an address, after which the servers are as before, or if the connection closes first
+     */
+    public suspend fun setIceServers(iceServers: List<IceServer>, iceTransportPolicy: IceTransportPolicy? = null)
+
     /** Stops sending the microphone and lets go of it; does nothing if it's off */
     public fun stopMicrophone()
+
+    /**
+     * Has this side send its video with at most [maxBitrate] bits a second from now on, or as many as there's room for if it's null; the other side needn't do
+     * anything. Returns once it counts, or at once before the first offer or answer. WebRTC gets down to it within some 2 seconds, and takes longer to go up again.
+     * @throws PeerConnectionException if the web view refuses it, after which the limit is as before, or if the connection closes first
+     * @throws IllegalArgumentException if it's under 10,000
+     * @throws IllegalStateException if there's no [PeerConfig.video]
+     */
+    public suspend fun limitVideo(maxBitrate: Int?)
+
+    /** The same for this side's audio, with [PeerConfig.audio]; [AudioConfig.maxBitrate] says what there is without a limit */
+    public suspend fun limitAudio(maxBitrate: Int?)
 
     /**
      * How the connection is doing right now. Nothing in it is known before there's an offer or an answer, once the connection is

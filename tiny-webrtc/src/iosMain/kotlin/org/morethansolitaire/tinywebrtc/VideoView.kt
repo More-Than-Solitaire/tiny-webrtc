@@ -92,7 +92,19 @@ internal class VideoWindow(host: VideoView) {
 
     /** A page that can open others */
     interface Opener {
+        /** What tells the app's developer about what's slow */
+        val warnings: Warnings
+
         /** Runs [script], which opens a page, in [window] */
         fun open(window: VideoWindow, script: String)
+
+        /** Calls [onPicture] on the main queue with a copy of a picture of the video [name] each time the page is asked for the next, and first for one. Gives the number of it. */
+        fun copyPictures(name: String, onPicture: (String) -> Unit): Int
+
+        /** Ends the copies with this [number] */
+        fun stopCopying(number: Int)
+
+        /** Runs [script] in the page */
+        fun run(script: String)
     }
 }

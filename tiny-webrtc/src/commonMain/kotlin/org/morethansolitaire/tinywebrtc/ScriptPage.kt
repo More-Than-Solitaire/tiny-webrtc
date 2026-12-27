@@ -40,6 +40,9 @@ internal enum class Device { MICROPHONE, CAMERA }
 
 /** A web page nobody sees, in the system's web view, whose script this library talks to. Any thread may call it. */
 internal interface ScriptPage {
+    /** Whether it copies the pictures of videos for the app, which takes a worker */
+    val copiesPictures: Boolean get() = false
+
     /** Loads [html], which can't load anything else and may do what [setup] says, and reports to [listener] until [close] */
     fun load(html: String, setup: PageSetup, listener: ScriptPageListener)
 

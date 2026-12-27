@@ -21,6 +21,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** [PeerConnection] with the WebRTC of [page], which is never shown. If [cannotEncrypt] says why it can't encrypt, one that has to fails with that. */
@@ -62,6 +64,12 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
      * the channels
      */
     @Volatile private var followsLink = config.channel == null
+
+    /** The servers, and which ways to the other side may be used, as the app wants them from the next offer or answer on that looks for any */
+    @Volatile private var ways = config.iceServers to config.iceTransportPolicy
+
+    /** Held while dial tones are sent, as WebRTC sends one series at a time */
+    private val dialing = Mutex()
 
     /** The scripts that wait for the page to have a connection, in order, or null once it has one */
     private val waiting = MutableStateFlow<List<String>?>(emptyList())
@@ -183,7 +191,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "stats" -> asked.value[event.channel]?.complete(PeerPage.stats(event.value, openChannels(), media))
 
-                    "tracks", "video", "camera", "microphone", "decrypted" -> media?.onPosted(event)
+                    "tracks", "video", "camera", "microphone", "decrypted", "warn" -> media?.onPosted(event)
 
                     "heard", "unheard" -> media?.samples?.onPosted(event)
 
@@ -362,7 +370,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         val first = start()
         if (first != null) {
             return during { _, step ->
-                load(PeerPage.offer(config, first))
+                load(PeerPage.offer(config, first, settings()))
                 step.firstReady()
             }.description()
         }
@@ -388,7 +396,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         val first = start(offer)
         during { number, step ->
             if (first != null) {
-                load(PeerPage.answer(config, offer, first))
+                load(PeerPage.answer(config, offer, first, settings()))
                 step.firstReady()
             } else {
                 run(PeerPage.answerAgain(number, offer))
@@ -427,8 +435,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         }
     }
 
+    /** What the page's script takes for [ways] */
+    private fun settings() = ways.let { (servers, policy) -> PeerPage.configuration(servers, policy) }
+
     /** Loads the page, which starts with [script] */
-    private fun load(script: String) = page.load(PeerPage.html(config, script), setup(), listener)
+    private fun load(script: String) = page.load(PeerPage.html(config, script, page.copiesPictures), setup(), listener)
 
     /** What the page may do for [config] */
     private fun setup() = PageSetup(
@@ -542,7 +553,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
      */
     private fun endWithoutRelay(event: PeerPage.Event) {
         if (event.type == "sdp" && "a=candidate:" in event.value) hasCandidate = true
-        if (event.type != "gathered" || config.iceTransportPolicy != IceTransportPolicy.RELAY || hasCandidate) return
+        if (event.type != "gathered" || ways.second != IceTransportPolicy.RELAY || hasCandidate) return
         end(PeerConnectionException("No TURN server gave a way to the other side, and iceTransportPolicy allows no other"))
     }
 
@@ -723,6 +734,60 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         if (config.audio != null && waiting.value == null) page.run(PeerPage.STOP_MICROPHONE)
     }
 
+    override suspend fun sendTones(tones: String, duration: Duration, gap: Duration) {
+        require(tones.all { it in TONES }) { "Dial tones are digits, A to D, * and #, and a comma for a pause" }
+        require(duration in 40.milliseconds..6.seconds) { "A tone can take from 40 ms to 6 seconds, and it's $duration" }
+        require(gap in 30.milliseconds..6.seconds) { "The gap can be from 30 ms to 6 seconds, and it's $gap" }
+        check(config.audio?.tones == true) { "Dial tones need PeerConfig(audio = AudioConfig(tones = true))" }
+        check(waiting.value == null || end.value != null) { "There's no offer or answer yet" }
+        if (tones.isEmpty()) return
+        dialing.withLock {
+            during { number, step ->
+                try {
+                    run(PeerPage.tones(number, tones, duration.inWholeMilliseconds, gap.inWholeMilliseconds))
+                    step.described.await()
+                } catch (ex: CancellationException) {
+                    run(PeerPage.endTones(number))
+                    throw ex
+                }
+            }
+        }
+    }
+
+    override suspend fun setIceServers(iceServers: List<IceServer>, iceTransportPolicy: IceTransportPolicy?) {
+        end.value?.let { throw it.failure ?: PeerConnectionException("The connection was closed") }
+        val before = ways
+        val now = iceServers.toList() to (iceTransportPolicy ?: before.second)
+        ways = now
+        // the first offer or answer has them, and fails if it can't read them
+        if (agreed.value != null) return
+        try {
+            during { number, step ->
+                run(PeerPage.servers(number, settings()))
+                step.described.await()
+            }
+        } catch (ex: PeerConnectionException) {
+            if (ways === now) ways = before
+            throw ex
+        }
+    }
+
+    override suspend fun limitVideo(maxBitrate: Int?) {
+        check(config.video != null) { "A limit for video needs PeerConfig(video = VideoConfig())" }
+        limit("video", maxBitrate)
+    }
+
+    override suspend fun limitAudio(maxBitrate: Int?) {
+        check(config.audio != null) { "A limit for audio needs PeerConfig(audio = AudioConfig())" }
+        limit("audio", maxBitrate)
+    }
+
+    /** Has the page send its [kind] with at most [most] bits a second, or as many as it can if that's null */
+    private suspend fun limit(kind: String, most: Int?) {
+        checkBitrate(most)
+        change { PeerPage.limit(it, kind, most) }
+    }
+
     override suspend fun stats(): ConnectionStats {
         // the page has no connection to ask about yet
         if (waiting.value != null) return ConnectionStats()
@@ -804,6 +869,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private companion object {
         /** What the page calls the first offer or answer */
         const val FIRST_STEP = 0
+
+        /** What there can be in dial tones, as WebRTC takes them */
+        const val TONES = "0123456789ABCDabcd*#,"
 
         /** How long a page goes on after [close] without any of what waits going out, in ms; right after an outage, the page asks for more */
         const val LINGER_MS = 30_000L

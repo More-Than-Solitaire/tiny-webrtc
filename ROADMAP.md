@@ -90,6 +90,9 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **Sound and pictures of one moment** came 95 to 180 ms apart on a phone and 250 on an emulator of Android 15, the sound later. As one stream, which WebRTC
   keeps together, that was within 66 ms on the phone, but the pictures took some 0.3 s instead of 0.2. In iOS's simulator it made things worse, so
   it's only done on Android. The microphone and the camera without `sound` aren't one stream either.
+- **Dial tones only go out along with sound.** Without a track, or with one that nothing plays into, a web view says that each tone was sent and over, and not a single packet leaves (Chrome 159). So the
+  page sends silence beside them, from an oscillator with no volume. With Opus, a WebRTC that receives a tone at the very start of the sound didn't play it in 5 of 5 tries, and from 50 ms on it always did, so the silence goes
+  0.3 seconds ahead. Tones don't go through what encrypts, which is why there are none with encryption.
 - **To be tried on an iPhone**: the background, the silent switch, calls and other apps' sound. In the simulator, playing went on in the background
   with gaps of seconds, but a test can keep an app awake that iOS would pause.
 
@@ -108,6 +111,12 @@ iOS **only in the simulator** (iOS 26.2).
 | Permission of the page, to send the camera | `WebChromeClient.onPermissionRequest` | The media capture method of `WKUIDelegate`, from iOS 15 |
 | Codecs | 2019: VP8 and VP9. 2024: H.264 too, and it can show AV1 | H.264, H.265, VP8 and VP9 |
 
+- **Which codec is sent.** Every web view sends with the first codec of the *other side's* description that it can, from Chrome 69 to 159 and in iOS's simulator. So a page puts that
+  description in the order its app likes before the web view gets it, and neither side needs to know of the other's list. `setCodecPreferences` only changes what this side asks for, and
+  Chrome 69 and 74 don't have it, so there this side's own description is put in order.
+- **An encoder can take every picture and give none, without an error**: H.264 on Android 13's emulator (Chrome 109) with 320 by 240 in 49 of 49 tries, and with 640 by 480 in 6 of 38; VP8 gave some in all of 51. All that
+  shows it is that `framesEncoded` stands still while the source's `frames` go up. Taking the other side's description again, in another order and with an offer that never leaves the page, changes the codec. On
+  Android 14 and 15 (Chrome 113 and 124) WebRTC finds that encoder broken and goes on with VP8 by itself. A real phone (Chrome 159) sent H.264 in both sizes.
 - **A web view for each video, fed by one hidden page.** The page opens another with `window.open`, the app gives that one a web view of its own,
   and the hidden page puts the track in its `<video>`. The connection never moves, so nothing that happens to the views on the screen can touch it,
   and one can be ended without the others noticing. The camera's own preview works the same way. On Android, two more views took under 20 MB
@@ -144,6 +153,19 @@ iOS **only in the simulator** (iOS 26.2).
   ([WebKit bug 238492](https://bugs.webkit.org/show_bug.cgi?id=238492)), and on Android, two at once are [up to who makes the
   phone](https://source.android.com/docs/core/camera/concurrent-streaming): one of 2026 from Samsung can't. A screen beside the camera can go over a
   second connection.
+- **The pictures of a video for the app** come from a display that nobody sees: a `VirtualDisplay` that draws on the app's surface, with a web view on it as `VideoView` has one. On a phone, that gave
+  all 30 a second, also at 1080p, 90 to 200 ms after they were drawn on the other side of a call in the same page. It cost 43 % of a core at 2 GHz at 640x480, 55 % at 720p and 63 % at 1080p,
+  and a view on the screen 41 to 47 %. All pixels as JPEG or as they are, through the page's bridge, were 10 to 27 a second at 720p and cost more. The display only gives
+  a picture when there's a new one, so a slower one saves nothing, and with `setRequestedRefreshRate(30)` on Android 16 none came at all.
+- **Android stops telling an `ImageReader` of the display's pictures once it missed one**: the next takes the place of the one that waits, without a word. So the listener has to be there before the
+  display. With one that came right after, no picture ever arrived in 17 of 187 cases on Android 9, 10 and 12.
+- **That display is never resized.** On Android 9 and 10, `Presentation` closes itself when its display changes, 207 times in 6 seconds on a display that had. So another size gets a new
+  display, and the one before goes on until that has its first picture. The web view draws a video black before that, so a mark in the middle tells when the display counts.
+- **Chrome 91 shows a page in white where it should be transparent**, if the page was opened by another. So beside a video of another shape, a `VideoView` is white there. The display's page paints that
+  black itself.
+- **On iOS, the page copies the pictures for the app**, as iOS has no display of the app's own, and `takeSnapshot` gave nothing readable of a video. A worker reads them with
+  `MediaStreamTrackProcessor`, which Safari only has there, from 18 on, and posts them in base64: 29 a second at 1280x720 in the simulator of iOS 26, where one took 7 ms in the worker and 8 in
+  the app. Before Safari 18, a canvas makes JPEGs of them, 15 a second at that size. That was tried on iOS 26, as no older simulator is at hand.
 - **The screen**: `getDisplayMedia` isn't there on Android 15 and iOS; the web view of 2019 has it, but finds nothing to capture. So the app captures it
   and hands over pictures, as JPEGs in the script's text that an `<img>` decodes. That was faster than decoding them in the script, or fetching them from
   the app, for which the page would have to be allowed to load something. Raw frames through a `MediaStreamTrackGenerator` were faster still, but only
