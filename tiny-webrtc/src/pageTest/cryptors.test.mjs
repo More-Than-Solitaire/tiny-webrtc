@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { FakeMedia, own, page } from './engine.mjs';
+import { FakeMedia, own, page, theirs } from './engine.mjs';
 import { functionOf, names, script } from './script.mjs';
 
 const soon = () => new Promise(setImmediate);
@@ -119,6 +119,29 @@ test('what arrives as it is is not played, unless it ends as the app said', asyn
   const marked = new Uint8Array([...PICTURE, ...trailer]);
   assert.deepEqual([await it.through(1, frame()), await it.through(1, frame(marked)), await it.through(2, frame())], [null, null, null]);
   assert.equal(hex(await it.through(2, frame(marked))), hex(PICTURE));
+});
+
+test('it says whether what arrives gets through, once nothing did for a second, and nothing of what is sent', async () => {
+  const sends = new Sealer(), gets = new Sealer(), told = () => gets.reports.filter(([what]) => what === 'passes').map(([, , is]) => is);
+  await sends.add(1, 1, true);
+  await gets.add(1, 1, false, { keys: {} });
+  const encrypted = async () => ({ ...frame(), data: (await sends.through(1, frame())).slice().buffer });
+  await gets.through(1, await encrypted());
+  assert.deepEqual(told(), []);
+  await gets.it.key(1, 0, KEY);
+  await gets.through(1, await encrypted());
+  assert.deepEqual(told(), [true]);
+  // one that's broken now and then isn't news
+  await gets.through(1, frame());
+  assert.deepEqual(told(), [true]);
+  gets.now += 1500;
+  await gets.through(1, frame());
+  assert.deepEqual(told(), [true, false]);
+  // switched off, it comes through as it is
+  gets.it.turn(1, false);
+  await gets.through(1, frame());
+  assert.deepEqual(told(), [true, false, true]);
+  assert.deepEqual(sends.reports.filter(([what]) => what === 'passes'), []);
 });
 
 test('a key the other side went on to is found, and used from then on, as many steps away as the app allows', async () => {
@@ -240,6 +263,8 @@ test('it sends nothing either if what encrypts never loads, whatever the web vie
   // this one makes nothing of it, as WebKit and Chrome before 86
   it.js("at(2).addTrack(1, 7, 'mic', ['me']); at(2).setTrack(1, 8)");
   await it.settled();
+  // and what it plays is silent for that, and not for want of a sound output
+  assert.equal(it.js('isReadable(at(2).receiverOf(1))'), false);
   assert.equal(it.sends(), null);
 });
 
@@ -445,6 +470,31 @@ test('old web views hand their streams over, and are told the names of their cod
   assert.deepEqual([made, it.told()], [1, ['make 5', 'bind 1 5', 'run 1 true']]);
   await it.says('codecs', 0);
   assert.equal(JSON.stringify(it.messages.pop()), '["codecs",[[111,"opus"]]]');
+});
+
+test('only what gets through is looked at for whether it is heard, and that begins with it', async () => {
+  const it = sealed();
+  // the connection 1 doesn't encrypt; both get somebody's voice
+  for (const n of [1, 2]) {
+    it.js(`at(${n}).step(1, () => at(${n}).setRemote({ type: 'offer', sdp: ${JSON.stringify(theirs(['0', 'sendonly', 'stream track']))} }))`);
+    it.js(`at(${n}).step(2, () => at(${n}).answer().then((made) => at(${n}).setLocal(made)))`);
+  }
+  await it.settled();
+  await it.settled();
+  const readable = () => it.js('at(2).playedNow().length') === 1;
+  assert.deepEqual([it.js('at(1).playedNow().length'), readable()], [1, false]);
+  it.js('begins = 0; sounding.begin = () => { begins++; }');
+  it.js('addCryptor(5, 2, -1, false, { salt: [], window: 0, tolerance: -1, trailer: [], drops: false })');
+  assert.equal(readable(), false);
+  await it.says('passes', 5, true);
+  assert.deepEqual([readable(), it.js('begins')], [true, 1]);
+  await it.says('passes', 5, false);
+  assert.deepEqual([readable(), it.js('begins')], [false, 1]);
+  await it.says('passes', 5, true);
+  it.js('dropCryptor(5)');
+  assert.equal(readable(), false);
+  // it isn't for the app
+  assert.ok(!it.posts.some((one) => /passes/.test(one)));
 });
 
 test('the app hears if the worker is gone', () => {

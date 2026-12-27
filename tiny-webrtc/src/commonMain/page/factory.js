@@ -8,6 +8,8 @@ const sealed = new Set();
 // Gives a sender of the connection [number] a track, or none if it's null. All of the app's go this way, so that cryptors.js can keep one that can't be encrypted yet. Without that script, a
 // connection that needs it gets none at all, whatever the web view makes of its settings.
 let gives = (sender, track, number) => sender.replaceTrack(sealed.has(number) ? null : track);
+// Whether something of what [receiver] gets in a connection in `sealed` gets as far as the decoder, which only cryptors.js knows. What doesn't isn't heard for that, and not for want of an output.
+let isReadable = () => false;
 // makes a connection, which the app calls [number]
 function begin(number, configuration, rollsBack) {
   const it = make(number);

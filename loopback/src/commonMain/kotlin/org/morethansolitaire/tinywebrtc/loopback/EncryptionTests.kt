@@ -486,6 +486,31 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         }
     }
 
+    /**
+     * Sound that can't be decrypted yet isn't heard, which mustn't be taken for a want of sound outputs: the page would start all that plays again and again. It looks every 2 seconds, and the stats
+     * have what it makes of that. [change] is for a page without what tells the two apart, which this says of then.
+     */
+    @Throws(Exception::class)
+    suspend fun soundWithoutItsKeyIsNoLackOfOutputs(change: (String) -> String = { it }): Boolean {
+        var isMistaken = false
+        connected(EncryptionConfig(), library(change)) { peer, _ ->
+            val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
+            repeat(45) {
+                delay(200.milliseconds)
+                if (peer.stats().audio?.isPlaying == false) isMistaken = true
+            }
+            check(!audio.isDecrypted!!.value) { "It was decrypted without a key" }
+            peer.setEncryptionKey(key)
+            within("the sound to be decrypted", limit = 40.seconds) { audio.isDecrypted!!.first { it } }
+            within("the sound", limit = 40.seconds) { while ((peer.stats().audio?.level ?: 0.0) < 0.03) delay(200.milliseconds) }
+            check(peer.stats().audio?.isPlaying == true) { "It's heard, and doesn't say so" }
+        }
+        return isMistaken
+    }
+
+    /** What the page is without what tells [soundWithoutItsKeyIsNoLackOfOutputs] apart */
+    fun withoutWhatComesThrough(page: String): String = page.changed(" && comesThrough(key)" to "")
+
     /** Plays what's encrypted, and nothing else: not what isn't, not with another key, not any bytes at all; and goes on after each */
     @Throws(Exception::class)
     suspend fun playsOnlyWhatIsEncrypted() = connected { peer, server ->

@@ -784,6 +784,17 @@ test('says of each track by itself whether it can be decrypted, also when a line
   assert.deepEqual(told(), ['decrypted 7 3', 'decrypted 7 ', 'decrypted 7 3', 'decrypted 8 ']);
 });
 
+test('only a voice that can be decrypted is looked at for whether it is heard, and that begins with it', () => {
+  const page = new Page().offers();
+  page.run('begins = 0; sounding.begin = () => { begins++; }');
+  const looked = () => page.run('comesThrough(7)');
+  assert.equal(looked(), false);
+  page.hears('decrypted', 7, 0);
+  assert.deepEqual([looked(), page.run('begins')], [true, 1]);
+  page.hears('decrypted', 7, undefined);
+  assert.deepEqual([looked(), page.run('begins')], [false, 1]);
+});
+
 test('closes where the web view can not encrypt', () => {
   const page = new Page({ has: { transform: false, streams: false } });
   page.run('offer({}, "data", {}, "", []); shut()');

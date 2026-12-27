@@ -73,11 +73,16 @@ function sealer(report) {
       return say(it, 'DECRYPTIONFAILED');
     });
   };
+  // Tells the page whether what arrives gets through, which it doesn't if nothing did for a second
+  const passes = (it, is) => {
+    if (is) it.passedAt = Date.now(); else if (Date.now() - it.passedAt < 1000) return;
+    if (it.passes !== is) report('passes', it.number, it.passes = is);
+  };
   return {
     // Makes the cryptor [number]: with the [salt] of its keys, how many keys further it looks for one that fits ([window]), after how many failures in a row it gives up on a key
     // ([tolerance], or never below 0), how a frame ends that isn't encrypted ([trailer]), and whether nothing goes through while it's switched off ([drops])
     make: (number, rules) => {
-      const it = { number: number, rules: rules, own: cryptor(() => {}, rules.salt), index: 0, isOn: null, materials: {}, codecs: [], failures: 0, isValid: true, triedAt: 0, said: '' };
+      const it = { number: number, rules: rules, own: cryptor(() => {}, rules.salt), index: 0, isOn: null, materials: {}, codecs: [], failures: 0, isValid: true, triedAt: 0, said: '', passes: false, passedAt: 0 };
       it.own.use(0);
       all.set(number, it);
     },
@@ -120,11 +125,16 @@ function sealer(report) {
           const it = lines.get(line);
           // there's nothing in it to hide
           if (frame.data.byteLength === 0) return to.enqueue(frame);
+          if (it && !encrypts) passes(it, false);
           if (!it || it.isOn === null || (!it.isOn && it.rules.drops)) return undefined;
           // the app asked for just this
-          if (!it.isOn) return to.enqueue(frame);
+          if (!it.isOn) {
+            if (!encrypts) passes(it, true);
+            return to.enqueue(frame);
+          }
           const pass = (data) => {
             if (!data) return;
+            if (!encrypts) passes(it, true);
             frame.data = data.buffer;
             to.enqueue(frame);
           };
@@ -162,6 +172,7 @@ gives = (sender, track, connection) => {
   wanted.set(sender, track);
   return settleSender(sender);
 };
+isReadable = (receiver) => Array.from(cryptors.values()).some((it) => it.end === receiver && it.passes);
 seal.onmessage = (e) => {
   const [type, number, value] = e.data, it = cryptors.get(number);
   if (type === 'key') {
@@ -173,6 +184,10 @@ seal.onmessage = (e) => {
     if (!it || it.isOn !== value) return;
     it.isTurned = true;
     settleOf(it);
+  } else if (type === 'passes') {
+    if (!it) return;
+    it.passes = value;
+    if (value) sounding.begin();
   } else if (type === 'codecs') {
     const list = [];
     sealedLines.forEach((line, end) => end.getParameters().codecs.forEach((one) => list.push([one.payloadType, one.mimeType.replace(/^\w+\//, '')])));

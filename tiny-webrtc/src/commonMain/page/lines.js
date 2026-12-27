@@ -167,7 +167,7 @@ const resumeLine = (it) => {
 };
 const resumeAll = () => lines.forEach(resumeLine);
 // the receivers of what should be heard now
-const playedNow = () => Array.from(lines.values()).filter((it) => it.audio && !it.audio.paused).map((it) => it.t.receiver);
+const playedNow = () => Array.from(lines.values()).filter((it) => it.audio && !it.audio.paused && (!isSealed || isReadable(it.t.receiver))).map((it) => it.t.receiver);
 // gives what plays new streams, which find an output if there's one; how loud it is stays as it was
 function startAgain() {
   lines.forEach((it) => { if (it.audio) it.audio.srcObject = null; });
