@@ -147,6 +147,7 @@ abstract class SizeTask : DefaultTask() {
                         "codecs.js",
                         "support.js",
                         "tones.js",
+                        "layers.js",
                         "servers.js",
                     ),
                 "encrypted" to media + setOf("cryptor.js", "encryption.js"),

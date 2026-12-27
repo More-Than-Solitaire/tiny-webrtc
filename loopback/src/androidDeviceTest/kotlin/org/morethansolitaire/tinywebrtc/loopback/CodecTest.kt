@@ -25,5 +25,8 @@ class CodecTest {
     fun showsPicturesThoughTheEncoderGivesNone() = inWebPage { tests.showsPicturesThoughTheEncoderGivesNone(it) }
 
     @Test
+    fun givesAnotherAppTheLargestOfSeveralSizes() = inWebPage { tests.givesAnotherAppTheLargestOfSeveralSizes(it) }
+
+    @Test
     fun keepsToTheLimits() = inWebPage { tests.keepsToTheLimits(it) }
 }
