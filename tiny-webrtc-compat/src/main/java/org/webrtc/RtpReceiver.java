@@ -78,8 +78,8 @@ public class RtpReceiver {
     });
   }
 
-  /** Throws an {@link UnsupportedOperationException} */
+  /** Throws an {@link UnsupportedOperationException} unless it's null */
   public void setFrameDecryptor(FrameDecryptor frameDecryptor) {
-    throw Unavailable.refuse("FrameDecryptor", "it's native code");
+    if (frameDecryptor != null) throw Unavailable.refuse("FrameDecryptor", "it's native code");
   }
 }
