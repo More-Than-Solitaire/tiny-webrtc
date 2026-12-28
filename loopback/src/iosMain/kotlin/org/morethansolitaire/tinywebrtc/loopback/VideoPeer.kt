@@ -92,7 +92,8 @@ class VideoPeer(wants: Boolean) {
     @Throws(Exception::class)
     suspend fun pictures(count: Int, onPicture: (String) -> Unit): List<String> {
         val track = track()
-        return within("$count pictures", 90.seconds) { track.frames.map { look(it).also(onPicture) }.take(count).toList() }
+        val context = CIContext()
+        return within("$count pictures", 90.seconds) { track.frames.map { look(it, context).also(onPicture) }.take(count).toList() }
     }
 
     /** How many pictures a second the video has, for [count] of them, which aren't looked at, as that takes the simulator a third of a second each */
@@ -111,32 +112,6 @@ class VideoPeer(wants: Boolean) {
         }
         return count / from.elapsedNow().toDouble(DurationUnit.SECONDS)
     }
-
-    /** What [image] is, as [pictures] says it */
-    @OptIn(ExperimentalForeignApi::class)
-    private fun look(image: CIImage): String {
-        val (width, height) = image.extent.useContents { size.width.toInt() to size.height.toInt() }
-        val pixels = ByteArray(width * height * 4)
-        pixels.usePinned {
-            context.render(image, it.addressOf(0), (width * 4).convert(), image.extent, kCIFormatRGBA8, CGColorSpaceCreateDeviceRGB())
-        }
-        val corners = listOf(.2 to .25, .8 to .25, .2 to .75, .8 to .75).joinToString("") { (x, y) ->
-            val at = ((height * y).toInt() * width + (width * x).toInt()) * 4
-            val (r, g, b) = List(3) { pixels[at + it].toInt() and 255 > 150 }
-            when {
-                r && g && b -> "w"
-                r && !g && !b -> "r"
-                !r && g && !b -> "g"
-                !r && !g && b -> "b"
-                r || g || b -> "?"
-                else -> "-"
-            }
-        }
-        return "${width}x$height $corners ${if (image.pixelBuffer == null) "jpeg" else "raw"}"
-    }
-
-    /** What draws the pictures to look at them */
-    private val context by lazy { CIContext() }
 
     /** A controller that shows the video with Compose, once there is one */
     fun compose(): UIViewController = ComposeUIViewController(configure = { enforceStrictPlistSanityCheck = false }) {
@@ -163,4 +138,27 @@ class VideoPeer(wants: Boolean) {
 
     /** The video, once there is one */
     private suspend fun track(): VideoTrack = within("the video") { peer.remoteVideo.first { it != null }!! }
+}
+
+/** What [image] is, drawn by [context]: its size, the colors at its corners, `-` for black, and whether it has the pixels as they were decoded, such as `160x120 rgbw raw` */
+@OptIn(ExperimentalForeignApi::class)
+internal fun look(image: CIImage, context: CIContext): String {
+    val (width, height) = image.extent.useContents { size.width.toInt() to size.height.toInt() }
+    val pixels = ByteArray(width * height * 4)
+    pixels.usePinned {
+        context.render(image, it.addressOf(0), (width * 4).convert(), image.extent, kCIFormatRGBA8, CGColorSpaceCreateDeviceRGB())
+    }
+    val corners = listOf(.2 to .25, .8 to .25, .2 to .75, .8 to .75).joinToString("") { (x, y) ->
+        val at = ((height * y).toInt() * width + (width * x).toInt()) * 4
+        val (r, g, b) = List(3) { pixels[at + it].toInt() and 255 > 150 }
+        when {
+            r && g && b -> "w"
+            r && !g && !b -> "r"
+            !r && g && !b -> "g"
+            !r && !g && b -> "b"
+            r || g || b -> "?"
+            else -> "-"
+        }
+    }
+    return "${width}x$height $corners ${if (image.pixelBuffer == null) "jpeg" else "raw"}"
 }
