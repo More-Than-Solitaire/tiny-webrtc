@@ -11,11 +11,11 @@ shadeVideo = (it, tells) => {
     pen.canvas.width = size.width || 1280;
     pen.canvas.height = size.height || 720;
     const shade = it.shade = pen.canvas.captureStream(30).getVideoTracks()[0];
-    // quickly first, and then often enough to be seen soon after an outage, or by whoever comes later
+    // quickly for some seconds, as WebKit leaves out many of the first ones after a picture that stood still, and then often enough to be seen soon after an outage, or by whoever comes later
     const draw = (times) => {
       if (it.shade !== shade) return;
       pen.fillRect(0, 0, pen.canvas.width, pen.canvas.height);
-      setTimeout(() => draw(times + 1), times < 20 ? 50 : 250);
+      setTimeout(() => draw(times + 1), times < 80 ? 50 : 250);
     };
     draw(0);
   }
