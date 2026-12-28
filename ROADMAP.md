@@ -295,7 +295,11 @@ That made it none in 9,365 tries. Chrome 74 and 124 didn't lock up in some 2,300
 answer. All 9 lock-ups in 48 runs were in the library's own `pc.close()`, 447 ms or more after the last question, and none of 220 closings less than 390 ms after one. In 24 runs with two plain pages there was none.
 WebRTC's source says why: in Chrome 69, `RTCStatsCollector::WaitForPendingRequest` sleeps a millisecond at a time on the signaling thread until the answer is there, but the other half of the answer has to come through that
 same thread, and Chrome's `JingleThreadWrapper` can't handle a message in between. The thread did just that each time: it slept, woke and slept again. The source is the same up to Chrome 73; 74 waits for an event and takes the answer itself.
-So the page now waits as long as it takes, asks nothing more meanwhile, and has the app keep it for up to 30 seconds, also after a failure.
+So the page now waits as long as it takes and asks nothing more meanwhile. With that it was none in 32 runs, and 5 in 32 without. It waited 19 times, for 3.5 s at most.
+
+**Ending the web view doesn't help:** if it's destroyed while asking, the others lock up too, in 3 of 3 runs with plain pages after 8 to 17 times. Answers took up to 20 s on a slow emulator, and the app ends a closed page
+after 30 s, so the page asks for more time every 10 s for as long as it runs, also after a failure. If it's stuck, so are all others already. What's asked of another connection in the same page does nothing, in 120 tries with
+plain pages and 120 with the engine. Its `cut()`, which didn't wait at all, locked up in 2 of 3 runs, and in none of 3 since it waits.
 In 20 full test runs each, 0.5.0 locked up twice, both times in a test that closes with a lot sent or with many channels, and the change never. That's too
 few to say that there's no other trigger. Apart from that, one or two video tests failed in a run now and then, in 1 of 18 to 20 with each version: then
 a page or its pictures hang for a minute, and all goes on after that. The next paragraph may be why.
