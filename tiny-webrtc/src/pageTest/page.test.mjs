@@ -1752,6 +1752,23 @@ test('Chrome 69 has the app keep the page for as long as the answer takes, which
   assert.equal(asked(), all);
 });
 
+test('after a failure, Chrome 69 has the app keep the page for as long as it is asked for stats, and no longer', async () => {
+  for (const [chrome, answers] of [[69, 100], [69, 15_000], [124, 100]]) {
+    const page = new Page({ chrome });
+    page.js("offer({}, 'main', {})");
+    await page.run(1_000);
+    page.context.slowly = () => new Promise((done) => page.timers.push({ at: page.now + answers, block: () => done(new Map()) }));
+    // closing one that was used asks too, and without a link it never ends
+    page.js('pc.getStats = slowly; channels.clear(); channels.set(9, { c: { readyState: "open", bufferedAmount: 0, close() {} }, used: true, gone: new Promise(() => {}), settled: Promise.resolve() }); shut(500)');
+    assert.equal(page.types(0).includes('asking'), chrome === 69);
+    await page.run(480);
+    assert.equal(page.types(0).includes('shut'), chrome === 69 && answers === 100);
+    await page.run(answers);
+    assert.equal(page.types(0).includes('shut'), chrome === 69);
+    assert.equal(page.js('asking.size'), 0);
+  }
+});
+
 test('Chrome 69 is asked nothing more once its connection waits to close', async () => {
   const page = new Page({ chrome: 69 });
   page.js("offer({}, 'main', {})");

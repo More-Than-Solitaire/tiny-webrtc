@@ -245,25 +245,33 @@ const later = (ms) => new Promise((done) => setTimeout(done, ms));
 // the questions for stats that aren't answered yet, and whether there may be no more of them, as the connection is about to end
 const asking = new Set();
 let asksNoMore = false;
+// whether the app ends the page in a moment, as after a failure, and whether it was asked for more time just now
+let hurries = false, holds = false;
 // asks [of], which is the connection or one of its receivers, for its stats
 function ask(of) {
   if (asksNoMore) return Promise.reject(new Error('The connection is closed'));
   const answer = of.getStats();
   const end = () => asking.delete(answer);
   asking.add(answer);
+  if (hurries) hold();
   answer.then(end, end);
   return answer;
 }
-// Calls [end], which ends the connection, once that locks nothing up (see `closes`). Chrome 69 can take many seconds to answer while it plays much, and ending the page
-// before that locks up the others too, so the app is asked for more time for as long as this runs.
+// Has the app keep a page that's ending until it's answered (see `closes`), as ending it any sooner locks up the others too. Chrome 69 can take many
+// seconds while it plays much, and closing a channel asks too.
+function hold() {
+  if (!closes.locksUp || holds || asking.size === 0) return;
+  holds = true;
+  post('asking');
+  later(10000).then(() => { holds = false; hold(); });
+}
+// calls [end], which ends the connection, once that locks nothing up
 function whenAnswered(end) {
   if (!closes.locksUp) return end();
   asksNoMore = true;
   if (asking.size === 0) return end();
-  let waits = true;
-  const stay = () => { if (waits) { post('asking'); later(10000).then(stay); } };
-  stay();
-  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(() => { waits = false; end(); });
+  hold();
+  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(end);
 }
 // the traffic at the last look, when something last came by that, and when something was last sent, in ms
 let last = null, heardAt = 0, sentAt = 0;
@@ -421,7 +429,8 @@ function drop(it) {
   it.c.close();
   it.c.onclose();
 }
-function shut() {
+// Closes the channels and then the connection, and says `shut`. The app ends the page [soon], in ms, or gives it 30 s and more if it's asked to.
+function shut(soon) {
   let isOver = false, first = null;
   // The other side takes a goodbye as a sign that it has everything. Without one it has a `failure`, once it notices.
   const end = () => { if (pc && (!unsure || shared)) pc.close(); post('shut'); };
@@ -433,6 +442,12 @@ function shut() {
   };
   ending = true;
   endedAt = askedAt = performance.now();
+  if (soon && closes.locksUp) {
+    hurries = true;
+    hold();
+    // a moment before the app would, so that nothing is asked any more then
+    later(soon - 100).then(() => { unsure = unsure || !isOver; finish(); });
+  }
   // Asks for more time for as long as something gets through, however slowly, or may be sent again. Gives up a moment before the app ends the page.
   const stay = () => (isOver ? Promise.reject() : traffic()).then((now) => {
     if (isOver) return;
