@@ -2623,6 +2623,12 @@ test('on iOS, the web view gets to see a level of H.264 that takes large picture
   await page.run(20);
   assert.equal(page.types(2).at(-1), 'described');
   assert.equal(page.js('pc.remoteDescription.sdp'), more);
+  // one below 3.1 isn't a browser's and may be meant, also the 1b of the last
+  const small = description({ version: 4 }) + h264('42e00d', '42e014', '42f00b');
+  page.js(`answerAgain(3, ${JSON.stringify(small)})`);
+  await page.run(20);
+  assert.equal(page.types(3).at(-1), 'described');
+  assert.equal(page.js('pc.remoteDescription.sdp'), small);
 });
 
 test('while an offer is on its way, the other codec waits for its answer', async () => {
