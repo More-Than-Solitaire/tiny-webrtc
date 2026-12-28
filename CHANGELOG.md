@@ -13,6 +13,7 @@
   themselves, which are Chrome before 80 and from 125 on, were ended after 30 seconds, even though much was still going out.
 - **After several lost packets in a row, closing waits longer,** as WebRTC then waits up to a minute until it sends again. Closing could take that for the end, and what was left was lost. The same went for the time in which the
   system had stopped the app.
+- **On iOS, the engine gives an app the pictures of a track too:** `RtcTrack.frames`, as `VideoTrack.frames` does.
 
 ## 0.11.4 (2026-12-28)
 

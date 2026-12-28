@@ -664,8 +664,8 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 }
 ```
 
-On Android, `track.frames` and `track.drawOn(surface, width, height)` give an app the pictures of any track, as [those of a `VideoTrack`](#a-videos-pictures) do. After another size, there's none for some
-0.2 seconds.
+`track.frames` gives an app the pictures of any track, and on Android so does `track.drawOn(surface, width, height)`, as [those of a `VideoTrack`](#a-videos-pictures) do. On Android, there's none for some
+0.2 seconds after another size.
 
 **To hide a video, turn its track off** with `track.enable(false)`, which sends black for as long as it's off. From one iOS web view to another, in the simulator, the other side usually saw it after 0.4 to
 0.8 seconds, but after up to 3.6 now and then, and mostly after 2 to 3 if the picture had stood still, such as a shared screen. Until then, it shows the last picture.
@@ -689,7 +689,7 @@ On Android, a connection of `engine.connect(encrypts = true)` encrypts audio and
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Encrypting from device to device | yes, with Chrome 109 | not yet: `connect(encrypts = true)` throws an `UnsupportedOperationException` |
 | Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
-| The pictures of a track as data, `frames` | yes, also `drawOn` a surface | not yet |
+| The pictures of a track as data, `frames` | yes, also `drawOn` a surface | yes, in the simulator |
 
 ## What it can't do
 
