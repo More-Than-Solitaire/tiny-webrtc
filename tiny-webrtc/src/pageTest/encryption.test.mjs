@@ -608,6 +608,15 @@ test('takes the next offer only once the first one is answered, though the app g
   assert.deepEqual(page.given.filter(([type]) => type !== 'trial').map(([, sdp]) => sdp), [without(first), first, first + without(part('audio', 1, 12)), second]);
 });
 
+test("sends no codec that can't be encrypted, also once the web view gets to see the sources", async () => {
+  const { page, answers } = answering();
+  // what a script after this one changes stays changed as well
+  page.run("const before = prepare; prepare = (sdp) => before(sdp).replace('level-1', 'level-2')");
+  const codecs = (av1, level) => `m=video 9 X ${av1 ? '45 46 ' : ''}96\r\na=mid:0\r\n${av1 ? 'a=rtpmap:45 AV1/90000\r\na=rtpmap:46 rtx/90000\r\na=fmtp:46 apt=45\r\n' : ''}a=rtpmap:96 VP8/90000\r\na=fmtp:96 ${level}\r\n`;
+  const sources = 'a=ssrc:12 cname:c\r\n';
+  assert.deepEqual(await answers('v=0\r\n' + codecs(true, 'level-1') + sources, [['video', '0']]), ['v=0\r\n' + codecs(false, 'level-2'), 'v=0\r\n' + codecs(false, 'level-2') + sources]);
+});
+
 test('goes on after a line that ended, though it still names its sources', async () => {
   const { page, answers } = answering();
   const ended = 'v=0\r\n' + part('audio', 0, 11) + part('audio', 1, 12).replace('audio 9', 'audio 0');

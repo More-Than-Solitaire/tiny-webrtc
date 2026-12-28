@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { functionOf, names, script } from './script.mjs';
 
 /** The functions of the script for media that send a track, and say whether the other side takes it, which the camera uses too */
-const SENDING = functionOf('media', 'isReceived') + functionOf('media', 'transmit') + functionOf('media', 'prefer') + 'let inFavor = (kind, codecs) => codecs;\n';
+const SENDING = functionOf('media', 'isReceived') + functionOf('media', 'transmit') + functionOf('media', 'prefer') + 'let inFavor = (kind, codecs) => codecs, prepare = (sdp) => sdp;\n';
 
 /** The script, as it ships */
 const SCRIPT = script('video', 'VideoScript') + '\n' + script('pictures', 'VideoScript');
@@ -606,6 +606,19 @@ test('H.265 is left out, where a web view has it and lets a page choose', () => 
   page.js('setups.video(line)');
   page.context.window = {};
   page.js('setups.video(line)');
+});
+
+test("H.265 is left out of what the web view sees of the other side's description, as it sends what's in there", () => {
+  const page = new Page(), seen = (sdp) => page.js(`prepare(${JSON.stringify(sdp)})`);
+  const start = 'v=0\r\n', audio = 'm=audio 9 X 111\r\na=rtpmap:111 opus/48000/2\r\n', data = 'm=application 9 X webrtc-datachannel\r\na=sctp-port:5000\r\n';
+  const h265 = 'a=rtpmap:49 H265/90000\r\na=rtcp-fb:49 nack pli\r\na=fmtp:49 level-id=93;tx-mode=SRST\r\na=rtpmap:50 rtx/90000\r\na=fmtp:50 apt=49\r\n';
+  // a number that only begins like one that goes
+  const vp8 = 'a=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 nack\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=rtpmap:4 VP9/90000\r\na=mid:1\r\n';
+  const video = (numbers, text) => `m=video 9 X ${numbers}\r\nc=IN IP4 0.0.0.0\r\n${text}`;
+  assert.equal(seen(start + audio + video('49 50 96 97 4', h265 + vp8) + data + video('96 49 97 50 4', vp8 + h265)),
+    start + audio + video('96 97 4', vp8) + data + video('96 97 4', vp8));
+  // without it, all stays as it is, and so does a line that has nothing else, which the answer turns down
+  for (const sdp of [start + audio + video('96 97 4', vp8) + data, start + data, start + video('49 50', h265), start + video('49 50', h265).trimEnd()]) assert.equal(seen(sdp), sdp);
 });
 
 test('the camera only opens if the other side takes it, or may still', async () => {

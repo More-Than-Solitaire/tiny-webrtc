@@ -89,6 +89,10 @@ internal class ListeningServer(private val page: ScriptPage) {
     /** A first offer with a line for sound and one for pictures, in which the server sends; the sound's is the one they share their way with */
     suspend fun offer(): String = ask("offerLines(['audio', 'video'])")
 
+    /** The same with these [codecs] for pictures, the best first, of which it can only tell of VP8 whether it's encrypted */
+    suspend fun offerLiking(codecs: List<String>): String =
+        ask("(liked = [${codecs.joinToString { "'$it'" }}], offerLines(['audio', 'video']))")
+
     /** The answer to another offer of the library */
     suspend fun answerAgain(offer: String): String = ask("answerAgain(${inPage(onlyWith("VP8", offer) ?: offer)})")
 
@@ -241,8 +245,11 @@ internal class ListeningServer(private val page: ScriptPage) {
               },
             };
             const send = async (line) => { tap(line.sender, false); line.direction = 'sendrecv'; await line.sender.replaceTrack(own[line.receiver.track.kind]()); };
+            // the codecs its lines for pictures have, the best first
+            let liked = ['VP8'];
             const prefer = (line) => {
-              if (line.receiver.track.kind === 'video') line.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter((it) => it.mimeType === 'video/VP8'));
+              const all = RTCRtpReceiver.getCapabilities('video').codecs;
+              if (line.receiver.track.kind === 'video') line.setCodecPreferences([].concat(...liked.map((name) => all.filter((it) => it.mimeType === 'video/' + name))));
             };
             // some 2 seconds are enough within one device
             const described = async () => { for (let i = 0; i < 40 && pc.iceGatheringState !== 'complete'; i++) await new Promise((done) => setTimeout(done, 50)); return pc.localDescription.sdp; };
