@@ -207,7 +207,11 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
                 }
             }
 
-            override fun onGone(reason: String) = fail(reason)
+            override fun onGone(reason: String) {
+                fail(reason)
+                // it won't say `shut` any more
+                page.close(GOODBYE_MS)
+            }
         }
 
     init {
@@ -357,7 +361,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
         run(if (lingerMs == GOODBYE_MS) PeerPage.closeWithin(lingerMs) else PeerPage.CLOSE)
-        page.close(lingerMs)
+        // A page that's busy can take seconds until it runs that, and ending it before could lock up all the others, so it ends itself. One without a
+        // connection doesn't run it.
+        page.close(if (waiting.value == null) LINGER_MS else lingerMs)
     }
 
     override val offers: Flow<String> =

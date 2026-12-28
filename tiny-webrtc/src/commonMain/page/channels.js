@@ -245,20 +245,19 @@ const later = (ms) => new Promise((done) => setTimeout(done, ms));
 // the questions for stats that aren't answered yet, and whether there may be no more of them, as the connection is about to end
 const asking = new Set();
 let asksNoMore = false;
-// whether the app ends the page in a moment, as after a failure, and whether it was asked for more time just now
-let hurries = false, holds = false;
+// whether the app was asked for more time just now
+let holds = false;
 // asks [of], which is the connection or one of its receivers, for its stats
 function ask(of) {
   if (asksNoMore) return Promise.reject(new Error('The connection is closed'));
   const answer = of.getStats();
   const end = () => asking.delete(answer);
   asking.add(answer);
-  if (hurries) hold();
   answer.then(end, end);
   return answer;
 }
 // Has the app keep a page that's ending until it's answered (see `closes`), as ending it any sooner locks up the others too. Chrome 69 can take many
-// seconds while it plays much, and closing a channel asks too.
+// seconds while it plays much.
 function hold() {
   if (!closes.locksUp || holds || asking.size === 0) return;
   holds = true;
@@ -429,7 +428,7 @@ function drop(it) {
   it.c.close();
   it.c.onclose();
 }
-// Closes the channels and then the connection, and says `shut`. The app ends the page [soon], in ms, or gives it 30 s and more if it's asked to.
+// Closes the channels and then the connection, and says `shut`, on which the app ends the page. If that's to be [soon], it gives up after so many ms.
 function shut(soon) {
   let isOver = false, first = null;
   // The other side takes a goodbye as a sign that it has everything. Without one it has a `failure`, once it notices.
@@ -442,12 +441,8 @@ function shut(soon) {
   };
   ending = true;
   endedAt = askedAt = performance.now();
-  if (soon && closes.locksUp) {
-    hurries = true;
-    hold();
-    // a moment before the app would, so that nothing is asked any more then
-    later(soon - 100).then(() => { unsure = unsure || !isOver; finish(); });
-  }
+  // the app can't tell how long a busy page takes until it runs this, so the page looks at the time itself
+  if (soon) later(soon).then(() => { unsure = unsure || !isOver; finish(); });
   // Asks for more time for as long as something gets through, however slowly, or may be sent again. Gives up a moment before the app ends the page.
   const stay = () => (isOver ? Promise.reject() : traffic()).then((now) => {
     if (isOver) return;
