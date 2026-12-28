@@ -979,6 +979,44 @@ for (const [what, waits] of [['ever more seldom', [1_000, 2_000, 4_000, 8_000, 1
   });
 }
 
+for (const chrome of [74, 109, 124, 133, 159]) {
+  for (const [longest, count] of [[3_000, 120], [8_000, 120], [16_000, 90]]) {
+    test(`a closed connection isn't given up for the gaps after lost packets, up to ${longest} ms in Chrome ${chrome}`, async () => {
+      const page = await connected({ rate: 3_000, chrome });
+      for (let i = 0; i < count; i++) page.send(0, 1_200);
+      const [main] = page.channels;
+      if (chrome < 80 || chrome >= 125) {
+        main.close = () => {
+          main.lost = 0;
+          main.readyState = 'closing';
+          const check = () => { if (total(main.inside) + total(main.outside) > 0) return page.timers.push({ at: page.now + 50, block: check }); main.closedAt = page.now; main.readyState = 'closed'; main.onclose(); };
+          check();
+        };
+      }
+      const start = page.now, done = () => page.types(0).includes('shut');
+      page.js('shut()');
+      // Some seconds of sending, and then a packet that gets lost again and again, each time for twice as long. After a minute of that, it counts as a line that
+      // lets nothing through.
+      const left = () => total(main.inside) + total(main.outside);
+      let gaps = 0;
+      while (left() > 0 && !done()) {
+        await page.run(4_000, { done });
+        if (left() === 0) break;
+        gaps++;
+        page.rate = 0;
+        for (let wait = 1_000; wait <= longest && !done(); wait = wait === longest ? Infinity : Math.min(2 * wait, longest)) { await page.run(wait, { done }); page.sent += 1_200; }
+        page.rate = 3_000;
+      }
+      await page.run(100_000, { done });
+      assert.ok(!page.types(0).includes('gaveUp'), `Given up after ${page.now - start} ms, last sign after ${page.signs[page.signs.length - 1] - start}, left ${total(main.inside)} and ${total(main.outside)}, closed ${main.closedAt}`);
+      assert.ok(done() && gaps > 1, `${gaps} gaps`);
+      assert.equal(left() + main.lost, 0);
+      const signs = [start, ...page.signs.filter((it) => it > start), page.now];
+      assert.ok(signs.every((it, i) => i === 0 || it - signs[i - 1] < 29_000), signs.map((it, i) => it - (signs[i - 1] || it)).filter((it) => it >= 29_000).join());
+    });
+  }
+}
+
 test('a closed connection is given up after 10 minutes, though something still gets through', async () => {
   const page = await connected({ rate: 5_000 });
   for (let i = 0; i < 4_000; i++) page.send(0, 1_200);

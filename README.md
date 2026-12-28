@@ -102,10 +102,10 @@ peer.close()
   network.
 - `send` never waits. When sending a lot, wait for `peer.bufferedAmount` to fall before sending more; with 16 MB waiting, `send` returns false.
   `bufferedAmount.first { it < 500_000 }` returns at once while that's so, so call `yield()` in such a loop too, or nothing else gets the thread.
-- `close()` lets what you sent go out first, so you can send a last message and close at once. That goes on for as long as something gets through,
-  for 10 minutes at most. **If a message matters, wait for an answer before you close**: on a line that lets nothing through, it's given up, and
-  right after connecting, WebRTC can lose it if a packet of the connection's start got lost. The other side then has a `failure`, but this one only a
-  line in its log.
+- `close()` lets what you sent go out first, so you can send a last message and close at once. That goes on for as long as about 1 KB a second or more
+  gets through, for 10 minutes at most. **If a message matters, wait for an answer before you close**: on a slower line, it can be given up, as it is
+  after a minute or two without anything getting through. Right after connecting, WebRTC can lose it if a packet of the connection's start got lost.
+  The other side then has a `failure`, but this one only a line in its log.
   On iOS and Android, except with Chrome 125 to 145, the other side hears that you closed 3 seconds after the last message is out, and up to a
   minute later than that if packets got lost or the link was just down.
 - **An app that ends without `close()`** leaves the other side with a `failure`, as what it sent last may be lost. The other side can only tell with
