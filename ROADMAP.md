@@ -300,6 +300,9 @@ So the page now waits as long as it takes and asks nothing more meanwhile. With 
 **Ending the web view doesn't help:** if it's destroyed while asking, the others lock up too, in 3 of 3 runs with plain pages after 8 to 17 times. Answers took up to 20 s on a slow emulator, and the app ends a closed page
 after 30 s, so the page asks for more time every 10 s for as long as it runs, also after a failure. If it's stuck, so are all others already. What's asked of another connection in the same page does nothing, in 120 tries with
 plain pages and 120 with the engine. Its `cut()`, which didn't wait at all, locked up in 2 of 3 runs, and in none of 3 since it waits.
+
+**Pages that wait can pile up,** but only if the answers are slow. An app that connected and closed 20 times in a row, with sound and pictures on both sides, never had more than 4 pages, as without the waiting, and was as fast.
+With each answer 25 s late, it had 22 pages at most, which took some 170 MB more, and connecting took 45 ms longer. All of them were gone 25 s after the last one closed.
 In 20 full test runs each, 0.5.0 locked up twice, both times in a test that closes with a lot sent or with many channels, and the change never. That's too
 few to say that there's no other trigger. Apart from that, one or two video tests failed in a run now and then, in 1 of 18 to 20 with each version: then
 a page or its pictures hang for a minute, and all goes on after that. The next paragraph may be why.
