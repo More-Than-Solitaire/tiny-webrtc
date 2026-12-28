@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { FakeOutput } from './outputs.mjs';
 import { functionOf, script } from './script.mjs';
 
 const soon = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
@@ -20,12 +21,15 @@ class Page {
 
   constructor({ hasWorklet = true } = {}) {
     const page = this;
-    class AudioContext {
-      state = 'running'; sampleRate = 48000; resumed = 0; currentTime = page.runs ? 1 : 0;
-      audioWorklet = hasWorklet ? { addModule: async (url) => { this.module = url; await page.hold; } } : undefined;
-      constructor() { page.contexts.push(this); }
-      resume() { this.resumed++; return Promise.resolve(); }
-      close() { this.state = 'closed'; return Promise.resolve(); }
+    class AudioContext extends FakeOutput {
+      sampleRate = 48000; resumed = 0; left = page.runs ? Infinity : 0;
+      constructor() {
+        super();
+        const { addModule } = this.audioWorklet;
+        this.audioWorklet = hasWorklet ? { addModule: (url) => addModule(url).then(() => page.hold) } : undefined;
+        page.contexts.push(this);
+      }
+      resume() { this.resumed++; return super.resume(); }
       createMediaStreamDestination() { return 'nowhere'; }
       createMediaStreamSource(stream) { return { track: stream.tracks[0], connect(tap) { tap.track = this.track; page.taps.push(tap); return tap; }, disconnect() { this.gone = true; } }; }
     }
@@ -60,6 +64,7 @@ test('each listener gets the blocks of its track, counted from 0, and nothing is
   page.js('listen(7, 1); listen(8, 2); listen(9, 1)');
   await soon();
   assert.equal(page.contexts.length, 1);
+  assert.ok(page.contexts[0].isRunning);
   assert.deepEqual(page.taps.map((it) => it.track), ['one', 'two', 'one']);
   // what isn't heard aloud, or iOS would have another page stop
   assert.deepEqual(page.taps.map((it) => it.to), ['nowhere', 'nowhere', 'nowhere']);

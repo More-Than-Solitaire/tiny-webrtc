@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import { FakeMedia, FakeTrack, page, theirs } from './engine.mjs';
+import { FakeOutput } from './outputs.mjs';
 import { functionOf, script } from './script.mjs';
 
 /** The worklet, at 48,000 samples a second, so 960 in a block. `run` lets so many ms pass with the microphone at 0.5, and returns what went out, `asked` has what the app still has to answer, and `slow` how often it was told that it's too slow. */
@@ -153,13 +154,9 @@ test('one that comes when its time is long over is left out', () => {
 function changing({ hasWorklet = true, hasScript = true, hasOutput = true } = {}) {
   const microphones = [], nodes = [], contexts = [];
   const it = page({ connection: FakeMedia, mediaDevices: { async getUserMedia() { const one = new FakeTrack('microphone'); microphones.push(one); return { getAudioTracks: () => [one] }; } } });
-  class Context {
-    sampleRate = 48000; currentTime = hasOutput ? 1 : 0; state = 'running';
-    audioWorklet = hasWorklet ? { async addModule() {} } : undefined;
-    constructor() { contexts.push(this); }
-    async resume() {}
-    async suspend() {}
-    async close() { this.state = 'closed'; }
+  class Context extends FakeOutput {
+    sampleRate = 48000; left = hasOutput ? Infinity : 0;
+    constructor() { super(); if (!hasWorklet) this.audioWorklet = undefined; contexts.push(this); }
     createMediaStreamDestination() { const track = new FakeTrack('changed'); return { track, stream: { getAudioTracks: () => [track] } }; }
     createMediaStreamSource(stream) { return { connect(to) { to.from = stream.tracks[0]; return to; }, disconnect() {} }; }
   }
@@ -184,6 +181,7 @@ test('a sender gets the changed track, the microphone goes nowhere else, and clo
   await it.steps('setLocal(null)', set('answer', theirs(['0', 'recvonly'])));
   await it.settled();
   const [microphone] = it.microphones, [node] = it.nodes;
+  assert.ok(it.contexts.at(-1).isRunning);
   assert.equal(it.js('tracks.get(7).live.name'), 'changed');
   assert.equal(node.from, microphone);
   assert.deepEqual([...node.to], [it.js('tracks.get(7).live')]);
@@ -230,7 +228,7 @@ test('while there is no sound output, no microphone is opened, also not once the
   await it.settled();
   assert.equal(it.microphones.length, 0);
   it.js('tracks.get(7).users.clear(); settle(tracks.get(7))');
-  it.contexts.forEach((one) => { one.currentTime = 1; });
+  it.contexts.forEach((one) => { one.left = Infinity; });
   await new Promise((done) => setTimeout(done, 300));
   assert.equal(it.microphones.length, 0);
   assert.ok(it.contexts.every((one) => one.state === 'closed'));

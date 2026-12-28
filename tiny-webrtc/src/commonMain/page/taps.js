@@ -30,11 +30,10 @@ function openEars() {
   it.ready = Promise.resolve().then(() => {
     if (!window.AudioWorkletNode) throw 'The web view gives no samples: that takes Chrome 66 or iOS 14.5';
     return openOutput(() => ears !== it, () => post('warn', 'samples\nThe web view gives this connection no sound output yet, so its samples wait. All web views of an app have some 10 '
-      + 'together, and the system may also keep sound for itself. They go on by themselves once there is one'));
+      + 'together, and the system may also keep sound for itself. They go on by themselves once there is one'), (context) => context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + tapper + ')()'], { type: 'text/javascript' }))));
   }).then((context) => {
-    if (!context) return null;
     it.context = context;
-    return context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + tapper + ')()'], { type: 'text/javascript' }))).then(() => context);
+    return context;
   });
 }
 // Calls [give] with each 20 ms of [track], 16-bit samples of one channel, and how many there are a second, or [fail] once if it can't. Returns what

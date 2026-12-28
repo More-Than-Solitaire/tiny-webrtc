@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **On Android 12 and later, samples could never come, and a changed microphone could be silent for the whole call,** without a word: about once in 260 times if several sound outputs were opened at the same
+  moment. Android then refuses to start one that was stopped too early, as Chrome does when it gets the script that takes the samples. Now it gets that before it runs. All versions with `track.samples`,
+  `peer.microphoneSamples` or, in `tiny-webrtc-compat`, a `JavaAudioDeviceModule` whose samples the app takes or changes have this.
 - **A picture that stands still, such as a shared screen, goes black sooner once its track is turned off,** in the engine and `tiny-webrtc-compat`. That took up to a second, and longer if the other side is
   an iPhone, which shows a picture only once some 8 more have come. The camera wasn't affected.
 
