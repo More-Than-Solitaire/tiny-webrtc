@@ -6,7 +6,7 @@
 
 - **If a closed connection is given up, the other side now has a `failure`.** `close()` lets what you sent go out first, but gives up on a line that lets nothing through. Until now, the other side then
   closed as if it had everything: that was so in 37 of 57 tries on a line that let only small packets through. The failure says that what was sent last _may_ be lost, as nobody can tell for sure. Both the
-  connection and its channels have it. It takes this library at both sides, in any version since 0.2.0 at the one that closes, and Chrome 80 or later or iOS at the other. This side's log now has a line too.
+  connection and its channels have it. It takes this library at both sides, in any version since 0.2.0 at the one that closes, and Chrome 81 or iOS 15.4 or later at the other. This side's log now has a line too.
 - **An app that ends without `close()`, such as one that crashes or that the system stops, can now give the other side a `failure` too.** Until now, that often looked like a proper end. If your app shows an
   error for each `failure`, it may show one more often now. Browsers and other libraries that just end a connection still give none.
 - **A closed connection has as long as it needs on a slow line,** for 10 minutes at most. Web views that send the rest by themselves, which are Chrome before 80 and from 125 on, were ended after 30 seconds,

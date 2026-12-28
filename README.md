@@ -109,7 +109,7 @@ peer.close()
   On iOS and Android, except with Chrome 125 to 145, the other side hears that you closed 3 seconds after the last message is out, and up to a
   minute later than that if packets got lost or the link was just down.
 - **An app that ends without `close()`** leaves the other side with a `failure`, as what it sent last may be lost. The other side can only tell with
-  Chrome 80 or later, or on iOS.
+  Chrome 81 or later, or iOS 15.4.
 - **Web views from around 2021 can stop sending for good** if messages of 5 KB or more wait in several channels at once. That was seen with Chrome 91,
   and not with 109 or later. Send larger messages over one channel at a time if your app has to work with those.
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
