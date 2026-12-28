@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.4 (2026-12-28)
 
 - **Video from iOS sometimes never arrived at a web page that made the offer,** and nobody got an error: the connection stayed open, and the page got parts of pictures but never a whole one. All versions with
   video have this, which is 0.3.0 and later, if the page's offer has H.265, as Safari's does. In the simulator, one picture that stood still in 99 never showed, and in another run 2 in 5.
