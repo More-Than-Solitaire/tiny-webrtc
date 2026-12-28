@@ -172,6 +172,8 @@ class VideoViewTest {
         screens.onMain { screen.root.addView(view, Screens.BOX) }
         peer.close()
         within("the video to end") { peer.remoteVideo.first { it == null } }
+        // nobody stays on the screen, though the app didn't take the view away
+        within("the view to be empty") { while (screens.onMain { view.childCount } > 0) delay(50) }
     }
 
     @Test

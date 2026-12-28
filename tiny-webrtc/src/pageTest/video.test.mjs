@@ -25,6 +25,10 @@ class Page {
   asked = [];
   /** The track that's sent, or null */
   sent = null;
+  /** How the connection is, when it was lost, and whether the web view has the other side's reports */
+  link = 'connected';
+  lostAt = 0;
+  reports = true;
 
   constructor() {
     const page = this;
@@ -42,7 +46,18 @@ class Page {
       extras: { answered: [], closing: [] },
       ending: false,
       sent: {},
-      media: { video: { sender: { replaceTrack: async (track) => { page.sent = track; } } } },
+      pc: {
+        signalingState: 'stable',
+        // the other side reports once a second, but not to an old web view, and answers the checks of the way every 2.5 seconds
+        getStats: async () => {
+          const last = page.link === 'connected' ? page.now : page.lostAt;
+          return new Map([['way', { type: 'candidate-pair', responsesReceived: 1 + Math.floor(last / 2500) }]]
+            .concat(page.reports ? [['report', { type: 'remote-inbound-rtp', timestamp: page.now, totalRoundTripTime: 1 + Math.floor(last / 1000) }]] : []));
+        },
+      },
+      media: { video: { sender: {
+        replaceTrack: async (track) => { page.sent = track; },
+      } } },
       navigator: {
         mediaDevices: {
           getUserMedia: ({ video }) => new Promise((done, refuse) => {
@@ -78,13 +93,16 @@ class Page {
   /** Something to draw on, whose track counts what was drawn */
   canvas() {
     const canvas = { captureStream: () => ({ getVideoTracks: () => [canvas.track] }), track: { drawn: [], stopped: false, stop() { this.stopped = true; } } };
-    canvas.getContext = () => ({ canvas, drawImage: () => canvas.track.drawn.push(`${canvas.width}x${canvas.height}`) });
+    canvas.getContext = () => ({ canvas, drawImage: () => canvas.track.drawn.push(`${canvas.width}x${canvas.height}`), fillRect: () => canvas.track.drawn.push(`black ${canvas.width}x${canvas.height}`) });
     return canvas;
   }
 
   js(script) {
     return vm.runInContext(script, this.context);
   }
+
+  /** Whether black is sent */
+  get isBlack() { return !!this.sent && !this.sent.stopped && !!this.sent.drawn && this.sent.drawn.every((it) => it.startsWith('black')); }
 
   /** What the page posted about the camera, and the steps that ended */
   get told() { return this.posts.filter((it) => !it.startsWith('video')); }
@@ -188,13 +206,121 @@ test('the camera is sent from when the app starts it until it stops it', async (
   await page.run(1000, 0);
   assert.ok(page.posts.includes('video local 1280 720'));
   page.js('stopCamera()');
-  await settle();
-  assert.equal(page.sent, null);
+  // at once, whatever is still sent
   assert.ok(track.stopped);
+  await settle();
   assert.equal(page.told.at(-1), 'camera OFF');
   const before = page.posts.length;
   await page.run(5000, 0);
   assert.equal(page.posts.length, before);
+  assert.equal(page.sent, null);
+});
+
+test('black is sent after the camera, as large as it was, and then nothing', async () => {
+  const { page, track } = await filming();
+  track.getSettings = () => ({ width: 480, height: 640 });
+  page.js('stopCamera()');
+  await settle();
+  const black = page.sent;
+  assert.ok(page.isBlack);
+  assert.equal(black.drawn[0], 'black 480x640');
+  await page.run(1000, 0);
+  // more than the 8 that iOS waits for before it shows one
+  assert.ok(black.drawn.length >= 10, String(black.drawn.length));
+  // stopping again changes nothing
+  page.js('stopCamera(); stopPictures(series)');
+  await settle();
+  assert.equal(page.sent, black);
+  await page.run(500, 0);
+  assert.ok(page.isBlack);
+  await page.run(2500, 0);
+  assert.deepEqual([page.sent, black.stopped, page.js('shade')], [null, true, null]);
+  const drawn = black.drawn.length;
+  await page.run(3000, 0);
+  assert.equal(black.drawn.length, drawn);
+});
+
+test('black goes on until the other side reports again, but not for good', async () => {
+  const { page } = await filming();
+  page.link = 'disconnected';
+  page.js('stopCamera()');
+  await page.run(20000, 0);
+  assert.ok(page.isBlack);
+  page.link = 'connected';
+  // the other side has to catch up first
+  await page.run(7000, 0);
+  assert.ok(page.isBlack);
+  await page.run(3000, 0);
+  assert.equal(page.sent, null);
+  // one that never reports, though it takes the video
+  const other = (await filming()).page;
+  other.link = 'disconnected';
+  other.js('stopCamera()');
+  await other.run(62000, 0);
+  assert.equal(other.sent, null);
+});
+
+test('an old web view without reports goes by the answers to the checks of the way', async () => {
+  const { page } = await filming();
+  page.reports = false;
+  page.js('stopCamera()');
+  await page.run(1500, 0);
+  assert.ok(page.isBlack);
+  await page.run(5000, 0);
+  assert.equal(page.sent, null);
+});
+
+test('a camera or pictures that start while black is sent take its place', async () => {
+  const { page } = await filming();
+  page.js('stopCamera()');
+  await page.run(300, 0);
+  const black = page.sent;
+  page.js('startCamera(2, {})');
+  await settle();
+  const again = page.asked.shift()();
+  await settle();
+  assert.equal(page.sent, again);
+  await page.run(5000, 0);
+  assert.deepEqual([page.sent, black.stopped], [again, true]);
+  page.js('stopCamera()');
+  await page.run(300, 0);
+  page.js("drawPicture(3, 3, '320x240')");
+  await settle();
+  const pictures = page.sent;
+  assert.equal(pictures.drawn[0], '320x240');
+  await page.run(5000, 0);
+  assert.equal(page.sent, pictures);
+  page.js('stopPictures(3)');
+  await settle();
+  assert.ok(page.isBlack);
+  assert.equal(page.sent.drawn[0], 'black 320x240');
+});
+
+test('leaving the screen leaves nobody on it, also if the system takes the camera first', async () => {
+  const { page } = await filming();
+  page.js('pauseCamera()');
+  await settle();
+  assert.ok(page.isBlack);
+  const other = await filming();
+  other.page.js('away = true');
+  other.track.onended();
+  await settle();
+  assert.ok(other.page.isBlack);
+  assert.equal(other.page.told.at(-1), 'camera PAUSED');
+});
+
+test('no black is sent to a side that takes no video, or once the connection is over', async () => {
+  const { page } = await filming();
+  page.js("media.video.currentDirection = 'inactive'; stopCamera()");
+  await settle();
+  assert.equal(page.sent, null);
+  const other = (await filming()).page;
+  other.js('stopCamera()');
+  await other.run(200, 0);
+  const black = other.sent;
+  other.js("pc.signalingState = 'closed'");
+  await other.run(200, 0);
+  assert.ok(black.stopped);
 });
 
 test('a camera that the web view refuses to send films no more, also if another was asked for meanwhile', async () => {
@@ -212,7 +338,8 @@ test('a camera that the web view refuses to send films no more, also if another 
     assert.ok(track.stopped);
     assert.ok(page.told.includes('rejected Its line ended 1'), page.told.join());
     if (!isReplaced) {
-      assert.deepEqual([page.told.at(-2), page.js('sent.video')], ['camera OFF', null]);
+      assert.equal(page.told.at(-2), 'camera OFF');
+      assert.ok(page.isBlack);
       continue;
     }
     const second = page.asked.shift()();
@@ -246,7 +373,7 @@ test('a camera that is stopped or started again while the user is asked never go
   const third = page.asked.at(-1)();
   await settle();
   assert.ok(third.stopped);
-  assert.equal(page.sent, null);
+  assert.ok(page.isBlack);
   assert.equal(page.told.filter((it) => it.startsWith('camera')).at(-1), 'camera OFF');
 });
 
@@ -312,9 +439,15 @@ test('the app hears when the system mutes the camera or takes it', async () => {
   track.muted = true;
   track.onmute();
   assert.equal(page.told.at(-1), 'camera PAUSED');
+  await settle();
+  assert.ok(page.isBlack);
+  await page.run(6000, 0);
+  assert.equal(page.sent, null);
   track.muted = false;
   track.onunmute();
   assert.equal(page.told.at(-1), 'camera ON');
+  await settle();
+  assert.equal(page.sent, track);
   track.onended();
   assert.equal(page.told.at(-1), 'camera OFF');
 });

@@ -22,6 +22,7 @@ import org.morethansolitaire.tinywebrtc.ScriptPageListener
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.UnreviewedEncryption
 import org.morethansolitaire.tinywebrtc.VideoConfig
+import org.morethansolitaire.tinywebrtc.VideoTrack
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.days
@@ -33,7 +34,7 @@ import kotlin.time.Duration.Companion.seconds
  * made-up sound and pictures are sent.
  */
 @OptIn(UnreviewedEncryption::class)
-class EncryptionTests(webRtc: TinyWebRtc) {
+class EncryptionTests(private val webRtc: TinyWebRtc) {
     /** Makes the web view's pages */
     private val newPage = (webRtc as PageWebRtc).newPage
 
@@ -136,6 +137,40 @@ class EncryptionTests(webRtc: TinyWebRtc) {
         // another series in the same line
         talking(peer, server) { server.hearsOnlyEncrypted("starting again") }
         check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    }
+
+    /** The black pictures that follow the last one of the app's are encrypted as well, and so many come that some get there */
+    @Throws(Exception::class)
+    suspend fun whatFollowsThePicturesIsEncryptedToo() = connected { peer, server ->
+        repeat(3) {
+            talking(peer, server) { server.hearsOnlyEncrypted("the pictures") }
+            val heard = server.hears(2.seconds)
+            check(heard.plainEver == 0 && heard.video > 8) { "After the pictures, it heard $heard" }
+        }
+        check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    }
+
+    /** Another app that has the key sees black once encrypted pictures end; [next] gives the colors at the corners of a video's next picture, which are `-` for black */
+    @Throws(Exception::class)
+    suspend fun showsBlackAfterEncryptedPictures(next: suspend (VideoTrack) -> String) {
+        val server = ListeningServer(newPage())
+        val picture = server.picture(3).also { server.close() }
+        val offering = library().connect(sending(EncryptionConfig(key)))
+        // the real one, as only its page can be shown
+        val answering = webRtc.connect(sending(EncryptionConfig(key)))
+        try {
+            offering.acceptAnswer(within("the answer") { answering.acceptOffer(offering.createOffer()) })
+            val video = within("the video") { answering.remoteVideo.filterNotNull().first() }
+            coroutineScope {
+                val sending = launch { offering.sendPictures { picture.also { delay(50.milliseconds) } } }
+                within("the picture", limit = 30.seconds) { while (next(video).endsWith("----")) delay(20.milliseconds) }
+                sending.cancel()
+            }
+            within("black", limit = 5.seconds) { while (!next(video).endsWith("----")) delay(20.milliseconds) }
+        } finally {
+            offering.close()
+            answering.close()
+        }
     }
 
     /**

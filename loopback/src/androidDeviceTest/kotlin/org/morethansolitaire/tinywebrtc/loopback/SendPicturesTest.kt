@@ -125,6 +125,21 @@ class SendPicturesTest {
         }
 
     @Test
+    fun leavesNoPictureBehind() = inWebPage { tests.leavesNoPictureBehind(it) }
+
+    @Test
+    fun leavesNoPictureBehindOnABadNetwork() = inWebPage { tests.leavesNoPictureBehindOnABadNetwork(it, ::UdpNetwork) }
+
+    @Test
+    fun leavesNobodyBehind() {
+        assumeEmulator()
+        assumeCamera()
+        allow(Manifest.permission.CAMERA)
+        val screen = screens.activity()
+        inWebPage { tests.leavesNobodyBehind(it, leave = { screens.leave() }, comeBack = { screens.comeBack(screen) }) }
+    }
+
+    @Test
     fun givesWayToTheCameraAndTakesItBack() {
         assumeEmulator()
         assumeCamera()

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.11.1 (2026-12-27)
+
+**If your app sends video, please update.**
+
+- **Whoever turned their camera off stayed on the other side's screen,** as a still picture, for good. That was so after `stopCamera()`, once `sendPictures` ended, and while the app wasn't on screen. The
+  camera itself was off, and nothing new was sent, but nothing took the last picture away either. All versions since 0.3.0 have this, on Android and iOS.
+
+  Now the other side sees black instead, usually within a second, whatever app or browser it has; after the app left the screen, it took up to 1.3 seconds in the tests. The black is encrypted if the video was. If the network is away just then, it comes some seconds after it's
+  back; if it stays away for more than a minute, only the other side's app can take the picture away.
+- **If you can't update,** send a black picture of your own for as long as the video is off, which takes the camera's place: `sendPictures { blackJpeg }`, with `VideoConfig(pictures = true)`, from 0.5.0
+  on. Before that, only closing the connection helps, and only if the other side's app takes its view away then.
+- **If your app shows others,** hide the view while `track.size` is null. That protects them from older versions, and from browsers that take their camera away. [The README](README.md#video) shows how.
+- On Android, the camera closes as soon as the app leaves the screen, and not 0.7 seconds later. It still goes on while the screen is turned. That goes for `tiny-webrtc-compat` and the engine too.
+- In all else, those two behave as before, and as Google's library does: `setEnabled(false)`, which is `enable(false)` in the engine, sends black, while `setTrack(null)` leaves the last picture on the other
+  side's screen. Both READMEs say so now.
+
 ## 0.11.0 (2026-12-27)
 
 - **`sendSound` could wait for good and silence the microphone**, if the app had some ten sound outputs open already, such as in other connections that send sound or in web pages of its own. Web views give

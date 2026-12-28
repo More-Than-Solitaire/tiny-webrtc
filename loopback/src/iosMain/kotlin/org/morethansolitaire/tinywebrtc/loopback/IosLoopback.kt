@@ -77,6 +77,15 @@ fun iosNoChannelTests(): NoChannelTests = NoChannelTests(TinyWebRtc(), ::PosixNe
 /** [SendPicturesTests] with the library under test */
 fun iosSendPicturesTests(): SendPicturesTests = SendPicturesTests(TinyWebRtc())
 
+/** [SendPicturesTests.leavesNoPictureBehindOnABadNetwork] with a network of iOS's sockets */
+@Throws(Exception::class)
+suspend fun iosLeavesNoPictureBehindOnABadNetwork(page: WebPage) =
+    iosSendPicturesTests().leavesNoPictureBehindOnABadNetwork(page, ::PosixNetwork)
+
+/** [SendPicturesTests.leavesNobodyBehind] in an app that stays on the screen */
+@Throws(Exception::class)
+suspend fun iosLeavesNobodyBehind(page: WebPage) = iosSendPicturesTests().leavesNobodyBehind(page, leave = null)
+
 /** [CodecTests] with the library under test */
 fun iosCodecTests(): CodecTests = CodecTests(TinyWebRtc(), bothPlay = false)
 
