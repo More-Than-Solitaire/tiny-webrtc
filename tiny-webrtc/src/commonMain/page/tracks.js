@@ -86,7 +86,10 @@ function turnTrack(number, isOn) {
   const it = tracks.get(number);
   it.isOn = isOn;
   adjust(it);
-  if (it.source) shadeVideo(it, true);
+  if (it.source) {
+    shadeVideo(it, true);
+    drawAgain(it.source);
+  }
   if (isOn) settle(it);
 }
 // ends the app's track, which nothing sends any more

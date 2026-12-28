@@ -278,6 +278,29 @@ function drawing() {
   return Object.assign(it, { draw, drawn: () => it.posts.filter((post) => post.startsWith('0 drawn')).length, waited: () => new Promise((done) => setTimeout(done, 50)) });
 }
 
+test('a frame that stands still is drawn again at once, and quickly for a while, when a track of it is turned on or off', async () => {
+  const it = drawing();
+  it.draw('a').ready();
+  await it.settled();
+  const canvas = it.js('sources.get(1).pen.canvas');
+  // as if it stood there for long
+  it.js('sources.get(1).picture = Object.assign({}, sources.get(1).picture)');
+  await new Promise((done) => setTimeout(done, 150));
+  const before = canvas.drawn.length;
+  for (const isOn of [false, true]) {
+    const then = canvas.drawn.length;
+    it.js(`turnTrack(2, ${isOn})`);
+    assert.equal(canvas.drawn.length, then + 1);
+  }
+  await new Promise((done) => setTimeout(done, 350));
+  const more = canvas.drawn.length - before - 2;
+  // one after the other, and not twice as many
+  assert.ok(more >= 1 && more <= 4, String(more));
+  it.js('stopDrawing(1)');
+  it.js('turnTrack(2, false)');
+  assert.equal(it.js('sources.get(1).picture'), null);
+});
+
 test("the app's own frames are drawn, turned, and the app hears when there is room for the next", async () => {
   const it = drawing(), from = performance.now();
   it.draw('a').ready();

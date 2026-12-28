@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A picture that stands still, such as a shared screen, goes black sooner once its track is turned off,** in the engine and `tiny-webrtc-compat`. That took up to a second, and longer if the other side is
+  an iPhone, which shows a picture only once some 8 more have come. The camera wasn't affected.
+
 ## 0.11.2 (2026-12-27)
 
 **If your app sends pictures of its own, such as slides, please update.**

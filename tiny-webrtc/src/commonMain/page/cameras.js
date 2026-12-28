@@ -196,6 +196,15 @@ function keepDrawing(it, picture, times) {
     keepDrawing(it, picture, times + 1);
   }, times < 10 ? 100 : 1000);
 }
+// Draws a frame that stands still again, first quickly: a track that's turned off is only black, or on again, with the next one, and an iPhone at the other side shows none before some 8
+// more have come.
+function drawAgain(it) {
+  if (!it.picture) return;
+  // which ends the slow drawing of the same one
+  it.picture = Object.assign({}, it.picture);
+  redraw(it);
+  keepDrawing(it, it.picture, 0);
+}
 // ends the app's own frames, and nothing is left to be seen of them
 function stopDrawing(number) {
   const it = sources.get(number);
