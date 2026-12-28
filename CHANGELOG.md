@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**If your app sends pictures of its own on iOS, please update.**
+
+- **Pictures larger than 720 by 1280 often never arrived from iOS,** and nobody got an error: `sendPictures` went on, and the other side saw nothing. That was so for 1080 by 1920, 1080 by 2400 and 1920 by 1080,
+  whether they moved or stood still, with the usual codecs. Sometimes, the web view went over to VP8 by itself, and they did arrive. All versions with `sendPictures` have this, which is 0.5.0 and
+  later. It was only seen in the simulator, as nobody has tried it on a real iPhone. Android sent these sizes on its emulators, with VP8.
+
+  iOS's encoder for H.264 goes by what the other side's description says it takes, which in all browsers ends at 720 by 1280, and gives nothing of a larger picture. Now it's told that larger ones are
+  fine, as browsers take them, and send them too. Only your own device's web view sees that change.
+- **If you can't update,** send VP8 there, with `VideoConfig(pictures = true, codecs = listOf(VideoCodec.VP8))`, or make the pictures smaller. An app can tell by `stats().videoCodec`, which stays null.
+- **If no picture comes out of the encoder on iOS,** the connection goes on with the next codec after some seconds, and says so in the log. Until now, that took `VideoConfig.codecs`, as it still does on Android.
 - **On Android 12 and later, samples could never come, and a changed microphone could be silent for the whole call,** without a word: about once in 260 times if several sound outputs were opened at the same
   moment. Android then refuses to start one that was stopped too early, as Chrome does when it gets the script that takes the samples. Now it gets that before it runs. All versions with `track.samples`,
   `peer.microphoneSamples` or, in `tiny-webrtc-compat`, a `JavaAudioDeviceModule` whose samples the app takes or changes have this.
