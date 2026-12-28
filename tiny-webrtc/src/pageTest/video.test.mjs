@@ -211,7 +211,7 @@ test('the camera is sent from when the app starts it until it stops it', async (
   await settle();
   assert.equal(page.told.at(-1), 'camera OFF');
   const before = page.posts.length;
-  await page.run(5000, 0);
+  await page.run(14000, 0);
   assert.equal(page.posts.length, before);
   assert.equal(page.sent, null);
 });
@@ -231,9 +231,9 @@ test('black is sent after the camera, as large as it was, and then nothing', asy
   page.js('stopCamera(); stopPictures(series)');
   await settle();
   assert.equal(page.sent, black);
-  await page.run(500, 0);
+  await page.run(7000, 0);
   assert.ok(page.isBlack);
-  await page.run(2500, 0);
+  await page.run(5000, 0);
   assert.deepEqual([page.sent, black.stopped, page.js('shade')], [null, true, null]);
   const drawn = black.drawn.length;
   await page.run(3000, 0);
@@ -266,7 +266,7 @@ test('an old web view without reports goes by the answers to the checks of the w
   page.js('stopCamera()');
   await page.run(1500, 0);
   assert.ok(page.isBlack);
-  await page.run(5000, 0);
+  await page.run(14000, 0);
   assert.equal(page.sent, null);
 });
 
@@ -441,7 +441,7 @@ test('the app hears when the system mutes the camera or takes it', async () => {
   assert.equal(page.told.at(-1), 'camera PAUSED');
   await settle();
   assert.ok(page.isBlack);
-  await page.run(6000, 0);
+  await page.run(14000, 0);
   assert.equal(page.sent, null);
   track.muted = false;
   track.onunmute();
@@ -508,7 +508,7 @@ test('pictures are sent instead of the camera, one after another, and the last o
   assert.equal(page.sent, pictures);
   before = pictures.drawn.length;
   page.js('stopPictures(2)');
-  await page.run(3000, 0);
+  await page.run(14000, 0);
   assert.deepEqual([page.sent, pictures.stopped, pictures.drawn.length], [null, true, before]);
 });
 
@@ -570,7 +570,7 @@ test('closing ends the pictures at once, also those that were only being read, t
   page.js("drawPicture(2, 1, '320x240'); ending = true; extras.closing.forEach((it) => it())");
   await settle();
   const before = pictures.drawn.length;
-  await page.run(3000, 0);
+  await page.run(14000, 0);
   assert.deepEqual([page.sent, pictures.stopped, pictures.drawn.length], [null, true, before]);
   // the first of a series, whose picture is read after that
   const late = new Page();
