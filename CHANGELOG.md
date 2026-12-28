@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.2 (2026-12-27)
+
+**If your app sends pictures of its own, such as slides, please update.**
 
 - **With an iPhone at the other side, 0.11.1 could still leave the last picture there** once a video ended, above all one that had stood still, such as a slide. That was never seen, but it came close: iOS
   shows a picture only once some 8 more have come, and in one of 20 tries in its simulator, only 9 black ones arrived before the video was taken away. Now black is sent for some 10 seconds instead of 2 to 6.
