@@ -142,6 +142,23 @@ test('the web view gets to see only dial tones that go by the clock of the codec
   assert.equal(it.last('remote'), 'offer\n' + withTones(1) + 'a=candidate:1 1 udp 1 10.0.0.1 9 typ host\r\n');
 });
 
+test("on iOS, the web view gets to see a level of H.264 that takes large pictures, and the app sees what it set", async () => {
+  for (const onIos of [true, false]) {
+    const it = page({}), set = (type, sdp) => it.steps(`setRemote(${JSON.stringify({ type, sdp })})`);
+    if (onIos) it.js(own('taller'));
+    const video = (...levels) => `m=video 9 UDP/TLS/RTP/SAVPF ${levels.map((_, i) => 96 + i).join(' ')}\r\na=mid:1\r\n${levels.map((level, i) => `a=rtpmap:${96 + i} H264/90000\r\na=fmtp:${96 + i} packetization-mode=1;profile-level-id=${level}\r\n`).join('')}`;
+    // one below 3.1 may be meant, and a higher one is enough
+    const given = withTones(1, [48000]) + video('640c1f', '42E01F', '42e00d', '640034');
+    await set('offer', given);
+    assert.equal(it.pc.remoteDescription.sdp, onIos ? withTones(1, [48000]) + video('640c33', '42E033', '42e00d', '640034') : given);
+    assert.equal(it.last('remote'), 'offer\n' + given);
+    // with tones that are left out as well
+    await set('offer', withTones(2) + video('640c1f'));
+    assert.equal(it.pc.remoteDescription.sdp, withTones(2, [48000]) + video(onIos ? '640c33' : '640c1f'));
+    assert.equal(it.last('remote'), 'offer\n' + withTones(2) + video('640c1f'));
+  }
+});
+
 test('a gateway that only has dial tones by the other clock keeps them', async () => {
   const it = page({}), sdp = withTones(1, [8000]);
   await it.steps(`setRemote(${JSON.stringify({ type: 'offer', sdp })})`);

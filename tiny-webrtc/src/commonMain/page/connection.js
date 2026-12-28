@@ -123,8 +123,8 @@ function setLocal(it) {
   const answers = pc.signalingState === 'have-remote-offer' || pc.signalingState === 'have-local-pranswer';
   return (answers ? answer() : offer({})).then((made) => pc.setLocalDescription(made));
 }
-// The other side's descriptions of which the web view doesn't get to see all dial tones (see clocks.js), as the app gave them, the newest first. There are two at most: the one that counts, and
-// an offer that can still be taken back.
+// The other side's descriptions of which the web view doesn't get to see all dial tones (see clocks.js) or something else (`fits`), as the app gave them, the newest first. There are two at
+// most: the one that counts, and an offer that can still be taken back.
 const fitted = [];
 const versionOf = (sdp) => (/^o=\S+ (\S+ \S+)/m.exec(sdp) || [])[1];
 // the web view's text of such a description, with the tones that were left out, as the app looks for what it set
@@ -140,7 +140,7 @@ function withTones(sdp) {
     let end = now[0].length;
     part.replace(about, (line, number, at) => { end = at + line.length; });
     return now[1] + before[2] + part.slice(now[0].length, end) + missing + part.slice(end);
-  }).join('');
+  }).map((part, i) => fits.back(part, all[i])).join('');
 }
 function setRemote(it) {
   if (!yields && it.type === 'offer' && pc.signalingState === 'have-local-offer') throw 'Failed to set remote offer sdp: Called in wrong state: have-local-offer';
@@ -150,7 +150,7 @@ function setRemote(it) {
   const before = theirs;
   // channels.js reads from it how much the other side takes, which it wants to know as soon as a channel opens
   if (it.type !== 'rollback') theirs = it.sdp;
-  const seen = fitTones(it.sdp);
+  const seen = fits.to(fitTones(it.sdp));
   if (seen !== it.sdp) {
     fitted.unshift(it.sdp);
     fitted.length = Math.min(2, fitted.length);

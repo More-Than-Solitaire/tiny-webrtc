@@ -20,7 +20,7 @@ public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread
     events,
     "The engine has no cameras on iOS yet, so use TinyWebRtc for them",
     CANNOT_ENCRYPT,
-    "${PageScripts.SHADES}\n${PageScripts.SHARP}",
+    "${PageScripts.SHADES}\n${PageScripts.SHARP}\n${PageScripts.TALLER}",
 )
 
 @EngineApi
