@@ -38,6 +38,19 @@ test('limits count for the tracks that a camera has already, as each is a clone,
   assert.equal(limits(), '{} {} {}');
 });
 
+test('WebKit is asked for the size and the rate that the camera was opened with when a limit ends, but never for one side alone', async () => {
+  const it = await sending();
+  const limits = () => it.js('JSON.stringify([sources.get(1).live.limits, tracks.get(2).live.limits])');
+  const all = (one) => JSON.stringify([one, one]);
+  it.js('window.webkit = {}');
+  it.js('limitSource(1, 320, 240, 15)');
+  assert.equal(limits(), all({ width: { max: 320 }, height: { max: 240 }, frameRate: { max: 15 } }));
+  it.js('limitSource(1, 320, 0, 0)');
+  assert.equal(limits(), all({ width: { max: 320 }, frameRate: { ideal: 30 } }));
+  it.js('limitSource(1, 0, 0, 0)');
+  assert.equal(limits(), all({ width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }));
+});
+
 /** The same page as it is on iOS, or on Android if it isn't `onIos`, with the camera open; `sent` is what a sender of its track has */
 async function sending(onIos = true) {
   const it = filming();

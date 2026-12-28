@@ -239,6 +239,11 @@ function limitSource(number, width, height, frameRate) {
   if (!it.live || it.pen) return;
   const most = {};
   Object.keys(it.limits).forEach((name) => { if (it.limits[name]) most[name] = { max: it.limits[name] }; });
+  // WebKit keeps the smaller pictures when a limit ends, unless it's asked for what the camera was opened with
+  const again = (name) => { if (window.webkit) most[name] = { ideal: it.wants[name] }; };
+  // only one of the two sides would have it cut the pictures to another shape
+  if (!width && !height) ['width', 'height'].forEach(again);
+  if (!frameRate) again('frameRate');
   // each track has limits of its own, as it's a clone, and one that comes later gets those of the camera's
   const all = [it.live];
   it.tracks.forEach((track) => { if (track.live) all.push(track.live); });
