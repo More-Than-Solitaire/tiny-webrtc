@@ -36,7 +36,12 @@ extras.offering.push(guardLines);
 // any other one a server sends in it as it is. If they aren't, it's all of them, also once some are named. So the web view doesn't get to see those of a line
 // the first time. Later, that would interrupt it.
 const covered = new WeakSet();
-prepare = (sdp) => {
+// whether it gets to see them all the same
+let showsSources = false;
+const uncovered = prepare;
+prepare = (text) => {
+  const sdp = uncovered(text);
+  if (showsSources) return sdp;
   const known = pc.getTransceivers().filter((line) => !line.stopped && covered.has(line)).map((line) => line.mid);
   return sdp.split(/^m=/m).map((part, i) => {
     const isKnown = i === 0 || known.indexOf((/^a=mid:([^\r\n]*)/m.exec(part) || [])[1]) >= 0;
@@ -77,14 +82,17 @@ extras.checking.push((sdp) => {
 });
 // before the connection gets to see it, which goes on as it was then
 judge = (trial, offer) => trial.setRemoteDescription({ type: 'offer', sdp: prepare(offer) }).then(() => examine(trial));
-// An offer then goes to the web view again as it is, as some servers only tell the voices of several people apart by their sources. An answer can't, but it's only
+// An offer then goes to the web view again with its sources, as some servers only tell the voices of several people apart by their sources. An answer can't, but it's only
 // about this side's own lines, one for each kind.
 extras.answering.push(() => {
-  const isChanged = prepare(theirs) !== theirs;
+  showsSources = true;
+  const all = prepare(theirs);
+  showsSources = false;
+  const isChanged = prepare(theirs) !== all;
   examine(pc);
   return guardLines().then(() => {
     cover();
-    return isChanged ? pc.setRemoteDescription({ type: 'offer', sdp: theirs }).then(() => examine(pc)) : null;
+    return isChanged ? pc.setRemoteDescription({ type: 'offer', sdp: all }).then(() => examine(pc)) : null;
   });
 });
 extras.answered.push(() => {

@@ -43,6 +43,11 @@ final class SendPicturesWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testSendsNoH265() async throws {
+        try await inWebPage { try await tests.sendsNoH265(page: $0) }
+    }
+
+    @MainActor
     func testRefusesWhatIsNoPicture() async throws {
         try await inWebPage { try await tests.refusesWhatIsNoPicture(page: $0) }
     }
