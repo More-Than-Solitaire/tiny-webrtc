@@ -257,8 +257,8 @@ function ask(of) {
 let last = null, heardAt = 0, sentAt = 0;
 // For how long nothing had been sent until something was sent again, in ms. WebRTC waits twice as long each time a packet gets lost.
 let pause = 0;
-// when something last got through, in ms, and the traffic a moment ago to tell that by
-let gotAt = 0, mark = null;
+// when much last got through, in ms, and the traffic some 3 and 6 s ago to tell that by
+let gotAt = 0, marks = [];
 // takes note of the traffic [now]
 function note(now) {
   if (!last || now.received > last.received) heardAt = now.at;
@@ -271,11 +271,12 @@ function note(now) {
     sentAt = now.at;
   }
   last = now;
-  // the other side only answers what it gets, and that takes few bytes; without any, the same packet is sent again and again
-  const got = mark ? now.received - mark.received : 0;
-  const isThrough = got > 0 && now.sent - mark.sent > 1000 + got / 5;
-  if (isThrough) gotAt = now.at;
-  if (!mark || isThrough || now.at - mark.at > 3000) mark = now;
+  // On a line that lets only small packets through, the same large one is sent every 3 s or less often, and old web views send a small one with it, which is answered.
+  if (marks.length > 0 && now.received > marks[0].received && now.sent - marks[0].sent > 4500 + (now.received - marks[0].received) / 5) {
+    gotAt = now.at;
+    marks = [];
+  }
+  if (marks.length === 0 || now.at - marks[marks.length - 1].at > 3000) marks = marks.slice(-1).concat(now);
 }
 // for how long nothing may go out until it's certain that nothing is left, in ms; WebRTC never waits longer than a minute
 const quietEnough = () => Math.min(65000, Math.max(250 * closes.lull, 2.5 * pause));

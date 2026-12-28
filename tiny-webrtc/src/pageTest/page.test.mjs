@@ -932,10 +932,10 @@ test('a web view that does not say when a channel is closing has no failure eith
   assert.deepEqual(await ending(page, 1_000), ['closed']);
 });
 
-for (const [chrome, bytes] of [[74, 6_000], [109, 6_000], [109, 600], [133, 6_000], [133, 600], [159, 600]]) {
+for (const [chrome, bytes] of [[74, 6_000], [109, 6_000], [109, 1_200], [133, 6_000], [133, 1_200], [159, 1_200]]) {
   test(`a closed connection goes on for as long as something gets through, at ${bytes} bytes a second in Chrome ${chrome}`, async () => {
     const page = await connected({ rate: bytes, chrome });
-    const count = bytes > 1_000 ? 400 : 60;
+    const count = Math.ceil(bytes * 75 / 1_200);
     // web views that send the rest by themselves close the channel at once, and say so once all of it is out
     if (chrome < 80 || chrome >= 125) {
       const [main] = page.channels;
@@ -956,6 +956,26 @@ for (const [chrome, bytes] of [[74, 6_000], [109, 6_000], [109, 600], [133, 6_00
     // the app would end the page after 30 s without a sign
     const signs = [start, ...page.signs.filter((it) => it > start), page.now];
     assert.ok(signs.every((it, i) => i === 0 || it - signs[i - 1] < 26_000), signs.join());
+  });
+}
+
+for (const [what, waits] of [['ever more seldom', [1_000, 2_000, 4_000, 8_000, 16_000, 32_000]], ['every 3 s', [1_000, 2_000, 3_000]]]) {
+  test(`a closed connection is given up in time if only the small packets of WebRTC get through, next to one that's sent again ${what}`, async () => {
+    const page = await connected({ rate: 1_000_000, chrome: 74 });
+    for (let i = 0; i < 30; i++) page.send(0, 50_000);
+    await page.run(200);
+    page.rate = 0;
+    const [main] = page.channels;
+    main.close = () => { main.readyState = 'closing'; };
+    page.js('shut()');
+    const start = page.now;
+    for (let i = 0; i < 100 && !page.types(0).includes('shut'); i++) {
+      await page.run(waits[Math.min(i, waits.length - 1)], { done: () => page.types(0).includes('shut') });
+      page.sent += 1_200 + 93;
+      page.received += 93;
+    }
+    assert.deepEqual(page.types(0).filter((it) => it === 'gaveUp' || it === 'shut'), ['gaveUp', 'shut']);
+    assert.ok(page.now - start < 110_000, `It took ${page.now - start} ms`);
   });
 }
 
