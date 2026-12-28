@@ -13,8 +13,11 @@ import kotlinx.cinterop.value
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import platform.CoreFoundation.CFDictionaryRef
 import platform.CoreFoundation.CFRelease
@@ -45,31 +48,67 @@ import platform.posix.memcpy
  */
 public val VideoTrack.frames: Flow<CIImage>
     get() = flow {
-        val page = page as VideoWindow.Opener
-        page.warnings.once(
-            "frames",
-            "VideoTrack.frames: Each picture is copied out of the web view, which takes more than half a processor core " +
-                "for a video of 1280x720. If it's only to be shown, use a VideoView.",
-        )
-        val pictures = Channel<CIImage>(Channel.CONFLATED)
-        val number = page.copyPictures(name) { copy -> picture(copy)?.let(pictures::trySend) }
-        try {
+        val copies = Copies("VideoTrack.frames", "VideoView")
+        copies.follow(page as VideoWindow.Opener, name)
+        copies.use {
             coroutineScope {
                 val ending = launch {
                     hasEnded.first { it }
-                    pictures.close()
+                    copies.end()
                 }
-                for (picture in pictures) {
-                    // it's there by the time the app is done with this one
-                    page.run("copies.next($number)")
-                    emit(picture)
-                }
+                copies.giveTo(this@flow)
                 ending.cancel()
             }
-        } finally {
-            page.stopCopying(number)
         }
     }
+
+/** The pictures of one video that a page copies for an app, which asked for them with [what] and could show them with a [view] instead. Any thread may call this. */
+internal class Copies(private val what: String, private val view: String) : AutoCloseable {
+    /** The newest one that the app didn't have yet */
+    private val pictures = Channel<CIImage>(Channel.CONFLATED)
+
+    /** The page that copies, and what it calls that, or null before [follow] and after [close] */
+    private val from = MutableStateFlow<Pair<VideoWindow.Opener, Int>?>(null)
+
+    /** Whether [close] was called */
+    private val isClosed = MutableStateFlow(false)
+
+    /** Has [page] copy the video that it calls [name], in place of the one before */
+    fun follow(page: VideoWindow.Opener, name: String) {
+        page.warnings.once(
+            "frames",
+            "$what: Each picture is copied out of the web view, which takes more than half a processor core " +
+                "for a video of 1280x720. If it's only to be shown, use a $view.",
+        )
+        val number = page.copyPictures(name) { copy -> picture(copy)?.let(pictures::trySend) }
+        from.getAndUpdate { page to number }?.stop()
+        // the app can have gone before the page was there
+        if (isClosed.value) close()
+    }
+
+    /** Gives [collector] each picture until [end] */
+    suspend fun giveTo(collector: FlowCollector<CIImage>) {
+        for (picture in pictures) {
+            // the next one is there by the time the app is done with this one
+            from.value?.let { (page, number) -> page.run("copies.next($number)") }
+            collector.emit(picture)
+        }
+    }
+
+    /** There are no more pictures */
+    fun end() {
+        pictures.close()
+    }
+
+    /** Has nothing copied any more */
+    override fun close() {
+        isClosed.value = true
+        from.getAndUpdate { null }?.stop()
+    }
+
+    /** Has a page stop copying */
+    private fun Pair<VideoWindow.Opener, Int>.stop() = first.stopCopying(second)
+}
 
 /**
  * The picture in [copy], which the page made: a JPEG after a line end, or width, height, by how many degrees it's to be turned, whether its colors have the full range and are those of BT.709, and where each

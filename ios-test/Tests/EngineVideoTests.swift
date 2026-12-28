@@ -50,6 +50,46 @@ final class EngineVideoTests: XCTestCase {
         try await assertShows(window(), wide, "rgbw", about: { self.video.about(view: view) })
     }
 
+    func testGivesATracksPictures() async throws {
+        let first = try await video.pictures(count: 20) { _ in }
+        XCTAssertEqual(Set(first), ["160x120 rgbw raw"])
+        try await video.draw(width: 240, height: 320, turn: 1)
+        try await waits(for: "240x320 gbwr raw")
+        // nobody sees what the app turned off, and it comes back
+        try await video.enable(isOn: false)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let begun = expectation(description: "a picture of a track that's off")
+        begun.isInverted = true
+        begun.assertForOverFulfill = false
+        let video = video!
+        let off = Task { @MainActor in try await video.pictures(count: 3) { if !$0.contains("----") { begun.fulfill() } } }
+        await fulfillment(of: [begun], timeout: 4)
+        off.cancel()
+        try await video.enable(isOn: true)
+        try await waits(for: "240x320 gbwr raw")
+    }
+
+    func testATracksPicturesEndWithIt() async throws {
+        let begun = expectation(description: "pictures")
+        begun.assertForOverFulfill = false
+        let video = video!
+        let all = Task { @MainActor in try await video.pictures(count: 100_000) { _ in begun.fulfill() } }
+        await fulfillment(of: [begun], timeout: 60)
+        video.close()
+        let count = try await all.value.count
+        XCTAssertGreaterThan(count, 0)
+    }
+
+    /// Returns once the track gives such a picture
+    private func waits(for picture: String) async throws {
+        var last: String?
+        for _ in 0..<60 where last != picture {
+            last = try await video.pictures(count: 1) { _ in }.first
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(last, picture)
+    }
+
     func testShowsATrackInCompose() async throws {
         // a controller's view has to be in the view of the controller it's in
         let screen = UIWindow(windowScene: window().windowScene!), root = UIViewController(), controller = try await video.compose()

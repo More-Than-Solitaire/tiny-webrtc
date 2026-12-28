@@ -24,6 +24,9 @@ class Track {
   read() { if (this.newest) { const value = this.newest; this.newest = null; return Promise.resolve({ value }); } return new Promise((done) => { this.waits = done; }); }
 }
 
+/** Bytes in a text, so that a test can read them */
+const named = (text) => `<${Array.from(text, (it) => it.charCodeAt(0)).join('')}>`;
+
 /** The script in a page with the video 1 */
 class Page {
   posts = []; workers = []; timers = []; elements = [];
@@ -34,7 +37,7 @@ class Page {
       constructor(code) {
         page.workers.push(this);
         const post = (data) => { if (!this.isOver) this.onmessage({ data }); };
-        this.scope = { postMessage: post, Uint8Array, Promise };
+        this.scope = { postMessage: post, Uint8Array, Promise, btoa: named };
         if (hasProcessor) this.scope.MediaStreamTrackProcessor = class { constructor({ track }) { this.readable = { getReader: () => track }; } };
         vm.runInNewContext(code, this.scope);
       }
@@ -48,10 +51,14 @@ class Page {
     this.stream = { getVideoTracks: () => [this.track] };
     this.context = {
       Worker, Blob: class { constructor(parts) { this.text = parts.join(''); } }, URL: { createObjectURL: (blob) => blob.text }, videos: new Map(),
-      webkit: { messageHandlers: { copies: { postMessage: (it) => this.posts.push(it) } } }, encode: function encode(it) { return `<${Array.from(it).join('')}>`; },
-      later: (ms) => new Promise((done) => this.timers.push(done)),
+      webkit: { messageHandlers: { copies: { postMessage: (it) => this.posts.push(it) } } }, btoa: named,
+      setTimeout: (done) => this.timers.push(done),
       play: (_, stream) => { const it = { stream, videoWidth: 8, videoHeight: 6, currentTime: 0, remove() { this.isGone = true; } }; this.elements.push(it); return it; },
-      document: { createElement: () => ({ getContext: () => ({ drawImage: (it) => { this.drawn = it; } }), toDataURL: (type) => `data:${type};base64,jpeg${this.drawn.currentTime}` }) },
+      document: { createElement: () => {
+        const canvas = { getContext: () => ({ drawImage: (it) => { this.drawn = it; }, fillRect() { canvas.isBlack = true; } }) };
+        canvas.toDataURL = (type) => `data:${type};base64,${canvas.isBlack ? `black${canvas.width}x${canvas.height}` : `jpeg${this.drawn.currentTime}`}`;
+        return canvas;
+      } },
     };
     this.context.window = this.context;
     vm.createContext(this.context);
@@ -137,6 +144,47 @@ test('it follows a video that comes later, gets another stream, or ends', async 
   page.context.videos.delete('1');
   await page.tick();
   assert.ok(page.workers[1].isOver);
+});
+
+test('in the engine\'s page, it copies what a feed has', async () => {
+  const page = new Page();
+  delete page.context.videos;
+  page.context.feeds = new Map([['0/7', null]]);
+  page.js("copies.start(1, '0/7')");
+  assert.equal(page.workers.length, 0);
+  page.context.feeds.set('0/7', page.stream);
+  await page.tick();
+  page.track.clones[0].show(new Picture(3));
+  await soon();
+  assert.equal(page.posts.length, 1);
+});
+
+test('one that is turned off gives black pictures, as WebKit copies it as if it was on', async () => {
+  const page = new Page();
+  Object.assign(page.track, { enabled: true, getSettings: () => ({ width: 32, height: 24 }) });
+  page.js("copies.start(1, '1')");
+  const [mine] = page.track.clones;
+  page.track.enabled = false;
+  await page.tick();
+  assert.ok(mine.isStopped && page.workers[0].isOver);
+  assert.deepEqual(page.posts, ['1 \nblack32x24']);
+  // one that was on its way
+  page.workers[0].onmessage({ data: '4 2 late' });
+  await page.tick();
+  assert.equal(page.posts.length, 1);
+  page.js('copies.next(1)');
+  await page.tick();
+  assert.deepEqual(page.posts, ['1 \nblack32x24', '1 \nblack32x24']);
+  page.track.enabled = true;
+  await page.tick();
+  assert.deepEqual(page.track.clones.map((it) => it.isStopped), [true, false]);
+  page.js('copies.next(1)');
+  await page.tick();
+  await page.tick();
+  assert.equal(page.posts.length, 2);
+  page.track.clones[1].show(new Picture(3));
+  await soon();
+  assert.equal(page.posts.length, 3);
 });
 
 test('running the script again changes nothing for those who have pictures', async () => {
