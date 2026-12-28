@@ -32,15 +32,20 @@ class CrashedPageTest {
     /** Where the library gets its web views from */
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    /** The web view that crashes, held until it has: Android can clean up one that nobody holds, and then nobody hears of its crash */
+    private var crashing: WebView? = null
+
     /** Crashes the process that all web views of an app share, by one of the test's own, and returns once that one heard of it */
     private suspend fun crash() {
         val didCrash = CompletableDeferred<Boolean>()
         Handler(Looper.getMainLooper()).post {
             WebView(context).apply {
+                crashing = this
                 webViewClient =
                     object : WebViewClient() {
                         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                             view.destroy()
+                            crashing = null
                             didCrash.complete(detail.didCrash())
                             return true
                         }
