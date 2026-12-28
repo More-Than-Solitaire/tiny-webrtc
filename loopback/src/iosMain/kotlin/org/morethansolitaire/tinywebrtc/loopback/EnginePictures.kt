@@ -127,22 +127,6 @@ class EnginePictures {
         check(endless is IllegalArgumentException) { "It took an image without an end: $endless" }
     }
 
-    /** There are no cameras yet, and it says what has them */
-    @Throws(Exception::class)
-    fun refuseTheCamera() {
-        val engine = RtcEngine(object : RtcEngine.Events {})
-        try {
-            val source = engine.source()
-            val refusal = runCatching { source.start("1", isFront = true, 640, 480, 30, Nobody) }.exceptionOrNull()
-            check(refusal is UnsupportedOperationException && "TinyWebRtc" in refusal.message.orEmpty()) {
-                "It doesn't say what to use instead: $refusal"
-            }
-            check(!source.isFilming)
-        } finally {
-            engine.close()
-        }
-    }
-
     /** Makes the pictures ready */
     private val painter = EngineWorker()
 
@@ -204,18 +188,5 @@ class EnginePictures {
             kCIFormatRGBA8,
             CGColorSpaceCreateDeviceRGB(),
         )
-    }
-
-    /** Hears nothing, as there's no camera */
-    private object Nobody : RtcVideoSource.CameraListener {
-        override fun onOpen(start: Int) = Unit
-
-        override fun onFrames(start: Int) = Unit
-
-        override fun onRefused(start: Int, reason: String) = Unit
-
-        override fun onLost(start: Int, reason: String) = Unit
-
-        override fun onClosed() = Unit
     }
 }

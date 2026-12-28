@@ -16,8 +16,6 @@ public class RtcEngine internal constructor(
     private val pages: Pages,
     @JvmField internal val thread: EngineThread,
     private val events: Events,
-    /** Why there are no cameras on this platform, or null if there are */
-    @JvmField internal val noCamera: String? = null,
     /** Why audio and video can't be encrypted on this platform, or null if they can */
     private val cannotEncrypt: String? = null,
     /** What pages run first on this platform, or null for nothing */

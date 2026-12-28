@@ -132,6 +132,64 @@ test('a camera that opens after the app turned it off is closed at once, and nob
   assert.deepEqual(it.told(), ['cameraClosed']);
 });
 
+test("on iOS, the id is the system's name of a camera, and without one it goes by the side", async () => {
+  const names = ['Front Camera', 'Back Camera', 'Back Camera (2'];
+  for (const [id, asks] of [['Back Camera (2', { deviceId: { exact: 'the Back Camera (2' } }], ['Back', { facingMode: 'user' }], ['', { facingMode: 'user' }]]) {
+    const it = filming(names);
+    it.js(START.replace("'1'", `'${id}'`));
+    await it.settled();
+    const { width, height, frameRate, ...which } = it.asked[0].asks.video;
+    assert.deepEqual(JSON.parse(JSON.stringify(which)), asks);
+    it.asked[0].give();
+    await it.settled();
+    assert.equal(it.live().length, 1);
+  }
+  // before the page may use one, all of them have no name
+  const unknown = filming(names, false);
+  unknown.js(START.replace("'1'", "''"));
+  await unknown.settled();
+  assert.equal(unknown.asked[0].asks.video.facingMode, 'user');
+});
+
+test('the app hears that the system pauses a camera and goes on, each once, and only of the one that is on', async () => {
+  const it = filming();
+  it.js(START);
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  const paused = () => it.posts.filter((post) => post.startsWith('0 cameraPaused')).map((post) => post.split('\n')[1]);
+  const first = it.live()[0];
+  const mute = (one, muted) => { one.muted = muted; (muted ? one.onmute : one.onunmute)(); };
+  assert.deepEqual(paused(), []);
+  mute(first, true);
+  mute(first, true);
+  mute(first, false);
+  assert.deepEqual(paused(), ['4 true', '4 false']);
+  mute(first, true);
+  // another start begins anew
+  it.js(START.replace('start: 4', 'start: 5'));
+  mute(first, false);
+  await it.settled();
+  it.asked[1].give();
+  await it.settled();
+  assert.deepEqual(paused().slice(2), ['4 true']);
+  mute(it.live()[0], true);
+  it.js('stopCamera(1, 5)');
+  mute(it.opened[1], false);
+  assert.deepEqual(paused().slice(3), ['5 true']);
+});
+
+test('a camera that ended for another one before the page followed it is told as lost', async () => {
+  const it = filming();
+  it.js(START);
+  await it.settled();
+  it.asked[0].give();
+  it.opened[0].readyState = 'ended';
+  await it.settled();
+  assert.deepEqual(it.told(), ['cameraOpen', 'cameraLost']);
+  assert.equal(it.js('tracks.get(2).live'), null);
+});
+
 test('of two that are asked for, only the last one stays open', async () => {
   const it = filming();
   it.js(START);
@@ -253,6 +311,11 @@ test('while the app is away the camera is closed, and it opens again only if the
   it.js('resumeCamera()');
   await it.settled();
   assert.equal(it.asked.length, 3);
+  it.asked[2].give();
+  await it.settled();
+  // the app hears of all of that
+  assert.deepEqual(it.told().map((one) => one.slice(6)), ['Open', 'Paused', 'Open', 'Paused', 'Paused', 'Closed', 'Paused', 'Open', 'Paused']);
+  assert.equal(it.last('cameraPaused'), '4 false');
 });
 
 test('each track of a camera is a copy of its own, and goes with the camera or by itself', async () => {
