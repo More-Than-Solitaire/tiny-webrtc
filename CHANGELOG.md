@@ -18,6 +18,7 @@
   have this. Since 0.5.1, the page waited for the answer, but only for 0.4 seconds, and with much video the answer can take longer: a test with four voices and four videos stopped in 9 of 48 runs. Now the page waits for as long as it takes.
 - **`tiny-webrtc-compat`: the first frame whose pixels an app read could be a blank one,** mostly black, from before the video had a picture. That was so if the web view took more than a second to show the
   first one, as on a slow device. An `EglRenderer` could draw it, and a frame that's sent on in another track went out like that. Now the app gets the first real one, or none if it takes more than 2 seconds.
+- **On iOS, the engine gives an app the pictures of a track too:** `RtcTrack.frames`, as `VideoTrack.frames` does.
 
 ## 0.11.4 (2026-12-28)
 
