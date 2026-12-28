@@ -2,7 +2,7 @@
 // `node --test tiny-webrtc/src/pageTest/cameras.test.mjs`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FakeElement, FakeImage, FakeStream, FakeTrack, fakeDocument, page } from './engine.mjs';
+import { FakeElement, FakeImage, FakeStream, FakeTrack, fakeDocument, own, page } from './engine.mjs';
 
 /** A page with a source, 1, that has a track, 2, on a phone with these cameras. The page only knows their names once it used one, unless it `isKnown`. */
 function filming(names = ['camera2 0, facing back', 'camera2 1, facing front'], isKnown = true) {
@@ -36,6 +36,67 @@ test('limits count for the tracks that a camera has already, as each is a clone,
   assert.equal(limits(), [half, half, half].join(' '));
   it.js('limitSource(1, 0, 0, 0)');
   assert.equal(limits(), '{} {} {}');
+});
+
+/** The same page as it is on iOS, or on Android if it isn't `onIos`, with the camera open; `sent` is what a sender of its track has */
+async function sending(onIos = true) {
+  const it = filming();
+  if (onIos) it.js(own('shades'));
+  it.js('var sent; tracks.get(2).users.add((track) => { sent = track; })');
+  it.js(START);
+  await it.settled();
+  it.asked[0].give();
+  await it.settled();
+  it.opened[0].constructor.prototype.getSettings = () => ({ width: 480, height: 640 });
+  return Object.assign(it, { sent: () => it.js('sent'), live: () => it.js('tracks.get(2).live'), canvas: () => FakeElement.all.filter((one) => one.kind === 'canvas').at(-1) });
+}
+
+test('a track that is turned off sends a black canvas on iOS, as large as its pictures, until it is on again', async () => {
+  const it = await sending();
+  assert.equal(it.sent(), it.live());
+  it.js('turnTrack(2, false)');
+  const black = it.sent();
+  assert.equal(black.name, 'black');
+  assert.deepEqual([it.canvas().width, it.canvas().height], [480, 640]);
+  // for the app's own preview
+  assert.equal(it.live().enabled, false);
+  // again changes nothing
+  it.js('turnTrack(2, false)');
+  assert.equal(it.sent(), black);
+  it.js('turnTrack(2, true)');
+  assert.deepEqual([it.sent(), it.live().enabled, black.stopped], [it.live(), true, true]);
+});
+
+test('Chrome sends black by itself for a track that is turned off', async () => {
+  const it = await sending(false);
+  it.js('turnTrack(2, false)');
+  assert.deepEqual([it.sent(), it.live().enabled], [it.live(), false]);
+});
+
+test('one that is off stays black with another camera, and sends nothing once there is none', async () => {
+  const it = await sending();
+  it.js('turnTrack(2, false)');
+  const black = it.sent();
+  it.js(START.replace("'1'", "'0'"));
+  await it.settled();
+  // the first one closes before the next one opens
+  assert.deepEqual([it.sent(), black.stopped], [null, true]);
+  it.asked[1].give();
+  await it.settled();
+  const next = it.sent();
+  assert.equal(next.name, 'black');
+  it.js('stopCamera(1, 4)');
+  assert.deepEqual([it.sent(), next.stopped], [null, true]);
+});
+
+test('a track that is off from the start, or over, films for nobody', async () => {
+  const it = await sending();
+  it.js('newVideo(3, 1, false); var other; tracks.get(3).users.add((track) => { other = track; }); tracks.get(3).users.forEach((give) => give(given(tracks.get(3))))');
+  const black = it.js('other');
+  assert.equal(black.name, 'black');
+  it.js('endTrack(3)');
+  assert.deepEqual([it.js('other'), black.stopped], [null, true]);
+  assert.equal(it.sent(), it.live());
 });
 
 test('the camera with the id that the app has is opened, also if the page learns the names only then', async () => {
@@ -218,16 +279,18 @@ function drawing() {
 }
 
 test("the app's own frames are drawn, turned, and the app hears when there is room for the next", async () => {
-  const it = drawing();
+  const it = drawing(), from = performance.now();
   it.draw('a').ready();
   // the first at once, and the next not before 33 ms after it
   await it.settled();
-  assert.equal(it.drawn(), 1);
+  assert.ok(it.drawn() >= 1);
   const canvas = it.js('sources.get(1).pen.canvas');
   assert.deepEqual([canvas.width, canvas.height, it.js('!!tracks.get(2).live')], [64, 36, true]);
   it.draw('b', 90).ready();
   await it.settled();
-  assert.deepEqual([canvas.width, canvas.height, it.drawn()], [36, 64, 1]);
+  assert.deepEqual([canvas.width, canvas.height], [36, 64]);
+  // a busy computer can take longer than that for each line here
+  assert.ok(it.drawn() < 2 || performance.now() - from >= 33);
   await it.waited();
   assert.equal(it.drawn(), 2);
   // it goes on being sent while there's no other

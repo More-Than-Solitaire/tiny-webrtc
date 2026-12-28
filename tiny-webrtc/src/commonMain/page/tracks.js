@@ -76,12 +76,17 @@ function tellRecording() {
   const now = Array.from(tracks.values()).some((it) => it.live && !it.source);
   if (now !== recording) tellFactory('recording', recording = now);
 }
+// has a video's senders get something else while it's off, where the web view needs that (shades.js), and gives it to them if it's told to
+let shadeVideo = () => {};
+// what a track's senders get, if there's anything
+const given = (it) => it.shade || it.live;
 const adjust = (it) => { if (it.live) it.live.enabled = it.isOn && (!mutes || !!it.source); };
 // turns the app's track on or off; turning it on is also another try if the microphone couldn't be opened
 function turnTrack(number, isOn) {
   const it = tracks.get(number);
   it.isOn = isOn;
   adjust(it);
+  if (it.source) shadeVideo(it, true);
   if (isOn) settle(it);
 }
 // ends the app's track, which nothing sends any more

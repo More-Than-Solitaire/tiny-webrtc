@@ -50,7 +50,8 @@ function supply(it) {
     it.live.contentHint = it.source.hint;
     adjust(it);
   }
-  it.users.forEach((give) => give(it.live));
+  shadeVideo(it, false);
+  it.users.forEach((give) => give(given(it)));
   setFeed('0/' + it.number, it.live);
   if (before) before.stop();
 }
@@ -61,6 +62,7 @@ function endVideo(it) {
   dropFeed('0/' + it.number);
   if (it.live) it.live.stop();
   it.live = null;
+  shadeVideo(it, false);
   freeSource(it.source);
 }
 // Opens the camera for a source. What's told of it has the number that the app gave this [start], as the app may have gone on by then. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.

@@ -27,6 +27,9 @@ class EngineTest {
     fun countsTheFramesOfTheOtherSide() = runBlocking { tests.countsTheFramesOfTheOtherSide() }
 
     @Test
+    fun aTrackThatIsTurnedOffIsBlack() = runBlocking { tests.aTrackThatIsTurnedOffIsBlack() }
+
+    @Test
     fun soundIsGivenAsSamples() = runBlocking { tests.soundIsGivenAsSamples() }
 
     @Test
