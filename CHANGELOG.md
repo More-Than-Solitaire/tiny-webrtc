@@ -2,12 +2,14 @@
 
 ## Unreleased
 
-- **On iOS, the engine sends pictures of the app's own:** `RtcEngine.source()` works there now, `OwnPicture(image)` makes one of a `CIImage`, and `EngineWorker()` a queue on which they're made ready. Cameras aren't
-  there yet, so `RtcVideoSource.start` throws an `UnsupportedOperationException` instead.
+- **On iOS, the engine sends pictures of the app's own:** `RtcEngine.source()` works there now, `OwnPicture(image)` makes one of a `CIImage`, and `EngineWorker()` a queue on which they're made ready.
 - **On iOS, the engine sends pictures larger than 720 by 1280 with H.264 too,** where WebKit gave none of them, as 0.11.3 does for `TinyWebRtc`. Its video says that it's of level 5.1 for that, whatever
   its size.
 - **On iOS, the engine always leaves out H.265 now,** also if the other side offers it, as 0.11.4 does for `TinyWebRtc`, since no picture arrives then. Asking for it with `prefer` changes nothing there any
   more, for what's sent and what's received, until somebody has seen it work on an iPhone.
+- **On iOS, the engine opens cameras too:** `RtcVideoSource.start` works there now, with one camera at a time, as iOS ends the first when a second one opens. Its `id` can be the `localizedName` of an
+  `AVCaptureDevice`.
+- **The engine says when the system pauses a camera,** such as while the app isn't on screen, and that it goes on: `CameraListener.onPaused`, on Android too.
 
 ## 0.11.5 (2026-12-28)
 
