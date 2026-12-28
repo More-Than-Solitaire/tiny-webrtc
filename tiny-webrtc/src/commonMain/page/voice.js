@@ -96,15 +96,11 @@ beforeMicrophone = (isOver) => {
   if (voice || output) return null;
   if (!window.AudioWorkletNode) throw 'Its sound can\'t be changed by the app: that takes Chrome 66 or iOS 14.5';
   return openOutput(isOver, () => tellFactory('voiceless', 'The web view gives no sound output yet to change the microphone\'s sound with, so silence is sent. All web views of an app have '
-    + 'some 10 together, and the system may also keep sound for itself. It goes on by itself once there is one')).then((context) => context
-    && context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + changer + ')()'], { type: 'text/javascript' }))).then(() => {
-      // another track was faster
-      if (voice || output) return context.close();
-      output = context;
-    }, (e) => {
-      context.close().catch(() => {});
-      throw e;
-    }));
+    + 'some 10 together, and the system may also keep sound for itself. It goes on by itself once there is one'), (context) => context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + changer + ')()'], { type: 'text/javascript' })))).then((context) => {
+    // another track was faster
+    if (context && (voice || output)) return context.close();
+    output = context || output;
+  });
 };
 afterMicrophone = () => {
   // web views have few of them

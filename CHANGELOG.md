@@ -5,6 +5,10 @@
 - **`tiny-webrtc-compat`:** an `EglRenderer` could end the app if its surface was gone while a frame still waited to be shown, with a `RenderSynchronizer`, or at `clearImage()`. Now that's left out, and
   the log says so. 0.11.0 and 0.11.1 have this, and so does Google's own.
 
+- **On Android 13 and later, samples could never come, and a changed microphone could be silent for the whole call,** without a word: about once in 200 times if several sound outputs were opened at the same
+  moment. Android then refuses to start one that was stopped too early, as Chrome does when it gets the script that takes the samples. Now it gets that before it runs. All versions with `track.samples`,
+  `peer.microphoneSamples` or, in `tiny-webrtc-compat`, a `JavaAudioDeviceModule` whose samples the app takes or changes have this.
+
 ## 0.11.1 (2026-12-27)
 
 **If your app sends video, please update.**

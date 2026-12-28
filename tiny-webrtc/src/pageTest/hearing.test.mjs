@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { FakeMedia, FakeTrack, own, page, theirs } from './engine.mjs';
+import { FakeOutput } from './outputs.mjs';
 import { names, script } from './script.mjs';
 
 // what the library loads for it, so that nothing is missing there that's only here
@@ -14,12 +15,8 @@ const CODE = LOADED.map((it) => script(it, 'PeerPage')).join('\n');
 function listening({ hasWorklet = true } = {}) {
   const taps = [], microphones = [];
   const it = page({ connection: FakeMedia, mediaDevices: { async getUserMedia() { const one = new FakeTrack('microphone'); microphones.push(one); return { getAudioTracks: () => [one] }; } } });
-  class Context {
-    sampleRate = 48000; currentTime = 1; state = 'running';
-    audioWorklet = { async addModule() {} };
-    async resume() {}
-    async close() { this.state = 'closed'; }
-    async suspend() {}
+  class Context extends FakeOutput {
+    sampleRate = 48000;
     createMediaStreamDestination() { return { stream: { getAudioTracks: () => [new FakeTrack('silence')] } }; }
     createMediaStreamSource(stream) { return { connect(to) { to.track = stream.tracks[0]; taps.push(to); return to; }, disconnect() {} }; }
   }
