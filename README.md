@@ -447,7 +447,7 @@ peer.stopCamera()
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
 - **`CameraConfig` asks for 1280 by 720** unless you say otherwise. Stay with that on iOS if your app has a version before 0.11.3, where a larger camera stops for good some 15 seconds into a call.
-  Now, one of up to 1920 by 1080 goes out with H.264, and a larger one may go on with VP8, some 15 seconds after its picture grew too large for that.
+  Now, one of up to 1920 by 1080 usually goes out with H.264, and a larger one may go on with VP8, some 15 seconds after its picture grew too large for that.
 
 ### A video's pictures
 
