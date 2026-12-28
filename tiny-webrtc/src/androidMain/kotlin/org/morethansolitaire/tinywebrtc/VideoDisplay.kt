@@ -144,10 +144,10 @@ constructor(
 
             page == null -> Unit
 
-            // the web view draws that before the video's first picture, mostly in black, but it may be the video too
-            colors.all { it == colors[0] } -> if (isShown && ++plain > 1) begin(first) else if (isShown || !isTold) main.postDelayed({ begin(first) }, WAIT_MS)
+            // the web view draws one of a single color before the video's first picture, mostly in black, but it may be the video too
+            colors.any { it != colors[0] } || (isShown && ++plain > 1) -> begin(first)
 
-            else -> begin(first)
+            isShown || !isTold -> main.postDelayed({ begin(first) }, WAIT_MS)
         }
     }
 
