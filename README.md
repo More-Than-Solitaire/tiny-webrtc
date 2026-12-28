@@ -431,7 +431,7 @@ peer.stopCamera()
 ```
 
 - The camera can start and stop at any time without a new offer, and `startCamera` again changes to another one.
-- **Once it's off, the other side sees black**, in any app or browser. The camera closes at once, and a black picture is sent for some 2 to 6 seconds, or up to a minute while the network is away. Then nothing is
+- **Once it's off, the other side sees black**, in any app or browser. The camera closes at once, and a black picture is sent for some 2 to 6 seconds, and longer if the network was away, up to a minute. Then nothing is
   sent any more. The same happens when `sendPictures` ends, and when your app leaves the screen, which took up to 1.3 seconds in the tests, also in iOS's simulator. If the network is gone for good, nobody can change what the other side
   shows: its app has to take the view away.
 - **After `close()`, a browser at the other side can keep the last picture**, on an iPhone above all, so its script has to take the video away once the connection is over. With this library, it's gone.

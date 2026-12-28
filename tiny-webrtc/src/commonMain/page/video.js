@@ -153,8 +153,8 @@ function darken(like) {
       // what grows with each report on what's sent, which old web views don't have, and the answers to the checks of the way, which are rarer
       stats.forEach((s) => { now += (s.type === 'remote-inbound-rtp' ? s.totalRoundTripTime || '' : s.responsesReceived || '') + ' '; });
       if (heard === undefined) heard = now;
-      // after an outage, the other side first asks for all it missed, which takes it 2 seconds or more
-      if (now !== heard && until === 60000) until = time + Math.min(4000, Math.max(500, time - 1000));
+      // After an outage, the other side first asks for all it missed. That took it up to 3.3 seconds, and what comes too late never comes, so this goes on for much longer.
+      if (now !== heard && until === 60000) until = time + (time > 3500 ? 8000 : Math.max(500, time - 1000));
     }).catch(() => {})
       // quickly again once the network is back, for iOS at the other side
       .then(() => later(until < 60000 ? 100 : time < 10000 ? 200 : 1000)).then(draw);

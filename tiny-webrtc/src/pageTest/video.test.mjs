@@ -248,7 +248,7 @@ test('black goes on until the other side reports again, but not for good', async
   assert.ok(page.isBlack);
   page.link = 'connected';
   // the other side has to catch up first
-  await page.run(3000, 0);
+  await page.run(7000, 0);
   assert.ok(page.isBlack);
   await page.run(3000, 0);
   assert.equal(page.sent, null);

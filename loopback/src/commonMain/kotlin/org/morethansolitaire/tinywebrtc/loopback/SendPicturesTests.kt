@@ -204,10 +204,11 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
                 sending(peer, picture) { delay(3.seconds) }
                 page.goesBlack("pictures with $codec")
                 if (codec != codecs.first()) return@showing
-                delay(6.seconds)
-                val before = page.decoded()
-                delay(2.seconds)
-                check(page.decoded() == before) { "Pictures still come" }
+                // an old web view only hears of the network now and then, and goes on until it does
+                within("the black pictures to end", limit = 25.seconds) {
+                    var before = -1
+                    while (before != page.decoded().also { before = it }) delay(2.seconds)
+                }
                 check(page.seen().endsWith("black")) { "It shows ${page.seen()}" }
             }
         }
