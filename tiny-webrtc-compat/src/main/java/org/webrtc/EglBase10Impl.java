@@ -163,8 +163,9 @@ class EglBase10Impl implements EglBase10 {
 
       synchronized (EglBase.lock) {
         if (!egl.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
-          throw new GLException(egl.eglGetError(),
-              "eglMakeCurrent failed: 0x" + Integer.toHexString(egl.eglGetError()));
+          // tiny-webrtc: asked once, as it's forgotten then
+          int error = egl.eglGetError();
+          throw new GLException(error, "eglMakeCurrent failed: 0x" + Integer.toHexString(error));
         }
       }
       currentSurface = eglSurface;
