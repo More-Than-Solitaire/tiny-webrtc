@@ -346,7 +346,7 @@ function linked() {
   if (state === 'connected') failed = 0;
   if (state === 'failed' && patience > 0) failed = failed || 1;
   // the channels that are left tell first that something may be lost
-  if (state === 'closed' && channels.size > 0 && isOurs()) later(closes.late + 100).then(() => post('link', state));
+  if (state === 'closed' && channels.size > 0 && isOurs()) Promise.race([Promise.all(Array.from(channels.values(), (it) => it.gone)), later(3000)]).then(() => post('link', state));
   else post('link', failed && state === 'failed' ? 'disconnected' : state);
   // the side that offered first goes first, so that they needn't both
   if (lost() && !asked) remind(offering ? $FIRST_ASKS_S : $OTHER_ASKS_S);

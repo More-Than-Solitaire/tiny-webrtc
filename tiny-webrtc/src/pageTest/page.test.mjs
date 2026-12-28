@@ -149,8 +149,8 @@ class Page {
 
   /** `rate` is in bytes a second, `overhead` what the network adds to each byte; one from before 2019 only knows the state of ICE; `chrome` is
    * the version, and before 125 the buffered amount leaves out what `HIDDEN` says; a timer takes
-   * `late` times as long as it should */
-  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 124, late = 1 } = {}) {
+   * `late` times as long as it should, and runs only every `tick` ms, as in an app in the background */
+  constructor({ rate = Infinity, overhead = 0.03, onlyIce = false, code = SCRIPT, chrome = 124, late = 1, tick = 1 } = {}) {
     this.onlyIce = onlyIce;
     this.rate = rate;
     this.overhead = overhead;
@@ -166,7 +166,7 @@ class Page {
           if (type === 'sending' || type === 'sent') page.signs.push(page.now);
         },
       },
-      setTimeout: (block, ms) => page.timers.push({ at: page.now + ms * late, block }),
+      setTimeout: (block, ms) => page.timers.push({ at: Math.ceil((page.now + ms * late) / tick) * tick, block }),
       performance: { now: () => page.now },
       RTCPeerConnection: class extends Signaling {
         constructor() {
@@ -907,6 +907,56 @@ test('a page that was busy while the other side closed a channel says nothing of
   assert.deepEqual(await ending(page, 1_000), ['closed']);
 });
 
+test("a channel that closed properly has no failure in an app in the background either, though the connection ends before the other side's last answer", async () => {
+  const { page, channel } = await arrived('connected', { tick: 1_000 });
+  await page.run(1_000);
+  channel.readyState = 'closing';
+  channel.onclosing();
+  await page.run(300);
+  channel.onerror({});
+  page.js("pc.sctp.state = 'closed'");
+  channel.readyState = 'closed';
+  channel.onclose();
+  assert.deepEqual(await ending(page, 4_000), ['closed']);
+});
+
+for (const tick of [1, 1_000]) {
+  test(`a channel says that something may be lost before the app hears that the connection is over, with a timer every ${tick} ms`, async () => {
+    const { page, channel } = await arrived('connected', { tick });
+    // so that the timers of the two are due in different seconds
+    await page.run(1_570 - page.now % 1_000);
+    link(page, 'closed');
+    await page.run(150);
+    abort(page, channel);
+    await page.run(5_000);
+    const said = page.posts.filter((it) => it.type === 'refused' || (it.type === 'link' && it.value === 'closed')).map((it) => it.type);
+    assert.deepEqual(said, ['refused', 'link']);
+  });
+}
+
+test('a channel closes in time in an app in the background, whose timers run once a second', async () => {
+  const page = await connected({ rate: 1_000_000, tick: 1_000 });
+  page.send(0, 10);
+  const start = page.now;
+  page.js('closeChannel(0)');
+  await page.run(60_000, { done: () => page.channels[0].closedAt });
+  assert.ok(page.channels[0].closedAt - start < 7_000, `It took ${page.channels[0].closedAt - start} ms`);
+});
+
+test('a channel that closes does not take the time that the system stopped the app for silence', async () => {
+  const page = await connected({ rate: 1_000_000 });
+  for (let i = 0; i < 30; i++) page.send(0, 50_000);
+  page.js('closeChannel(0)');
+  page.rate = 0;
+  await page.run(1_000);
+  // nothing runs meanwhile, and nothing goes out
+  page.now += 60_000;
+  await page.run(1_000);
+  page.rate = 1_000_000;
+  await page.run(60_000, { done: () => page.channels[0].closedAt });
+  assert.equal(page.channels[0].lost, 0);
+});
+
 for (const [who, sdp] of [['a browser', "theirs.replace(/a=tiny-webrtc.*\\r\\n/g, '')"], ['nobody known', "''"]]) {
   test(`a connection that ${who} ends without closing its channels has no failure, as they may do that`, async () => {
     const { page, channel } = await arrived('connected');
@@ -1017,8 +1067,19 @@ for (const chrome of [74, 109, 124, 133, 159]) {
   }
 }
 
-test('a closed connection is given up after 10 minutes, though something still gets through', async () => {
-  const page = await connected({ rate: 5_000 });
+test('a closed connection has more than 10 minutes if much gets through', async () => {
+  const page = await connected({ rate: 12_000 });
+  for (let i = 0; i < 160; i++) page.send(0, 50_000);
+  const start = page.now;
+  page.js('shut()');
+  await page.run(900_000, { done: () => page.types(0).includes('shut') });
+  assert.ok(page.now - start > 650_000 && page.types(0).includes('shut'), `It took ${page.now - start} ms`);
+  assert.ok(!page.types(0).includes('gaveUp'));
+  assert.equal(page.channels[0].lost, 0);
+});
+
+test('a closed connection is given up after 10 minutes if little gets through', async () => {
+  const page = await connected({ rate: 2_000 });
   for (let i = 0; i < 4_000; i++) page.send(0, 1_200);
   const start = page.now;
   page.js('shut()');

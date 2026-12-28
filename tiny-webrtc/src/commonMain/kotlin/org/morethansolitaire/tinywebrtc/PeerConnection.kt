@@ -339,8 +339,8 @@ public interface PeerConnection {
     public suspend fun stats(): ConnectionStats
 
     /**
-     * Closes the connection and every channel. What was sent still goes out before the web view is freed, for as long as about 1 KB a second or more gets through, and
-     * for 10 minutes at most. It's given up after 30 seconds without anything getting through, or up to 100 if packets got lost: then the log says so here, and the
+     * Closes the connection and every channel. What was sent still goes out before the web view is freed, for as long as about 1 KB a second or more gets through, but
+     * for 10 minutes at most if it's less than 8 KB a second. It's given up after 30 seconds without anything getting through, or up to 100 if packets got lost: then the log says so here, and the
      * other side has a [failure], but this one doesn't. So if a message matters, wait for an answer before you close. [state] is [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
     public fun close()
