@@ -119,6 +119,50 @@ function fill() {
 let camera = null, wanted = null, takes = 0, busy = null, away = false;
 // the track with the app's own pictures while they're sent instead (pictures.js), or null
 let drawing = null;
+// the black track while it's sent, or null
+let shade = null;
+// Sends black in place of what's sent, for some 3 seconds, and nothing after that. Without it, the other side keeps the last picture on its screen for good, whatever it is: a
+// line that sends nothing more doesn't say so. It's as large as [like], or as the camera, as the larger ones of several sizes aren't sent of a small one.
+function darken(like) {
+  const before = sent.video;
+  if (!before || before === shade) return Promise.resolve();
+  if (!isReceived('video')) return transmit('video', null);
+  const size = like || (before.getSettings ? before.getSettings() : {}), pen = document.createElement('canvas').getContext('2d');
+  pen.canvas.width = size.width || 1280;
+  pen.canvas.height = size.height || 720;
+  const track = shade = pen.canvas.captureStream(30).getVideoTracks()[0], from = performance.now();
+  // what was heard of the other side as of a second after the start, and until when to go on, once there's more, which says that the network works
+  let heard, until = 60000;
+  const end = () => {
+    track.stop();
+    if (shade === track) shade = null;
+  };
+  const draw = () => {
+    // the camera or the app's pictures are sent again, or the connection is over
+    if (sent.video !== track || pc.signalingState === 'closed') return end();
+    const time = performance.now() - from;
+    if (time > until || !isReceived('video')) {
+      transmit('video', null).catch(() => {});
+      return end();
+    }
+    pen.fillRect(0, 0, pen.canvas.width, pen.canvas.height);
+    // quickly at first, as iOS shows a picture only once up to 8 more have come
+    if (time < 1000) return void later(50).then(draw);
+    ask(pc).then((stats) => {
+      let now = '';
+      // what grows with each report on what's sent, which old web views don't have, and the answers to the checks of the way, which are rarer
+      stats.forEach((s) => { now += (s.type === 'remote-inbound-rtp' ? s.totalRoundTripTime || '' : s.responsesReceived || '') + ' '; });
+      if (heard === undefined) heard = now;
+      // After an outage, the other side first asks for all it missed. That took it up to 3.3 seconds, and what comes too late never comes, so this goes on for much longer.
+      if (now !== heard && until === 60000) until = time + (time > 3500 ? 8000 : Math.max(500, time - 1000));
+    }).catch(() => {})
+      // quickly again once the network is back, for iOS at the other side
+      .then(() => later(until < 60000 ? 100 : time < 10000 ? 200 : 1000)).then(draw);
+  };
+  const sending = transmit('video', track);
+  draw();
+  return sending;
+}
 const tellCamera = () => post('camera', !wanted ? 'OFF' : camera && !camera.muted ? 'ON' : 'PAUSED');
 // lets go of the camera, which leaves what the app wants as it is
 function closeCamera() {
@@ -152,11 +196,16 @@ function openCamera(constraints) {
       camera = track;
       wanted = constraints;
       // iOS does that while the app isn't on screen
-      track.onmute = track.onunmute = tellCamera;
+      track.onmute = track.onunmute = () => {
+        if (camera !== track) return;
+        (track.muted ? darken() : transmit('video', track)).catch(() => {});
+        tellCamera();
+      };
       // the system took it, which stop() doesn't tell
       track.onended = () => {
         if (camera !== track) return;
         if (!away) return stopCamera();
+        darken().catch(() => {});
         closeCamera();
         tellCamera();
       };
@@ -176,7 +225,8 @@ function startCamera(number, constraints) {
 function stopCamera() {
   takes++;
   busy = wanted = null;
-  transmit('video', drawing).catch(() => {});
+  // while a camera opens, the app's pictures are still sent, and go on if it can't
+  (drawing ? transmit('video', drawing) : darken()).catch(() => {});
   closeCamera();
   tellCamera();
 }
@@ -189,6 +239,7 @@ function checkCamera() {
 function pauseCamera() {
   away = true;
   if (!wanted || busy) return;
+  darken().catch(() => {});
   closeCamera();
   post('video', '$LOCAL\n');
   tellCamera();

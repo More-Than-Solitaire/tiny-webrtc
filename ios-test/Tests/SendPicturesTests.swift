@@ -31,6 +31,25 @@ final class SendPicturesWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testLeavesNoPictureBehind() async throws {
+        try await inWebPage { try await tests.leavesNoPictureBehind(page: $0) }
+    }
+
+    @MainActor
+    func testLeavesNoPictureBehindOnABadNetwork() async throws {
+        try await inWebPage { try await IosLoopbackKt.iosLeavesNoPictureBehindOnABadNetwork(page: $0) }
+    }
+
+    /// Without leaving the app, as a test can't do that here
+    @MainActor
+    func testLeavesNobodyBehind() async throws {
+        #if !targetEnvironment(simulator)
+            throw XCTSkip("It's a real device")
+        #endif
+        try await inWebPage { try await IosLoopbackKt.iosLeavesNobodyBehind(page: $0) }
+    }
+
+    @MainActor
     func testGivesWayToTheCameraAndTakesItBack() async throws {
         #if !targetEnvironment(simulator)
             throw XCTSkip("It's a real device")

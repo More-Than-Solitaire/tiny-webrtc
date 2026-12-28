@@ -273,8 +273,8 @@ private class WebViewScriptPage(private val app: Context) :
 
         override fun onActivityStopped(activity: Activity) {
             visible -= activity
-            // one that's made again as the screen was turned starts a moment later
-            if (visible.isEmpty()) main.postDelayed(leave, LEAVE_MS)
+            // one that's made again as the screen was turned starts a moment later; otherwise the camera mustn't go on
+            if (visible.isEmpty()) main.postDelayed(leave, if (activity.isChangingConfigurations) LEAVE_MS else 0)
         }
 
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -345,7 +345,7 @@ private class WebViewScriptPage(private val app: Context) :
     }
 
     private companion object {
-        /** How long none of the app's activities is on screen before the app counts as gone, in ms; Android takes the camera after seconds */
+        /** How long an activity that's made again can be off the screen before the app counts as gone, in ms */
         const val LEAVE_MS = 700L
     }
 }

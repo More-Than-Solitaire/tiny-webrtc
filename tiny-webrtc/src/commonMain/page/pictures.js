@@ -71,5 +71,5 @@ function stopPictures(its) {
   if (its !== series || !drawing) return;
   drawing.stop();
   drawing = picture = null;
-  transmit('video', null).then(() => keepSize(false)).catch(() => {});
+  darken(pen.canvas).then(() => keepSize(false)).catch(() => {});
 }

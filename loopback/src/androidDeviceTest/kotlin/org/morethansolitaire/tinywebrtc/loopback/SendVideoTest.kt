@@ -65,6 +65,12 @@ class SendVideoTest {
     }
 
     @Test
+    fun goesOnWhileTheScreenIsMadeAgain() = runBlocking {
+        val screen = screens.activity()
+        tests.goesOnWhile { screens.onMain { screen.recreate() } }
+    }
+
+    @Test
     fun pausesTheCameraWhileTheAppIsNotOnScreen() = runBlocking {
         val screen = screens.activity()
         tests.pausesTheCamera(leave = { screens.leave() }, comeBack = { screens.comeBack(screen) })

@@ -2,6 +2,8 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import android.os.Process
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
@@ -9,6 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.frames
 import kotlin.io.encoding.Base64
 
 /** [EncryptionTests] in the device's WebView */
@@ -33,6 +36,14 @@ class EncryptionTest {
 
     @Test
     fun sendsNothingThatIsNotEncrypted() = encrypting { tests.sendsNothingThatIsNotEncrypted() }
+
+    @Test
+    fun whatFollowsThePicturesIsEncryptedToo() = encrypting { tests.whatFollowsThePicturesIsEncryptedToo() }
+
+    @Test
+    fun showsBlackAfterEncryptedPictures() = encrypting {
+        tests.showsBlackAfterEncryptedPictures { video -> video.frames.map { Picture(it).toString() }.first() }
+    }
 
     @Test
     fun sendsNothingPlainWhileLinesMove() = encrypting { tests.sendsNothingPlainWhileLinesMove() }
