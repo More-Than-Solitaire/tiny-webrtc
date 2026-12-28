@@ -28,6 +28,19 @@ test('a connection that is cut off ends at once, but in Chrome 69 only once it w
   }
 });
 
+test('a question to one connection holds up no other one that ends in the same page', async () => {
+  const closed = [];
+  const it = page({ chrome: 69, adds: { getStats: () => new Promise(() => {}), close() { closed.push(this); } } });
+  const first = it.pc;
+  it.js('begin(2, {}, false)');
+  it.js('begin(3, {}, false)');
+  it.js('at(1).tellStats(7); at(2).cut(); at(3).close()');
+  await it.settled();
+  assert.equal(closed.length, 2);
+  assert.ok(!closed.includes(first));
+  assert.ok(it.posts.includes('3 shut 0\n') && !it.posts.some((post) => / asking /.test(post)));
+});
+
 test('steps wait for each other, and one that fails holds up none', async () => {
   const it = page();
   const candidate = `addCandidate({ candidate: 'x', sdpMid: 'data', sdpMLineIndex: 5 })`;
