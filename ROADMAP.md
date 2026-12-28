@@ -5,7 +5,7 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 | | What | In a hidden web view? |
 |---|---|---|
 | 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, whether the app's own sound fits its pictures if they come from Android, and encrypting audio and video, which stays off on iOS until then | They work in the simulator, which has a made-up camera |
-| 2 | **Cameras and an app's own pictures in the engine on iOS** (`RtcVideoSource`). WebKit runs the engine's scripts for both already, but a track that's turned off leaves its last picture at the other side for 4 seconds or longer, so people would think that nobody sees them any more. That needs an answer first: perhaps a small black picture instead. Then the app has to hear when iOS pauses the camera, and that a second one ends the first. `TinyWebRtc` has both on iOS | Yes, as far as it was tried in the simulator |
+| 2 | **Cameras and an app's own pictures in the engine on iOS** (`RtcVideoSource`). WebKit runs the engine's scripts for both already, and a track that's turned off is black at the other side within some seconds. What's missing is the app's own pictures; and for cameras, the app has to hear when iOS pauses one, and that a second one ends the first. `TinyWebRtc` has both on iOS | Yes, as far as it was tried in the simulator |
 | 3 | **What `tiny-webrtc-compat` could still have:** Stream's `ExternalAudioProcessingFactory.AudioProcessing`, which could get what the changed microphone gets, and `NetworkMonitor`, which is only Android's own | Yes, neither needs native code. Nobody has asked for them so far |
 | | **Several cameras at once** | No: see [below](#what-video-takes) |
 
