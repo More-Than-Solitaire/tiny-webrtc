@@ -144,8 +144,9 @@ constructor(
 
             page == null -> Unit
 
-            // the web view draws one of a single color before the video's first picture, mostly in black, but it may be the video too
-            colors.any { it != colors[0] } || (isShown && ++plain > 1) -> begin(first)
+            // The web view draws one of a single color before the video's first picture, mostly in black, but it may be the video too.
+            // Android 12's can still be white after the page told of a picture, so white only counts after a while.
+            colors.any { it != colors[0] } || (isShown && colors[0] != WHITE && ++plain > 1) -> begin(first)
 
             isShown || !isTold -> main.postDelayed({ begin(first) }, WAIT_MS)
         }
@@ -212,6 +213,9 @@ constructor(
 
         /** What's in the middle until the video covers it: a color that no video has all the time, with as much red as blue */
         const val MARK = 0xfe01fe
+
+        /** What a web view can show before its page draws */
+        const val WHITE = 0xffffff
 
         /** How wide and high that is, in pixels */
         const val MARK_SIZE = 4

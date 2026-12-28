@@ -112,6 +112,14 @@ public class FramesTest {
   /** The colors of {@link #CORNERS} as a frame has them: how bright, and how blue and red */
   private static final int[][] YUV = {{81, 90, 240}, {145, 54, 34}, {41, 240, 110}, {235, 128, 128}};
 
+  /** A white picture of 640x360 */
+  private static JavaI420Buffer white() {
+    JavaI420Buffer it = JavaI420Buffer.allocate(640, 360);
+    ByteBuffer[] planes = {it.getDataY(), it.getDataU(), it.getDataV()};
+    for (int p = 0; p < 3; p++) while (planes[p].hasRemaining()) planes[p].put((byte) (p == 0 ? 235 : 128));
+    return it;
+  }
+
   /** A frame of this size with {@link #CORNERS} */
   private static JavaI420Buffer corners(int width, int height) {
     JavaI420Buffer it = JavaI420Buffer.allocate(width, height);
@@ -261,6 +269,21 @@ public class FramesTest {
     assertNotNull("No frame came", first);
     assertTrue("The first one had no pixels", first.isPresent());
     assertTrue(first.get(), first.get().matches("[0-9]+x[0-9]+( \\[[12][0-9], 1[23][0-9], 1[23][0-9]\\]){4}"));
+    arriving(them).removeSink(sink);
+    stop.run();
+  }
+
+  /** Nor is one that's all white held back for good, though a web view can be white before it has the video's first picture */
+  @Test
+  public void aWhiteVideoArrivesToo() throws Exception {
+    Side them = connect();
+    Runnable stop = film(new AtomicReference<>(FramesTest::white));
+    them.sees("white white white white", "640x360");
+    Reading sink = new Reading();
+    arriving(them).addSink(sink);
+    Optional<String> first = sink.seen.poll(PATIENCE_S, TimeUnit.SECONDS);
+    assertNotNull("No frame came", first);
+    assertTrue("The first one had no pixels", first.isPresent());
     arriving(them).removeSink(sink);
     stop.run();
   }
