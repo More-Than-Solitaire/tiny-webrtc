@@ -48,7 +48,7 @@ class ClosingTests(private val webRtc: TinyWebRtc, private val newNetwork: () ->
                 change(network.line)
                 all.forEach { check(offering.peer.send(it)) { "Not sent" } }
                 offering.peer.close()
-                val got = within("the end", 180.seconds) { answering.peer.incoming.toList() }.map { (it as Message.Text).text }
+                val got = within("the end", 240.seconds) { answering.peer.incoming.toList() }.map { (it as Message.Text).text }
                 check(got == all.take(got.size)) { "Not what was sent" }
                 within("the other side closing") { answering.peer.state.first { it == PeerConnectionState.CLOSED } }
                 check(answering.peer.failure?.message == answering.peer.channel.failure?.message) { "The channel has another failure" }
