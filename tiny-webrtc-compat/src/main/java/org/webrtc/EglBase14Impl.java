@@ -119,8 +119,9 @@ class EglBase14Impl implements EglBase14 {
 
       synchronized (EglBase.lock) {
         if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
-          throw new GLException(EGL14.eglGetError(),
-              "eglMakeCurrent failed: 0x" + Integer.toHexString(EGL14.eglGetError()));
+          // tiny-webrtc: asked once, as it's forgotten then
+          int error = EGL14.eglGetError();
+          throw new GLException(error, "eglMakeCurrent failed: 0x" + Integer.toHexString(error));
         }
       }
       currentSurface = eglSurface;

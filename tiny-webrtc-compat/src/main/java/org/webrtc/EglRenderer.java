@@ -614,10 +614,21 @@ public class EglRenderer implements VideoSink {
     }
   }
 
-  private void clearSurfaceOnRenderThread(float r, float g, float b, float a) {
-    if (eglBase != null && eglBase.hasSurface()) {
-      logD("clearSurface");
+  /** tiny-webrtc: false if nothing can be drawn on the surface any more, such as one that the app released already; an exception here ends the app */
+  private boolean canDraw() {
+    if (eglBase == null || !eglBase.hasSurface()) return false;
+    try {
       eglBase.makeCurrent();
+      return true;
+    } catch (GLException e) {
+      logE("Nothing is drawn, as the surface can't be used", e);
+      return false;
+    }
+  }
+
+  private void clearSurfaceOnRenderThread(float r, float g, float b, float a) {
+    if (canDraw()) {
+      logD("clearSurface");
       GLES20.glClearColor(r, g, b, a);
       GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
       eglBase.swapBuffers();
@@ -650,11 +661,8 @@ public class EglRenderer implements VideoSink {
       }
       EglThread.RenderUpdate renderUpdate =
           runsInline -> {
-            if (!runsInline) {
-              if (eglBase == null || !eglBase.hasSurface()) {
-                return;
-              }
-              eglBase.makeCurrent();
+            if (!runsInline && !canDraw()) {
+              return;
             }
 
             if (usePresentationTimeStamp) {
