@@ -1733,6 +1733,25 @@ for (const [chrome, answers, closes] of [[69, 200, 200], [74, 200, 200], [69, 10
   });
 }
 
+test('Chrome 69 has the app keep the page for as long as the answer takes, which is more than the app gives it at once', async () => {
+  const page = new Page({ chrome: 69 });
+  page.js("offer({}, 'main', {})");
+  await page.run(1_000);
+  page.context.slowly = () => new Promise((done) => page.timers.push({ at: page.now + 65_000, block: () => done(new Map()) }));
+  page.js('channels.clear(); pc.getStats = slowly; stats(7)');
+  const asked = () => page.types(0).filter((it) => it === 'asking').length;
+  page.js('shut()');
+  for (let i = 1; i <= 6; i++) {
+    await page.run(10_000);
+    assert.ok(asked() >= i && !page.types(0).includes('shut'), `after ${i * 10} s: ${asked()}`);
+  }
+  await page.run(10_000);
+  assert.ok(page.types(0).includes('shut'));
+  const all = asked();
+  await page.run(60_000);
+  assert.equal(asked(), all);
+});
+
 test('Chrome 69 is asked nothing more once its connection waits to close', async () => {
   const page = new Page({ chrome: 69 });
   page.js("offer({}, 'main', {})");

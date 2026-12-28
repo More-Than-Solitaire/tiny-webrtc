@@ -254,13 +254,16 @@ function ask(of) {
   answer.then(end, end);
   return answer;
 }
-// Calls [end], which ends the connection, once that locks nothing up (see `closes`). Chrome 69 can take seconds to answer while it plays much, so the app is asked for more time meanwhile.
+// Calls [end], which ends the connection, once that locks nothing up (see `closes`). Chrome 69 can take many seconds to answer while it plays much, and ending the page
+// before that locks up the others too, so the app is asked for more time for as long as this runs.
 function whenAnswered(end) {
   if (!closes.locksUp) return end();
   asksNoMore = true;
   if (asking.size === 0) return end();
-  post('asking');
-  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(end);
+  let waits = true;
+  const stay = () => { if (waits) { post('asking'); later(10000).then(stay); } };
+  stay();
+  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(() => { waits = false; end(); });
 }
 // the traffic at the last look, when something last came by that, and when something was last sent, in ms
 let last = null, heardAt = 0, sentAt = 0;
