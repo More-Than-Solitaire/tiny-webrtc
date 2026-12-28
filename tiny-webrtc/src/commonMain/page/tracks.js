@@ -114,7 +114,10 @@ function playAgain() {
   if (/Chrome\/([1-8]?\d|9[01])\./.test(navigator.userAgent)) connections.forEach((it) => it.startAgain());
 }
 // what all connections play goes through one output
-const sounding = watchOutput(() => [].concat(...Array.from(connections.values(), (it) => it.playedNow())), () => tellFactory('unplayed', NO_OUTPUT));
+const sounding = watchOutput(() => [].concat(...Array.from(connections.values(), (it) => it.playedNow())), () => tellFactory('unplayed', NO_OUTPUT), (receiver) => {
+  const its = Array.from(connections.values()).filter((it) => it.playedNow().indexOf(receiver) >= 0)[0];
+  return its ? its.ask(receiver) : Promise.reject(new Error('It plays no more'));
+});
 // One of the app's pages is silent, as it has no output; the library's page calls this in all of them. One that's heard isn't touched.
 function playSilent() {
   if (sounding.mayStart()) connections.forEach((it) => it.startAgain());

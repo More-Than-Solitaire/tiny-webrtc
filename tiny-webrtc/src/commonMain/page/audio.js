@@ -14,7 +14,7 @@ const sounding = watchOutput(() => (ending ? [] : Array.from(voices.keys()).filt
   if (!isTold) post('warn', 'playing\n' + NO_OUTPUT);
   isTold = true;
   post('silent');
-});
+}, ask);
 function playVoice(track) {
   const it = { audio: new Audio(), volume: 1, line: track.line };
   it.audio.srcObject = new MediaStream([track.line.receiver.track]);

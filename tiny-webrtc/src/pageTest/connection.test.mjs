@@ -15,6 +15,19 @@ test('an offer of the other side only takes back this one if the app says so', a
   assert.deepEqual(await yielding.steps('setLocal(null)', `setRemote(${description('offer')})`), ['done 1', 'done 2']);
 });
 
+test('a connection that is cut off ends at once, but in Chrome 69 only once it was answered, as the page locks up otherwise', async () => {
+  for (const chrome of [69, 124]) {
+    let answer, closed = 0;
+    const it = page({ chrome, adds: { getStats: () => new Promise((done) => { answer = done; }), close() { closed++; } } });
+    it.js('at(1).tellStats(7)');
+    it.js('at(1).cut()');
+    assert.deepEqual([closed, it.posts.includes('1 asking 0\n')], chrome === 69 ? [0, true] : [1, false]);
+    answer(new Map());
+    await new Promise((done) => setTimeout(done, 5));
+    assert.equal(closed, 1);
+  }
+});
+
 test('steps wait for each other, and one that fails holds up none', async () => {
   const it = page();
   const candidate = `addCandidate({ candidate: 'x', sdpMid: 'data', sdpMLineIndex: 5 })`;

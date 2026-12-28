@@ -242,15 +242,25 @@ function more() {
   post('sending');
 }
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
-// the questions for stats that aren't answered yet
+// the questions for stats that aren't answered yet, and whether there may be no more of them, as the connection is about to end
 const asking = new Set();
+let asksNoMore = false;
 // asks [of], which is the connection or one of its receivers, for its stats
 function ask(of) {
+  if (asksNoMore) return Promise.reject(new Error('The connection is closed'));
   const answer = of.getStats();
   const end = () => asking.delete(answer);
   asking.add(answer);
   answer.then(end, end);
   return answer;
+}
+// Calls [end], which ends the connection, once that locks nothing up (see `closes`). Chrome 69 can take seconds to answer while it plays much, so the app is asked for more time meanwhile.
+function whenAnswered(end) {
+  if (!closes.locksUp) return end();
+  asksNoMore = true;
+  if (asking.size === 0) return end();
+  post('asking');
+  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(end);
 }
 // the traffic at the last look, when something last came by that, and when something was last sent, in ms
 let last = null, heardAt = 0, sentAt = 0;
@@ -305,7 +315,8 @@ function traffic() {
 // id can get lost: with longer waits, Chrome 69 locked up more often, before the page stopped asking for stats then (see ROADMAP.md).
 // `late` is for how long nothing may come in a channel that the other side closed until it's over, in ms, or 0 to end it at once. If that side closes right
 // after sending, Chrome 115 to 143 can tell of the end first and hand over the last messages after it, up to 17 ms later when it was measured. 144 doesn't.
-// `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, no other of the app may work any more after that.
+// `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, it waits for the answer on the very thread that has to give it, and no
+// page of the app runs any script after that.
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
 const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, late: 0, locksUp: true } : { lull: chromium >= 125 && chromium < 146 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, late: chromium >= 144 ? 0 : 300, locksUp: false };
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
@@ -415,7 +426,7 @@ function shut() {
   const finish = () => {
     if (isOver) return;
     isOver = true;
-    if (closes.locksUp && asking.size > 0) Promise.race([Promise.all(Array.from(asking, (it) => it.catch(() => {}))), later(400)]).then(end); else end();
+    whenAnswered(end);
   };
   ending = true;
   endedAt = askedAt = performance.now();

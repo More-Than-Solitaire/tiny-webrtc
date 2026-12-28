@@ -13,6 +13,9 @@
   themselves, which are Chrome before 80 and from 125 on, were ended after 30 seconds, even though much was still going out.
 - **After several lost packets in a row, closing waits longer,** as WebRTC then waits up to a minute until it sends again. Closing could take that for the end, and what was left was lost. The same went for the time in which the
   system had stopped the app.
+- **On Android 9 with a web view that was never updated (Chrome 69), closing a connection that played several voices and videos could still lock up all connections of the app.** No page of the app ran any script then until
+  its last web view was gone. Chrome 69 does that if a connection ends before it has answered a question for stats. The library waited for the answer, but only for 0.4 seconds, and a busy web view took longer: it happened in
+  9 of 48 runs of a test with four voices and four videos. Now the page waits for as long as it takes, and is kept for up to 30 seconds. Chrome 74 and later don't have this.
 
 ## 0.11.4 (2026-12-28)
 

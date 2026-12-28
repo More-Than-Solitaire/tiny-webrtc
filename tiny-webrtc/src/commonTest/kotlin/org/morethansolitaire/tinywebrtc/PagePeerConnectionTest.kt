@@ -787,6 +787,17 @@ class PagePeerConnectionTest {
         assertEquals(listOf(500L), page.closed)
     }
 
+    /** Or the web view could lock up, and with it the pages of all other connections */
+    @Test
+    fun aPageThatWaitsForStatsStaysAlsoAfterAFailure() = runTest {
+        offered()
+        page.posts("link", "failed")
+        page.posts("asking")
+        assertEquals(listOf(500L, 30_000L), page.closed)
+        page.posts("shut")
+        assertEquals(0, page.closed.last())
+    }
+
     @Test
     fun anyChannelThatStillSendsKeepsThePage() = runTest {
         offered()

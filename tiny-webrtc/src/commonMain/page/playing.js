@@ -3,15 +3,15 @@
 // nothing, though it says that it plays, and it stays like that when there's one again. Only a new stream helps then, for all of the page's elements, and before Chrome 92 for those of all pages, at the same time.
 // This looks every 2 seconds whether what comes is played, as long as [heard] gives any receivers that should be, and calls [silent] each time it isn't. It doesn't go by how loud it is, as the other side may say
 // nothing, nor by the clock of an element, which stands still in Chrome 69 when two pages play. Gives `begin`, to be called whenever something is told to play, whether it was silent at the last look, and whether
-// it may start again now.
-function watchOutput(heard, silent) {
+// it may start again now. [ask] asks a receiver for its stats, and may refuse.
+function watchOutput(heard, silent, ask) {
   const chrome = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
   const it = { isSilent: false, begin: () => {}, mayStart: () => false };
   // iOS pauses all pages but one, and has no such limit
   if (!chrome) return it;
   let turn = 0, quiet = 0, last = null, isLooking = false, hasTried = false;
   // How many packets [receiver] got, and how much of it was played, or -1 if the web view doesn't say. One that never answers must not end the looking.
-  const read = (receiver) => Promise.race([receiver.getStats(), new Promise((done, fail) => setTimeout(fail, 5000))]).then((stats) => {
+  const read = (receiver) => Promise.race([ask(receiver), new Promise((done, fail) => setTimeout(fail, 5000))]).then((stats) => {
     const now = { receiver: receiver, packets: 0, played: -1 };
     stats.forEach((s) => {
       if (s.type === 'inbound-rtp') now.packets += s.packetsReceived || 0;
