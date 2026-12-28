@@ -441,7 +441,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
     private fun settings() = ways.let { (servers, policy) -> PeerPage.configuration(servers, policy) }
 
     /** Loads the page, which starts with [script] */
-    private fun load(script: String) = page.load(PeerPage.html(config, script, page.copiesPictures), setup(), listener)
+    private fun load(script: String) = page.load(PeerPage.html(config, script, page.copiesPictures, page.more(config)), setup(), listener)
 
     /** What the page may do for [config] */
     private fun setup() = PageSetup(

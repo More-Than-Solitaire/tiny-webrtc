@@ -139,9 +139,9 @@ internal object PeerPage {
 
     /**
      * The page for a connection with this [config] that runs [start] as soon as it loads, which is [offer] or [answer], and may
-     * [copy pictures][ScriptPage.copiesPictures]
+     * [copy pictures][ScriptPage.copiesPictures]; [more] is what this system's web view needs besides, see [ScriptPage.more]
      */
-    fun html(config: PeerConfig, start: String, copiesPictures: Boolean = false): String = page(
+    fun html(config: PeerConfig, start: String, copiesPictures: Boolean = false, more: String = ""): String = page(
         PageScripts.CHANNELS + "\n" +
             PageScripts.PEER + "\n" +
             (if (config.audio == null && config.video == null) "" else PageScripts.MEDIA + "\n") +
@@ -156,6 +156,7 @@ internal object PeerPage {
             (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
             (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
             (if (config.audio?.tones == true) PageScripts.CLOCKS + "\n" + PageScripts.TONES + "\n" else "") +
+            more +
             start,
         // what collects the samples, which is part of the script; it goes on with what scripts may be
         (if (config.audio?.samples == true) " blob:" else "") +
@@ -164,6 +165,15 @@ internal object PeerPage {
             // what encrypts and what copies pictures, which are part of the script too
             (if (config.encryption != null || (copiesPictures && config.video != null)) "; worker-src blob:" else ""),
     )
+
+    /** What iOS's web view needs in the page for a connection with this [config] besides, so that pictures come out of its encoder; empty if it sends none. Android's pages don't have it. */
+    fun forWebKit(config: PeerConfig): String {
+        val video = config.video?.takeIf { it.camera || it.pictures } ?: return ""
+        // the page has it already if the app likes some better
+        return (if (config.audio?.codecs == null && video.codecs == null) PageScripts.CODECS + "\n" else "") +
+            // an app's own pictures can have any size, and a camera's rarely more than 1920 by 1080
+            "const h264Level = ${if (video.pictures) 51 else 40};\n" + PageScripts.LEVELS + "\n"
+    }
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
     fun offer(

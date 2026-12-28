@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.11.2 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.11.3 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -48,7 +48,7 @@ The first two are in the same artifact, and an app only gets the code of what it
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.11.2")
+    implementation("org.morethansolitaire:tiny-webrtc:0.11.3")
 }
 ```
 
@@ -390,7 +390,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.11.2`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.11.3`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -440,6 +440,8 @@ peer.stopCamera()
   `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
+- **`CameraConfig` asks for 1280 by 720** unless you say otherwise. Stay with that on iOS if your app has a version before 0.11.3, where a larger camera stops for good some 15 seconds into a call.
+  Now, one of up to 1920 by 1080 usually goes out with H.264, and a larger one may go on with VP8, some 15 seconds after its picture grew too large for that.
 
 ### A video's pictures
 
@@ -480,7 +482,8 @@ launch { peer.sendPictures { nextPictureAsJpegOrPng() } } // cancel it to stop
 
 - **Your function is asked for each picture**, up to 30 times a second, and can take as long as it likes: the last one stays meanwhile. A mid-range phone sent 28
   a second at 720 by 1280, and 13 at 1080 by 2400.
-- They can change their size at any time, as when a phone is turned. They arrive as large as they are, up to 16 megapixels, and rather fewer of them.
+- They can change their size at any time, as when a phone is turned. They arrive as large as they are, up to 16 megapixels, and rather fewer of them. On iOS, one of more than 9 megapixels takes some
+  seconds more to get there at first, as it needs another codec.
 - **Of the camera and the pictures, what starts last is sent**, and the other ends. `localVideo` only has the camera.
 - **One that stays, such as a slide**, is sent again by itself. In the iOS simulator it took up to 4 seconds to arrive, as the encoder there waits for more; on
   an Android phone 0.2.
@@ -505,16 +508,16 @@ val config = PeerConfig(
 peer.limitVideo(300_000) // such as while the phone pays for its network; null for no limit
 ```
 
-- **Most apps should leave `codecs` alone.** Without it, a web view sends VP8 and Opus, which every other one can play. Ask for another only with a reason:
+- **Most apps should leave `codecs` alone.** Without it, a web view sends Opus, and VP8 on Android or H.264 on iOS, which every other one can play. Ask for another only with a reason:
   - `H264` if calls are long and heat or battery matter, as most phones have a chip for it, or if the other side needs it.
   - `VP9` if the network is slow and the phones are fast: it needs fewer bits for the same picture, and more work.
   - `AV1` needs the fewest bits and by far the most work, and few web views can send it.
   - For sound, `PCMU` or `PCMA` only for a telephone gateway that has no Opus. All but Opus sound worse and take more.
 - **It's a preference, and doesn't rule a codec out.** Each side sends with the first codec in its own list that the other side takes, or, without a list, by the other side's. All others come
   after those, so a call never fails for it. `peer.stats().videoCodec` and `audioCodec` say what this side really sends with.
-- **An app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing. The same goes for dial tones and a video in several sizes.
+- **On Android, an app that doesn't name a codec or set a limit has no code for them**, so they cost it nothing. The same goes for dial tones and a video in several sizes.
 - `webRtc.mediaSupport()` tells which codecs the device's web view has. Every one has `VP8`, `VP9` and all of `AudioCodec`.
-- **If no picture comes out of the device's encoder**, this side goes on with the next codec after some seconds, and says so in the log. That was so for `H264` with small pictures on
+- **If no picture comes out of the device's encoder**, this side goes on with the next codec after some seconds, and says so in the log; on Android only if the app names a codec. That was so for `H264` with small pictures on
   Android 13's emulator.
 - A limit can change at any time and takes no new offer. The video gets there within some 2 seconds, and takes longer to go up again.
 

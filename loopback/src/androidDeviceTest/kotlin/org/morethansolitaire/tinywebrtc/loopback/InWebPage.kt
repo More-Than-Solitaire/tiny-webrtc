@@ -24,10 +24,13 @@ internal fun inWebPage(block: suspend (WebPage) -> Unit) {
     val main = Handler(Looper.getMainLooper())
     // completes when the system ends the page, which would end the app if nobody took note
     var gone = CompletableDeferred<Unit>()
+    var loaded = CompletableDeferred<Unit>()
     lateinit var web: WebView
     val make = {
         gone = CompletableDeferred()
+        loaded = CompletableDeferred()
         val end = gone
+        val start = loaded
         web =
             WebView(instrumentation.targetContext).apply {
                 settings.javaScriptEnabled = true
@@ -36,13 +39,23 @@ internal fun inWebPage(block: suspend (WebPage) -> Unit) {
                     object : WebViewClient() {
                         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
                             end.complete(Unit).let { true }
+
+                        override fun onPageFinished(view: WebView, url: String) {
+                            start.complete(Unit)
+                        }
                     }
+                // Chrome 83 and 91 end a page without an address as soon as it makes a connection
+                loadUrl("about:blank")
             }
     }
     instrumentation.runOnMainSync { make() }
     val page =
         object : WebPage {
             override suspend fun run(script: String): String {
+                select {
+                    loaded.onAwait {}
+                    gone.onAwait { error("The system ended the page") }
+                }
                 val result = CompletableDeferred<String>()
                 main.post { web.evaluateJavascript(script) { result.complete(JSONTokener(it).nextValue().toString()) } }
                 return select {
