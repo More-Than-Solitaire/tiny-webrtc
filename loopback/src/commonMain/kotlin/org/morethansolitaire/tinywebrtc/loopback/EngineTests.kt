@@ -428,7 +428,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(isDone == true) { "It should be ${if (isLoud) "loud" else "silent"}, and hears $last" }
     }
 
-    /** On iOS, a line for video has no H.265 unless the app asks for it, whichever side made the line */
+    /** On iOS, no line for video has H.265, whichever side made it, and also if the app asks for it, or for nothing else */
     @Throws(Exception::class)
     suspend fun leavesOutH265() = withTwo { engine, one, two ->
         val h265 = "H265/90000"
@@ -437,17 +437,17 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val its = engine.codecs.of(sends = false, isAudio = false)!!.codecs.filter { it.mimeType.equals("video/H265", ignoreCase = true) }
         check(its.isNotEmpty()) { "This web view has no H.265 to leave out" }
         val line = one.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_RECV, emptyList(), emptyList())
-        val without = one.connection.createOffer()
-        check(h265 !in without.sdp && "H264/90000" in without.sdp && "VP8/90000" in without.sdp) { "It offers ${without.sdp}" }
-        // the app can ask for it
-        check(line.prefer(its)) { "The line has ended" }
+        for (asked in listOf(emptyList(), its)) {
+            check(line.prefer(asked)) { "The line has ended" }
+            val offer = one.connection.createOffer().sdp
+            check(h265 !in offer && "H264/90000" in offer && "VP8/90000" in offer) { "It asked for $asked, and it offers $offer" }
+        }
         val offer = one.connection.createOffer()
-        check(h265 in offer.sdp && "H264/90000" !in offer.sdp) { "The app asked for H.265, and it offers ${offer.sdp}" }
-        // the other side doesn't take it in a line that the offer makes, though it's all there is
         one.connection.setLocalDescription(offer)
         two.connection.setRemoteDescription(offer)
-        val answer = two.connection.createAnswer()
-        check(h265 !in answer.sdp) { "It answers ${answer.sdp}" }
+        check(soon("line") { two.received.first { it.isNotEmpty() }.single() }.prefer(its)) { "The other line has ended" }
+        val answer = two.connection.createAnswer().sdp
+        check(h265 !in answer && "H264/90000" in answer && "VP8/90000" in answer) { "It answers $answer" }
     }
 
     /** Tells how many frames the other side sends, and how large they are, also after they have another size, until nobody wants to know */
@@ -491,19 +491,47 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             block(track) { width, height, turn -> page.run("drawn.size($width, $height, $turn)") }
         }
 
-    /** Does [block] with a source, a track of it that one connection sends, and the other side's */
-    suspend fun withSource(events: RtcEngine.Events, block: suspend (RtcVideoSource, ours: RtcTrack, theirs: RtcTrack) -> Unit) =
-        withTwo(events) { engine, one, two ->
-            val source = engine.source()
-            val ours = engine.video("pictures", source)
-            one.connection.addTrack(ours, listOf("app"))
-            agree(one, two)
-            val theirs = soon("line") { two.received.first { it.isNotEmpty() }.single() }.remoteTrack
-            soon("connection") { two.state.first { it == "connected" } }
-            block(source, ours, theirs)
-            ours.release()
-            source.release()
+    /**
+     * Does [block] with a source, a track of it that one connection sends, and the other side's. If that side [likesH265] best, it makes the offer, and it fails if it's sent any in the end.
+     */
+    suspend fun withSource(
+        events: RtcEngine.Events,
+        likesH265: Boolean = false,
+        block: suspend (RtcVideoSource, ours: RtcTrack, theirs: RtcTrack) -> Unit,
+    ) = withTwo(events) { engine, one, two ->
+        val source = engine.source()
+        val ours = engine.video("pictures", source)
+        one.connection.addTrack(ours, listOf("app"))
+        val theirs =
+            if (likesH265) {
+                // as a browser would, since the engine leaves it out
+                two.connection.page.run(LIKING_H265)
+                val line = two.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+                agree(two, one)
+                val seen = one.connection.remote?.sdp.orEmpty()
+                check("H265/90000" in seen) { "The app should see what it set, and it sees $seen" }
+                line.remoteTrack
+            } else {
+                agree(one, two)
+                soon("line") { two.received.first { it.isNotEmpty() }.single() }.remoteTrack
+            }
+        soon("connection") { two.state.first { it == "connected" } }
+        block(source, ours, theirs)
+        if (likesH265) {
+            // they're those of a moment ago
+            val stats = soon("codec in the stats") {
+                var last = one.connection.stats()
+                while (Regex("video/(H26|VP)", RegexOption.IGNORE_CASE) !in last) {
+                    delay(100.milliseconds)
+                    last = one.connection.stats()
+                }
+                last
+            }
+            check("H265" !in stats) { "It sends H.265: $stats" }
         }
+        ours.release()
+        source.release()
+    }
 
     /**
      * Has the other side see black soon after a track is turned off, by the colors of what arrives, and its pictures again once it's on. That's so right after it came on, with a picture that stands
@@ -1227,6 +1255,19 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
               };
               look();
             })();
+            """.trimIndent()
+
+        /** Has the next line for video like H.265 best, whatever codecs the engine gives it */
+        val LIKING_H265 =
+            """
+            (() => {
+              const of = RTCRtpTransceiver.prototype, set = of.setCodecPreferences, isIt = (it) => /h265/i.test(it.mimeType);
+              of.setCodecPreferences = function () {
+                of.setCodecPreferences = set;
+                const all = RTCRtpReceiver.getCapabilities('video').codecs;
+                set.call(this, all.filter(isIt).concat(all.filter((it) => !isIt(it))));
+              };
+            })()
             """.trimIndent()
 
         /** Draws a picture that moves, 15 a second */

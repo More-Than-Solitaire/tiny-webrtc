@@ -123,15 +123,15 @@ function setLocal(it) {
   const answers = pc.signalingState === 'have-remote-offer' || pc.signalingState === 'have-local-pranswer';
   return (answers ? answer() : offer({})).then((made) => pc.setLocalDescription(made));
 }
-// The other side's descriptions of which the web view doesn't get to see all dial tones (see clocks.js) or something else (`fits`), as the app gave them, the newest first. There are two at
+// The other side's descriptions of which the web view doesn't get to see all dial tones (see clocks.js), codecs or something else (`fits`), as the app gave them, the newest first. There are two at
 // most: the one that counts, and an offer that can still be taken back.
 const fitted = [];
 const versionOf = (sdp) => (/^o=\S+ (\S+ \S+)/m.exec(sdp) || [])[1];
-// the web view's text of such a description, with the tones that were left out, as the app looks for what it set
+// the web view's text of such a description, with the tones and codecs that were left out, as the app looks for what it set
 function withTones(sdp) {
   const given = fitted.find((it) => versionOf(it) === versionOf(sdp));
   if (!given) return sdp;
-  const all = sections(given), numbers = (part) => /^(m=audio \S+ \S+ )([\d ]+)/.exec(part || '');
+  const all = sections(given), numbers = (part) => /^(m=(?:audio|video) \S+ \S+ )([\d ]+)/.exec(part || '');
   return sections(sdp).map((part, i) => {
     const now = numbers(part), before = numbers(all[i]);
     if (!now || !before) return part;

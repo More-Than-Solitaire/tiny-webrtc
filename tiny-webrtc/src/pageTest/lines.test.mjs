@@ -353,7 +353,7 @@ test('a line prefers the codecs that the app chose, as the web view has them, an
   assert.match(it.last('preferences'), /There is no such codec/);
 });
 
-test('iOS leaves out H.265 in every line for video, whoever made it, unless the app asks for it', async () => {
+test('iOS leaves out H.265 in every line for video, whoever made it, also if the app asks for it', async () => {
   for (const [chrome, leaves] of [['iOS', true], [140, false]]) {
     const it = speaking({ chrome }), codecs = ['H264', 'rtx', 'H265', 'VP8'].map((name) => ({ mimeType: 'video/' + name })), chosen = [];
     it.context.RTCRtpSender = it.context.RTCRtpReceiver = { getCapabilities: () => ({ codecs, headerExtensions: [] }) };
@@ -366,12 +366,14 @@ test('iOS leaves out H.265 in every line for video, whoever made it, unless the 
     };
     it.js("at(1).addTransceiver(1, 'video', null, 'x', [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, 'x', [], 'recvonly', [])");
     assert.deepEqual(chosen, leaves ? ['H264 rtx VP8'] : []);
-    // the app's own choice counts, and none is what it was before
+    // the app's own choice counts for all others, and none is what it was before
     it.js("at(1).preferCodecs(1, [['video/H265', '']])");
+    await it.settled();
+    it.js("at(1).preferCodecs(1, [['video/H265', ''], ['video/VP8', '']])");
     await it.settled();
     it.js('at(1).preferCodecs(1, [])');
     await it.settled();
-    assert.deepEqual(chosen.slice(leaves ? 1 : 0), leaves ? ['H265', '', 'H264 rtx VP8'] : ['H265', '']);
+    assert.deepEqual(chosen.slice(leaves ? 1 : 0), leaves ? ['', 'H264 rtx VP8', 'VP8', '', 'H264 rtx VP8'] : ['H265', 'H265 VP8', '']);
   }
 });
 

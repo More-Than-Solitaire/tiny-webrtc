@@ -53,6 +53,13 @@ class EnginePictures {
         theirs.shows("320x240 wbgr")
     }
 
+    /** They arrive though the other side likes H.265 best, with which iOS's web view never sends a whole one */
+    @Throws(Exception::class)
+    suspend fun arriveWithoutH265() = drawing(likesH265 = true) { _, _, theirs, draw ->
+        draw(160, 120, 0)
+        theirs.shows("160x120 rgbw")
+    }
+
     /** One that's turned off is black at the other side, and its pictures come back */
     @Throws(Exception::class)
     suspend fun areBlackWhileTheirTrackIsOff() = drawing { source, ours, theirs, draw ->
@@ -139,8 +146,11 @@ class EnginePictures {
     /** Makes the pictures ready */
     private val painter = EngineWorker()
 
-    /** Does [block] with a source, its track, the other side's, and what draws a picture of a size, turned to the right by so many degrees */
-    private suspend fun drawing(block: suspend (RtcVideoSource, ours: RtcTrack, theirs: RtcTrack, draw: (Int, Int, Int) -> Unit) -> Unit) {
+    /** Does [block] with a source, its track, the other side's, which may like H.265 best, and what draws a picture of a size, turned to the right by so many degrees */
+    private suspend fun drawing(
+        likesH265: Boolean = false,
+        block: suspend (RtcVideoSource, ours: RtcTrack, theirs: RtcTrack, draw: (Int, Int, Int) -> Unit) -> Unit,
+    ) {
         val events =
             object : RtcEngine.Events {
                 override fun onProblem(text: String, isError: Boolean) {
@@ -148,7 +158,7 @@ class EnginePictures {
                 }
             }
         try {
-            EngineTests { RtcEngine(it) }.withSource(events) { source, ours, theirs ->
+            EngineTests { RtcEngine(it) }.withSource(events, likesH265) { source, ours, theirs ->
                 block(source, ours, theirs) { width, height, rotation ->
                     check(source.draw(OwnPicture(corners(width, height), rotation), painter)) { "It took no picture" }
                 }

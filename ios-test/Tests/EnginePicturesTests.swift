@@ -8,6 +8,8 @@ final class EnginePicturesTests: XCTestCase {
 
     func testArriveAsTheyAre() async throws { try await pictures.arriveAsTheyAre() }
 
+    func testArriveWithoutH265() async throws { try await pictures.arriveWithoutH265() }
+
     func testAreBlackWhileTheirTrackIsOff() async throws { try await pictures.areBlackWhileTheirTrackIsOff() }
 
     func testStopAndGoOn() async throws { try await pictures.stopAndGoOn() }

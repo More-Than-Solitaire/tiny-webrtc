@@ -696,7 +696,7 @@ On Android, a connection of `engine.connect(encrypts = true)` encrypts audio and
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
-| Showing a track, its sound as samples, changing the microphone's | yes | yes, in the simulator. H.265 is left out unless your app asks for it with `prefer`, as its pictures never came there |
+| Showing a track, its sound as samples, changing the microphone's | yes | yes, in the simulator. H.265 is always left out, also if your app asks for it with `prefer`, until somebody has seen it work on an iPhone, as its pictures never came in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Encrypting from device to device | yes, with Chrome 109 | not yet: `connect(encrypts = true)` throws an `UnsupportedOperationException` |
 | Pictures of your own | yes | yes, in the simulator |

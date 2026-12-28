@@ -7,6 +7,8 @@
   there yet, so `RtcVideoSource.start` throws an `UnsupportedOperationException` instead.
 - **On iOS, the engine sends pictures larger than 720 by 1280 with H.264 too,** where WebKit gave none of them, as 0.11.3 does for `TinyWebRtc`. Its video says that it's of level 5.1 for that, whatever
   its size.
+- **On iOS, the engine always leaves out H.265 now,** also if the other side offers it, as 0.11.4 does for `TinyWebRtc`, since no picture arrives then. Asking for it with `prefer` changes nothing there any
+  more, for what's sent and what's received, until somebody has seen it work on an iPhone.
 
 ## 0.11.4 (2026-12-28)
 
