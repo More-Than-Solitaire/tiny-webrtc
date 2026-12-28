@@ -121,7 +121,7 @@ let camera = null, wanted = null, takes = 0, busy = null, away = false;
 let drawing = null;
 // the black track while it's sent, or null
 let shade = null;
-// Sends black in place of what's sent, for some 3 seconds, and nothing after that. Without it, the other side keeps the last picture on its screen for good, whatever it is: a
+// Sends black in place of what's sent, for some 10 seconds, and nothing after that. Without it, the other side keeps the last picture on its screen for good, whatever it is: a
 // line that sends nothing more doesn't say so. It's as large as [like], or as the camera, as the larger ones of several sizes aren't sent of a small one.
 function darken(like) {
   const before = sent.video;
@@ -153,8 +153,9 @@ function darken(like) {
       // what grows with each report on what's sent, which old web views don't have, and the answers to the checks of the way, which are rarer
       stats.forEach((s) => { now += (s.type === 'remote-inbound-rtp' ? s.totalRoundTripTime || '' : s.responsesReceived || '') + ' '; });
       if (heard === undefined) heard = now;
-      // After an outage, the other side first asks for all it missed. That took it up to 3.3 seconds, and what comes too late never comes, so this goes on for much longer.
-      if (now !== heard && until === 60000) until = time + (time > 3500 ? 8000 : Math.max(500, time - 1000));
+      // Much longer than it should take: after an outage, the other side first asks for all it missed, and iOS leaves out many of the first ones after a picture that stood still.
+      // What comes too late never comes, and then the last picture stays for good.
+      if (now !== heard && until === 60000) until = time + 8000;
     }).catch(() => {})
       // quickly again once the network is back, for iOS at the other side
       .then(() => later(until < 60000 ? 100 : time < 10000 ? 200 : 1000)).then(draw);

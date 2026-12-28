@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.11.2 (2026-12-27)
 
+**If your app sends pictures of its own, such as slides, please update.**
+
+- **With an iPhone at the other side, 0.11.1 could still leave the last picture there** once a video ended, above all one that had stood still, such as a slide. That was never seen, but it came close: iOS
+  shows a picture only once some 8 more have come, and in one of 20 tries in its simulator, only 9 black ones arrived before the video was taken away. Now black is sent for some 10 seconds instead of 2 to 6.
+- So an app with this library hears later that no more pictures come: `track.size` is null some 12 to 15 seconds after the other side's video ended, and it shows black until then.
 - **`tiny-webrtc-compat`:** an `EglRenderer` could end the app if its surface was gone while a frame still waited to be shown, with a `RenderSynchronizer`, or at `clearImage()`. Now that's left out, and
   the log says so. 0.11.0 and 0.11.1 have this, and so does Google's own.
 - **On Android 13 and later, samples could never come, and a changed microphone could be silent for the whole call,** without a word: about once in 200 times if several sound outputs were opened at the same
