@@ -483,7 +483,7 @@ launch { peer.sendPictures { nextPictureAsJpegOrPng() } } // cancel it to stop
 - **Your function is asked for each picture**, up to 30 times a second, and can take as long as it likes: the last one stays meanwhile. A mid-range phone sent 28
   a second at 720 by 1280, and 13 at 1080 by 2400.
 - They can change their size at any time, as when a phone is turned. They arrive as large as they are, up to 16 megapixels, and rather fewer of them. On iOS, one of more than 9 megapixels takes some
-  5 seconds to get there at first, as it needs another codec.
+  seconds more to get there at first, as it needs another codec.
 - **Of the camera and the pictures, what starts last is sent**, and the other ends. `localVideo` only has the camera.
 - **One that stays, such as a slide**, is sent again by itself. In the iOS simulator it took up to 4 seconds to arrive, as the encoder there waits for more; on
   an Android phone 0.2.
