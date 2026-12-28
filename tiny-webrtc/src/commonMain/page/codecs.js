@@ -44,8 +44,8 @@ function watchPictures() {
       if (s.type !== 'outbound-rtp' || s.isRemote || (s.kind || s.mediaType) !== 'video') return;
       now.encoded += s.framesEncoded || 0;
       now.codec = ((all.get(s.codecId) || {}).mimeType || '').replace(/^.*\//, '').toUpperCase();
-      // with no room for any picture, WebRTC makes none
-      now.isPaused = s.qualityLimitationReason === 'bandwidth' && s.framesEncoded > 0;
+      // with no room for any picture, WebRTC makes none; WebKit says the same of an encoder that has room and gives nothing
+      now.isPaused = s.qualityLimitationReason === 'bandwidth' && s.framesEncoded > 0 && !(window.webkit && s.targetBitrate > 0);
     });
     const isStuck = now.codec && now.codec === last.codec && now.encoded === last.encoded && !now.isPaused;
     if (!isStuck) last = now;

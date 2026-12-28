@@ -16,6 +16,14 @@ final class SendPicturesWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testGoesOnWithALargeCamera() async throws {
+        #if !targetEnvironment(simulator)
+            throw XCTSkip("It's a real device")
+        #endif
+        try await inWebPage { try await tests.goesOnWithALargeCamera(page: $0) }
+    }
+
+    @MainActor
     func testSendsWhatIsTooLargeForH264() async throws {
         try await inWebPage { try await tests.sendsWhatIsTooLargeForH264(page: $0) }
     }

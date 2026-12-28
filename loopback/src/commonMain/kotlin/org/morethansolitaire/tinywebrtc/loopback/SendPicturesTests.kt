@@ -53,7 +53,8 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
     suspend fun sendsLargePictures(page: WebPage) {
         for ((width, height) in listOf(1080 to 1920, 1080 to 2400, 1920 to 1080)) {
             for (isStill in listOf(false, true)) {
-                showing(page) { peer ->
+                // the page offers half of them
+                showing(page, isOffering = !isStill) { peer ->
                     val picture = page.picture(width, height, 0, "jpeg")
                     var isGiven = false
                     coroutineScope {
@@ -75,6 +76,22 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
                     }
                 }
             }
+        }
+    }
+
+    /** Films with a made-up camera of 1920 by 1080 until its picture had the time to grow to that, which has to go on coming, and with H.264, as iOS sends it by itself */
+    @Throws(Exception::class)
+    suspend fun goesOnWithALargeCamera(page: WebPage) = showing(page, VideoConfig(camera = true)) { peer ->
+        within("the camera") { peer.startCamera(CameraConfig(width = 1920, height = 1080)) }
+        page.showsSomebody()
+        repeat(8) {
+            val before = page.decoded()
+            delay(5.seconds)
+            val more = page.decoded() - before
+            val codec = peer.stats().videoCodec
+            println("$more pictures in 5 seconds, ${page.seen()}, with $codec")
+            check(more >= 10) { "Only $more pictures came in 5 seconds, after ${it * 5}" }
+            check(codec == VideoCodec.H264) { "It's sent with $codec" }
         }
     }
 
@@ -333,21 +350,30 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         sending.cancelAndJoin()
     }
 
-    /** Runs [block] with a connection that can send this [video], which [page] shows, and which only goes [through] this network if there's one */
+    /** Runs [block] with a connection that can send this [video], which [page] shows, which only goes [through] this network if there's one, and for which the page makes the offer unless this side [isOffering] */
     private suspend fun showing(
         page: WebPage,
         video: VideoConfig = VideoConfig(pictures = true),
         through: Network? = null,
+        isOffering: Boolean = true,
         block: suspend (PeerConnection) -> Unit,
     ) {
         page.runSoon(TALKING_PAGE)
         page.runSoon(SCREEN_PAGE)
         val peer = webRtc.connect(PeerConfig(video = video))
         try {
-            val offer = within("the offer") { peer.createOffer() }
-            page.runSoon("take(${inPage(through?.let { offer.onlyAt(it.address, it.offeringPort) } ?: offer)}); ''")
-            val answer = page.next("sdp")
-            peer.acceptAnswer(through?.let { answer.onlyAt(it.address, it.answeringPort) } ?: answer)
+            if (isOffering) {
+                val offer = within("the offer") { peer.createOffer() }
+                page.runSoon("take(${inPage(through?.let { offer.onlyAt(it.address, it.offeringPort) } ?: offer)}); ''")
+                val answer = page.next("sdp")
+                peer.acceptAnswer(through?.let { answer.onlyAt(it.address, it.answeringPort) } ?: answer)
+            } else {
+                page.runSoon(
+                    "use(pc.createDataChannel('data')); pc.addTransceiver('video', { direction: 'recvonly' }); pc.createOffer().then(describe).catch(failed); ''",
+                )
+                val offer = page.next("sdp")
+                page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(offer) })}); ''")
+            }
             within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
             block(peer)
         } finally {

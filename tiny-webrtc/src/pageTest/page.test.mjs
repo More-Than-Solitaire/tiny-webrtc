@@ -2475,13 +2475,13 @@ async function filming(codecs, encodes, { chrome = 124, isIos = false } = {}) {
     const text = page.js('pc.remoteDescription.sdp'), number = /^m=video \S+ \S+ (\d+)/m.exec(text)[1];
     return new RegExp(`^a=rtpmap:${number} (\\w+)`, 'm').exec(text)[1];
   };
-  const run = (ms, limited = 'none') => page.run(ms, {
+  const run = (ms, limited = 'none', targetBitrate = undefined) => page.run(ms, {
     every: () => {
       const codec = used();
       if (taken.at(-1) !== codec) taken.push(codec);
       if (page.now % 1000 === 0) { counts.taken += 30; counts.encoded += encodes[codec]; }
       page.more = {
-        out: { type: 'outbound-rtp', kind: 'video', codecId: 'codec', framesEncoded: counts.encoded, qualityLimitationReason: limited, bytesSent: counts.encoded },
+        out: { type: 'outbound-rtp', kind: 'video', codecId: 'codec', framesEncoded: counts.encoded, qualityLimitationReason: limited, targetBitrate, bytesSent: counts.encoded },
         source: { type: 'media-source', kind: 'video', frames: counts.taken }, codec: { mimeType: 'video/' + codec },
       };
     },
@@ -2595,9 +2595,20 @@ test('on iOS, a codec whose encoder gives no picture makes room for the next one
   }
 });
 
+test('on iOS, a codec that has room and gives no picture any more makes room for the next one, though WebKit says that there is none', async () => {
+  for (const [isIos, target, expected] of [[true, 2_083_333, ['H264', 'VP8']], [true, undefined, ['H264']], [false, 2_083_333, ['H264']]]) {
+    const encoders = { H264: 30, VP8: 30 };
+    const { taken, run } = await filming(['H264'], encoders, { isIos });
+    await run(5000, 'bandwidth', target);
+    encoders.H264 = 0;
+    await run(40_000, 'bandwidth', target);
+    assert.deepEqual(taken, expected);
+  }
+});
+
 test('on iOS, the web view gets to see a level of H.264 that takes large pictures, and nobody else does', async () => {
   const h264 = (...levels) => VIDEO + levels.map((it, i) => `a=fmtp:${i ? 125 : 100} level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=${it}\r\n`).join('');
-  const page = new Page({ code: WITH_CODECS + '\n' + script('levels', 'PeerPage') });
+  const page = new Page({ code: `${WITH_CODECS}\nconst h264Level = 51;\n${script('levels', 'PeerPage')}` });
   page.js(`players.video = { start() {}, end() {} }; wants = ${JSON.stringify({ video: SENDS })}; offer({}, 'main', {})`);
   await page.run(20);
   const sdp = description({ setup: 'passive' }) + h264('640c1f', '42E01F');

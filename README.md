@@ -440,6 +440,8 @@ peer.stopCamera()
   `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
 - **It's for apps on screen.** The camera closes when your app leaves it, and opens again when it's back; `camera` is `PAUSED` meanwhile.
 - `ownView.scaleX = -1f` on Android shows people themselves as in a mirror.
+- **`CameraConfig` asks for 1280 by 720** unless you say otherwise. On iOS, a camera of up to 1920 by 1080 goes out with H.264, and a larger one may go on with VP8, some 15 seconds after its picture grew too
+  large for that.
 
 ### A video's pictures
 
@@ -480,7 +482,8 @@ launch { peer.sendPictures { nextPictureAsJpegOrPng() } } // cancel it to stop
 
 - **Your function is asked for each picture**, up to 30 times a second, and can take as long as it likes: the last one stays meanwhile. A mid-range phone sent 28
   a second at 720 by 1280, and 13 at 1080 by 2400.
-- They can change their size at any time, as when a phone is turned. They arrive as large as they are, up to 16 megapixels, and rather fewer of them.
+- They can change their size at any time, as when a phone is turned. They arrive as large as they are, up to 16 megapixels, and rather fewer of them. On iOS, one of more than 9 megapixels takes some
+  5 seconds to get there at first, as it needs another codec.
 - **Of the camera and the pictures, what starts last is sent**, and the other ends. `localVideo` only has the camera.
 - **One that stays, such as a slide**, is sent again by itself. In the iOS simulator it took up to 4 seconds to arrive, as the encoder there waits for more; on
   an Android phone 0.2.

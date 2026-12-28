@@ -171,7 +171,8 @@ internal object PeerPage {
         val video = config.video?.takeIf { it.camera || it.pictures } ?: return ""
         // the page has it already if the app likes some better
         return (if (config.audio?.codecs == null && video.codecs == null) PageScripts.CODECS + "\n" else "") +
-            (if (video.pictures) PageScripts.LEVELS + "\n" else "")
+            // an app's own pictures can have any size, and a camera's rarely more than 1920 by 1080
+            "const h264Level = ${if (video.pictures) 51 else 40};\n" + PageScripts.LEVELS + "\n"
     }
 
     /** The script that makes the main channel, if there's one, the [agreed] ones, and an offer */
