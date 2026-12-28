@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.11.5 (2026-12-28)
 
-**If your app closes a connection right after it sent something, please update: on a bad line, the last messages could be lost without a word.**
+**If your app closes a connection right after it sent something, please update: on a bad line, the last messages could be lost without a word.** The same goes if it has calls and may run on old devices, such as with Android 9: closing one could
+stop all web views of the app.
 
 - **If a closed connection is given up, the other side now has a `failure`.** `close()` lets what you sent go out first, but gives up on a line that lets nothing through. Until now, the other side then
   closed as if it had everything: that was so in 37 of 57 tries on an Android 12 emulator, on a line that let only small packets through. The failure says that what was sent last _may_ be lost, as nobody can tell for sure. Both the
