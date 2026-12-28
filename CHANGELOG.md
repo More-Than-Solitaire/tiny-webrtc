@@ -5,6 +5,8 @@
 - **On iOS, the engine gives an app the pictures of a track too:** `RtcTrack.frames`, as `VideoTrack.frames` does.
 - **On iOS, the engine sends pictures of the app's own:** `RtcEngine.source()` works there now, `OwnPicture(image)` makes one of a `CIImage`, and `EngineWorker()` a queue on which they're made ready. Cameras aren't
   there yet, so `RtcVideoSource.start` throws an `UnsupportedOperationException` instead.
+- **On iOS, the engine sends pictures larger than 720 by 1280 with H.264 too,** where WebKit gave none of them, as 0.11.3 does for `TinyWebRtc`. Its video says that it's of level 5.1 for that, whatever
+  its size.
 
 ## 0.11.4 (2026-12-28)
 

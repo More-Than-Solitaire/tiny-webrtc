@@ -674,6 +674,10 @@ source.draw(OwnPicture(image), painter) // for each new one; of those that come 
 
 One that stands still is sent again by itself. iOS stops the web view a while after your app left the screen, and then nothing new is sent.
 
+On iOS, all H.264 that the engine sends says that it's of level 5.1, also a small picture's, as WebKit sends nothing larger than 720 by 1280 otherwise, and `setTrack` can bring a screen at any time. Nobody
+has tried that with the decoders of old phones. A side that asks for less than 3.1 gets what it asked for. Pictures of more than 9 megapixels, up to the 16 there can be, don't go out with H.264: leave it
+out with `prefer` for those, as the engine doesn't change the codec by itself.
+
 **To hide a video, turn its track off** with `track.enable(false)`, which sends black for as long as it's off. From one iOS web view to another, in the simulator, the other side usually saw it after 0.4 to
 0.8 seconds, but after up to 3.6 now and then, and mostly after 2 to 3 if the picture had stood still, such as a shared screen. Until then, it shows the last picture.
 
