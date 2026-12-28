@@ -247,6 +247,24 @@ public class FramesTest {
     }
   }
 
+  /** Nor is it taken for a picture that isn't there yet, though it's of one color */
+  @Test
+  public void aBlackVideoHasPixelsFromTheFirstFrameOn() throws Exception {
+    Side them = connect();
+    Runnable stop = film(new AtomicReference<>(() -> corners(640, 360)));
+    them.sees(CORNERS, "640x360");
+    track.setEnabled(false);
+    them.sees("black black black black", "640x360");
+    Reading sink = new Reading();
+    arriving(them).addSink(sink);
+    Optional<String> first = sink.seen.poll(PATIENCE_S, TimeUnit.SECONDS);
+    assertNotNull("No frame came", first);
+    assertTrue("The first one had no pixels", first.isPresent());
+    assertTrue(first.get(), first.get().matches("[0-9]+x[0-9]+( \\[[12][0-9], 1[23][0-9], 1[23][0-9]\\]){4}"));
+    arriving(them).removeSink(sink);
+    stop.run();
+  }
+
   /** What doesn't hide anybody, as with Google's library: nothing more is sent, so the last picture stays at the other side */
   @Test
   public void theLastPictureStaysAtTheOtherSideOnceNothingIsSent() throws Exception {
@@ -570,12 +588,12 @@ public class FramesTest {
 
   /** Waits until {@code seen} has a frame that looks like this, and says what the last ones were if it never does. Those of one color before that are {@link #FLASHES}. */
   private static void waitFor(BlockingQueue<Optional<String>> seen, String wanted) throws Exception {
-    List<Object> all = new ArrayList<>();
+    List<String> all = new ArrayList<>();
     for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_S / 3); System.nanoTime() < end; ) {
       Optional<String> now = seen.poll(1, TimeUnit.SECONDS);
       if (now != null && now.isPresent() && isLike(now.get(), wanted)) return;
       if (now != null && now.isPresent() && isPlain(now.get())) FLASHES.add(now.get());
-      all.add(now);
+      if (now != null) all.add(now.orElse("one without pixels"));
     }
     throw new AssertionError("None of " + all.size() + " was " + wanted + ": " + all.subList(Math.max(0, all.size() - 5), all.size()));
   }
@@ -985,6 +1003,8 @@ public class FramesTest {
     RtcTrack ended = over.its;
     over.dispose();
     assertTrue(ended.isEnded());
+    // the first look only begins to play what arrives, and never sees anything
+    them.says("size");
     for (int round = 0; round < 2; round++) {
       for (RtcTrack it : new RtcTrack[] {ended, empty.its}) for (int i = 0; i < 5; i++) send(new PageBuffer(it, 640, 360), 0);
       // longer than a first picture is waited for

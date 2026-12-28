@@ -669,6 +669,30 @@ class EngineTest {
         assertEquals(listOf("0: 640 x 480", "1: 640 x 480"), heard)
     }
 
+    /** Which an app's own code can hold up, by asking for the pixels of a picture that isn't there yet */
+    @Test
+    fun thatAViewHasAPictureDoesNotWaitForTheEnginesThread() {
+        val page = engine.connect().page
+        val heard = ArrayList<String>()
+        val listener =
+            object : RtcEngine.SizeListener {
+                override fun onSize(width: Int, height: Int) {
+                    heard += "$width x $height"
+                }
+
+                override fun onShown() {
+                    heard += "shown"
+                }
+            }
+        val number = engine.hearSize(listener)
+        page.onPosted("ready")
+        page.onPosted("0 shown $number\n640 480")
+        page.onPosted("0 shown ${number + 1}\n640 480")
+        assertEquals(listOf("shown"), heard)
+        run()
+        assertEquals(listOf("shown", "640 x 480"), heard)
+    }
+
     private companion object {
         /** What a microphone is asked for if the app says nothing */
         const val USUAL = "{ echoCancellation: true, noiseSuppression: true, autoGainControl: true }"

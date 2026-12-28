@@ -33,6 +33,9 @@ internal class FactoryPage(
         /** [page] posted [value] of the kind [type], about the track, source or view [key], or 0 if it's about none */
         fun onPosted(page: FactoryPage, type: String, key: Int, value: String)
 
+        /** The view [key] has a picture; called on the page's thread, before [onPosted] is with the same, as the engine's may be waiting for that picture */
+        fun onShown(key: Int)
+
         /** [page] is gone because of [reason], which the connections hear after this */
         fun onGone(page: FactoryPage, reason: String)
 
@@ -123,6 +126,7 @@ internal class FactoryPage(
             }
             return
         }
+        if (text.startsWith(SHOWN)) shared.onShown(Reader(text.substring(SHOWN.length)).number())
         thread.post { hand(text) }
     }
 
@@ -152,6 +156,9 @@ internal class FactoryPage(
     companion object {
         /** What the page posts once it runs scripts */
         private const val READY = "ready"
+
+        /** What the page posts once a view has a picture, before the view's number */
+        private const val SHOWN = "0 shown "
 
         /** What its scripts post with: Android gives a page an object for that, and iOS a handler */
         private const val BRIDGE =

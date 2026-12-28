@@ -20,7 +20,8 @@ import android.widget.FrameLayout
 /**
  * Draws a video on a [surface] of [width] by [height] pixels, with a black rest if it has another shape. [script] has the page of [opener] show the video in one it opens, whose web view
  * is on a display that nobody sees. The surface gets nothing before the video's first picture. If it's that of a [reader], this has its listener, and calls [onPicture] when there's a
- * new picture of the video in it. If Android doesn't let it, [onRefused] is told why, and nothing comes. Only for the main thread.
+ * new picture of the video in it. If Android doesn't let it, [onRefused] is told why, and nothing comes. If it [isTold] with [hasPicture] once the page shows the video's first picture,
+ * nothing of a single color comes before that. Otherwise that counts as the video after a second. Only for the main thread.
  */
 internal class VideoDisplay
 @JvmOverloads
@@ -33,6 +34,7 @@ constructor(
     private val reader: ImageReader? = null,
     private val onPicture: () -> Unit = {},
     private val onRefused: (String) -> Unit = { logWarning(it) },
+    private val isTold: Boolean = false,
 ) {
     /** The main thread */
     private val main = Handler(Looper.getMainLooper())
@@ -128,7 +130,10 @@ constructor(
 
     /** The page says that the video has its first picture, so one of a single color can be it, but not at once, as it may not be drawn yet */
     fun hasPicture() {
+        if (isShown) return
         isShown = true
+        // the one that's there may be all that comes, as of a video that stands still
+        first?.let { main.postDelayed({ begin(it) }, WAIT_MS) }
     }
 
     /** Looks at the newest picture in [first]: has the page opened once the mark is there, and begins once the video covers it */
@@ -140,7 +145,7 @@ constructor(
             page == null -> Unit
 
             // the web view draws that before the video's first picture, mostly in black, but it may be the video too
-            colors.all { it == colors[0] } -> if (isShown && ++plain > 1) begin(first) else main.postDelayed({ begin(first) }, WAIT_MS)
+            colors.all { it == colors[0] } -> if (isShown && ++plain > 1) begin(first) else if (isShown || !isTold) main.postDelayed({ begin(first) }, WAIT_MS)
 
             else -> begin(first)
         }

@@ -13,6 +13,8 @@
   themselves, which are Chrome before 80 and from 125 on, were ended after 30 seconds, even though much was still going out.
 - **After several lost packets in a row, closing waits longer,** as WebRTC then waits up to a minute until it sends again. Closing could take that for the end, and what was left was lost. The same went for the time in which the
   system had stopped the app.
+- **`tiny-webrtc-compat`: the first frame whose pixels an app read could be a blank one,** mostly black, from before the video had a picture. That was so if the web view took more than a second to show the
+  first one, as on a slow device. An `EglRenderer` could draw it, and a frame that's sent on in another track went out like that. Now the app gets the first real one, or none if it takes more than 2 seconds.
 
 ## 0.11.4 (2026-12-28)
 
