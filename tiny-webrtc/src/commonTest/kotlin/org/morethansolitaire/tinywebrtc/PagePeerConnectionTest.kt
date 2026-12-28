@@ -116,6 +116,24 @@ class PagePeerConnectionTest {
     }
 
     @Test
+    fun onlyIosHasWhatItsEncoderNeeds() {
+        fun has(audio: AudioConfig? = null, video: VideoConfig?): Pair<Int, Int> {
+            val config = PeerConfig(audio = audio, video = video)
+            assertFalse("unleveled" in PeerPage.html(config, ""))
+            val page = PeerPage.html(config, "start()", more = PeerPage.forWebKit(config))
+            assertContains(page, "\nstart()\n")
+            return page.split("function watchPictures").size - 1 to page.split("const unleveled").size - 1
+        }
+        assertEquals(0 to 0, has(AudioConfig(microphone = true), null))
+        assertEquals(0 to 0, has(video = VideoConfig()))
+        assertEquals(1 to 0, has(video = VideoConfig(camera = true)))
+        assertEquals(1 to 1, has(video = VideoConfig(pictures = true)))
+        // once, as a page can't have it twice
+        assertEquals(1 to 1, has(video = VideoConfig(pictures = true, codecs = listOf(VideoCodec.VP9))))
+        assertEquals(1 to 1, has(AudioConfig(microphone = true, codecs = listOf(AudioCodec.OPUS)), VideoConfig(pictures = true)))
+    }
+
+    @Test
     fun theOfferHasTheCandidatesFoundMeanwhile() = runTest {
         val offer = start { peer.createOffer() }
         page.posts("sdp", "offer")

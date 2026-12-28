@@ -2459,9 +2459,10 @@ test('the codecs an app likes come first in a description, with what repeats the
   assert.equal(first(inOrder(VIDEO.replaceAll('\r', ''), 'video', 'VP9').replaceAll('\n', '\r\n'), 'video'), '98 99 96 97 100 101 127 125');
 });
 
-/** A page that likes `codecs` for the video it sends, and is connected with a side that takes all of them, whose encoders are `encodes`: how many pictures come out of 30 */
-async function filming(codecs, encodes, { chrome = 124 } = {}) {
+/** A page, of iOS if it `isIos`, that likes `codecs` for the video it sends if there are any, and is connected with a side that takes all of them, whose encoders are `encodes`: how many pictures come out of 30 */
+async function filming(codecs, encodes, { chrome = 124, isIos = false } = {}) {
   const page = new Page({ code: WITH_CODECS, chrome });
+  if (isIos) page.js('window.webkit = {}');
   page.js(`players.video = { start() {}, end() {} }; wants = ${JSON.stringify({ video: { ...SENDS, codecs } })}; offer({}, 'main', {})`);
   await page.run(20);
   const theirs = description({ setup: 'passive' }) + VIDEO;
@@ -2583,6 +2584,34 @@ test('a codec stays while the other side takes no video, whose camera is off the
   works = false;
   await run(40_000);
   assert.deepEqual(page.posts.filter((it) => it.type === 'warn').map((it) => it.value.split('\n')[0]), ['H264', 'pictures']);
+});
+
+test('on iOS, a codec whose encoder gives no picture makes room for the next one also if the app likes none better', async () => {
+  for (const [isIos, expected] of [[true, ['VP8', 'VP9']], [false, ['VP8']]]) {
+    const { page, taken, run } = await filming(undefined, { VP8: 0, VP9: 30 }, { isIos });
+    await run(20_000);
+    assert.deepEqual(taken, expected);
+    assert.equal(page.posts.filter((it) => it.type === 'warn').length, expected.length - 1);
+  }
+});
+
+test('on iOS, the web view gets to see a level of H.264 that takes large pictures, and nobody else does', async () => {
+  const h264 = (...levels) => VIDEO + levels.map((it, i) => `a=fmtp:${i ? 125 : 100} level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=${it}\r\n`).join('');
+  const page = new Page({ code: WITH_CODECS + '\n' + script('levels', 'PeerPage') });
+  page.js(`players.video = { start() {}, end() {} }; wants = ${JSON.stringify({ video: SENDS })}; offer({}, 'main', {})`);
+  await page.run(20);
+  const sdp = description({ setup: 'passive' }) + h264('640c1f', '42E01F');
+  page.js(`accept(1, ${JSON.stringify(sdp)})`);
+  await page.run(20);
+  // all of the rest stays, also the profile
+  assert.equal(page.js('pc.remoteDescription.sdp'), sdp.replace('640c1f', '640c33').replace('42E01F', '42E033'));
+  assert.equal(page.js('theirs'), sdp);
+  // and in an offer, in which a higher one stays
+  const more = description({ version: 3 }) + h264('640034', '42e033');
+  page.js(`answerAgain(2, ${JSON.stringify(more)})`);
+  await page.run(20);
+  assert.equal(page.types(2).at(-1), 'described');
+  assert.equal(page.js('pc.remoteDescription.sdp'), more);
 });
 
 test('while an offer is on its way, the other codec waits for its answer', async () => {

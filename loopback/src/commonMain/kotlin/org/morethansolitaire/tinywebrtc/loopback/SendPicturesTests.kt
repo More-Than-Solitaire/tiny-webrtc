@@ -16,6 +16,7 @@ import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoCodec
 import org.morethansolitaire.tinywebrtc.VideoConfig
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
@@ -44,6 +45,46 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
             check(more >= 3) { "Only $more pictures came in 5 seconds" }
             page.shows("320x240 rgbw")
             sending.cancelAndJoin()
+        }
+    }
+
+    /** Sends pictures larger than 720 by 1280 in their own size and with H.264, as iOS does by itself: a phone's screen, upright and turned, and one that stays */
+    @Throws(Exception::class)
+    suspend fun sendsLargePictures(page: WebPage) {
+        for ((width, height) in listOf(1080 to 1920, 1080 to 2400, 1920 to 1080)) {
+            for (isStill in listOf(false, true)) {
+                showing(page) { peer ->
+                    val picture = page.picture(width, height, 0, "jpeg")
+                    var isGiven = false
+                    coroutineScope {
+                        val sending = launch {
+                            peer.sendPictures {
+                                if (isStill &&
+                                    isGiven
+                                ) {
+                                    awaitCancellation()
+                                } else {
+                                    picture.also { delay(50.milliseconds) }.also { isGiven = true }
+                                }
+                            }
+                        }
+                        page.shows("${width}x$height rgbw")
+                        val codec = peer.stats().videoCodec
+                        check(codec == VideoCodec.H264) { "It's sent with $codec" }
+                        sending.cancelAndJoin()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Goes on with another codec by itself if iOS's encoder gives nothing, as of a picture that's too large for H.264 */
+    @Throws(Exception::class)
+    suspend fun sendsWhatIsTooLargeForH264(page: WebPage) = showing(page) { peer ->
+        sending(peer, page.picture(3200, 3200, 0, "jpeg")) {
+            page.shows("3200x3200 rgbw")
+            val codec = peer.stats().videoCodec
+            check(codec != null && codec != VideoCodec.H264) { "It's sent with $codec" }
         }
     }
 

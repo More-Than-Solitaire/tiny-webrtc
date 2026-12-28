@@ -59,6 +59,8 @@ private class WKWebViewScriptPage :
     override val copiesPictures get() = true
     override val warnings = Warnings()
 
+    override fun more(config: PeerConfig) = PeerPage.forWebKit(config)
+
     /** Who gets copies of pictures, by number; only used on the main queue */
     private val copies = mutableMapOf<Int, (String) -> Unit>()
 

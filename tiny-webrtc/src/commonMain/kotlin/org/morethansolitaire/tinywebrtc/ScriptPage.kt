@@ -43,6 +43,9 @@ internal interface ScriptPage {
     /** Whether it copies the pictures of videos for the app, which takes a worker */
     val copiesPictures: Boolean get() = false
 
+    /** The scripts that this system's web view needs in the page for a connection with [config] besides, or an empty text */
+    fun more(config: PeerConfig): String = ""
+
     /** Loads [html], which can't load anything else and may do what [setup] says, and reports to [listener] until [close] */
     fun load(html: String, setup: PageSetup, listener: ScriptPageListener)
 

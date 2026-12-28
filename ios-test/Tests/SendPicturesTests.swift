@@ -11,6 +11,16 @@ final class SendPicturesWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testSendsLargePictures() async throws {
+        try await inWebPage { try await tests.sendsLargePictures(page: $0) }
+    }
+
+    @MainActor
+    func testSendsWhatIsTooLargeForH264() async throws {
+        try await inWebPage { try await tests.sendsWhatIsTooLargeForH264(page: $0) }
+    }
+
+    @MainActor
     func testRefusesWhatIsNoPicture() async throws {
         try await inWebPage { try await tests.refusesWhatIsNoPicture(page: $0) }
     }
