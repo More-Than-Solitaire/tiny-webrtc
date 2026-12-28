@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.11.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.11.2 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -48,7 +48,7 @@ The first two are in the same artifact, and an app only gets the code of what it
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.11.1")
+    implementation("org.morethansolitaire:tiny-webrtc:0.11.2")
 }
 ```
 
@@ -390,7 +390,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.11.1`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.11.2`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -409,7 +409,7 @@ struct TinyVideo: UIViewRepresentable {
 
 - **Views come and go freely.** Moving, hiding or removing one does nothing to the connection, and several can show the same video.
 - **Show something else while `track.size` is null**, such as the person's name. It's the size of the picture, and null before the first one and once none came for some 3 seconds. The view itself keeps
-  the last picture then, as it can't know why: a browser that takes its camera away, or an app with a version of this library before 0.11.1, leaves the person on the screen, but a shared screen where
+  the last picture then, as it can't know why: a browser that takes its camera away, or an app with a version of this library before 0.11.2, can leave the person on the screen, but a shared screen where
   nothing moves may come without new pictures as well, and so does a video in a short outage.
 
   ```kotlin
@@ -431,9 +431,10 @@ peer.stopCamera()
 ```
 
 - The camera can start and stop at any time without a new offer, and `startCamera` again changes to another one.
-- **Once it's off, the other side sees black**, in any app or browser. The camera closes at once, and a black picture is sent for some 2 to 6 seconds, and longer if the network was away, up to a minute. Then nothing is
-  sent any more. The same happens when `sendPictures` ends, and when your app leaves the screen, which took up to 1.3 seconds in the tests, also in iOS's simulator. If the network is gone for good, nobody can change what the other side
-  shows: its app has to take the view away.
+- **Once it's off, the other side sees black**, in any app or browser. The camera closes at once, and a black picture is sent for some 10 seconds, and longer if the network was away, up to a minute.
+  Then nothing is sent any more, and an app with this library has null as `track.size` some 12 to 15 seconds after the end: it shows black until then. The same happens when `sendPictures` ends, and
+  when your app leaves the screen, which took up to 1.3 seconds in the tests, also in iOS's simulator. If the network is gone for good, nobody can change what the other side shows: its app has to take
+  the view away.
 - **After `close()`, a browser at the other side can keep the last picture**, on an iPhone above all, so its script has to take the video away once the connection is over. With this library, it's gone.
 - **Permissions are up to your app.** On Android, add `CAMERA` to the manifest and ask the user for it before `startCamera()`. On iOS, add
   `NSCameraUsageDescription` to the `Info.plist`; iOS asks the user itself.
