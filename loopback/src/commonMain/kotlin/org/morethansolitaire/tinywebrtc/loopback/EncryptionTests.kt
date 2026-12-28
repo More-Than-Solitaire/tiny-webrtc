@@ -195,13 +195,14 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
     private suspend fun offered(
         sends: String = "encrypted",
         library: TinyWebRtc = library(),
+        offer: suspend (ListeningServer) -> String = { it.offer() },
         block: suspend CoroutineScope.(PeerConnection, ListeningServer) -> Unit,
     ) {
         val server = ListeningServer(newPage())
         val peer = library.connect(sending(EncryptionConfig(key), channel = null))
         try {
             server.sends(sends)
-            server.accept(within("the answer") { peer.acceptOffer(server.offer()) })
+            server.accept(within("the answer") { peer.acceptOffer(offer(server)) })
             within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
             check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
             coroutineScope { block(peer, server) }
@@ -209,6 +210,18 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
             peer.close()
             server.close()
         }
+    }
+
+    /** Goes on with another codec if the other side likes one best that can't be encrypted, and which would end the connection */
+    @Throws(Exception::class)
+    suspend fun sendsNothingItCannotEncrypt() = offered(
+        sends = "nothing",
+        offer = { server ->
+            server.offerLiking(listOf("AV1", "VP8")).also { check("AV1/90000" in it) { "This web view has no AV1 to leave out" } }
+        },
+    ) { peer, server ->
+        talking(peer, server) { server.hearsOnlyEncrypted("an offer with AV1 first") }
+        check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
     }
 
     /** Nothing goes out that isn't encrypted once lines moved, not even in between, and what's encrypted goes on */

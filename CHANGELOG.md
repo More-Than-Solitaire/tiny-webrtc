@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Video from iOS sometimes never arrived at a web page that made the offer,** and nobody got an error: the connection stayed open, and the page got parts of pictures but never a whole one. All versions with
+  video have this, which is 0.3.0 and later, if the page's offer has H.265, as Safari's does. In the simulator, one picture that stood still in 99 never showed, and in another run 2 in 5.
+
+  iOS's web view now and then gives up H.264, and goes on with the next codec that the other side's description has. With H.265, it never makes the whole picture that a video has to start with. The library
+  left H.265 out of its own description only. Now the web view doesn't get to see it in the other side's either, and goes on with VP8. That was seen with pictures of the app's own, and the camera is sent the
+  same way. Nobody has tried it on a real iPhone.
+- **If you can't update,** let the app make the offer: then it never happened, in 96 tries, as the page only answers with what the library offers. Between two apps with this library, it can't happen.
+- **With encryption, a connection closed at its first picture if the other side's offer had AV1 first,** with the `failure` "The codec av1 can't be encrypted". Nothing went out that wasn't encrypted. All
+  versions with encryption have this, which is 0.7.0 and later. Now the side that answers leaves out what it can't encrypt, and goes by the app's `codecs`, as the side that offers did already.
+
 ## 0.11.3 (2026-12-28)
 
 **If your app asks for a camera larger than 1280 by 720, or sends pictures of its own, please update: both could stop on iOS.**

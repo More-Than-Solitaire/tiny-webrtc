@@ -212,6 +212,7 @@ iOS **only in the simulator** (iOS 26.2).
 - **H.265 on iOS never worked.** With two videos in the simulator, the web view sometimes changed one from H.264 to H.265, in 3 of 25 tries. That
   encoder never made a key frame, however often the other side asked, so the video never showed, and restarting it didn't help. The library leaves
   H.265 out: in 40 more tries without it, both videos always showed, also when the web view changed to VP8 instead.
+  Until 0.11.3, that was only so in its own descriptions, so it could still happen if a page that has H.265 made the offer.
 - **To be tried on an iPhone**: all of it, first the real camera, H.265 and what happens in the background.
 
 **Chromium can lose what's in a channel that closes early**, today's Chrome 159 too, and a plain web page as well. If a packet gets lost, the other side
