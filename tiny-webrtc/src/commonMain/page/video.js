@@ -12,6 +12,18 @@ let without = /h265/i;
 // Leaves out H.265, for both sides. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a whole
 // picture, without which the others can't be shown. Web views that can't leave out a codec don't have this one.
 setups.video = (line) => prefer(line, 'video', (type) => !without.test(type));
+// That only changes this side's own description, but a web view sends with any codec in the other side's. So it doesn't get to see these in there either, unless there are no others.
+const unfiltered = prepare;
+prepare = (sdp) => unfiltered(sdp).split(/^(?=m=)/m).map((part) => {
+  const head = /^(m=video \S+ \S+) ([\d ]+)/.exec(part), gone = [];
+  if (!head) return part;
+  part.replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (line, number, codec) => { if (without.test(codec)) gone.push(number); });
+  // and what repeats their lost packets
+  part.replace(/^a=fmtp:(\d+) apt=(\d+)/gm, (line, number, of) => { if (gone.indexOf(of) >= 0) gone.push(number); });
+  const stays = (number) => gone.indexOf(number) < 0, left = head[2].trim().split(' ').filter(stays);
+  if (!left.length) return part;
+  return head[1] + ' ' + left.join(' ') + part.slice(head[0].length).replace(/^a=(?:rtpmap|fmtp|rtcp-fb):(\d+) .*\r?\n?/gm, (line, number) => (stays(number) ? line : ''));
+}).join('');
 // How many pictures of the other side there were in a line, whose video is in [element], or null before it has one. Chrome's elements count them, which costs nothing,
 // while the stats of nine videos keep an old device busy. Those of Chrome 74 have the same number twice.
 function pictures(line, element) {

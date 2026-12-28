@@ -109,6 +109,17 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /** Sends no H.265 to a page that likes it best, as iOS's web view never sends a whole picture with it */
+    @Throws(Exception::class)
+    suspend fun sendsNoH265(page: WebPage) = showing(page, isOffering = false, codec = "H265") { peer ->
+        check("H265/90000" in page.runSoon("pc.localDescription.sdp")) { "This web view has no H.265 to leave out" }
+        sending(peer, page.picture(640, 480, 0, "jpeg")) {
+            page.shows("640x480 rgbw")
+            val sent = page.next("codec().then((it) => { usedCodec = it; }).catch(failed); usedCodec")
+            check(sent in listOf("video/H264", "video/VP8")) { "It's sent with $sent" }
+        }
+    }
+
     /** Sends what [next] gives, and fails unless [page] gets to show [what] */
     @Throws(Exception::class)
     suspend fun sends(page: WebPage, what: String, next: suspend () -> ByteArray) = showing(page) { peer ->
@@ -360,6 +371,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         video: VideoConfig = VideoConfig(pictures = true),
         through: Network? = null,
         isOffering: Boolean = true,
+        codec: String = "",
         block: suspend (PeerConnection) -> Unit,
     ) {
         page.runSoon(TALKING_PAGE)
@@ -373,7 +385,7 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
                 peer.acceptAnswer(through?.let { answer.onlyAt(it.address, it.answeringPort) } ?: answer)
             } else {
                 page.runSoon(
-                    "use(pc.createDataChannel('data')); pc.addTransceiver('video', { direction: 'recvonly' }); pc.createOffer().then(describe).catch(failed); ''",
+                    "use(pc.createDataChannel('data')); like(pc.addTransceiver('video', { direction: 'recvonly' }), '$codec'); pc.createOffer().then(describe).catch(failed); ''",
                 )
                 val offer = page.next("sdp")
                 page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(offer) })}); ''")
@@ -448,6 +460,21 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
                 var p = pen.getImageData(at[0], at[1], 1, 1).data, r = p[0] > 150, g = p[1] > 150, b = p[2] > 150;
                 return r && g && b ? 'w' : r && !g && !b ? 'r' : g && !r && !b ? 'g' : b && !r && !g ? 'b' : '?';
               }).join('');
+            }
+            // offers this codec first in a line, if it's one
+            function like(line, name) {
+              if (!name) return;
+              var all = RTCRtpReceiver.getCapabilities('video').codecs, isIt = (it) => it.mimeType === 'video/' + name;
+              line.setCodecPreferences(all.filter(isIt).concat(all.filter((it) => !isIt(it))));
+            }
+            // what the pictures came with
+            var usedCodec = '';
+            function codec() {
+              return pc.getStats().then((all) => {
+                var used = '';
+                all.forEach((s) => { if (s.type === 'inbound-rtp' && s.kind === 'video' && s.codecId) used = all.get(s.codecId).mimeType; });
+                return used;
+              });
             }
             function decoded() {
               pictures = '';

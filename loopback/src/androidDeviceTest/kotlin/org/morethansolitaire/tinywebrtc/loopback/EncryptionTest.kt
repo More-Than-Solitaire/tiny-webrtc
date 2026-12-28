@@ -38,6 +38,11 @@ class EncryptionTest {
     fun sendsNothingThatIsNotEncrypted() = encrypting { tests.sendsNothingThatIsNotEncrypted() }
 
     @Test
+    fun sendsNothingItCannotEncrypt() = encrypting {
+        assumeTrue("Chrome ${webViewVersion()} offers no AV1", tests.sendsNothingItCannotEncrypt())
+    }
+
+    @Test
     fun whatFollowsThePicturesIsEncryptedToo() = encrypting { tests.whatFollowsThePicturesIsEncryptedToo() }
 
     @Test
