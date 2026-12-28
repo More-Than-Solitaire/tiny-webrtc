@@ -13,6 +13,9 @@
   themselves, which are Chrome before 80 and from 125 on, were ended after 30 seconds, even though much was still going out.
 - **After several lost packets in a row, closing waits longer,** as WebRTC then waits up to a minute until it sends again. Closing could take that for the end, and what was left was lost. The same went for the time in which the
   system had stopped the app.
+- **In web views before Chrome 74, closing a connection could stop all web views of the app for good,** as on Android 9 if its web view was never updated. None of them ran any script then, so no connection worked and
+  none could be made, until the last web view was gone or the app started again. Those web views do that if a connection ends before they have answered a question for stats, which the library asks too. All versions since 0.1.1
+  have this. Since 0.5.1, the page waited for the answer, but only for 0.4 seconds, and with much video the answer can take longer: a test with four voices and four videos stopped in 9 of 48 runs. Now the page waits for as long as it takes.
 - **`tiny-webrtc-compat`: the first frame whose pixels an app read could be a blank one,** mostly black, from before the video had a picture. That was so if the web view took more than a second to show the
   first one, as on a slow device. An `EglRenderer` could draw it, and a frame that's sent on in another track went out like that. Now the app gets the first real one, or none if it takes more than 2 seconds.
 

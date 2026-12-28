@@ -1713,8 +1713,8 @@ for (const chrome of [69, 74, 124]) {
   });
 }
 
-// how long the answer takes, and when the connection closes then, both in ms; the app may end the page 500 ms after the last channel closed
-for (const [chrome, answers, closes] of [[69, 200, 200], [74, 200, 200], [69, 10_000, 400], [124, 200, 0]]) {
+// how long the answer takes, and when the connection closes then, both in ms; Chrome 69 locks up if that's any sooner, and takes seconds while it plays much
+for (const [chrome, answers, closes] of [[69, 200, 200], [74, 200, 200], [69, 10_000, 10_000], [124, 200, 0]]) {
   test(`Chrome ${chrome} closes a connection after ${closes} ms if it answers a question for stats after ${answers}`, async () => {
     const page = new Page({ chrome });
     page.js("offer({}, 'main', {})");
@@ -1726,11 +1726,28 @@ for (const [chrome, answers, closes] of [[69, 200, 200], [74, 200, 200], [69, 10
     page.js('channels.clear(); pc.close = goodbye; pc.getStats = slowly; stats(7)');
     const start = page.now;
     page.js('shut()');
-    await page.run(1_000);
+    assert.equal(page.types(0).includes('asking'), closes > 0);
+    await page.run(closes + 1_000);
     assert.ok(Math.abs(closed - start - closes) <= 20, `It took ${closed - start} ms`);
     assert.ok(page.types(0).includes('shut'));
   });
 }
+
+test('Chrome 69 is asked nothing more once its connection waits to close', async () => {
+  const page = new Page({ chrome: 69 });
+  page.js("offer({}, 'main', {})");
+  await page.run(1_000);
+  page.context.slowly = () => { page.looks++; return new Promise((done) => page.timers.push({ at: page.now + 5_000, block: () => done(new Map()) })); };
+  page.js('channels.clear(); pc.getStats = slowly; stats(7)');
+  const before = page.looks;
+  page.js('shut()');
+  page.context.refused = 0;
+  page.js('ask(pc).catch(() => { refused++; })');
+  await page.run(6_000);
+  assert.equal(page.context.refused, 1);
+  assert.equal(page.looks, before);
+  assert.ok(page.types(0).includes('shut'));
+});
 
 /** Has the page's `getStats` give `stats`, by their ids, and returns the lines it posts as the answer to question 7 */
 async function answered(page, stats) {

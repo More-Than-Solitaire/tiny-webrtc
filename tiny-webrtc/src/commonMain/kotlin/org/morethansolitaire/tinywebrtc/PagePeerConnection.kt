@@ -163,6 +163,9 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "sending" -> keepSending()
 
+                    // ending the page any sooner could lock up all the others
+                    "asking" -> page.close(LINGER_MS)
+
                     "gaveUp" -> logWarning(event.value)
 
                     "shut" -> {

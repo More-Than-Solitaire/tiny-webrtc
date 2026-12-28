@@ -288,8 +288,14 @@ in many tests in a row, it's this. **One trigger is known: a connection that end
 
 The page asked every 10 ms for each channel that arrived, until WebRTC had really opened it. Closing right after opening some channels locked it up 11
 times in 3,865 tries. Chrome 69 and 74 don't need the asking: without it, they lost none of 8,800 messages sent the moment a channel arrived, where Chrome
-124 lost 600 of 650. So the page doesn't ask there, and closes only once other questions, such as those of `stats()`, are answered, or after 400 ms: the app
-may destroy the page 500 ms after the last channel closed. That made it none in 9,365 tries. Chrome 74 and 124 didn't lock up in some 2,300 tries each.
+124 lost 600 of 650. So the page doesn't ask there, and closes only once other questions, such as those of `stats()`, are answered.
+That made it none in 9,365 tries. Chrome 74 and 124 didn't lock up in some 2,300 tries each.
+
+**The page gave up waiting for the answer after 400 ms until 0.11.4, and that was the lock-up left in CI,** in `linesCanComeLittleByLittle`, which plays four voices and four videos at once. Its web view then took seconds to
+answer. All 9 lock-ups in 48 runs were in the library's own `pc.close()`, 447 ms or more after the last question, and none of 220 closings less than 390 ms after one. In 24 runs with two plain pages there was none.
+WebRTC's source says why: in Chrome 69, `RTCStatsCollector::WaitForPendingRequest` sleeps a millisecond at a time on the signaling thread until the answer is there, but the other half of the answer has to come through that
+same thread, and Chrome's `JingleThreadWrapper` can't handle a message in between. The thread did just that each time: it slept, woke and slept again. The source is the same up to Chrome 73; 74 waits for an event and takes the answer itself.
+So the page now waits as long as it takes, asks nothing more meanwhile, and has the app keep it for up to 30 seconds, also after a failure.
 In 20 full test runs each, 0.5.0 locked up twice, both times in a test that closes with a lot sent or with many channels, and the change never. That's too
 few to say that there's no other trigger. Apart from that, one or two video tests failed in a run now and then, in 1 of 18 to 20 with each version: then
 a page or its pictures hang for a minute, and all goes on after that. The next paragraph may be why.
