@@ -4,6 +4,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import org.morethansolitaire.tinywebrtc.PeerConnectionException
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
@@ -488,6 +489,46 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             check(line === one.connection.transceivers().single())
             block(track) { width, height, turn -> page.run("drawn.size($width, $height, $turn)") }
         }
+
+    /**
+     * Has the other side see black soon after a track is turned off, by the colors of what arrives, and its pictures again once it's on. That's so right after it came on, with a picture that stands
+     * still, and for one that's off before anybody gets it. The page makes the pictures and looks at them, as the engine has none of its own everywhere.
+     */
+    @Throws(Exception::class)
+    suspend fun aTrackThatIsTurnedOffIsBlack() = withTwo { engine, one, two ->
+        val page = one.connection.page
+        val seen = Channel<Pair<Boolean, Int>>(Channel.UNLIMITED)
+        val eye = engine.hearSize { isBlack, ms -> seen.trySend((isBlack == 2) to ms) }
+        one.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+        agree(one, two)
+        soon("connection") { two.state.first { it == "connected" } }
+
+        suspend fun turns(isOn: Boolean) {
+            while (seen.tryReceive().isSuccess) Unit
+            page.run("turnTrack(91, $isOn); lookedFrom = performance.now()")
+            val (_, ms) = soon(if (isOn) "the pictures" else "black", limit = 10.seconds) {
+                seen.receiveAsFlow().first { it.first != isOn }
+            }
+            println("${if (isOn) "Its pictures" else "Black"} $ms ms after a track was turned ${if (isOn) "on" else "off"}")
+        }
+        page.run(LOOKING.replace("EYE", "$eye"))
+        soon("the first picture") { seen.receiveAsFlow().first { !it.first } }
+        for (wait in listOf(3.seconds, 0.seconds, 1.seconds)) {
+            delay(wait)
+            turns(isOn = false)
+            turns(isOn = true)
+        }
+        // off before it's put into the line again
+        turns(isOn = false)
+        page.run("connections.values().next().value.setTrack(1, null)")
+        delay(1.seconds)
+        while (seen.tryReceive().isSuccess) Unit
+        page.run("connections.values().next().value.setTrack(1, 91)")
+        delay(3.seconds)
+        check(seen.tryReceive().isFailure) { "It showed something though the track is off" }
+        turns(isOn = true)
+        engine.stopHearing(eye)
+    }
 
     /** What a [RtcCryptor] told, and a new one with a key's rules */
     private class Crypt(
@@ -1159,6 +1200,34 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     private companion object {
         /** The higher byte of the samples that a changed microphone has */
         const val QUIET: Byte = 5
+
+        /**
+         * Puts a track of the app's own, 91, which has one picture that stands still, into the first connection's line, and tells `EYE` each time that what the other one shows changes from pictures, 1, to
+         * black, 2, or back, with the ms since `lookedFrom`
+         */
+        val LOOKING =
+            """
+            var lookedFrom = performance.now(), lookedAt = 0;
+            (() => {
+              const canvas = document.createElement('canvas'), pen = canvas.getContext('2d'), small = document.createElement('canvas'), eye = small.getContext('2d');
+              canvas.width = 320; canvas.height = 240; small.width = 16; small.height = 12;
+              ['#f00', '#0f0', '#00f', '#fff'].forEach((color, i) => { pen.fillStyle = color; pen.fillRect(i % 2 * 160, Math.floor(i / 2) * 120, 160, 120); });
+              newSource(90); newVideo(91, 90, true); drawFrame(90, 0, canvas.toDataURL('image/jpeg', 0.8).split(',')[1]);
+              connections.values().next().value.setTrack(1, 91);
+              let element = null;
+              const look = () => {
+                const theirs = Array.from(feeds.keys()).find((name) => name.indexOf('0/') !== 0 && feeds.get(name));
+                if (theirs && !element) element = play(document, feeds.get(theirs));
+                if (element && element.videoWidth) {
+                  eye.drawImage(element, 0, 0, 16, 12);
+                  const now = eye.getImageData(0, 0, 16, 12).data.some((it, i) => i % 4 !== 3 && it > 100) ? 1 : 2;
+                  if (now !== lookedAt) tellFactory('shown', (lookedAt = now) + ' ' + Math.round(performance.now() - lookedFrom), EYE);
+                }
+                setTimeout(look, 30);
+              };
+              look();
+            })();
+            """.trimIndent()
 
         /** Draws a picture that moves, 15 a second */
         val PICTURES =

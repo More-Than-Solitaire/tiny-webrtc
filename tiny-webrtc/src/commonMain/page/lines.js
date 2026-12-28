@@ -25,7 +25,7 @@ function addLine(key, t, stream, ids) {
     const track = live || (it.track ? it.silent = it.silent || placeholder(kindOf(t)) : null);
     gives(t.sender, track, number).catch(() => {
       // the line ended just now, so nothing may be recorded for it
-      if (live && it.uses && it.uses.live === live) leave(it);
+      if (live && it.uses && given(it.uses) === live) leave(it);
     });
   };
   lines.set(key, it);
@@ -131,7 +131,7 @@ function settleLine(it) {
   if (!now) return;
   it.uses = now;
   now.users.add(it.give);
-  if (now.live) it.give(now.live);
+  if (now.live) it.give(given(now));
   settle(now);
 }
 const sections = (sdp) => sdp.split(/^(?=m=)/m);

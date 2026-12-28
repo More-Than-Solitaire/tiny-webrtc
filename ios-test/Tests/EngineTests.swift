@@ -21,6 +21,9 @@ final class EngineWebRtcTests: XCTestCase {
     func testCountsTheFramesOfTheOtherSide() async throws { try await tests.countsTheFramesOfTheOtherSide() }
 
     @MainActor
+    func testATrackThatIsTurnedOffIsBlack() async throws { try await tests.aTrackThatIsTurnedOffIsBlack() }
+
+    @MainActor
     func testSoundIsGivenAsSamples() async throws { try await tests.soundIsGivenAsSamples() }
 
     @MainActor

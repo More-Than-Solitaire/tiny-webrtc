@@ -20,6 +20,8 @@ public class RtcEngine internal constructor(
     private val noPictures: String? = null,
     /** Why audio and video can't be encrypted on this platform, or null if they can */
     private val cannotEncrypt: String? = null,
+    /** What pages run first on this platform, or null for nothing */
+    private val platformScript: String? = null,
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
     // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
@@ -146,6 +148,7 @@ public class RtcEngine internal constructor(
         if (before != null && before.isAlive) return before
         val next = FactoryPage(pages.make(), thread, shared)
         page = next
+        platformScript?.let { next.run(it) }
         tellMuted(next)
         voice?.start(next)
         cryptors?.start(next)

@@ -632,6 +632,22 @@ class EngineTest {
     }
 
     @Test
+    fun whatAPlatformNeedsComesFirstInEachPage() {
+        val there =
+            RtcEngine({
+                FakePage(pages.size + 1).also { pages += it }
+            }, thread, object : RtcEngine.Events {}, platformScript = "first of all")
+        there.mute(microphone = true, playing = false)
+        repeat(2) {
+            there.connect()
+            assertEquals("${pages.size}: first of all", run().first())
+            pages.last().dies()
+            run()
+        }
+        assertEquals(2, pages.size)
+    }
+
+    @Test
     fun aPlatformWithoutPicturesSaysSo() {
         val without = RtcEngine({ FakePage(0) }, thread, object : RtcEngine.Events {}, "None here")
         assertEquals("None here", assertFailsWith<UnsupportedOperationException> { without.source() }.message)
