@@ -50,7 +50,8 @@ function supply(it) {
     it.live.contentHint = it.source.hint;
     adjust(it);
   }
-  it.users.forEach((give) => give(it.live));
+  shadeVideo(it, false);
+  it.users.forEach((give) => give(given(it)));
   setFeed('0/' + it.number, it.live);
   if (before) before.stop();
 }
@@ -61,6 +62,7 @@ function endVideo(it) {
   dropFeed('0/' + it.number);
   if (it.live) it.live.stop();
   it.live = null;
+  shadeVideo(it, false);
   freeSource(it.source);
 }
 // Opens the camera for a source. What's told of it has the number that the app gave this [start], as the app may have gone on by then. If the app turns it off or wants another one meanwhile, that counts, and nothing goes on filming that it doesn't know of.
@@ -193,6 +195,15 @@ function keepDrawing(it, picture, times) {
     redraw(it);
     keepDrawing(it, picture, times + 1);
   }, times < 10 ? 100 : 1000);
+}
+// Draws a frame that stands still again, first quickly: a track that's turned off is only black, or on again, with the next one, and an iPhone at the other side shows none before some 8
+// more have come.
+function drawAgain(it) {
+  if (!it.picture) return;
+  // which ends the slow drawing of the same one
+  it.picture = Object.assign({}, it.picture);
+  redraw(it);
+  keepDrawing(it, it.picture, 0);
 }
 // ends the app's own frames, and nothing is left to be seen of them
 function stopDrawing(number) {

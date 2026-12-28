@@ -658,8 +658,11 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 On Android, `track.frames` and `track.drawOn(surface, width, height)` give an app the pictures of any track, as [those of a `VideoTrack`](#a-videos-pictures) do. After another size, there's none for some
 0.2 seconds.
 
-**To hide a video, turn its track off** with `track.enable(false)`, which sends black. After `sender.setTrack(null)`, or once a source's camera stops, nothing more is sent, and the other side keeps the
-last picture until its app takes it away. That's so with the web's `replaceTrack(null)` and Google's library too, and `TinyWebRtc` does it for you.
+**To hide a video, turn its track off** with `track.enable(false)`, which sends black for as long as it's off. From one iOS web view to another, in the simulator, the other side usually saw it after 0.4 to
+0.8 seconds, but after up to 3.6 now and then, and mostly after 2 to 3 if the picture had stood still, such as a shared screen. Until then, it shows the last picture.
+
+After `sender.setTrack(null)`, or once a source's camera stops, nothing more is sent, and the other side keeps the last picture until its app takes it away. That's so with the web's `replaceTrack(null)`
+and Google's library too, and `TinyWebRtc` does it for you.
 
 `track.addSampleListener` gives the sound of any track as samples, and `engine.addMicrophoneListener` what the microphone hears. With `engine.changeMicrophone`, called before the first
 track and connection, an app changes what the microphone sends, such as to take out noise in its own way. Whatever it doesn't give back in time is sent as silence, never as it was, and the
