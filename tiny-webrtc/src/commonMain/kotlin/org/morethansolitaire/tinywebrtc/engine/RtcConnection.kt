@@ -358,6 +358,8 @@ public class RtcConnection internal constructor(
 
             "sending" -> if (isClosed && !hasEnded) lingerOn()
 
+            "gaveUp" -> tellProblem(value)
+
             "stats" -> report(key, value)
 
             // the app knows how a closed connection is, or one that failed, and expects to hear nothing more of it

@@ -192,6 +192,7 @@ function tellStats(question) {
 }
 function close() {
   if (!pc) return post('shut');
+  shared = true;
   endLines();
   // not in Chrome 69, where the connection mustn't end while it's asked (see `closes`)
   if (!closes.locksUp) look();

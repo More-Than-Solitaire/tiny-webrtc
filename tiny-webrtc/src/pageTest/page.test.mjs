@@ -132,6 +132,8 @@ class Page {
   timers = [];
   /** What `getStats` counts */
   sent = 0;
+  /** What `getStats` says came back, which is a little for each message that gets through */
+  received = 0;
   channels = [];
   /** How often it called `getStats` */
   looks = 0;
@@ -165,6 +167,7 @@ class Page {
         },
       },
       setTimeout: (block, ms) => page.timers.push({ at: page.now + ms * late, block }),
+      performance: { now: () => page.now },
       RTCPeerConnection: class extends Signaling {
         constructor() {
           if (++page.made > page.most) throw new Error('Cannot create so many PeerConnections');
@@ -176,7 +179,7 @@ class Page {
         getStats = async () => {
           page.looks++;
           return new Map([
-            ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: 0, availableOutgoingBitrate: page.room }],
+            ['pair', { type: 'candidate-pair', bytesSent: page.sent, bytesReceived: page.received, availableOutgoingBitrate: page.room }],
             ...(page.reported === null ? [] : [['report', { type: 'remote-inbound-rtp', kind: 'audio', fractionLost: page.reported }], ['other', { type: 'remote-inbound-rtp', kind: 'video', fractionLost: 1 }]]),
             ...Object.entries(page.more),
             ...page.channels.map((it) => [it.label, { type: 'data-channel', dataChannelIdentifier: it.id, state: it.really ?? it.readyState }]),
@@ -246,7 +249,7 @@ class Page {
     const page = this;
     const channel = {
       label, id, readyState, negotiated, protocol: '', ordered: true, maxPacketLifeTime: null, maxRetransmits: null,
-      inside: [], outside: [], lost: null, taken: [],
+      inside: [], outside: [], lost: null, taken: [], onclosing: null,
       /** WebRTC's own state, if it isn't what it tells the page */
       really: null,
       get bufferedAmount() { return total(this.outside); },
@@ -284,6 +287,7 @@ class Page {
       if (size > room) { this.credit = room; return; }
       room -= size;
       this.sent += size;
+      this.received += 60;
       channel.turn = this.turn;
       channel.inside.shift();
       this.fill(channel);
@@ -371,16 +375,16 @@ for (const waits of [[400], [1_500], [400, 800, 1_600, 3_000, 3_000]]) {
   });
 }
 
-test('a page whose other side hangs does not ask for more time, though it sends the same packet again and again', async () => {
+test('a page whose other side hangs soon asks for no more time, though it sends the same packet again and again', async () => {
   const page = await connected({ rate: 1_000_000 });
   for (let i = 0; i < 30; i++) page.send(0, 50_000);
   await page.run(200);
   page.js('shut()');
   await stall(page, [400]);
   page.rate = 0;
-  const before = page.types(0).filter((it) => it === 'sending').length;
-  for (let i = 0; i < 10; i++) { await page.run(3_000); page.sent += 1_200; }
-  assert.equal(page.types(0).filter((it) => it === 'sending').length, before);
+  for (let i = 0; i < 20 && !page.types(0).includes('shut'); i++) { await page.run(3_000); page.sent += 1_200; }
+  assert.deepEqual(page.types(0).filter((it) => it === 'gaveUp' || it === 'shut'), ['gaveUp', 'shut']);
+  assert.ok(page.now < 50_000, `It took ${page.now} ms`);
 });
 
 for (const [chrome, least, most] of [[74, 0, 1_000], [124, 3_000, 4_500], [125, 0, 1_000], [145, 0, 1_000], [146, 3_000, 4_500], [159, 3_000, 4_500]]) {
@@ -833,6 +837,148 @@ test('a message that comes after the end tells that this side was ready', async 
   channel.onmessage({ data: 'late' });
   assert.deepEqual(await ending(page, 700), ['closed']);
   assert.deepEqual(course0(page), ['text late', 'closed']);
+});
+
+/** Ends the first channel as WebRTC does when the other side ends the connection: both events come at once, and Chrome 91 and later say why */
+function abort(page, channel, says = true) {
+  channel.readyState = 'closing';
+  channel.onclosing();
+  if (says) channel.onerror({});
+  page.js("pc.sctp.state = 'closed'");
+  channel.readyState = 'closed';
+  channel.onclose();
+}
+
+/** The `failure` that the first channel got, or null if it closed without one */
+const failureOf = (page) => page.posts.find((it) => it.key === 0 && it.type === 'refused')?.value ?? null;
+
+for (const chrome of [91, 124, 159, NaN]) {
+  for (const says of [true, false]) {
+    test(`a connection that ends before its channel is closed says that something may be lost, in Chrome ${chrome}${says ? '' : ' without an error'}`, async () => {
+      const { page, channel } = await arrived('connected', { chrome });
+      channel.onmessage({ data: 'first' });
+      abort(page, channel, says);
+      // old ones can hand it over after the end
+      if (chrome < 144) channel.onmessage({ data: 'late' });
+      await page.run(1_000);
+      assert.match(failureOf(page), /ended before it closed this channel; .* may be lost/);
+      assert.deepEqual(course0(page).map((it) => it.split(' ')[0]), ['text', ...(chrome < 144 ? ['text'] : []), 'refused']);
+    });
+  }
+}
+
+test("a channel that was closing for a while closes without a failure, though the connection ends before the other side's last answer", async () => {
+  const { page, channel } = await arrived('connected');
+  channel.readyState = 'closing';
+  channel.onclosing();
+  await page.run(300);
+  channel.onerror({});
+  page.js("pc.sctp.state = 'closed'");
+  channel.readyState = 'closed';
+  channel.onclose();
+  assert.deepEqual(await ending(page, 1_000), ['closed']);
+});
+
+test('a page that was busy while the other side closed a channel says nothing of a loss', async () => {
+  const { page, channel } = await arrived('connected');
+  channel.readyState = 'closed';
+  channel.onclosing();
+  channel.onclose();
+  await page.run(100);
+  page.js("pc.sctp.state = 'closed'");
+  assert.deepEqual(await ending(page, 1_000), ['closed']);
+});
+
+for (const [who, sdp] of [['a browser', "theirs.replace(/a=tiny-webrtc.*\\r\\n/g, '')"], ['nobody known', "''"]]) {
+  test(`a connection that ${who} ends without closing its channels has no failure, as they may do that`, async () => {
+    const { page, channel } = await arrived('connected');
+    page.js(`theirs = ${sdp}`);
+    abort(page, channel);
+    assert.deepEqual(await ending(page, 1_000), ['closed']);
+  });
+}
+
+test('a web view that does not say when a channel is closing has no failure either', async () => {
+  const page = new Page({ chrome: 74 });
+  page.js(`answer({}, ${OFFER})`);
+  await page.run(20);
+  page.js("pc.sctp = Object.assign(new EventTarget(), { state: 'connected' })");
+  const channel = page.channel('main', { id: 0, readyState: 'connecting' });
+  delete channel.onclosing;
+  page.context.arrives = channel;
+  page.js('pc.ondatachannel({ channel: arrives })');
+  channel.open();
+  page.js("pc.sctp.state = 'closed'");
+  channel.readyState = 'closed';
+  channel.onclose();
+  assert.deepEqual(await ending(page, 1_000), ['closed']);
+});
+
+for (const [chrome, bytes] of [[74, 6_000], [109, 6_000], [109, 600], [133, 6_000], [133, 600], [159, 600]]) {
+  test(`a closed connection goes on for as long as something gets through, at ${bytes} bytes a second in Chrome ${chrome}`, async () => {
+    const page = await connected({ rate: bytes, chrome });
+    const count = bytes > 1_000 ? 400 : 60;
+    // web views that send the rest by themselves close the channel at once, and say so once all of it is out
+    if (chrome < 80 || chrome >= 125) {
+      const [main] = page.channels;
+      main.close = () => {
+        main.lost = 0;
+        main.readyState = 'closing';
+        const check = () => { if (total(main.inside) + total(main.outside) > 0) return page.timers.push({ at: page.now + 50, block: check }); main.closedAt = page.now; main.readyState = 'closed'; main.onclose(); };
+        check();
+      };
+    }
+    for (let i = 0; i < count; i++) page.send(0, 1_200);
+    const start = page.now;
+    page.js('shut()');
+    await page.run(300_000, { done: () => page.types(0).includes('shut') });
+    assert.ok(page.types(0).includes('shut') && !page.types(0).includes('gaveUp'));
+    assert.equal(total(page.channels[0].inside) + total(page.channels[0].outside) + page.channels[0].lost, 0);
+    assert.ok(page.now - start > 60_000, `It only took ${page.now - start} ms`);
+    // the app would end the page after 30 s without a sign
+    const signs = [start, ...page.signs.filter((it) => it > start), page.now];
+    assert.ok(signs.every((it, i) => i === 0 || it - signs[i - 1] < 26_000), signs.join());
+  });
+}
+
+test('a closed connection is given up after 10 minutes, though something still gets through', async () => {
+  const page = await connected({ rate: 5_000 });
+  for (let i = 0; i < 4_000; i++) page.send(0, 1_200);
+  const start = page.now;
+  page.js('shut()');
+  await page.run(900_000, { done: () => page.types(0).includes('shut') });
+  const took = page.now - start;
+  assert.ok(took > 600_000 && took < 640_000, `It took ${took} ms`);
+  assert.equal(page.types(0).filter((it) => it === 'gaveUp').length, 1);
+});
+
+for (const waits of [[1_000, 2_000, 4_000, 8_000], [1_000, 2_000, 4_000, 8_000, 16_000, 32_000]]) {
+  for (const size of [1_200, 100]) {
+    test(`a channel waits longer after each packet of ${size} bytes that gets lost, up to ${waits.at(-1)} ms`, async () => {
+      const page = await connected({ rate: 1_000_000 });
+      for (let i = 0; i < 30; i++) page.send(0, 50_000);
+      await page.run(200);
+      page.js('shut()');
+      page.rate = 0;
+      for (const wait of waits) { await page.run(wait); page.sent += size; }
+      page.rate = 1_000_000;
+      await page.run(100_000, { done: () => page.types(0).includes('shut') });
+      assert.equal(page.channels[0].lost, 0);
+      assert.ok(!page.types(0).includes('gaveUp'));
+    });
+  }
+}
+
+test('once much goes out again, a channel that closes waits no longer than ever', async () => {
+  const page = await connected({ rate: 1_000_000 });
+  for (let i = 0; i < 30; i++) page.send(0, 50_000);
+  await stall(page, [400, 1_000, 2_000, 4_000]);
+  await page.run(20_000);
+  page.send(0, 10);
+  const start = page.now;
+  page.js('closeChannel(0)');
+  await page.run(60_000, { done: () => page.channels[0].closedAt });
+  assert.ok(page.channels[0].closedAt - start < 4_500, `It took ${page.channels[0].closedAt - start} ms`);
 });
 
 test('closing the connection while the last messages may still come waits no longer than for them', async () => {

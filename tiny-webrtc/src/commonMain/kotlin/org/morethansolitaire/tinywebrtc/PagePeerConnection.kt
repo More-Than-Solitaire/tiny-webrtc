@@ -163,6 +163,8 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
 
                     "sending" -> keepSending()
 
+                    "gaveUp" -> logWarning(event.value)
+
                     "shut" -> {
                         // in case it never said that one of them was over
                         channels.value.values.forEach { it.end(null) }

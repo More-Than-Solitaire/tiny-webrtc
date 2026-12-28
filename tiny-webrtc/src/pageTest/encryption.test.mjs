@@ -395,6 +395,7 @@ class Page {
     const context = {
       TinyWebRtcBridge: { post: (text) => { const [head, ...rest] = text.split('\n'); page.posts.push(`${head.split(' ')[0]} ${rest.join(' ')}`); } },
       setTimeout: (block, ms) => page.timers.push({ block, ms }),
+      performance,
       isSecureContext: has.address !== false, crypto: has.subtle === false ? {} : crypto,
       RTCRtpSender: Sender, URL: { createObjectURL: (it) => it }, Blob: class { constructor([text]) { this.text = text; } },
       Worker: class {
