@@ -253,19 +253,24 @@ function ask(of) {
   answer.then(end, end);
   return answer;
 }
-// The traffic when something was last sent again, and for how long nothing had been until then, in ms. WebRTC waits twice as long each time a packet gets lost.
-let lastSent = null, pause = 0;
+// the traffic at the last look, when something last came by that, and when something was last sent, in ms
+let last = null, heardAt = 0, sentAt = 0;
+// For how long nothing had been sent until something was sent again, in ms. WebRTC waits twice as long each time a packet gets lost.
+let pause = 0;
 // when something last got through, in ms, and the traffic a moment ago to tell that by
 let gotAt = 0, mark = null;
 // takes note of the traffic [now]
 function note(now) {
-  if (!lastSent || now.handed !== lastSent.handed) {
-    lastSent = now;
-  } else if (again(lastSent, now)) {
+  if (!last || now.received > last.received) heardAt = now.at;
+  now.calm = now.at - heardAt >= 500;
+  if (!last || now.handed !== last.handed) {
+    sentAt = now.at;
+  } else if (again(last, now)) {
     // a long one counts less and less once much goes out again
-    pause = Math.max(now.at - lastSent.at, pause * 0.9);
-    lastSent = now;
+    pause = Math.max(now.at - sentAt, pause * 0.9);
+    sentAt = now.at;
   }
+  last = now;
   // the other side only answers what it gets, and that takes few bytes; without any, the same packet is sent again and again
   const got = mark ? now.received - mark.received : 0;
   const isThrough = got > 0 && now.sent - mark.sent > 1000 + got / 5;
@@ -277,7 +282,7 @@ const quietEnough = () => Math.min(65000, Math.max(250 * closes.lull, 2.5 * paus
 // how many bytes the connection has sent and received, but for media, and whether it has some; what the app had given it for its channels; and when that was
 function traffic() {
   return ask(pc).then((stats) => {
-    const bytes = { sent: 0, received: 0, media: false, handed: handed, at: performance.now() };
+    const bytes = { sent: 0, received: 0, media: false, handed: handed, at: performance.now(), calm: false };
     stats.forEach((s) => {
       // media is never quiet, and says nothing about the channels
       const sign = { 'candidate-pair': 1, 'outbound-rtp': -1, 'inbound-rtp': -1 }[s.type] || 0;
@@ -303,10 +308,10 @@ function traffic() {
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
 const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, late: 0, locksUp: true } : { lull: chromium >= 125 && chromium < 146 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, late: chromium >= 144 ? 0 : 300, locksUp: false };
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
-// what other channels send, and says false then.
-const again = (then, now) => {
+// what other channels send, and says false then. A small one can also be the answer to what the other side sent, up to 200 ms later, unless it was [calm] by then.
+const again = (then, now, calm = then.calm) => {
   const sent = now.sent - then.sent, received = now.received - then.received;
-  return !now.media && now.handed === then.handed && (sent > 1000 + received || (sent > 0 && received === 0));
+  return !now.media && now.handed === then.handed && (sent > 1000 + received || (calm && sent > 0 && received === 0));
 };
 // what `handed` was when all of it was known to be out, and whether the page is finding that out
 let cleared = 0, clearing = false;
@@ -315,8 +320,8 @@ let cleared = 0, clearing = false;
 function clear(quiet) {
   const last = handed;
   later(quiet ? 4000 : 1000).then(() => (handed === last && !isDeaf() ? traffic() : null)).then((now) => {
-    if (!now || !quiet || again(quiet, now) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
-    if (now.at - lastSent.at < quietEnough()) return clear(quiet);
+    if (!now || !quiet || again(quiet, now, true) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
+    if (now.at - sentAt < quietEnough()) return clear(quiet);
     cleared = now.handed;
     clearing = false;
     pause = 0;

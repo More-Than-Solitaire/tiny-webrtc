@@ -497,6 +497,24 @@ test('small messages are out before their channel closes, next to one that sends
   assert.equal(small.lost, 0);
 });
 
+for (const every of [250, 700, 1_000, 2_000, 5_000]) {
+  test(`a connection closes in time though the other side sends something every ${every} ms, which this one only confirms a little later`, async () => {
+    const page = await connected({ rate: 1_000_000 });
+    page.send(0, 10);
+    let next = 0, answers = Infinity;
+    const talk = () => {
+      if (page.now >= next) { page.received += 70; answers = page.now + 200; next = page.now + every; }
+      if (page.now >= answers) { page.sent += 60; answers = Infinity; }
+    };
+    await page.run(300, { every: talk });
+    const start = page.now;
+    page.js('shut()');
+    await page.run(60_000, { done: () => page.types(0).includes('shut'), every: talk });
+    assert.ok(page.now - start < 4_200, `It took ${page.now - start} ms`);
+    assert.ok(!page.types(0).includes('gaveUp'));
+  });
+}
+
 test('a channel closes though another is never quiet', async () => {
   const page = await connected({ rate: 4_000_000 });
   const other = page.open(1, 'other');
