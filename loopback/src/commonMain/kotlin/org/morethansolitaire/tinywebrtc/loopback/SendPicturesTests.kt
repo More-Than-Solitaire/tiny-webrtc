@@ -335,12 +335,6 @@ class SendPicturesTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** This description of a side that can only be reached at [address] and [port], in all of its lines */
-    private fun String.onlyAt(address: String, port: Int): String = trimEnd().lines()
-        .filterNot { it.startsWith("a=candidate:") }
-        .flatMap { if (it.startsWith("a=ice-pwd:")) listOf(it, "a=candidate:1 1 udp 2122260223 $address $port typ host") else listOf(it) }
-        .joinToString("\r\n", postfix = "\r\n")
-
     /** Waits until all of what the page shows is black, and says how long that took */
     private suspend fun WebPage.goesBlack(what: String, limit: Duration = 5.seconds) {
         val start = TimeSource.Monotonic.markNow()

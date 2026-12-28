@@ -96,7 +96,7 @@ fun iosUpstreamMediaTests(): UpstreamMediaTests = UpstreamMediaTests(TinyWebRtc(
 fun iosSamplesTests(): SamplesTests = SamplesTests(TinyWebRtc())
 
 /** [SendSoundTests] with the library under test */
-fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc(), ::soundOfPages)
+fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc(), ::PosixNetwork, ::soundOfPages)
 
 /** [GroupTests] with the library under test */
 fun iosGroupTests(): GroupTests = GroupTests(TinyWebRtc())

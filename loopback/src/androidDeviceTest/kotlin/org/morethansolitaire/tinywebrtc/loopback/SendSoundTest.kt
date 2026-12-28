@@ -30,7 +30,7 @@ class SendSoundTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     /** The tests, with the library under test */
-    private val tests = SendSoundTests(TinyWebRtc(instrumentation.targetContext))
+    private val tests = SendSoundTests(TinyWebRtc(instrumentation.targetContext), { UdpNetwork() })
 
     @Test
     fun sendsSoundAtAnyRate() = inWebPage { tests.sendsSoundAtAnyRate(it) }

@@ -31,7 +31,11 @@ import kotlin.time.TimeSource
  * Checks of the app's own sound with [webRtc]: tones that a web page gets and measures. Neither side plays anything. Only
  * [goesOnBesideTheMicrophone] opens one, which has to be made up. If a tone doesn't come, [pages] says what the sound of each page there is does.
  */
-class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend () -> String = { "" }) {
+class SendSoundTests(
+    private val webRtc: TinyWebRtc,
+    private val newNetwork: () -> Network,
+    private val pages: suspend () -> String = { "" },
+) {
     /** Sends blocks of any length at any rate, at the right pitch and without breaking off, also one that's far longer than what's under way */
     @Throws(Exception::class)
     suspend fun sendsSoundAtAnyRate(page: WebPage) = listening(page) { peer ->
@@ -258,12 +262,13 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
         sending.cancelAndJoin()
     }
 
-    /** Runs [block] with a connection to [page] that can send [audio], and [video] if there's one, and [answers] the page's offer or makes one */
+    /** Runs [block] with a connection to [page] that can send [audio], and [video] if there's one, and [answers] the page's offer or makes one, which only goes [through] this network if there's one */
     private suspend fun listening(
         page: WebPage,
         audio: AudioConfig = AudioConfig(sound = true),
         video: VideoConfig? = null,
         answers: Boolean = false,
+        through: Network? = null,
         block: suspend (PeerConnection) -> Unit,
     ) {
         page.runSoon(TALKING_PAGE)
@@ -274,8 +279,10 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
                 page.runSoon("add = () => pc.addTrack(out.stream.getAudioTracks()[0], out.stream); make(); ''")
                 page.runSoon("accept(${inPage(within("the answer") { peer.acceptOffer(page.next("sdp")) })}); ''")
             } else {
-                page.runSoon("take(${inPage(within("the offer") { peer.createOffer() })}); ''")
-                peer.acceptAnswer(page.next("sdp"))
+                val offer = within("the offer") { peer.createOffer() }
+                page.runSoon("take(${inPage(through?.let { offer.onlyAt(it.address, it.offeringPort) } ?: offer)}); ''")
+                val answer = page.next("sdp")
+                peer.acceptAnswer(through?.let { answer.onlyAt(it.address, it.answeringPort) } ?: answer)
             }
             within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
             block(peer)
@@ -286,31 +293,40 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
 
     /** Sends dial tones, in turn, with nothing else beside them, and ends them at once when the app does */
     @Throws(Exception::class)
-    suspend fun sendsDialTones(page: WebPage) = listening(page, AudioConfig(tones = true)) { peer ->
-        val start = TimeSource.Monotonic.markNow()
-        coroutineScope {
-            page.notesDialTones()
-            // at once, as on iOS the one after it could otherwise be first, on another thread
-            val sending =
-                launch(start = CoroutineStart.UNDISPATCHED) { peer.sendTones("5,D*", duration = 1.seconds, gap = 500.milliseconds) }
-            val next = launch { peer.sendTones("1", duration = 1.seconds) }
-            sending.join()
-            val time = start.elapsedNow()
-            check(time > 6.seconds) { "They took only $time" }
-            next.join()
-            page.heardDialTones("5D*1")
-            page.hearsNothing()
-            page.notesDialTones()
-            val cancelled = launch { peer.sendTones("5".repeat(20), duration = 1.seconds) }
-            page.heardDialTones("5")
-            cancelled.cancelAndJoin()
-            page.hearsNothing()
-            page.notesDialTones()
-            peer.sendTones("08", duration = 1.seconds)
-            page.heardDialTones("08")
-            page.heardThemFor(2.seconds)
+    suspend fun sendsDialTones(page: WebPage) {
+        val network = newNetwork()
+        try {
+            listening(page, AudioConfig(tones = true), through = network) { peer ->
+                page.getsDialTones("5D*1", network) {
+                    val start = TimeSource.Monotonic.markNow()
+                    coroutineScope {
+                        // at once, as on iOS the one after it could otherwise be first, on another thread
+                        val sending =
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                peer.sendTones("5,D*", duration = 1.seconds, gap = 500.milliseconds)
+                            }
+                        val next = launch { peer.sendTones("1", duration = 1.seconds) }
+                        sending.join()
+                        val time = start.elapsedNow()
+                        check(time > 6.seconds) { "They took only $time" }
+                        next.join()
+                    }
+                }
+                page.hearsNothing()
+                page.notesDialTones()
+                coroutineScope {
+                    val cancelled = launch { peer.sendTones("5".repeat(20), duration = 1.seconds) }
+                    page.heardDialTones("5")
+                    cancelled.cancelAndJoin()
+                }
+                page.hearsNothing()
+                page.getsDialTones("08", network) { peer.sendTones("08", duration = 1.seconds) }
+                page.heardThemFor(2.seconds)
+                check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
+            }
+        } finally {
+            network.close()
         }
-        check(peer.state.value == PeerConnectionState.OPEN) { "The connection is ${peer.state.value}" }
     }
 
     /** Sends dial tones that the other side hears for as long as asked, also short ones, which web views sent for a sixth of it */
@@ -363,6 +379,61 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
                 check(peer.stats().audioCodec == AudioCodec.PCMU) { "It sends with ${peer.stats().audioCodec}" }
             }
         }
+
+    /**
+     * Fails unless [send] sends these [tones] of a second each through [network], and the page hears them. If it misses some that went out as they should,
+     * they're sent once more, as web views do that now and then: in iOS's simulator 3 of 1,800.
+     */
+    private suspend fun WebPage.getsDialTones(tones: String, network: Network, send: suspend () -> Unit) {
+        val kinds = Regex("a=rtpmap:(\\d+) telephone-event").findAll(runSoon("pc.localDescription.sdp")).map {
+            it.groupValues[1].toInt()
+        }.toSet()
+        for (isLast in listOf(false, true)) {
+            val packets = Channel<RtpHeader>(Channel.UNLIMITED)
+            network.line.watch = { packets.trySend(it) }
+            notesDialTones()
+            send()
+            within("the sound after ${tones.length} dial tones") { packets.haveDialTones(tones.length, kinds) }
+            network.line.watch = null
+            try {
+                return heardDialTones(tones)
+            } catch (ex: IllegalStateException) {
+                val left = tones.iterator()
+                val onlyMissed = runSoon("digits").all { digit -> left.asSequence().any { it == digit } }
+                if (isLast || !onlyMissed) throw ex
+                println("They went out as they should, so they're sent again: ${ex.message}")
+            }
+        }
+    }
+
+    /** Waits for the packets of [count] dial tones of one of these [kinds], and fails unless each tone has one time in all of its packets, after the sound before and a second before the sound after */
+    private suspend fun Channel<RtpHeader>.haveDialTones(count: Int, kinds: Set<Int>) {
+        var last: RtpHeader? = null
+        var tone: RtpHeader? = null
+        var packets = 0
+        var tones = 0
+        while (tones < count) {
+            val packet = receive()
+            if (packet.stream != (last ?: packet).stream) continue
+            val since = packet.time - (last ?: packet).time
+            check(since >= 0) { "After $tones dial tones, a packet's time is ${-since} before that of the last one" }
+            if (tone != null && packet.time != tone.time) {
+                // 48 a millisecond, however fast tones count in the description
+                val length = (packet.time - tone.time) / 48
+                check(length in 1000..1100 && packets in 40..60) {
+                    "Dial tone ${tones + 1} has $packets packets, and the sound goes on $length ms after its start"
+                }
+                tone = null
+                tones++
+            }
+            if (packet.kind in kinds) {
+                if (tone == null) packets = 0
+                tone = packet
+                packets++
+            }
+            last = packet
+        }
+    }
 
     /** Has the page write down the dial tones it hears from now on, once for each tone however long it is */
     private suspend fun WebPage.notesDialTones() {
@@ -477,9 +548,10 @@ class SendSoundTests(private val webRtc: TinyWebRtc, private val pages: suspend 
 
     /** Fails unless the page gets to hear nothing */
     private suspend fun WebPage.hearsNothing() = within("silence") {
-        while (runSoon("heard()").split(' ')[1].toDouble() >
-            0.01
-        ) {
+        // a tone that comes in pieces is silent for a moment too
+        var quiet = 0
+        while (quiet < 4) {
+            quiet = if (runSoon("heard()").split(' ')[1].toDouble() > 0.01) 0 else quiet + 1
             delay(100.milliseconds)
         }
     }

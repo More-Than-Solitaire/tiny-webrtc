@@ -65,6 +65,9 @@ class Line {
     /** How many packets came, lost or not */
     val count = MutableStateFlow(0)
 
+    /** Gets the header of each packet of sound or video, from any thread, as only what's behind it is encrypted */
+    @Volatile var watch: ((RtpHeader) -> Unit)? = null
+
     /** How many bytes the longest packet had */
     val longest = MutableStateFlow(0)
 
@@ -75,6 +78,24 @@ class Line {
         return if (isDown || length > largestPacket || (0..99).random() < lost) null else delayMs.random()
     }
 }
+
+/** What's readable of a packet of sound or video: its [stream], the [kind] of what's in it, as its number in the description, and its [time], which goes round */
+class RtpHeader(val stream: Int, val kind: Int, val time: Int)
+
+/** The header of the packet in the first [length] bytes, or null if it's neither sound nor video */
+internal fun ByteArray.rtpHeader(length: Int): RtpHeader? {
+    fun at(index: Int) = this[index].toInt() and 0xff
+    fun number(index: Int) = (at(index) shl 24) or (at(index + 1) shl 16) or (at(index + 2) shl 8) or at(index + 3)
+    // the reports about them have 192 to 223 there
+    if (length < 12 || at(0) shr 6 != 2 || at(1) in 192..223) return null
+    return RtpHeader(stream = number(8), kind = at(1) and 0x7f, time = number(4))
+}
+
+/** This description of a side that can only be reached at [address] and [port], in all of its lines */
+internal fun String.onlyAt(address: String, port: Int): String = trimEnd().lines()
+    .filterNot { it.startsWith("a=candidate:") }
+    .flatMap { if (it.startsWith("a=ice-pwd:")) listOf(it, "a=candidate:1 1 udp 2122260223 $address $port typ host") else listOf(it) }
+    .joinToString("\r\n", postfix = "\r\n")
 
 /** What two apps send each other to connect */
 internal sealed interface Signal {
