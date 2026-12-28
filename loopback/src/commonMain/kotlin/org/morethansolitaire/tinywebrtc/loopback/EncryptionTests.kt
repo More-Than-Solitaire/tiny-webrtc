@@ -212,16 +212,20 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** Goes on with another codec if the other side likes one best that can't be encrypted, and which would end the connection */
+    /**
+     * Goes on with another codec if the other side likes one best that can't be encrypted, and which would end the connection. False if that isn't what happened, as this web view offers no AV1.
+     */
     @Throws(Exception::class)
-    suspend fun sendsNothingItCannotEncrypt() = offered(
-        sends = "nothing",
-        offer = { server ->
-            server.offerLiking(listOf("AV1", "VP8")).also { check("AV1/90000" in it) { "This web view has no AV1 to leave out" } }
-        },
-    ) { peer, server ->
-        talking(peer, server) { server.hearsOnlyEncrypted("an offer with AV1 first") }
-        check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+    suspend fun sendsNothingItCannotEncrypt(): Boolean {
+        var isOffered = false
+        offered(
+            sends = "nothing",
+            offer = { server -> server.offerLiking(listOf("AV1", "VP8")).also { isOffered = "AV1/90000" in it } },
+        ) { peer, server ->
+            talking(peer, server) { server.hearsOnlyEncrypted("an offer with AV1 first") }
+            check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+        }
+        return isOffered
     }
 
     /** Nothing goes out that isn't encrypted once lines moved, not even in between, and what's encrypted goes on */
