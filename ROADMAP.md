@@ -298,8 +298,11 @@ same thread, and Chrome's `JingleThreadWrapper` can't handle a message in betwee
 So the page now waits as long as it takes and asks nothing more meanwhile. With that it was none in 32 runs, and 5 in 32 without. It waited 19 times, for 3.5 s at most.
 
 **Ending the web view doesn't help:** if it's destroyed while asking, the others lock up too, in 3 of 3 runs with plain pages after 8 to 17 times. Answers took up to 20 s on a slow emulator, and the app ends a closed page
-after 30 s, so the page asks for more time every 10 s for as long as it runs, also after a failure. If it's stuck, so are all others already. What's asked of another connection in the same page does nothing, in 120 tries with
+after 30 s, so the page asks for more time every 10 s for as long as it runs. If it's stuck, so are all others already. What's asked of another connection in the same page does nothing, in 120 tries with
 plain pages and 120 with the engine. Its `cut()`, which didn't wait at all, locked up in 2 of 3 runs, and in none of 3 since it waits.
+
+**After a failure, the app ended the page after 500 ms, asked or not,** counted from when it told the page. But a busy page runs nothing for a while: with four voices and four videos on Android 9, a script took up to 4.7 s until the app
+heard its answer, and a minute on an emulator that was too slow for the test altogether. So the page now counts the 500 ms itself, in all web views, and the app ends it once it says that it's done, or after 30 s.
 
 **Pages that wait can pile up,** but only if the answers are slow. An app that connected and closed 20 times in a row, with sound and pictures on both sides, never had more than 4 pages, as without the waiting, and was as fast.
 With each answer 25 s late, it had 22 pages at most, which took some 170 MB more, and connecting took 45 ms longer. All of them were gone 25 s after the last one closed. On a slower emulator, with each answer 45 s late, up to 14 pages were there and the first six connections took
