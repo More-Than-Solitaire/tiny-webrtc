@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.3 (2026-12-28)
 
 **If your app asks for a camera larger than 1280 by 720, or sends pictures of its own, please update: both could stop on iOS.**
 
