@@ -16,8 +16,8 @@ public class RtcEngine internal constructor(
     private val pages: Pages,
     @JvmField internal val thread: EngineThread,
     private val events: Events,
-    /** Why there are no cameras and pictures of the app's own on this platform, or null if there are */
-    private val noPictures: String? = null,
+    /** Why there are no cameras on this platform, or null if there are */
+    @JvmField internal val noCamera: String? = null,
     /** Why audio and video can't be encrypted on this platform, or null if they can */
     private val cannotEncrypt: String? = null,
     /** What pages run first on this platform, or null for nothing */
@@ -202,14 +202,8 @@ public class RtcEngine internal constructor(
     /** A track [id] of [source] */
     public fun video(id: String, source: RtcVideoSource): RtcTrack = RtcTrack.ofSource(this, id, lock.hold { ++tracks }, source)
 
-    /**
-     * A source without a camera or pictures
-     * @throws UnsupportedOperationException on iOS, where the engine has neither yet; `TinyWebRtc` has both
-     */
-    public fun source(): RtcVideoSource {
-        if (noPictures != null) throw UnsupportedOperationException(noPictures)
-        return RtcVideoSource(this, lock.hold { ++sources })
-    }
+    /** A source without a camera or pictures, which come with [RtcVideoSource.start] and [RtcVideoSource.draw] */
+    public fun source(): RtcVideoSource = RtcVideoSource(this, lock.hold { ++sources })
 
     /** What encrypts, which there is once a connection does; throws an [IllegalStateException] before */
     internal fun cryptors(): Cryptors = checkNotNull(cryptors) { "The connection was made without encryption." }

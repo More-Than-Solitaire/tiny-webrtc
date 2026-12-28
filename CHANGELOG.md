@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **On iOS, the engine gives an app the pictures of a track too:** `RtcTrack.frames`, as `VideoTrack.frames` does.
+- **On iOS, the engine sends pictures of the app's own:** `RtcEngine.source()` works there now, `OwnPicture(image)` makes one of a `CIImage`, and `EngineWorker()` a queue on which they're made ready. Cameras aren't
+  there yet, so `RtcVideoSource.start` throws an `UnsupportedOperationException` instead.
 
 ## 0.11.4 (2026-12-28)
 

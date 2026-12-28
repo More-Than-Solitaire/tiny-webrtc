@@ -22,6 +22,7 @@ import org.morethansolitaire.tinywebrtc.engine.RtcEncoding
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import org.morethansolitaire.tinywebrtc.engine.RtcTrack
 import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
+import org.morethansolitaire.tinywebrtc.engine.RtcVideoSource
 import org.morethansolitaire.tinywebrtc.engine.addIceCandidate
 import org.morethansolitaire.tinywebrtc.engine.createAnswer
 import org.morethansolitaire.tinywebrtc.engine.createOffer
@@ -488,6 +489,20 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             page.run("drawn.size(160, 120, 0); connections.values().next().value.senderOf(1).replaceTrack(drawn.track)")
             check(line === one.connection.transceivers().single())
             block(track) { width, height, turn -> page.run("drawn.size($width, $height, $turn)") }
+        }
+
+    /** Does [block] with a source, a track of it that one connection sends, and the other side's */
+    suspend fun withSource(events: RtcEngine.Events, block: suspend (RtcVideoSource, ours: RtcTrack, theirs: RtcTrack) -> Unit) =
+        withTwo(events) { engine, one, two ->
+            val source = engine.source()
+            val ours = engine.video("pictures", source)
+            one.connection.addTrack(ours, listOf("app"))
+            agree(one, two)
+            val theirs = soon("line") { two.received.first { it.isNotEmpty() }.single() }.remoteTrack
+            soon("connection") { two.state.first { it == "connected" } }
+            block(source, ours, theirs)
+            ours.release()
+            source.release()
         }
 
     /**
@@ -1179,21 +1194,6 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()
             strangers.close()
-        }
-    }
-
-    /** Where there are no cameras yet, that's said, and nothing pretends to work; false where there are */
-    @Throws(Exception::class)
-    suspend fun refusesPictures(): Boolean {
-        val engine = newEngine(object : RtcEngine.Events {})
-        try {
-            engine.source()
-            return false
-        } catch (ex: UnsupportedOperationException) {
-            check("TinyWebRtc" in ex.message.orEmpty()) { "It doesn't say what to use instead: ${ex.message}" }
-            return true
-        } finally {
-            engine.close()
         }
     }
 
