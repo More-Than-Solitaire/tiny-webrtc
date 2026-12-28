@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **`tiny-webrtc-compat`:** an `EglRenderer` could end the app if its surface was gone while a frame still waited to be shown, with a `RenderSynchronizer`, or at `clearImage()`. Now that's left out, and
+  the log says so. 0.11.0 and 0.11.1 have this, and so does Google's own.
+
 ## 0.11.1 (2026-12-27)
 
 **If your app sends video, please update.**
