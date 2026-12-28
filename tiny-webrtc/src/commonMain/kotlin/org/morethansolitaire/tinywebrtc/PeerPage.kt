@@ -16,6 +16,9 @@ internal object PeerPage {
     /** The script that sends what waits, closes the channels and then the connection, and posts `shut` */
     const val CLOSE = "shut()"
 
+    /** [CLOSE] for a page that the app ends after [ms] */
+    fun closeWithin(ms: Long): String = "shut($ms)"
+
     /** The script that asks for new ICE candidates, and posts `needed` once an offer can get them */
     const val RESTART = "restartIce()"
 

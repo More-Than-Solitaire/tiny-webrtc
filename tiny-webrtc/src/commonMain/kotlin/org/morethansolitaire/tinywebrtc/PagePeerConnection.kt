@@ -356,7 +356,7 @@ internal class PagePeerConnection(private val page: ScriptPage, private val conf
         trickled.close()
         adding.getAndUpdate { emptyMap() }.values.forEach { it.completeExceptionally(error) }
         asked.value.values.forEach { it.complete(ConnectionStats()) }
-        run(PeerPage.CLOSE)
+        run(if (lingerMs == GOODBYE_MS) PeerPage.closeWithin(lingerMs) else PeerPage.CLOSE)
         page.close(lingerMs)
     }
 

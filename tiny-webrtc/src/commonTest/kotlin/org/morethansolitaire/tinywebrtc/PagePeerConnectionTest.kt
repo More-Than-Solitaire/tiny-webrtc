@@ -768,7 +768,7 @@ class PagePeerConnectionTest {
             assertTrue(channel.incoming.toList().isEmpty())
         }
         assertTrue(peer.incomingChannels.toList().isEmpty())
-        assertEquals(listOf("""openChannel(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
+        assertEquals(listOf("""openChannel(1, "other", { ordered: true, protocol: "" })""", PeerPage.closeWithin(500)), page.scripts)
     }
 
     @Test
@@ -792,6 +792,8 @@ class PagePeerConnectionTest {
     fun aPageThatWaitsForStatsStaysAlsoAfterAFailure() = runTest {
         offered()
         page.posts("link", "failed")
+        // it can only end in time if it knows how much there is
+        assertEquals(listOf("shut(500)"), page.scripts)
         page.posts("asking")
         assertEquals(listOf(500L, 30_000L), page.closed)
         page.posts("shut")
