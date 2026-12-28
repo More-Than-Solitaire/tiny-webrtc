@@ -3,7 +3,7 @@
 ## 0.11.4 (2026-12-28)
 
 - **Video from iOS sometimes never arrived at a web page that made the offer,** and nobody got an error: the connection stayed open, and the page got parts of pictures but never a whole one. All versions with
-  video have this, which is 0.3.0 and later, if the page's offer has H.265, as Safari's does. In the simulator, one picture that stood still in 99 never showed, and in another run 2 in 5.
+  video have this, which is 0.3.0 and later, if the page's offer has H.265, as Safari's does. In the simulator, one picture that stood still in 99 never showed, and in another run 2 in 5. One that moved never showed either.
 
   iOS's web view now and then gives up H.264, and goes on with the next codec that the other side's description has. With H.265, it never makes the whole picture that a video has to start with. The library
   left H.265 out of its own description only. Now the web view doesn't get to see it in the other side's either, and goes on with VP8. That was seen with pictures of the app's own, and the camera is sent the

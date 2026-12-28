@@ -11,6 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import org.morethansolitaire.tinywebrtc.VideoCodec
 import org.morethansolitaire.tinywebrtc.frames
 import kotlin.io.encoding.Base64
 
@@ -20,8 +21,11 @@ class EncryptionTest {
     @get:Rule
     val limit: Timeout = Timeout.seconds(240)
 
-    /** The tests, with the library under test */
-    private val tests = EncryptionTests(TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext))
+    /** The library under test */
+    private val library = TinyWebRtc(InstrumentationRegistry.getInstrumentation().targetContext)
+
+    /** The tests, with it */
+    private val tests = EncryptionTests(library)
 
     /** Runs [test] in a web view that can encrypt, and fails if anything in the log has a secret in it */
     private fun encrypting(test: suspend () -> Unit) {
@@ -38,7 +42,10 @@ class EncryptionTest {
     fun sendsNothingThatIsNotEncrypted() = encrypting { tests.sendsNothingThatIsNotEncrypted() }
 
     @Test
-    fun sendsNothingItCannotEncrypt() = encrypting { tests.sendsNothingItCannotEncrypt() }
+    fun sendsNothingItCannotEncrypt() = encrypting {
+        assumeTrue("Chrome ${webViewVersion()} has no AV1 to leave out", VideoCodec.AV1 in library.mediaSupport().receivedVideo)
+        tests.sendsNothingItCannotEncrypt()
+    }
 
     @Test
     fun whatFollowsThePicturesIsEncryptedToo() = encrypting { tests.whatFollowsThePicturesIsEncryptedToo() }
