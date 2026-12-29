@@ -412,9 +412,14 @@ class SendSoundTests(
         var tone: RtpHeader? = null
         var packets = 0
         var tones = 0
+        // Chrome 91 can swap some on their way out, which the other side puts right by their places
+        val early = mutableListOf<RtpHeader>()
         while (tones < count) {
-            val packet = receive()
-            if (packet.stream != (last ?: packet).stream) continue
+            val next = receive()
+            if (next.stream != (last ?: early.firstOrNull() ?: next).stream) continue
+            early.add(early.indexOfLast { (next.place - it.place).toShort() > 0 } + 1, next)
+            if (early.size < 10) continue
+            val packet = early.removeAt(0)
             val since = packet.time - (last ?: packet).time
             check(since >= 0) { "After $tones dial tones, a packet's time is ${-since} before that of the last one" }
             if (tone != null && packet.time != tone.time) {

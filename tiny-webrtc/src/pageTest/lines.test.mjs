@@ -337,6 +337,60 @@ test('the app is told once that something arrives', async () => {
   assert.equal(it.posts.filter((one) => one.startsWith('1 arrives 1')).length, 1);
 });
 
+/** A page of this Chrome with two lines that both sides agreed on, in which the other side sends `mic` and nothing */
+async function withTwoLines(chrome) {
+  const it = speaking({ chrome });
+  it.js("at(1).addTrack(1, 7, 'mic', ['me']); at(1).addTransceiver(2, 'audio', null, 'x', [], 'sendrecv', [])");
+  await it.steps('setLocal(null)', set('answer', theirs(['0', 'sendrecv', 'them mic'], ['1', 'recvonly'])));
+  return it;
+}
+const directions = (it) => it.pc.lines.map((line) => line.direction);
+
+test('the first line of those that share their way rests where the web view could not go on without it, and any other ends', async () => {
+  for (const [chrome, first] of [[88, 'inactive'], [93, 'inactive'], [94, 'stopped'], [159, 'stopped']]) {
+    const it = await withTwoLines(chrome);
+    it.js('at(1).stopLine(2)');
+    assert.deepEqual(directions(it), ['sendrecv', 'stopped'], chrome);
+    it.js("at(1).stopLine(1); at(1).setDirection(1, 'sendrecv')");
+    assert.deepEqual(directions(it), [first, 'stopped'], chrome);
+    assert.equal(heard(it), 'nothing');
+    await it.steps('setLocal(null)');
+    // for the app, it's the same in all of them
+    assert.deepEqual(told(it).map((line) => [line.key, line.stopped, line.receives]), [[1, true, false], [2, true, false]], chrome);
+    await it.steps(set('answer', theirs(['0', 'inactive'], ['1', 'inactive'])));
+    assert.equal(it.last('lines'), '', chrome);
+  }
+});
+
+test('a new track of the app gets another line than the one that rests', async () => {
+  const it = await withTwoLines(91), [line] = it.pc.lines;
+  it.js("at(1).stopLine(1); at(1).stopLine(2)");
+  // as if nothing had ever been sent in it, so that the web view takes it for a free one
+  line.hasSent = false;
+  it.js("newTrack(8, {}, true); at(1).addTrack(3, 8, 'new', ['me'])");
+  assert.deepEqual(directions(it), ['inactive', 'stopped', 'sendrecv']);
+  assert.deepEqual(told(await (async () => { await it.steps('offer({})'); return it; })()).map(({ key, stopped }) => [key, stopped]), [[1, true], [2, true], [3, false]]);
+});
+
+test('a line that rests is a new one once the other side sends another track in it, with nothing left of the one before', async () => {
+  const it = await withTwoLines(91), [line] = it.pc.lines, codecs = [];
+  Object.assign(line, { setCodecPreferences: (all) => codecs.push(all.length) });
+  Object.assign(line.sender, { getParameters: () => ({ encodings: [{ active: false, maxBitrate: 9 }] }), setParameters: async (all) => { line.parameters = all; } });
+  it.js('at(1).hear(1, false, 0); at(1).stopLine(1)');
+  await it.steps('setLocal(null)', set('answer', theirs(['0', 'inactive'], ['1', 'recvonly'])));
+  assert.deepEqual(told(it).map((one) => one.key), [2]);
+  // the other side's track from before is still there, but the line has ended
+  await it.steps(set('offer', theirs(['0', 'sendrecv', 'them mic'], ['1', 'recvonly'])));
+  assert.deepEqual(told(it).map((one) => one.key), [2]);
+  assert.equal(line.direction, 'inactive');
+  await it.steps('setLocal(null)', set('offer', theirs(['0', 'sendonly', 'them another'], ['1', 'recvonly'])));
+  const [again] = told(it);
+  assert.deepEqual([again.key, again.mid, again.direction, again.stopped, again.receives, again.streams], [-1, '0', 'recvonly', false, true, ['them']]);
+  assert.deepEqual([line.receiver.track.enabled, codecs], [true, [0]]);
+  await it.settled();
+  assert.deepEqual(JSON.parse(JSON.stringify(line.parameters)), { encodings: [{ active: true }] });
+});
+
 test('a line prefers the codecs that the app chose, as the web view has them, and the app hears if there is no such one', async () => {
   const it = speaking(), opus = { mimeType: 'audio/opus', clockRate: 48000, channels: 2, sdpFmtpLine: 'minptime=10;useinbandfec=1' }, g722 = { mimeType: 'audio/G722', clockRate: 8000, channels: 1 };
   it.context.RTCRtpSender = { getCapabilities: () => ({ codecs: [opus, g722], headerExtensions: [] }) };

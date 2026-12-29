@@ -35,6 +35,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTimedValue
 
 /**
  * Checks of the engine with one that [newEngine] makes: two of its connections, which are in the same page, talk to each other. The microphone is a tone that the page makes, and nothing is
@@ -535,6 +536,97 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         val after = told.value.first
         delay(500.milliseconds)
         check(told.value.first == after) { "It goes on" }
+    }
+
+    /** Counts the frames that arrive in [line] */
+    private fun framesOf(line: RtcTransceiver) = MutableStateFlow(0).also { all ->
+        line.remoteTrack.addFrameListener { count, _, _ -> all.value += count }
+    }
+
+    /**
+     * The first line of a connection ends, and the others go on: what's sent in them, new ones, and what the other side offers. The app sees nothing of the one that ended any more, also if
+     * the web view can't end it and the other side puts a track of its own there.
+     */
+    @Throws(Exception::class)
+    suspend fun theFirstLineCanEnd() = withTwo { _, one, two ->
+        val page = one.connection.page
+        page.run(PICTURES)
+        page.run("drawn.size(160, 120, 0)")
+        // the page makes the pictures, and [side] is the first or the second connection there
+        fun draw(side: Int, line: Int) =
+            page.run("Array.from(connections.values())[$side].senderOf($line).replaceTrack(drawn.track.clone())")
+
+        fun add(side: Side, direction: RtcDirection) =
+            side.connection.addTransceiver(RtcTrack.VIDEO, null, direction, emptyList(), emptyList())
+
+        suspend fun RtcTransceiver.shows(what: String) {
+            val before = framesOf(this).also { delay(500.milliseconds) }.value
+            framesOf(this).let { now -> soon("pictures in $what after $before") { now.first { it >= 5 } } }
+        }
+        val first = add(one, RtcDirection.SEND_RECV)
+        val second = add(one, RtcDirection.SEND_ONLY)
+        agree(one, two)
+        soon("connection") { two.state.first { it == "connected" } }
+        draw(0, 1)
+        draw(0, 2)
+        val (theirFirst, theirSecond) = soon("both lines") { two.received.first { it.size == 2 } }
+        theirFirst.shows("the first line")
+        theirSecond.shows("the second line")
+        val mid = first.mid
+        val old = framesOf(first)
+
+        first.stop(now = true)
+        check(first.isStopped && first.direction == RtcDirection.STOPPED && first.remoteTrack.isEnded) { "It hasn't ended" }
+        agree(one, two)
+        check(one.connection.transceivers() == listOf(second)) { "There are ${one.connection.transceivers().map { it.mid }}" }
+        check(two.received.value == listOf(theirSecond)) { "The other side still gets it" }
+        theirSecond.shows("the second line after the first ended")
+
+        // the web view can't take the place of the one that ended
+        val third = add(one, RtcDirection.SEND_ONLY)
+        agree(one, two)
+        draw(0, 3)
+        check(third.mid != null && one.connection.transceivers() == listOf(second, third)) { "The third line isn't there" }
+        soon("the third line") { two.received.first { it.size == 2 } }.last().shows("the third line")
+
+        // the other side finds the first one free if it only rests, and otherwise has a new one
+        val free = two.connection.transceivers().firstOrNull { it.mid == mid && !it.isStopped && it.remoteTrack === theirFirst.remoteTrack }
+        println("The first line ${if (free == null) "ended" else "rests"}")
+        if (free == null) add(two, RtcDirection.SEND_ONLY) else free.setDirection(RtcDirection.SEND_ONLY)
+        draw(1, if (free == null) 1 else -1)
+        agree(two, one)
+        val came = soon("the other side's line") { one.received.first { it.isNotEmpty() } }.single()
+        check(came !== first && !came.isStopped && came.direction == RtcDirection.RECV_ONLY) {
+            "It's the old one, or it goes ${came.direction}"
+        }
+        came.shows("the other side's line")
+        check(first.isStopped && old.value == 0) { "The old line has ${old.value} frames" }
+        theirSecond.shows("the second line at the end")
+    }
+
+    /** Tells soon that something arrives again in a line that was out of use for a while, and doesn't wait for as many packets as came before */
+    @Throws(Exception::class)
+    suspend fun tellsWhatArrivesAgain() = withTwo { _, one, two ->
+        val page = one.connection.page
+        page.run(PICTURES)
+        val ours = one.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+        agree(one, two)
+        val theirs = soon("line") { two.received.first { it.isNotEmpty() }.single() }
+        val arrives = Channel<Boolean>(Channel.UNLIMITED)
+        theirs.watch { arrives.trySend(it) }
+        page.run("drawn.size(160, 120, 0); connections.values().next().value.senderOf(1).replaceTrack(drawn.track)")
+        check(soon("the first packets") { arrives.receive() }) { "They aren't the first" }
+        // some 15 packets a second, so it would take as long again to have as many
+        delay(8.seconds)
+        ours.setDirection(RtcDirection.INACTIVE)
+        agree(one, two)
+        delay(1.seconds)
+        check(arrives.tryReceive().isFailure) { "Something arrives in a line that's out of use" }
+        ours.setDirection(RtcDirection.SEND_ONLY)
+        agree(one, two)
+        val (isFirst, time) = measureTimedValue { soon("packets again", limit = 6.seconds) { arrives.receive() } }
+        println("It arrives again after $time")
+        check(!isFirst) { "They came as the first" }
     }
 
     /**

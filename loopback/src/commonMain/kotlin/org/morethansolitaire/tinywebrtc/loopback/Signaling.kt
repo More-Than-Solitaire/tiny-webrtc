@@ -98,8 +98,11 @@ class Line {
     }
 }
 
-/** What's readable of a packet of sound or video: its [stream], the [kind] of what's in it, as its number in the description, and its [time], which goes round */
-class RtpHeader(val stream: Int, val kind: Int, val time: Int)
+/**
+ * What's readable of a packet of sound or video: its [stream], the [kind] of what's in it, as its number in the description, its [time], and its [place] among the packets of the stream; both go
+ * round
+ */
+class RtpHeader(val stream: Int, val kind: Int, val time: Int, val place: Short)
 
 /** The header of the packet in the first [length] bytes, or null if it's neither sound nor video */
 internal fun ByteArray.rtpHeader(length: Int): RtpHeader? {
@@ -107,7 +110,7 @@ internal fun ByteArray.rtpHeader(length: Int): RtpHeader? {
     fun number(index: Int) = (at(index) shl 24) or (at(index + 1) shl 16) or (at(index + 2) shl 8) or at(index + 3)
     // the reports about them have 192 to 223 there
     if (length < 12 || at(0) shr 6 != 2 || at(1) in 192..223) return null
-    return RtpHeader(stream = number(8), kind = at(1) and 0x7f, time = number(4))
+    return RtpHeader(stream = number(8), kind = at(1) and 0x7f, time = number(4), place = ((at(2) shl 8) or at(3)).toShort())
 }
 
 /** This description of a side that can only be reached at [address] and [port], in all of its lines */

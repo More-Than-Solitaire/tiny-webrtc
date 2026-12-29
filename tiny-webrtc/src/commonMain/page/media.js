@@ -50,6 +50,10 @@ function checkIds(sdp) {
   linesBefore = [Object.assign({}, media), Object.assign({}, incoming)];
   if (/^a=(mid:|(ssrc:\d+ )?msid:)[^\r\n]{257}/m.test(sdp)) return 'The id of one of its lines or streams is too long';
 }
+// Whether a line has ended, also if the other side turned it down. Chrome 86 to 94 then only take away its mid, which it has as soon as the other side knows it.
+function isGone(line) {
+  return line.stopped || (!!theirs && line.mid === null);
+}
 // What the other side says about a line in its last description: what it does there, and the id of the stream it sends, or an empty one.
 // WebRTC doesn't tell the first before there's an answer, nor when a line goes on with another stream.
 function readLines() {
@@ -62,7 +66,7 @@ function readLines() {
       stream: stream && stream !== '-' ? stream : '',
     });
   });
-  return (line) => all.get(line.mid) || { does: 'sendrecv', stream: '' };
+  return (line) => all.get(line.mid) || { does: isGone(line) ? 'inactive' : 'sendrecv', stream: '' };
 }
 // Decides which lines are in use: for each kind those there were for as long as the other side goes on with them, and then the first ones
 // that do the same. Those of an offer that was taken back are gone.
@@ -155,5 +159,5 @@ function moveTracks() {
 // even if the other one turned that down; if it ended it, that line has no direction in web views from 2019.
 function isReceived(kind) {
   const line = media[kind], agreed = line && line.currentDirection;
-  return !!line && !line.stopped && (!agreed || agreed.indexOf('send') === 0);
+  return !!line && !isGone(line) && (!agreed || agreed.indexOf('send') === 0);
 }

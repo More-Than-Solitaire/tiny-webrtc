@@ -35,6 +35,12 @@ class EngineTest {
     fun countsTheFramesOfTheOtherSide() = runBlocking { tests.countsTheFramesOfTheOtherSide() }
 
     @Test
+    fun theFirstLineCanEnd() = runBlocking { tests.theFirstLineCanEnd() }
+
+    @Test
+    fun tellsWhatArrivesAgain() = runBlocking { tests.tellsWhatArrivesAgain() }
+
+    @Test
     fun aTrackThatIsTurnedOffIsBlack() = runBlocking { tests.aTrackThatIsTurnedOffIsBlack() }
 
     @Test

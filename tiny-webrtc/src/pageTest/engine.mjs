@@ -118,7 +118,7 @@ export class FakeMedia extends FakeConnection {
     return it;
   }
   getTransceivers() { return this.lines.slice(); }
-  addTransceiver(track, { direction, streams }) { return this.line(typeof track === 'string' ? null : track, direction, streams[0]); }
+  addTransceiver(track, { direction = 'sendrecv', streams }) { return this.line(typeof track === 'string' ? null : track, direction, streams[0]); }
   addTrack(track, stream) {
     const free = this.lines.find((it) => !it.sender.track && !it.stopped && !it.hasSent);
     if (!free) return this.line(track, 'sendrecv', stream).sender;
@@ -134,7 +134,7 @@ export class FakeMedia extends FakeConnection {
   }
   describe() {
     this.lines.forEach((it, i) => { it.next = it.mid ?? String(i); });
-    return ['v=0', 'a=msid-semantic: WMS', ''].join('\r\n') + this.lines.map((it) => [`m=audio ${it.direction === 'stopped' ? 0 : 9} UDP 111`, `a=mid:${it.next}`,
+    return ['v=0', `a=group:BUNDLE ${this.lines.filter((it) => it.direction !== 'stopped').map((it) => it.next).join(' ')}`, 'a=msid-semantic: WMS', ''].join('\r\n') + this.lines.map((it) => [`m=audio ${it.direction === 'stopped' ? 0 : 9} UDP 111`, `a=mid:${it.next}`,
       `a=${it.direction === 'stopped' ? 'inactive' : it.direction}`, ...(it.stream ? [`a=msid:${it.stream.id} ${it.first}`, `a=ssrc:7 msid:${it.stream.id} ${it.first}`] : []), ''].join('\r\n')).join('');
   }
   async createOffer(options) { this.asked.push(options); return { type: 'offer', sdp: this.describe() }; }

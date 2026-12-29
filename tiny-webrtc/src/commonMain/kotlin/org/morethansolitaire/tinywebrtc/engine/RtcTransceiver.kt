@@ -222,7 +222,10 @@ public class RtcTransceiver internal constructor(
     /** Has the next description use it this way; false if it has ended */
     public fun setDirection(direction: RtcDirection): Boolean = lines.setDirection(this, direction)
 
-    /** Ends it, for this side at once if [now], and otherwise with the next offer and answer. Web views before Chrome 88 only stop using it. */
+    /**
+     * Ends it, for this side at once if [now], and otherwise with the next offer and answer. Where a web view can't end it, it's the same for this side, but the other
+     * one only sees it as inactive, and it stays in the descriptions: any line before Chrome 88, and up to Chrome 93 the first of those that share their way.
+     */
     public fun stop(now: Boolean): Unit = lines.stop(this, now)
 
     /**
