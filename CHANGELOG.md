@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.2 (2026-12-29)
 
 Most of this is about old web views, such as the Chrome 91 that Android 12 has if it was never updated.
 
@@ -11,6 +11,7 @@ Most of this is about old web views, such as the Chrome 91 that Android 12 has i
   - It costs some speed if several channels are busy, and nothing with a single one. A small message beside a large file takes a little longer on a fast line and arrives much sooner on a slow or far one.
   - `bufferedAmount` counts what waits for its turn, and `close()` still sends it.
   - It can still happen if the line fails for some seconds while several channels are busy.
+  - This adds 3 KB to every app.
 - **Up to Chrome 93, a call could get stuck once its first line had ended:** the web view refused every offer after that.
   - With the engine and `tiny-webrtc-compat`, ending the first line now lets it rest there instead. For your app it's as if it had ended; the other side sees it as inactive.
   - `TinyWebRtc` now takes an offer whose first line has ended, if the other side made the first offer too and bundles all its lines, as browsers do.
