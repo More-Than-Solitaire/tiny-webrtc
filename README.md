@@ -310,8 +310,9 @@ val config = PeerConfig(audio = AudioConfig(microphone = true, tones = true))
 peer.sendTones("1,4321#") // returns once they're over; a comma waits for 2 seconds
 ```
 
-The other side hears nothing else of this one meanwhile. They need no microphone, and `sendTones` throws if the other side takes none. **They can't be encrypted**, so a connection with
-[encryption](#encrypted-from-device-to-device) refuses them.
+The other side hears nothing else of this one meanwhile. If that's a web view too, it can miss a tone now and then: in iOS's simulator 3 of 1,800, though their packets arrived.
+Nobody has tried yet whether telephone gateways miss any. They need no microphone, and `sendTones` throws if the other side takes none. **They can't be encrypted**, so a connection
+with [encryption](#encrypted-from-device-to-device) refuses them.
 
 **Only set `tones = true` in an app that dials.** Once such a connection has sent any sound, it sends silence whenever there's nothing else, until it closes, as a receiver may cut dial
 tones after a pause. That costs battery, some 14 kbit/s and one of the app's ten or so sound outputs.
