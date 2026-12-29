@@ -358,9 +358,11 @@ class RtcConnectionTest {
         connection.close()
         assertEquals(1, delayed.size)
         val first = delayed.single()
-        posts("sending")
-        told()
-        assertEquals(listOf(first), delayed)
+        for (more in listOf("sending", "asking")) {
+            posts(more)
+            told()
+            assertEquals(listOf(first), delayed)
+        }
         ran()
         delayed.removeAt(0).run()
         assertEquals(listOf("at(1).cut()"), ran())

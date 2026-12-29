@@ -711,7 +711,7 @@ class PagePeerConnectionTest {
         page.posts("closed", channel = 1)
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertNull(peer.failure)
-        assertEquals(listOf(500L), page.closed)
+        assertEquals(PeerPage.closeWithin(500), page.scripts.last())
     }
 
     @Test
@@ -768,7 +768,7 @@ class PagePeerConnectionTest {
             assertTrue(channel.incoming.toList().isEmpty())
         }
         assertTrue(peer.incomingChannels.toList().isEmpty())
-        assertEquals(listOf("""openChannel(1, "other", { ordered: true, protocol: "" })""", PeerPage.CLOSE), page.scripts)
+        assertEquals(listOf("""openChannel(1, "other", { ordered: true, protocol: "" })""", PeerPage.closeWithin(500)), page.scripts)
     }
 
     @Test
@@ -784,7 +784,30 @@ class PagePeerConnectionTest {
         offered()
         page.posts("link", "failed")
         page.posts("sending")
-        assertEquals(listOf(500L), page.closed)
+        assertEquals(listOf(PeerPage.closeWithin(500)), page.scripts)
+        // a busy page may take seconds until it runs that, but it isn't kept for longer than it needs
+        assertEquals(listOf(30_000L), page.closed)
+        page.posts("shut")
+        assertEquals(listOf(30_000L, 0L), page.closed)
+    }
+
+    @Test
+    fun aPageWhoseProcessIsGoneIsFreedSoon() = runTest {
+        offered()
+        page.listener!!.onGone("The page crashed")
+        assertEquals("The page crashed", peer.failure?.message)
+        assertEquals(500, page.closed.last())
+    }
+
+    /** Or the web view could lock up, and with it the pages of all other connections */
+    @Test
+    fun aPageThatWaitsForStatsStaysAlsoAfterAFailure() = runTest {
+        offered()
+        page.posts("link", "failed")
+        page.posts("asking")
+        assertEquals(listOf(30_000L, 30_000L), page.closed)
+        page.posts("shut")
+        assertEquals(0, page.closed.last())
     }
 
     @Test
@@ -1302,7 +1325,9 @@ class PagePeerConnectionTest {
     fun theOtherSideClosingFreesThePage() = runTest {
         offered()
         page.posts("closed")
-        assertEquals(listOf(500L), page.closed)
+        assertEquals(listOf(PeerPage.closeWithin(500)), page.scripts)
+        page.posts("shut")
+        assertEquals(0, page.closed.last())
         assertEquals(PeerConnectionState.CLOSED, peer.state.value)
         assertNull(peer.failure)
     }

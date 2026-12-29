@@ -90,7 +90,16 @@ constructor(
         size = VideoSize(width, height)
         var made: VideoDisplay? = null
         // a page with a black rest covers the mark before its video is there, so black isn't the video's yet
-        shown = engine.hearSize { _, _ -> if (!isWhole) main.post { made?.hasPicture() } }
+        shown =
+            engine.hearSize(
+                object : RtcEngine.SizeListener {
+                    override fun onSize(width: Int, height: Int) = Unit
+
+                    override fun onShown() {
+                        if (!isWhole) main.post { made?.hasPicture() }
+                    }
+                },
+            )
         page.run(Views.add(shown, feed, isOn = true, isMirrored = false, isWhole, rest = if (isWhole) "black" else ""))
         made =
             VideoDisplay(
@@ -100,6 +109,7 @@ constructor(
                 width,
                 height,
                 onRefused = target::onRefused,
+                isTold = !isWhole,
             )
         display = made
     }

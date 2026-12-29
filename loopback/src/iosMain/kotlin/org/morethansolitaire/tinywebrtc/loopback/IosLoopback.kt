@@ -50,6 +50,9 @@ fun iosRenegotiationTests(): RenegotiationTests = RenegotiationTests(TinyWebRtc(
 /** [UpstreamRenegotiationTests] in iOS's web view, for Swift */
 fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenegotiationTests(TinyWebRtc(), ::PosixNetwork)
 
+/** [ClosingTests] in iOS's web view, for Swift */
+fun iosClosingTests(): ClosingTests = ClosingTests(TinyWebRtc(), ::PosixNetwork)
+
 /** [UpstreamNetworkTests] in iOS's web view, for Swift */
 fun iosUpstreamNetworkTests(): UpstreamNetworkTests = UpstreamNetworkTests(TinyWebRtc(), newNetwork = ::PosixNetwork)
 
@@ -96,7 +99,7 @@ fun iosUpstreamMediaTests(): UpstreamMediaTests = UpstreamMediaTests(TinyWebRtc(
 fun iosSamplesTests(): SamplesTests = SamplesTests(TinyWebRtc())
 
 /** [SendSoundTests] with the library under test */
-fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc(), ::soundOfPages)
+fun iosSendSoundTests(): SendSoundTests = SendSoundTests(TinyWebRtc(), ::PosixNetwork, ::soundOfPages)
 
 /** [GroupTests] with the library under test */
 fun iosGroupTests(): GroupTests = GroupTests(TinyWebRtc())

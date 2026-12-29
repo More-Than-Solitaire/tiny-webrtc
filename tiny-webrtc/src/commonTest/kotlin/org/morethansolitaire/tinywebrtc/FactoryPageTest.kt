@@ -71,6 +71,10 @@ class FactoryPageTest {
                     events += "shared $type $key [$value]"
                 }
 
+                override fun onShown(key: Int) {
+                    events += "shown $key at once"
+                }
+
                 override fun onGone(page: FactoryPage, reason: String) {
                     events += "shared gone: $reason, alive: ${page.isAlive}"
                 }

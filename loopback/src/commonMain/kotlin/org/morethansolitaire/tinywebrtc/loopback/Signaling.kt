@@ -18,6 +18,7 @@ import org.morethansolitaire.tinywebrtc.PeerPage
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 /**
  * A network between two sides that every packet between them goes through, with a UDP socket for each. A side that's given the other's
@@ -62,8 +63,20 @@ class Line {
     /** How long a packet takes, in ms: any time in here, so that one can overtake another */
     @Volatile var delayMs = 0..0
 
+    /** How many bytes get through in a second, both ways together, or 0 for no limit */
+    @Volatile var rate = 0
+
+    /** What [freeAt] counts from */
+    private val start = TimeSource.Monotonic.markNow()
+
+    /** When the packets that came so far are through at this [rate], in ms */
+    @Volatile private var freeAt = 0L
+
     /** How many packets came, lost or not */
     val count = MutableStateFlow(0)
+
+    /** Gets the header of each packet of sound or video, from any thread, as only what's behind it is encrypted */
+    @Volatile var watch: ((RtpHeader) -> Unit)? = null
 
     /** How many bytes the longest packet had */
     val longest = MutableStateFlow(0)
@@ -72,9 +85,36 @@ class Line {
     fun take(length: Int): Int? {
         count.update { it + 1 }
         longest.update { maxOf(it, length) }
-        return if (isDown || length > largestPacket || (0..99).random() < lost) null else delayMs.random()
+        if (isDown || length > largestPacket || (0..99).random() < lost) return null
+        return if (rate == 0) delayMs.random() else wait(length)?.plus(delayMs.random())
+    }
+
+    /** How long a packet of [length] bytes waits for those before it at this [rate], in ms, or null if that's more than a router keeps */
+    private fun wait(length: Int): Int? {
+        val now = start.elapsedNow().inWholeMilliseconds
+        if (freeAt - now > 1_500) return null
+        freeAt = maxOf(freeAt, now) + (length + 28) * 1_000L / rate
+        return (freeAt - now).toInt()
     }
 }
+
+/** What's readable of a packet of sound or video: its [stream], the [kind] of what's in it, as its number in the description, and its [time], which goes round */
+class RtpHeader(val stream: Int, val kind: Int, val time: Int)
+
+/** The header of the packet in the first [length] bytes, or null if it's neither sound nor video */
+internal fun ByteArray.rtpHeader(length: Int): RtpHeader? {
+    fun at(index: Int) = this[index].toInt() and 0xff
+    fun number(index: Int) = (at(index) shl 24) or (at(index + 1) shl 16) or (at(index + 2) shl 8) or at(index + 3)
+    // the reports about them have 192 to 223 there
+    if (length < 12 || at(0) shr 6 != 2 || at(1) in 192..223) return null
+    return RtpHeader(stream = number(8), kind = at(1) and 0x7f, time = number(4))
+}
+
+/** This description of a side that can only be reached at [address] and [port], in all of its lines */
+internal fun String.onlyAt(address: String, port: Int): String = trimEnd().lines()
+    .filterNot { it.startsWith("a=candidate:") }
+    .flatMap { if (it.startsWith("a=ice-pwd:")) listOf(it, "a=candidate:1 1 udp 2122260223 $address $port typ host") else listOf(it) }
+    .joinToString("\r\n", postfix = "\r\n")
 
 /** What two apps send each other to connect */
 internal sealed interface Signal {

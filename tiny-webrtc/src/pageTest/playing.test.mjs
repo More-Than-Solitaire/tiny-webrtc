@@ -14,7 +14,7 @@ class Page {
 
   constructor({ browser = 'Chrome/124.0' } = {}) {
     this.context = vm.createContext({ navigator: { userAgent: browser }, setTimeout: (what, ms) => this.waits.push([what, ms]), heard: () => this.voices, silent: () => { this.silent++; } });
-    vm.runInContext(`${script('playing', 'PeerPage')}\nconst it = watchOutput(heard, silent); it.begin();`, this.context);
+    vm.runInContext(`${script('playing', 'PeerPage')}\nconst it = watchOutput(heard, silent, (receiver) => receiver.getStats()); it.begin();`, this.context);
   }
 
   voice({ isOld = false } = {}) {

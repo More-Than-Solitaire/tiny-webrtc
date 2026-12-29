@@ -192,6 +192,7 @@ function tellStats(question) {
 }
 function close() {
   if (!pc) return post('shut');
+  shared = true;
   endLines();
   // not in Chrome 69, where the connection mustn't end while it's asked (see `closes`)
   if (!closes.locksUp) look();
@@ -201,12 +202,12 @@ function close() {
 function cut() {
   if (!pc) return;
   endLines();
-  pc.close();
+  whenAnswered(() => pc.close());
 }
 const sendBytes = (key, base64, size) => send(key, decode(base64), size);
 const configure = (it) => pc.setConfiguration(it);
 return {
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
   addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, watch, hearLines, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
-  senderOf, receiverOf, playedNow, startAgain,
+  senderOf, receiverOf, playedNow, startAgain, ask,
 };

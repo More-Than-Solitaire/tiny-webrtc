@@ -65,6 +65,7 @@ class UdpNetwork : Network {
                 from.socket.receive(packet)
                 from.client = packet.socketAddress
                 val client = routes.target(packet.data, packet.length, packet.socketAddress) ?: to.client
+                line.watch?.let { watch -> packet.data.rtpHeader(packet.length)?.let(watch) }
                 val delay = line.take(packet.length)
                 if (client == null || delay == null) continue
                 if (delay == 0) {

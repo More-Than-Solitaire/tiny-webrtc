@@ -16,6 +16,9 @@ internal object PeerPage {
     /** The script that sends what waits, closes the channels and then the connection, and posts `shut` */
     const val CLOSE = "shut()"
 
+    /** [CLOSE], but it gives up after [ms] and posts `shut` then */
+    fun closeWithin(ms: Long): String = "shut($ms)"
+
     /** The script that asks for new ICE candidates, and posts `needed` once an offer can get them */
     const val RESTART = "restartIce()"
 
@@ -58,6 +61,18 @@ internal object PeerPage {
 
     /** [GIVE_UP_S] once the link was down meanwhile, counted from when it's back; old web views wait up to 60 s before they send something again */
     const val GIVE_UP_LATE_S = 70
+
+    /** How long a channel has to be closing until that's a sign that the other side closed it, in ms, and not just the start of its end */
+    const val HEARS_MS = 50
+
+    /** How long a page goes on after the connection was closed, in ms, on a line that's slower than [SLOW] */
+    const val LONGEST_MS = 600000
+
+    /** How many bytes have to go out in a ms so that a closed connection may take as long as it needs */
+    const val SLOW = 8
+
+    /** How long a closed connection goes on without asking for more time, in ms; a little less than the app gives it */
+    const val GIVE_UP_CLOSING_MS = 25000
 
     /** How long after the link went down the side that made the first offer is asked for an ICE restart, in s; WebRTC may get it back before */
     const val FIRST_ASKS_S = 2

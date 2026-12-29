@@ -123,7 +123,9 @@ internal class PosixNetwork : Network {
                 if (length < 0) continue
                 val source = sender.ptr.readBytes(sizeOf<sockaddr_in>().toInt())
                 from.client = source
-                val client = routes.target(packet.readBytes(length.toInt()), length.toInt(), source) ?: to.client
+                val bytes = packet.readBytes(length.toInt())
+                val client = routes.target(bytes, bytes.size, source) ?: to.client
+                line.watch?.let { watch -> bytes.rtpHeader(bytes.size)?.let(watch) }
                 val delay = line.take(length.toInt())
                 if (client == null || delay == null) continue
                 if (delay == 0) {

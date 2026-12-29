@@ -288,8 +288,25 @@ in many tests in a row, it's this. **One trigger is known: a connection that end
 
 The page asked every 10 ms for each channel that arrived, until WebRTC had really opened it. Closing right after opening some channels locked it up 11
 times in 3,865 tries. Chrome 69 and 74 don't need the asking: without it, they lost none of 8,800 messages sent the moment a channel arrived, where Chrome
-124 lost 600 of 650. So the page doesn't ask there, and closes only once other questions, such as those of `stats()`, are answered, or after 400 ms: the app
-may destroy the page 500 ms after the last channel closed. That made it none in 9,365 tries. Chrome 74 and 124 didn't lock up in some 2,300 tries each.
+124 lost 600 of 650. So the page doesn't ask there, and closes only once other questions, such as those of `stats()`, are answered.
+That made it none in 9,365 tries. Chrome 74 and 124 didn't lock up in some 2,300 tries each.
+
+**The page gave up waiting for the answer after 400 ms until 0.11.4, and that was the lock-up left in CI,** in `linesCanComeLittleByLittle`, which plays four voices and four videos at once. Its web view then took seconds to
+answer. All 9 lock-ups in 48 runs were in the library's own `pc.close()`, 447 ms or more after the last question, and none of 220 closings less than 390 ms after one. In 24 runs with two plain pages there was none.
+WebRTC's source says why: in Chrome 69, `RTCStatsCollector::WaitForPendingRequest` sleeps a millisecond at a time on the signaling thread until the answer is there, but the other half of the answer has to come through that
+same thread, and Chrome's `JingleThreadWrapper` can't handle a message in between. The thread did just that each time: it slept, woke and slept again. The source is the same up to Chrome 73; 74 waits for an event and takes the answer itself.
+So the page now waits as long as it takes and asks nothing more meanwhile. With that it was none in 32 runs, and 5 in 32 without. It waited 19 times, for 3.5 s at most.
+
+**Ending the web view doesn't help:** if it's destroyed while asking, the others lock up too, in 3 of 3 runs with plain pages after 8 to 17 times. Answers took up to 20 s on a slow emulator, and the app ends a closed page
+after 30 s, so the page asks for more time every 10 s for as long as it runs. If it's stuck, so are all others already. What's asked of another connection in the same page does nothing, in 120 tries with
+plain pages and 120 with the engine. Its `cut()`, which didn't wait at all, locked up in 2 of 3 runs, and in none of 3 since it waits.
+
+**After a failure, the app ended the page after 500 ms, asked or not,** counted from when it told the page. But a busy page runs nothing for a while: with four voices and four videos on Android 9, a script took up to 4.7 s until the app
+heard its answer, and a minute on an emulator that was too slow for the test altogether. So the page now counts the 500 ms itself, in all web views, and the app ends it once it says that it's done, or after 30 s.
+
+**Pages that wait can pile up,** but only if the answers are slow. An app that connected and closed 20 times in a row, with sound and pictures on both sides, never had more than 4 pages, as without the waiting, and was as fast.
+With each answer 25 s late, it had 22 pages at most, which took some 170 MB more, and connecting took 45 ms longer. All of them were gone 25 s after the last one closed. On a slower emulator, with each answer 45 s late, up to 14 pages were there and the first six connections took
+0.5 to 1.3 s, but the later ones 1.7 to 14 s, as pages that wait still have their connection. All 60 worked. Without such made-up delays, the longest wait was 3.5 s.
 In 20 full test runs each, 0.5.0 locked up twice, both times in a test that closes with a lot sent or with many channels, and the change never. That's too
 few to say that there's no other trigger. Apart from that, one or two video tests failed in a run now and then, in 1 of 18 to 20 with each version: then
 a page or its pictures hang for a minute, and all goes on after that. The next paragraph may be why.
