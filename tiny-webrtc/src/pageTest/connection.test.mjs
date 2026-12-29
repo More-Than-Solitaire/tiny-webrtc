@@ -98,6 +98,34 @@ test('an answer without channels ends those that were offered', async () => {
   assert.ok(it.posts.includes('1 closed 3\n'), it.posts.join());
 });
 
+/** An SDP with a line for video, whose text looks like a size too, and one for channels that says `size` */
+const sized = (size) => `v=0\r\no=- us 2 IN IP4 127.0.0.1\r\nm=video 9 X 96\r\na=mid:0\r\na=max-message-size:7\r\n${sdp('us').split('\r\n').slice(2).join('\r\n')}${size === null ? '' : `a=max-message-size:${size}\r\n`}`;
+
+/** What the app gets of an offer that says `size`, and of the description once it set that; and what the web view gets then */
+async function handed(size, web, change = (it) => it) {
+  const it = page({ ...web, adds: { createOffer: async () => ({ type: 'offer', sdp: sized(size) }) } });
+  await it.steps('offer({})');
+  const made = it.last('done').split('\n').slice(1).join('\n');
+  await it.steps(`setLocal(${description('offer', change(made))})`);
+  return [made, it.last('local').split('\n').slice(1).join('\n'), it.pc.localDescription.sdp];
+}
+
+test('a web view that tears large messages asks for none, and still sends as large ones itself', async () => {
+  for (const web of [{ chrome: 74 }, { chrome: 91 }, { chrome: 99 }, { chrome: 'none' }, { chrome: 124, window: { getsWhole: false } }]) {
+    // 0 is no limit
+    for (const size of [262144, 0, 65537]) assert.deepEqual(await handed(size, web), [sized(65536), sized(65536), sized(size)], JSON.stringify(web));
+    for (const size of [65536, 1000, null]) assert.deepEqual(await handed(size, web), [sized(size), sized(size), sized(size)], JSON.stringify(web));
+  }
+  for (const web of [{ chrome: 100 }, { chrome: 124 }, { chrome: 'none', window: { getsWhole: true } }, { chrome: 91, window: { getsWhole: true } }]) {
+    assert.deepEqual(await handed(262144, web), [sized(262144), sized(262144), sized(262144)], JSON.stringify(web));
+  }
+});
+
+test('a smaller size that the app writes itself stays', async () => {
+  const smaller = (it) => it.replace('size:65536', 'size:1000');
+  assert.deepEqual(await handed(262144, { chrome: 91 }, smaller), [sized(65536), sized(1000), sized(1000)]);
+});
+
 test('Chrome 69 does not get the line it refuses', async () => {
   const offer = sdp('them').replace('m=application', 'a=extmap-allow-mixed\r\nm=application');
   for (const [chrome, wanted] of [[69, sdp('them')], [74, offer]]) {

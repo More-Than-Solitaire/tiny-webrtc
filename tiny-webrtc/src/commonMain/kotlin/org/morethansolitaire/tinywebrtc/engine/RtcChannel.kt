@@ -113,7 +113,7 @@ public class RtcChannel internal constructor(
             lock.hold {
                 if (state != RtcChannelState.OPEN || isClosedThere) return false
                 when {
-                    size > most -> "it has $size bytes, and the most the other side takes is $most"
+                    size > most -> "it has $size bytes, which is over the other side's limit of $most"
 
                     size == 0 && connection.losesEmpty -> "this old web view would lose a message with nothing in it"
 

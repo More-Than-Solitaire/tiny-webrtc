@@ -534,7 +534,7 @@ class RtcConnectionTest {
         assertEquals(listOf("a sent 4"), told())
         assertEquals(2, channel.bufferedAmount)
         assertFalse(channel.send("eleven more"))
-        assertEquals(listOf("log: A message wasn't sent, as it has 11 bytes, and the most the other side takes is 10"), told())
+        assertEquals(listOf("log: A message wasn't sent, as it has 11 bytes, which is over the other side's limit of 10"), told())
         assertTrue(channel.send(""))
         posts("losesEmpty")
         told()

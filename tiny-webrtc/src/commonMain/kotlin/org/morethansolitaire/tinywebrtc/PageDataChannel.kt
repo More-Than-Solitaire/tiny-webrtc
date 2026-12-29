@@ -90,7 +90,9 @@ internal class PageDataChannel(
     private fun send(size: Int, script: () -> String): Boolean {
         if (_state.value != PeerConnectionState.OPEN) return false
         val most = maxMessageSize()
-        require(size <= most) { "The message has $size bytes, and the most the other side takes is $most" }
+        require(size <= most) {
+            "The message has $size bytes, which is over the other side's limit of $most, see PeerConnection.maxMessageSize"
+        }
         do {
             val now = traffic.value
             if (now.given - now.sent + size > MAX_BUFFERED) return false

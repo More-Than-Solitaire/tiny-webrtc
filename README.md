@@ -775,6 +775,9 @@ Messages, sound and pictures that an app makes itself, showing a video, reading 
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Android's log** can have a line of a description that the web view can't parse, such as one with an ICE password. The web view's own process writes that,
   so an app can't stop it. This library logs no description, password or message.
+- **A message can have 64 KB or 256 KB**, depending on the web view that gets it, and `send` throws if it's larger. `maxMessageSize` has the limit as soon as the connection is open. It's 65,536 bytes for Chrome
+  before 100 and iOS before 16.4: those from Chrome 76 on take more, but can tear it if another message comes right after, and nobody is told. That was measured with Chrome 91, and is from the
+  source code for the others. If the other side has a version of this library before 0.12.1, or is a web page in such a browser, it doesn't say so: then stay below 64 KB yourself.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
   `incoming` doesn't end, though every message came. That was so in up to half of the tries, and nothing tells the page. Have that side say which message is the last, or

@@ -1192,6 +1192,24 @@ async function step(page, name, number, sdp) {
 /** The SDP a step made */
 const sdpOf = (posts) => posts.filter((it) => it.type === 'sdp').at(-1).value;
 
+test('offers and answers of a web view that tears large messages ask for none', async () => {
+  const size = (posts) => /^a=max-message-size:(.*)\r$/m.exec(sdpOf(posts))[1];
+  for (const [chrome, wants] of [[69, '65536'], [91, '65536'], [99, '65536'], [100, '262144'], [124, '262144']]) {
+    for (const start of ["offer({}, 'main', {})", `answer({}, ${JSON.stringify(description())})`]) {
+      const page = new Page({ chrome });
+      for (const name of ['createOffer', 'createAnswer']) {
+        const make = page.context.RTCPeerConnection.prototype[name];
+        page.context.RTCPeerConnection.prototype[name] = async function (options) { const it = await make.call(this, options); return { ...it, sdp: `${it.sdp}a=max-message-size:262144\r\n` }; };
+      }
+      page.js(start);
+      await page.run(50);
+      assert.equal(size(page.posts), wants, `${start.slice(0, 6)} in Chrome ${chrome}`);
+      // it's the other side's size that limits what this one sends
+      assert.ok(page.js('pc.localDescription.sdp').includes('a=max-message-size:262144'));
+    }
+  }
+});
+
 /** What a step came to, or why it was refused */
 const outcome = (posts) => (posts.at(-1).type === 'rejected' ? posts.at(-1).value : posts.at(-1).type);
 

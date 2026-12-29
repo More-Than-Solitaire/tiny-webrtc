@@ -11,7 +11,7 @@ const known = { local: '', remote: '', link: 'new' };
 function describe() {
   const say = (name, it) => {
     // before there's one, Chrome 69 has an empty one
-    const text = it && it.type && it.sdp ? it.type + '\n' + (name === 'local' ? toApp(it.sdp) : withTones(it.sdp)) : '';
+    const text = it && it.type && it.sdp ? it.type + '\n' + (name === 'local' ? bounded(toApp(it.sdp)) : withTones(it.sdp)) : '';
     if (text === known[name]) return;
     known[name] = text;
     post(name, text);
@@ -89,7 +89,7 @@ function step(id, run) {
     running = 0;
     describe();
     followLines();
-    post('done', it && it.type ? it.type + '\n' + toApp(it.sdp) : '', id);
+    post('done', it && it.type ? it.type + '\n' + bounded(toApp(it.sdp)) : '', id);
   }).catch((e) => {
     running = 0;
     describe();
@@ -119,7 +119,7 @@ function answer() {
 }
 // sets this side's description, or the one WebRTC would make now if it's null, which web views only do themselves from Chrome 80 on
 function setLocal(it) {
-  if (it) return pc.setLocalDescription({ type: it.type, sdp: toWeb(it.sdp) });
+  if (it) return pc.setLocalDescription({ type: it.type, sdp: unbounded(toWeb(it.sdp)) });
   const answers = pc.signalingState === 'have-remote-offer' || pc.signalingState === 'have-local-pranswer';
   return (answers ? answer() : offer({})).then((made) => pc.setLocalDescription(made));
 }

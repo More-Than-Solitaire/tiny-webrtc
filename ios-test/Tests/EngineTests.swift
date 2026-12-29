@@ -8,6 +8,10 @@ final class EngineWebRtcTests: XCTestCase {
     @MainActor
     func testChannelsCarryMessages() async throws { try await tests.channelsCarryMessages() }
 
+    // iOS before 16.4 would tear larger ones, and the simulator is a later one
+    @MainActor
+    func testStatesTheLargestMessageItTakes() async throws { try await tests.statesTheLargestMessageItTakes(tears: false, sendsMore: true) }
+
     @MainActor
     func testStepsAreDoneInTheirOrder() async throws { try await tests.stepsAreDoneInTheirOrder() }
 

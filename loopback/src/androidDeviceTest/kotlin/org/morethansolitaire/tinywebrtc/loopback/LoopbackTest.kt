@@ -51,6 +51,9 @@ class LoopbackTest {
     fun refusesABadServer() = runBlocking { Loopback(webRtc).refusesABadServer() }
 
     @Test
+    fun statesTheLargestMessageItTakes() = runBlocking { Loopback(webRtc).statesTheLargestMessageItTakes(tears = webViewVersion() < 100) }
+
+    @Test
     fun closesAChannelWhileAnotherIsBusy() = runBlocking { Loopback(webRtc).closesAChannelWhileAnotherIsBusy() }
 
     @Test

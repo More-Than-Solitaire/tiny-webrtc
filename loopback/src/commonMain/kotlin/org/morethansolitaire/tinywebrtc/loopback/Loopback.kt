@@ -50,6 +50,37 @@ class Loopback(private val webRtc: TinyWebRtc, private val canGetStuck: Boolean 
         ) { "The last text is lost" }
     }
 
+    /** Both sides say in all offers and answers that they take 64 KB at most if the web view [tears] what's larger, and more otherwise, and know as soon as they're open what the other one takes */
+    @Throws(Exception::class)
+    suspend fun statesTheLargestMessageItTakes(tears: Boolean) {
+        val offering = webRtc.connect()
+        val answering = webRtc.connect()
+        try {
+            repeat(2) {
+                val offer = offering.createOffer()
+                val answer = answering.acceptOffer(offer)
+                for (size in listOf(offer, answer).map {
+                    it.largestMessage()
+                }) {
+                    check(if (tears) size in 1..65_536 else size > 65_536) { "It takes $size bytes" }
+                }
+                offering.acceptAnswer(answer)
+                for (peer in listOf(offering, answering)) {
+                    within("the connection") { peer.state.first { it == PeerConnectionState.OPEN } }
+                    val most = peer.maxMessageSize
+                    check(if (tears) most == 65_536L else most > 65_536) { "It sends up to $most bytes" }
+                    val refusal = runCatching { peer.send(ByteArray(most.toInt() + 1)) }.exceptionOrNull()
+                    check(refusal is IllegalArgumentException && "the other side's limit of $most" in refusal.message.orEmpty()) {
+                        "A message over the limit gave $refusal"
+                    }
+                }
+            }
+        } finally {
+            offering.close()
+            answering.close()
+        }
+    }
+
     /** A last message arrives though the connection is closed right after it's sent, from either side */
     @Throws(Exception::class)
     suspend fun deliversALastMessage() = repeat(6) { number ->
