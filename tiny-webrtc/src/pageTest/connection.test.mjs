@@ -86,6 +86,30 @@ test('web views without restartIce get it with the next offer', async () => {
   assert.deepEqual([restarts, today.pc.asked[0].iceRestart], [1, false]);
 });
 
+test('the app hears that candidates are looked for before the first one, also after an ICE restart, and never twice', () => {
+  const it = page();
+  const found = (ufrag) => it.pc.onicecandidate({ candidate: { candidate: 'candidate:1', sdpMid: 'data', sdpMLineIndex: 0, usernameFragment: ufrag } });
+  const now = (state) => { it.pc.iceGatheringState = state; it.pc.onicegatheringstatechange(); };
+  const told = () => it.posts.splice(0).map((one) => /^1 (gathering|candidate) \d+\n(\w+)/.exec(one)).filter(Boolean).map(([, type, what]) => (type === 'gathering' ? what : type));
+  // a busy web view tells of the first candidate too early
+  found('a');
+  now('gathering');
+  found('a');
+  now('complete');
+  assert.deepEqual(told(), ['gathering', 'candidate', 'candidate', 'complete']);
+  // one that comes late, such as from a network that wasn't there before, begins nothing
+  found('a');
+  assert.deepEqual(told(), ['candidate']);
+  for (const isEarly of [true, false]) {
+    const ufrag = `after ${isEarly}`;
+    if (isEarly) found(ufrag);
+    now('gathering');
+    found(ufrag);
+    now('complete');
+    assert.deepEqual(told(), ['gathering', ...(isEarly ? ['candidate'] : []), 'candidate', 'complete']);
+  }
+});
+
 test('the news that there are no more candidates never fails', async () => {
   const it = page();
   assert.deepEqual(await it.steps(`setRemote(${description('offer')})`, `addCandidate({ candidate: '', sdpMid: 'data', sdpMLineIndex: 0 })`), ['done 1', 'done 2']);
