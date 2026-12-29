@@ -1,6 +1,8 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.morethansolitaire.tinywebrtc.Device
@@ -91,14 +93,19 @@ internal suspend fun <T> inComputerPage(block: suspend (WebPage) -> T): T = Sock
     val lines = socket.getInputStream().bufferedReader()
     val out = socket.getOutputStream()
     var number = 0
+    // each script has to get its own answer
+    val turns = Mutex()
     out.write("${JSONObject().put("html", "<!doctype html>").put("bridge", "unused")}\n".encodeToByteArray())
     val page =
         object : WebPage {
-            override suspend fun run(script: String): String = withContext(Dispatchers.IO) {
+            override suspend fun run(script: String): String = turns.withLock { withContext(Dispatchers.IO) { ask(script) } }
+
+            /** What [script] ends with; one at a time */
+            private fun ask(script: String): String {
                 out.write("${JSONObject().put("run", script).put("number", ++number)}\n".encodeToByteArray())
                 val it = JSONObject(lines.readLine() ?: error("The computer's page is gone"))
                 check(it.has("result")) { "The computer's page: $it" }
-                it.getString("result")
+                return it.getString("result")
             }
         }
     block(page)

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Most of this is about old web views, such as the Chrome 91 that Android 12 has if it was never updated.
+
+- **Up to Chrome 93, a call could get stuck once its first line had ended:** the web view refused every offer after that.
+  - With the engine and `tiny-webrtc-compat`, ending the first line now lets it rest there instead. For your app it's as if it had ended; the other side sees it as inactive.
+  - `TinyWebRtc` now takes an offer whose first line has ended, if the other side made the first offer too and bundles all its lines, as browsers do.
+- **In Chrome 86 to 94, a line that the other side turned down looked as if it still sent something:** `remoteAudio` or `remoteVideo` had a track that never gave anything, and `startMicrophone` and
+  the camera started for nobody.
+- **On iOS, `transceivers` still had a line that ended**, with the engine, after both sides had agreed on that. Now it's gone, as on Android.
+- **Before Chrome 88, a new track of the other side was lost if it used a line that this side had ended** with the engine or `tiny-webrtc-compat`. Now it's a new line.
+
 ## 0.12.1 (2026-12-29)
 
 **If your app sends messages of more than 64 KB, please look at `maxMessageSize` before you do: it's now 65,536 if the other side has a web view that tears larger ones.** Those are Chrome 76 to 99 and iOS

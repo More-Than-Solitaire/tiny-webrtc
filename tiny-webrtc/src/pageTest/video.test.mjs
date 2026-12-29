@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { functionOf, names, script } from './script.mjs';
 
 /** The functions of the script for media that send a track, and say whether the other side takes it, which the camera uses too */
-const SENDING = functionOf('media', 'isReceived') + functionOf('media', 'transmit') + functionOf('media', 'prefer') + 'let inFavor = (kind, codecs) => codecs, prepare = (sdp) => sdp;\n';
+const SENDING = "let theirs = '';\n" + functionOf('media', 'isGone') + functionOf('media', 'isReceived') + functionOf('media', 'transmit') + functionOf('media', 'prefer') + 'let inFavor = (kind, codecs) => codecs, prepare = (sdp) => sdp;\n';
 
 /** The script, as it ships */
 const SCRIPT = script('video', 'VideoScript') + '\n' + script('pictures', 'VideoScript');

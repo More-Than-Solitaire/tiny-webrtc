@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.IceCandidate
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
@@ -33,7 +34,12 @@ import kotlin.time.TimeSource
  * plays. One that [isOld], from 2019 or before, looks for new candidates for each new line, for
  * which its link can be gone for a moment. One whose page [leavesQuietly], as on iOS, doesn't always tell that it closed once a line has ended.
  */
-class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Boolean = false, private val leavesQuietly: Boolean = false) {
+class UpstreamMediaTests(
+    private val webRtc: TinyWebRtc,
+    private val isOld: Boolean = false,
+    private val joinsSlowly: Boolean = isOld,
+    private val leavesQuietly: Boolean = false,
+) {
     /** Sends and receives everything there is */
     private val both = PeerConfig(audio = AudioConfig(sound = true), video = VideoConfig(pictures = true))
 
@@ -134,7 +140,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     @Throws(Exception::class)
     suspend fun mediaEndsAndComesBack(page: WebPage) = listOf("audio", "video").forEach { kind ->
         calling(page) { call ->
-            page.runSoon("want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
+            page.runSoon("endFirstLater(); want('audio', 'sendrecv'); want('video', 'sendrecv'); ''")
             call.pageOffers()
             call.opens()
             call.sends()
@@ -175,7 +181,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
                     check(ufrag(before.first) == ufrag(after.first) && ufrag(before.second) == ufrag(after.second)) { "ICE started again" }
                     val same =
                         after.first.candidates() == before.first.candidates() && after.second.candidates() == before.second.candidates()
-                    check(same || isOld) {
+                    check(same || joinsSlowly) {
                         "There are other candidates than ${before.first.candidates()} and ${before.second.candidates()}"
                     }
                     call.sends(audio = kind == "audio", video = kind == "video")
@@ -183,7 +189,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
                     call.pageGets(audio = kind == "audio" || i == 1, video = kind == "video" || i == 1)
                 }
                 call.echoes()
-                check(states.value == listOf(PeerConnectionState.OPEN) || isOld) { "It went through ${states.value}" }
+                check(states.value == listOf(PeerConnectionState.OPEN) || joinsSlowly) { "It went through ${states.value}" }
             }
         }
 
@@ -328,7 +334,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     suspend fun theFirstLineCanEnd(page: WebPage) = listOf(false to true, true to true, false to false).forEach { (trickle, hasChannel) ->
         val channel = if (hasChannel) ChannelConfig() else null
         calling(page, PeerConfig(channel = channel, audio = both.audio, video = both.video, trickle = trickle)) { call ->
-            page.runSoon("want('audio', 'sendrecv'); ''")
+            page.runSoon("endFirstLater(); want('audio', 'sendrecv'); ''")
             call.pageOffers()
             call.opens()
             call.libraryGets(audio = true, video = false)
@@ -366,6 +372,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
     @Throws(Exception::class)
     suspend fun theChannelsLineCanEnd(page: WebPage) = listOf(false, true).forEach { needsChannel ->
         calling(page, if (needsChannel) both else PeerConfig(channel = null, audio = both.audio)) { call ->
+            page.runSoon("endFirstLater(); ''")
             call.pageOffers()
             call.opens()
             page.runSoon("want('audio', 'sendrecv'); ''")
@@ -648,7 +655,20 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
             val answer = within("the answer") { peer.acceptOffer(change(offer)) }
             page.runSoon("takeAnswer(${inPage(answer)}); ''")
             page.next("taken")
+            if (" 0 " in offer.lines().first { it.startsWith("m=") }) scope.launch { passLateCandidates() }
             return offer to answer
+        }
+
+        /**
+         * Passes on what the page found since its offer, and in the next 3 seconds, as an app would. A browser whose first line ends looks for new candidates, but
+         * still says for a moment that it has them all, so its offer has the old ones, which nobody can reach any more.
+         */
+        private suspend fun passLateCandidates() = repeat(15) {
+            for (it in page.runSoon("late.splice(0).join('|')").split('|').filter { it.isNotEmpty() }) {
+                // the connection may be over by now
+                runCatching { peer.addCandidate(IceCandidate(it.substringAfter(' '), sdpMid = it.substringBefore(' '))) }
+            }
+            delay(200.milliseconds)
         }
 
         /** Has the page answer [offer], or a new one of [peer], which [change] may change on its way, as [changeAnswer] the answer; gives both */
@@ -741,7 +761,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
          */
         val MEDIA_PAGE =
             """
-            var pc = null, sdp = '', taken = '', counted = '', errors = [], wants = {}, lines = {}, restarts = false, endsChannels = false, withoutChannels = false, screens = {}, seen = null, mine = new MediaStream();
+            var pc = null, sdp = '', taken = '', counted = '', errors = [], wants = {}, lines = {}, restarts = false, endsChannels = false, withoutChannels = false, late = [], screens = {}, seen = null, mine = new MediaStream();
             var context = context || new (window.AudioContext || window.webkitAudioContext)();
             var failed = (e) => errors.push(String(e));
             var tone = null;
@@ -789,6 +809,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
               errors = [];
               restarts = endsChannels = withoutChannels = false;
               pc.ondatachannel = (e) => use(e.channel);
+              pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) late.push(e.candidate.sdpMid + ' ' + e.candidate.candidate); };
               pc.ontrack = (e) => {
                 var it = e.track.kind === 'audio' ? new Audio() : document.createElement('video');
                 it.muted = true;
@@ -798,6 +819,8 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
                 if (e.track.kind === 'video') seen = it;
               };
             }
+            // up to Chrome 93, this side can't offer any more once its first line ended either, unless all have one way from the start
+            function endFirstLater() { if (/Chrome\/(8\d|9[0-3])\./.test(navigator.userAgent)) connect({ bundlePolicy: 'max-bundle' }); }
             function use(channel) { channel.onmessage = (m) => channel.send(m.data.toUpperCase()); pc.channel = channel; }
             function want(name, direction) {
               wants[name] = direction;
@@ -822,6 +845,7 @@ class UpstreamMediaTests(private val webRtc: TinyWebRtc, private val isOld: Bool
               pc.getTransceivers().forEach((it) => { if (it.receiver.track.kind === 'video' && !it.stopped && it.setCodecPreferences) it.setCodecPreferences(codecs); });
             }
             function described(description) {
+              late = [];
               return pc.setLocalDescription(description).then(() => new Promise((done) => {
                 var look = (tries) => { if (pc.iceGatheringState === 'complete' || (tries > 200 && /a=candidate/.test(pc.localDescription.sdp))) done(); else setTimeout(look, 50, tries + 1); };
                 look(0);

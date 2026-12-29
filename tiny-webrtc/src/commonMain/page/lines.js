@@ -15,7 +15,9 @@ const anyLine = (key) => lines.get(key) || moved.get(key);
 const settled = (key) => { moved.delete(key); };
 const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
-const isStopped = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
+// Lines that the app ended and the web view can't: for the app they're over, and in the descriptions they stay, inactive. Each with what the other side sent in it then.
+const resting = new Map();
+const isStopped = (t) => resting.has(t) || t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 // whether all that this connection sends and plays has to go through cryptors.js, which is so before it's made; functions here call tracks [number] too
 const isSealed = sealed.has(number);
 function addLine(key, t, stream, ids) {
@@ -44,7 +46,12 @@ function addTrack(key, number, id, streams) {
   if (!pc) return;
   const stream = new MediaStream(), silent = placeholder(tracks.get(number).source ? 'video' : 'audio');
   const sender = pc.addTrack(silent, stream);
-  const t = pc.getTransceivers().find((it) => it.sender === sender);
+  let t = pc.getTransceivers().find((it) => it.sender === sender);
+  // the web view takes it for a free one, but for the app it's over
+  if (resting.has(t)) {
+    pc.removeTrack(sender);
+    t = pc.addTransceiver(silent, { streams: [stream] });
+  }
   const it = lineOf(t) || addLine(lines.has(key) ? --theirLines : key, t);
   it.stream = stream;
   it.silent = silent;
@@ -101,15 +108,37 @@ function setDirection(key, direction) {
   const it = anyLine(key);
   if (it && !isStopped(it.t)) it.t.direction = direction;
 }
-// Ends a line. Before Chrome 88 it can only stop what goes through it.
+// Whether the others share the way of [t]. Up to Chrome 93, none of them could go on once it ends, and the connection would refuse all offers from then on.
+const carriesOthers = (t) => chromium < 94 && t.mid === (/^a=group:BUNDLE (\S+)/m.exec((pc.localDescription || {}).sdp) || [])[1];
+// Ends a line, or has it rest if the web view can't: none before Chrome 88, and not that one
 function stopLine(key) {
   const it = anyLine(key);
   if (!it) return;
   it.track = null;
   leave(it);
-  if (it.t.stop) return it.t.stop();
+  if (it.t.stop && !carriesOthers(it.t)) return it.t.stop();
+  resting.set(it.t, sentIn(theirPart(it.t)));
   it.t.direction = 'inactive';
   it.give(null);
+}
+// Makes a line that rests a new one if the other side sends another track in it now, as for that side it's a free one. The one from before may still be there, and doesn't count.
+function renew(before, t) {
+  const now = sentIn(theirPart(t));
+  if (!now || now === before) return;
+  // the app still has the one before
+  if (lineOf(t)) return resting.set(t, now);
+  resting.delete(t);
+  // nothing that the app chose for the one before counts
+  t.direction = 'recvonly';
+  t.receiver.track.enabled = true;
+  if (t.setCodecPreferences) t.setCodecPreferences([]);
+  // a web view without encodings has nothing to forget
+  tune(t.sender, (all) => all.encodings.forEach((one) => {
+    one.active = true;
+    delete one.maxBitrate;
+    delete one.maxFramerate;
+    delete one.scaleResolutionDownBy;
+  }), 0).catch(() => {});
 }
 // stops sending in a line what's sent there now
 function leave(it) {
@@ -136,6 +165,10 @@ function settleLine(it) {
 }
 const sections = (sdp) => sdp.split(/^(?=m=)/m);
 const midOf = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
+// what the other side's last description says about a line, or undefined
+const theirPart = (t) => t.mid === null ? undefined : sections((pc.remoteDescription || {}).sdp || '').slice(1).find((part) => midOf(part) === t.mid);
+// the id of the track that the other side sends in this part of its description, '-' if it doesn't say, or '' if there's none
+const sentIn = (part) => part && !isOff(part.slice(2)) && !/^a=(recvonly|inactive)/m.test(part) ? (/msid:\S+ (\S+)/.exec(part) || ['', '-'])[1] : '';
 // Plays what a line receives, or nothing any more. If the system paused it, there's another try when the app is back on screen.
 function playLine(it, receives) {
   if (receives && it.received === false && it.watched && !it.awaits) countPackets(it).then((before) => awaitPackets(it, 'again', before)).catch(() => {});
@@ -230,13 +263,15 @@ function awaitPackets(it, which, before) {
 // only know after that what goes through them.
 function followLines() {
   if (isOver) return;
-  const all = pc.getTransceivers(), offered = /^have-remote/.test(pc.signalingState);
+  resting.forEach(renew);
+  // one that rests is gone once both sides know, and WebKit still has one that ended, but without its mid
+  const all = pc.getTransceivers().filter((t) => (resting.has(t) ? t.currentDirection !== 'inactive' : t.mid !== null || !isStopped(t))), offered = /^have-remote/.test(pc.signalingState);
   const about = new Map(sections((pc.remoteDescription && pc.remoteDescription.sdp) || '').slice(1).map((part) => [midOf(part), part]));
   const now = [];
   let isQuiet = false;
   all.forEach((t) => {
     const it = lineOf(t) || addLine(--theirLines, t), part = t.mid === null ? null : about.get(t.mid), over = isStopped(t);
-    const sent = part && !over && !isOff(part.slice(2)) && !/^a=(recvonly|inactive)/m.test(part);
+    const sent = !over && sentIn(part);
     // the other side's offer counts before it's answered, as in Google's library
     const receives = !!sent && (offered || /recv/.test(t.currentDirection || ''));
     playLine(it, receives);

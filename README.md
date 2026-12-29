@@ -697,6 +697,10 @@ camera.stop()
 The `id` is for a certain camera: Android's own, or on iOS the `localizedName` of an `AVCaptureDevice`. Off the screen, the camera is paused, `onPaused` says so, and it goes on by itself. On iOS, only one
 source can film at a time: when a second one starts, the first hears `onLost`.
 
+**Up to Chrome 93, the first of the lines can't really end**, as the web view would refuse all later offers. `RtcTransceiver.stop` then lets it rest: for your app that's the same, but the other side
+only sees it as inactive, and can put a new track into it, which your app gets as a new line. If the other side ends the first line, such a web view refuses its offers, unless this side's
+`RtcConfig` has `max-bundle` as its `bundlePolicy`. It then takes only offers whose lines are all bundled.
+
 **To hide a video, turn its track off** with `track.enable(false)`, which sends black for as long as it's off. From one iOS web view to another, in the simulator, the other side usually saw it after 0.4 to
 0.8 seconds, but after up to 3.6 now and then, and mostly after 2 to 3 if the picture had stood still, such as a shared screen. Until then, it shows the last picture.
 
@@ -790,6 +794,11 @@ Messages, sound and pictures that an app makes itself, showing a video, reading 
   yourself a time limit. Nothing gets through to a stranger, and later web views close it with a `failure`.
 - **Web views from 2018**, such as the Chrome 69 that Android 9 came with, still receive audio or video you didn't ask for, though it isn't played or
   shown.
+- **Up to Chrome 93, a call with something other than this library can get stuck once its first line ends**, such as with `stop()` in a browser. `TinyWebRtc` only takes such an offer there if it was the
+  other side that made the first one, with all lines bundled, as browsers do; otherwise it refuses that offer and all later ones. Ending any other line, or no longer sending in it, is fine everywhere.
+- **A page that ends the first line of a call has to pass on the candidates it finds then.** Browsers get a new address for the other lines, but `iceGatheringState` still says `complete` for a moment after
+  `setLocalDescription`, and the offer has the old address. Without the new one, the call only goes on if the page can reach this device directly, which it can't behind a NAT. That's so in today's Chrome too.
+- **Up to Chrome 94, an offer that says `a=setup:active` is refused**, though the standard allows it. Browsers and Google's library say `actpass`, and so should the other side.
 - **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find
   the device's addresses. That's so with Chrome 83, which Android 11 emulators have, and not with Chrome 91. `createOffer()` and `acceptOffer()` then
   throw after about a minute. Phones update their web view, but a device without Google Play may not.

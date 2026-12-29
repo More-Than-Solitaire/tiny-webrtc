@@ -51,7 +51,8 @@ class Signaling {
 
   getTransceivers() { return this.lines; }
 
-  addTransceiver(kind, { direction }, mid = null) {
+  /** One that a test adds to a connection that is there already is as if both sides had agreed on it */
+  addTransceiver(kind, { direction }, mid = this.remoteDescription ? String(this.lines.length) : null) {
     const line = {
       mid, direction, stopped: false,
       receiver: { track: { kind }, getStats: () => this.getStats() },
@@ -100,6 +101,7 @@ class Signaling {
       if (type === 'offer' && !another) this.stable = { local: this.localDescription, remote: this.remoteDescription };
       this[`${side}Description`] = { type, sdp };
       this.signalingState = type === 'offer' ? `have-${side}-offer` : 'stable';
+      this.lines.forEach((line, i) => { line.mid ??= String(i); });
     }
     if (this.localDescription) this.restarts = Number(/\d+$/.exec(ufrag(this.localDescription.sdp))[0]);
   }
@@ -1876,6 +1878,35 @@ test("media that isn't wanted is turned down, and doesn't play", async () => {
   const page = await answers({}, 'audio', 'video');
   assert.equal(lines(page), 'audio inactive, video inactive');
   assert.equal(page.plays, undefined);
+});
+
+test('a line that the other side turned down gives the app no track, also where the web view only takes its mid away', async () => {
+  const page = await answers({ audio: SENDS }, 'audio');
+  assert.equal(page.js("readLines()(pc.lines[0]).does"), 'sendrecv');
+  // Chrome 86 to 94 have it like this after an answer with port 0
+  page.js("pc.lines[0].mid = null; pc.lines[0].currentDirection = null");
+  assert.equal(page.js("readLines()(pc.lines[0]).does"), 'inactive');
+  page.js('startMicrophone(5, true)');
+  await page.run(20);
+  assert.deepEqual([page.asked.length, page.types(5)], [0, ['rejected']]);
+  // one of descriptions that name no lines goes on
+  assert.equal(page.js("readLines()({ mid: '7' }).does"), 'sendrecv');
+});
+
+test('up to Chrome 93, all lines have one way from the start if the offer has it so and its first line is taken for sure', async () => {
+  const bundled = (group, sdp) => sdp.replace('a=setup', `a=group:BUNDLE ${group}\r\na=setup`);
+  const both = description({ media: ['audio'] });
+  for (const [chrome, offer, expected] of [
+    [93, bundled('data 0', both), 'max-bundle'], [94, bundled('data 0', both), undefined], [NaN, bundled('data 0', both), undefined],
+    [91, both, undefined], [91, description({}), undefined], [91, bundled('data', description({})), 'max-bundle'], [91, bundled('data', both), undefined], [91, bundled('0', both), undefined],
+    [91, bundled('0', description({ media: ['audio'], data: null })), undefined],
+    [91, bundled('0', description({ media: ['audio'], data: null })) + 'a=rtpmap:111 opus/48000/2\r\n', 'max-bundle'],
+  ]) {
+    const page = new Page({ chrome });
+    page.js(`wants = ${JSON.stringify({ audio: RECEIVES })}; answer({}, ${JSON.stringify(offer)})`);
+    await page.run(20);
+    assert.equal(page.js('settings.bundlePolicy'), expected, `${chrome} ${offer}`);
+  }
 });
 
 test('the first line of a kind that is wanted is taken, and it plays', async () => {

@@ -154,13 +154,16 @@ public class RtpTransceiver {
     return lines.setCodecPreferences(its, codecs);
   }
 
-  /** Ends the line at once for this side, and for the other one with the next offer. Web views from before Chrome 88 only stop using it. */
+  /**
+   * Ends the line at once for this side, and for the other one with the next offer. In web views from before Chrome 88, and up to Chrome 93 if it's the first of the lines,
+   * the other side only sees it as inactive, and it stays in the descriptions.
+   */
   public void stopInternal() {
     handle.check();
     its.stop(true);
   }
 
-  /** Stops sending and receiving, and ends the line with the next offer. Web views from before Chrome 88 only stop using it. */
+  /** Stops sending and receiving, and ends the line with the next offer, in old web views as {@link #stopInternal} does */
   public void stopStandard() {
     handle.check();
     its.stop(false);

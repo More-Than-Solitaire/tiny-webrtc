@@ -162,6 +162,18 @@ class OtherVersionTest {
         check(rounds.none { it.isLost } && rounds.all { it.isOver }) { "Not all is well: $rounds" }
     }
 
+    /** A line of the other side ends, also the first one, which old web views only take if all lines have one way from the start, and the call goes on */
+    @Test
+    fun linesOfTheOtherSideCanEnd() = runBlocking {
+        assumeWebView(74, "doesn't tell when the others go on another way")
+        // Chrome 74 only notices after some 15 s that a page of today's Chrome closed, also without a line that ended
+        val upstream = UpstreamMediaTests(here, isOld = webViewVersion() < 80, leavesQuietly = webViewVersion() < 80)
+        for (test in listOf(upstream::theFirstLineCanEnd, upstream::mediaEndsAndComesBack, upstream::theChannelsLineCanEnd)) {
+            println("Next is ${test.name}")
+            inComputerPage { test(it) }
+        }
+    }
+
     /** What came of a connection whose page closed the channel: how many messages, whether this side heard of the close, and what the page sees */
     private class Round(private val got: Int, val isOver: Boolean, private val there: String) {
         /** Whether messages are missing */

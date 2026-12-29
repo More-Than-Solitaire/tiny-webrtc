@@ -70,12 +70,13 @@ class SendPicturesTest {
     /** What docs/sharing-the-screen.md does with a picture of the screen, with something drawn instead, also where the rows are longer than the picture is wide */
     @Test
     fun sendsWhatAnImageReaderGets() = inWebPage { page ->
-        assumeTrue("Other pictures arrive on the emulators of Android 12", !isEmulator || Build.VERSION.SDK_INT !in 31..32)
         for (width in listOf(300, 498, 1080)) {
             val reader = ImageReader.newInstance(width, 200, PixelFormat.RGBA_8888, 2)
             val changes = Channel<Unit>(Channel.CONFLATED)
             reader.setOnImageAvailableListener({ changes.trySend(Unit) }, Handler(Looper.getMainLooper()))
-            reader.surface.lockHardwareCanvas().let { canvas ->
+            // the emulators of Android 12 leave some of a hardware canvas out, without any web view
+            val isTorn = isEmulator && Build.VERSION.SDK_INT in 31..32
+            reader.surface.run { if (isTorn) lockCanvas(null) else lockHardwareCanvas() }.let { canvas ->
                 draw(canvas, width, 200)
                 reader.surface.unlockCanvasAndPost(canvas)
             }

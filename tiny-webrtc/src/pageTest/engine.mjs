@@ -107,6 +107,8 @@ export class FakeAudio {
 /** One with lines for audio, whose descriptions say what they send. The other side's are made with `theirs`. */
 export class FakeMedia extends FakeConnection {
   lines = [];
+  /** Whether a line that ended stays in the list without its mid, as in WebKit */
+  keepsEnded = false;
   line(track, direction, stream, mid = null) {
     const it = {
       mid, direction, currentDirection: null, stopped: false, stream, first: track ? track.id : `web-track-${++made}`,
@@ -118,7 +120,7 @@ export class FakeMedia extends FakeConnection {
     return it;
   }
   getTransceivers() { return this.lines.slice(); }
-  addTransceiver(track, { direction, streams }) { return this.line(typeof track === 'string' ? null : track, direction, streams[0]); }
+  addTransceiver(track, { direction = 'sendrecv', streams }) { return this.line(typeof track === 'string' ? null : track, direction, streams[0]); }
   addTrack(track, stream) {
     const free = this.lines.find((it) => !it.sender.track && !it.stopped && !it.hasSent);
     if (!free) return this.line(track, 'sendrecv', stream).sender;
@@ -134,7 +136,7 @@ export class FakeMedia extends FakeConnection {
   }
   describe() {
     this.lines.forEach((it, i) => { it.next = it.mid ?? String(i); });
-    return ['v=0', 'a=msid-semantic: WMS', ''].join('\r\n') + this.lines.map((it) => [`m=audio ${it.direction === 'stopped' ? 0 : 9} UDP 111`, `a=mid:${it.next}`,
+    return ['v=0', `a=group:BUNDLE ${this.lines.filter((it) => it.direction !== 'stopped').map((it) => it.next).join(' ')}`, 'a=msid-semantic: WMS', ''].join('\r\n') + this.lines.map((it) => [`m=audio ${it.direction === 'stopped' ? 0 : 9} UDP 111`, `a=mid:${it.next}`,
       `a=${it.direction === 'stopped' ? 'inactive' : it.direction}`, ...(it.stream ? [`a=msid:${it.stream.id} ${it.first}`, `a=ssrc:7 msid:${it.stream.id} ${it.first}`] : []), ''].join('\r\n')).join('');
   }
   async createOffer(options) { this.asked.push(options); return { type: 'offer', sdp: this.describe() }; }
@@ -147,7 +149,8 @@ export class FakeMedia extends FakeConnection {
       it.hasSent = it.hasSent || sends;
       if (it.direction === 'stopped') Object.assign(it, { stopped: true, currentDirection: 'stopped' });
     });
-    this.lines = this.lines.filter((it) => !it.stopped);
+    if (this.keepsEnded) this.lines.forEach((it) => { if (it.stopped) it.mid = null; });
+    else this.lines = this.lines.filter((it) => !it.stopped);
   }
   async setLocalDescription(it) {
     this.lines.forEach((line) => { line.mid = line.mid ?? line.next; });
