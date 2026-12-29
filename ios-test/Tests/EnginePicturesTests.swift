@@ -17,6 +17,4 @@ final class EnginePicturesTests: XCTestCase {
     func testKeepTheirSizeIfTheyAreAScreens() async throws { try await pictures.keepTheirSizeIfTheyAreAScreens() }
 
     func testRefuseWhatIsTooLarge() async throws { try await pictures.refuseWhatIsTooLarge() }
-
-    func testRefuseTheCamera() throws { try pictures.refuseTheCamera() }
 }

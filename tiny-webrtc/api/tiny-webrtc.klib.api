@@ -678,6 +678,7 @@ final class org.morethansolitaire.tinywebrtc.engine/RtcVideoSource { // org.more
         abstract fun onLost(kotlin/Int, kotlin/String) // org.morethansolitaire.tinywebrtc.engine/RtcVideoSource.CameraListener.onLost|onLost(kotlin.Int;kotlin.String){}[0]
         abstract fun onOpen(kotlin/Int) // org.morethansolitaire.tinywebrtc.engine/RtcVideoSource.CameraListener.onOpen|onOpen(kotlin.Int){}[0]
         abstract fun onRefused(kotlin/Int, kotlin/String) // org.morethansolitaire.tinywebrtc.engine/RtcVideoSource.CameraListener.onRefused|onRefused(kotlin.Int;kotlin.String){}[0]
+        open fun onPaused(kotlin/Int, kotlin/Boolean) // org.morethansolitaire.tinywebrtc.engine/RtcVideoSource.CameraListener.onPaused|onPaused(kotlin.Int;kotlin.Boolean){}[0]
     }
 }
 

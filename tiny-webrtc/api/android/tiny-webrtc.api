@@ -759,7 +759,12 @@ public abstract interface class org/morethansolitaire/tinywebrtc/engine/RtcVideo
 	public abstract fun onFrames (I)V
 	public abstract fun onLost (ILjava/lang/String;)V
 	public abstract fun onOpen (I)V
+	public fun onPaused (IZ)V
 	public abstract fun onRefused (ILjava/lang/String;)V
+}
+
+public final class org/morethansolitaire/tinywebrtc/engine/RtcVideoSource$CameraListener$DefaultImpls {
+	public static fun onPaused (Lorg/morethansolitaire/tinywebrtc/engine/RtcVideoSource$CameraListener;IZ)V
 }
 
 public final class org/morethansolitaire/tinywebrtc/engine/RtcVideoView : android/widget/FrameLayout {

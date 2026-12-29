@@ -116,6 +116,10 @@ class EngineTest {
             events += "$name has frames $start"
         }
 
+        override fun onPaused(start: Int, isPaused: Boolean) {
+            events += "$name ${if (isPaused) "paused" else "goes on"} $start"
+        }
+
         override fun onRefused(start: Int, reason: String) {
             events += "$name refused $start: $reason"
         }
@@ -425,6 +429,9 @@ class EngineTest {
         pages[0].posts("cameraOpen 1\n2")
         pages[0].posts("cameraFrames 1\n2")
         assertEquals(listOf("front open 2", "front has frames 2"), run())
+        for (it in listOf("1 true", "2 true", "2 false")) pages[0].posts("cameraPaused 1\n$it")
+        assertEquals(listOf("front paused 2", "front goes on 2"), run())
+        assertTrue(source.isFilming)
         source.stop()
         assertFalse(source.isFilming)
         pages[0].posts("cameraClosed 1\n2")
@@ -645,19 +652,6 @@ class EngineTest {
             run()
         }
         assertEquals(2, pages.size)
-    }
-
-    @Test
-    fun aPlatformWithoutCamerasSaysSo() {
-        val source = RtcEngine({ FakePage(0) }, thread, object : RtcEngine.Events {}, "None here").source()
-        assertEquals(
-            "None here",
-            assertFailsWith<UnsupportedOperationException> {
-                source.start("1", true, 640, 480, 30, Camera("none"))
-            }.message,
-        )
-        assertFalse(source.isFilming)
-        assertEquals(emptyList(), run())
     }
 
     @Test

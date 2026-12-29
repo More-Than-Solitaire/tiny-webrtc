@@ -17,7 +17,7 @@ function tellCodecs() {
 const sources = new Map();
 let isAway = false;
 function newSource(number) {
-  const it = { number: number, wants: null, turns: 0, live: null, tracks: new Set(), limits: {}, hint: '', isDropped: false, pen: null, picture: null, draws: 0, nextAt: 0, endLook: () => {} };
+  const it = { number: number, wants: null, turns: 0, live: null, tracks: new Set(), isPaused: false, limits: {}, hint: '', isDropped: false, pen: null, picture: null, draws: 0, nextAt: 0, endLook: () => {} };
   sources.set(number, it);
   return it;
 }
@@ -70,20 +70,21 @@ function startCamera(number, wants) {
   const it = sourceOf(number);
   stopDrawing(number);
   it.wants = wants;
+  it.isPaused = false;
   openCamera(it);
 }
 function openCamera(it) {
   const turn = ++it.turns, wants = it.wants;
   // a phone may have only one open at a time
   closeCamera(it);
-  if (isAway) return;
+  if (isAway) return tellPaused(it, true);
   const ideal = (name, most) => ({ ideal: most ? Math.min(wants[name], most) : wants[name] });
   const video = { width: ideal('width', it.limits.width), height: ideal('height', it.limits.height), frameRate: ideal('frameRate', it.limits.frameRate) };
   // the last one that opened, which nothing else knows of if something fails after that
   let opened = null;
   const open = (which) => navigator.mediaDevices.getUserMedia({ video: Object.assign({}, video, which) }).then((stream) => opened = stream.getVideoTracks()[0]);
-  // Android's number of a camera is in the name that Chrome has for it, which the page only sees once it may use one
-  const isIt = (label) => new RegExp('^camera2? ' + wants.id + ',').test(label);
+  // Android's number of a camera is in the name that Chrome has for it, and WebKit has iOS's own name. The page only sees them once it may use one.
+  const isIt = (label) => !!wants.id && (label === wants.id || label.replace(/^camera2? /, '').startsWith(wants.id + ','));
   const find = () => navigator.mediaDevices.enumerateDevices().then((all) => all.find((one) => one.kind === 'videoinput' && isIt(one.label)));
   const checked = (live) => {
     if (turn === it.turns) return live;
@@ -105,7 +106,7 @@ function openCamera(it) {
   }).then(checked).then((live) => {
     it.live = live;
     // the system took it, which stop() doesn't tell
-    live.onended = () => {
+    const ended = live.onended = () => {
       if (it.live !== live) return;
       it.turns++;
       it.wants = null;
@@ -115,6 +116,11 @@ function openCamera(it) {
     };
     it.tracks.forEach(supply);
     tellFactory('cameraOpen', wants.start, it.number);
+    // iOS ends it for a second one, also while this looked for its name
+    if (live.readyState === 'ended') return ended();
+    // iOS does that while the app isn't on screen
+    live.onmute = live.onunmute = () => { if (it.live === live) tellPaused(it, live.muted); };
+    tellPaused(it, !!live.muted);
     // the first picture, which only an element tells
     const element = play(document, new MediaStream([live]));
     it.endLook = () => {
@@ -134,6 +140,12 @@ function openCamera(it) {
     closeCamera(it);
     freeSource(it);
   });
+}
+// tells the app that the system paused the camera it wants, or that it goes on
+function tellPaused(it, isPaused) {
+  if (!it.wants || it.isPaused === isPaused) return;
+  it.isPaused = isPaused;
+  tellFactory('cameraPaused', it.wants.start + ' ' + isPaused, it.number);
 }
 // lets go of the camera, which leaves what the app wants as it is
 function closeCamera(it) {
@@ -227,6 +239,11 @@ function limitSource(number, width, height, frameRate) {
   if (!it.live || it.pen) return;
   const most = {};
   Object.keys(it.limits).forEach((name) => { if (it.limits[name]) most[name] = { max: it.limits[name] }; });
+  // WebKit keeps the smaller pictures when a limit ends, unless it's asked for what the camera was opened with
+  const again = (name) => { if (window.webkit) most[name] = { ideal: it.wants[name] }; };
+  // only one of the two sides would have it cut the pictures to another shape
+  if (!width && !height) ['width', 'height'].forEach(again);
+  if (!frameRate) again('frameRate');
   // each track has limits of its own, as it's a clone, and one that comes later gets those of the camera's
   const all = [it.live];
   it.tracks.forEach((track) => { if (track.live) all.push(track.live); });
@@ -247,6 +264,7 @@ function pauseCamera() {
     if (it.pen) return;
     it.turns++;
     closeCamera(it);
+    tellPaused(it, true);
   });
 }
 function resumeCamera() {

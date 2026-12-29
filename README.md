@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.11.5 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.12.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -25,9 +25,9 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 
 | | It's for you if | Where | Adds² |
 |---|---|---|---|
-| **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 109 KB, 149 KB with audio and video |
-| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android; iOS without cameras yet | 94 KB with the microphone and a view |
-| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 95 KB, 121 KB with audio, video and the camera |
+| **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 113 KB, 153 KB with audio and video |
+| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android, iOS | 99 KB with the microphone and a view |
+| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 100 KB, 126 KB with audio, video and the camera |
 
 The first two are in the same artifact, and an app only gets the code of what it uses.
 
@@ -48,7 +48,7 @@ The first two are in the same artifact, and an app only gets the code of what it
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.11.5")
+    implementation("org.morethansolitaire:tiny-webrtc:0.12.0")
 }
 ```
 
@@ -397,7 +397,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.11.5`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.12.0`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -685,6 +685,18 @@ On iOS, all H.264 that the engine sends says that it's of level 5.1, also a smal
 has tried that with the decoders of old phones. A side that asks for less than 3.1 gets what it asked for. Pictures of more than 9 megapixels, up to the 16 there can be, don't go out with H.264: leave it
 out with `prefer` for those, as the engine doesn't change the codec by itself.
 
+A source can have a camera instead, with the same permissions as [that of `TinyWebRtc`](#video):
+
+```kotlin
+val camera = engine.source()
+connection.addTrack(engine.video("my-camera", camera), streams = listOf("me"))
+camera.start(id = "", isFront = true, width = 1280, height = 720, frameRate = 30, listener) // listener hears when it's open, paused, refused, lost or closed
+camera.stop()
+```
+
+The `id` is for a certain camera: Android's own, or on iOS the `localizedName` of an `AVCaptureDevice`. Off the screen, the camera is paused, `onPaused` says so, and it goes on by itself. On iOS, only one
+source can film at a time: when a second one starts, the first hears `onLost`.
+
 **To hide a video, turn its track off** with `track.enable(false)`, which sends black for as long as it's off. From one iOS web view to another, in the simulator, the other side usually saw it after 0.4 to
 0.8 seconds, but after up to 3.6 now and then, and mostly after 2 to 3 if the picture had stood still, such as a shared screen. Until then, it shows the last picture.
 
@@ -707,7 +719,7 @@ On Android, a connection of `engine.connect(encrypts = true)` encrypts audio and
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Encrypting from device to device | yes, with Chrome 109 | not yet: `connect(encrypts = true)` throws an `UnsupportedOperationException` |
 | Pictures of your own | yes | yes, in the simulator |
-| Cameras | yes | not yet: `start` of a source throws an `UnsupportedOperationException` |
+| Cameras | yes | yes, one at a time, in the simulator |
 | The pictures of a track as data, `frames` | yes, also `drawOn` a surface | yes, in the simulator |
 
 ## What it can't do

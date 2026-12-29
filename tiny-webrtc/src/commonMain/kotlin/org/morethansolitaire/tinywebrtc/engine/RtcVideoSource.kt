@@ -20,10 +20,13 @@ public class RtcVideoSource internal constructor(
         /** Its first picture is there */
         public fun onFrames(start: Int)
 
+        /** The system paused it, as when the app isn't on screen, or it goes on by itself; it counts as on all the time */
+        public fun onPaused(start: Int, isPaused: Boolean) {}
+
         /** It couldn't be opened because of [reason]; it's off then */
         public fun onRefused(start: Int, reason: String)
 
-        /** The system took it, or the page is gone; it's off then */
+        /** The system took it, as iOS does once another source's camera opens, or the page is gone; it's off then */
         public fun onLost(start: Int, reason: String)
 
         /** It was closed, as the app asked for */
@@ -172,12 +175,10 @@ public class RtcVideoSource internal constructor(
 
     /**
      * Opens the camera with the system's [id], or another one in place of the one that's on, and tells [listener]; returns the number that it's told with. Without such a camera,
-     * it's one that [isFront] or not.
+     * it's one that [isFront] or not. The [id] is Android's of a camera, and on iOS the `localizedName` of an `AVCaptureDevice`. On iOS, only one source's camera can be on at a time.
      * @throws IllegalStateException if the engine is closed
-     * @throws UnsupportedOperationException on iOS, where the engine has no cameras yet; `TinyWebRtc` has them
      */
     public fun start(id: String, isFront: Boolean, width: Int, height: Int, frameRate: Int, listener: CameraListener): Int {
-        engine.noCamera?.let { throw UnsupportedOperationException(it) }
         // before the lock, as that takes the engine's
         val page = engine.page()
         // if this is a new page, as the one before is gone, the app's preview is there again with the camera
@@ -226,6 +227,8 @@ public class RtcVideoSource internal constructor(
             "Open" -> listener.onOpen(number)
 
             "Frames" -> listener.onFrames(number)
+
+            "Paused" -> listener.onPaused(number, isPaused = text.word() == "true")
 
             "Refused" -> {
                 val reason = "The camera couldn't be opened: " + (from.refusal(Device.CAMERA) ?: text.rest())
