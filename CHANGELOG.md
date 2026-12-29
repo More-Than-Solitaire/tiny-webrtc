@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.1 (2026-12-29)
 
 **If your app sends messages of more than 64 KB, please look at `maxMessageSize` before you do: it's now 65,536 if the other side has a web view that tears larger ones.** Those are Chrome 76 to 99 and iOS
 before 16.4, where it was 262,144. `TinyWebRtc`'s `send` throws an `IllegalArgumentException` for a larger message, and the engine's and `tiny-webrtc-compat`'s return false.
