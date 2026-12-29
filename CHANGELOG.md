@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 (2026-12-28)
+
+**On iOS, the engine now films and sends pictures of the app's own, as on Android,** with one camera at a time. Still missing there is encrypting from device to device. All of this was only tried in
+the simulator, which has a made-up camera, and never on a real iPhone.
 
 - **On iOS, the engine sends pictures of the app's own:** `RtcEngine.source()` works there now, `OwnPicture(image)` makes one of a `CIImage`, and `EngineWorker()` a queue on which they're made ready.
 - **On iOS, the engine sends pictures larger than 720 by 1280 with H.264 too,** where WebKit gave none of them, as 0.11.3 does for `TinyWebRtc`. Its video says that it's of level 5.1 for that, whatever
