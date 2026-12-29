@@ -1,5 +1,6 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import android.graphics.Color
 import android.os.Build
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
@@ -115,6 +116,14 @@ class VideoViewTest {
         assertShows(screen, VideoPage.CORNERS, wide)
     }
 
+    @Test
+    fun isNotWhiteBeforeThePicture() = runBlocking<Unit> {
+        val track = track(answering())
+        val screen = screens.activity()
+        screens.onMain { screen.root.addView(VideoView(screen).also { it.track = track }, Screens.BOX) }
+        screens.assertNeverWhite(screen, VideoPage.CORNERS)
+    }
+
     /**
      * From WebRTC's RendererCommonTest at a99b1de360ea, whose license is in loopback/licenses/: "testDisplaySizePerfectFit",
      * "testLandscapeVideoInPortraitDisplay", "testPortraitVideoInLandscapeDisplay" and "testFourToThreeVideoInSixteenToNineDisplay", in which the
@@ -122,7 +131,6 @@ class VideoViewTest {
      */
     @Test
     fun fitsPicturesOfAnyShape() = runBlocking<Unit> {
-        assumeNotChrome91("shows white beside a picture of another shape, where the view should be transparent")
         val (landscape, portrait) = listOf(VideoSize(192, 108), VideoSize(108, 192))
         for ((size, box, fits) in listOf(
             Triple(landscape, VideoSize(192, 108), VideoSize(192, 108)),
@@ -135,6 +143,7 @@ class VideoViewTest {
             val screen = screens.activity()
             val all = FrameLayout.LayoutParams(box.width, box.height).apply { topMargin = Screens.BOX.topMargin }
             val view = screens.onMain { VideoView(screen).also { it.track = track } }
+            screens.onMain { view.setBackgroundColor(Color.GREEN) }
             screens.onMain { screen.root.addView(view, all) }
             val middle = FrameLayout.LayoutParams(fits.width, fits.height).apply {
                 topMargin = all.topMargin + (box.height - fits.height) / 2
@@ -144,7 +153,7 @@ class VideoViewTest {
             // with room beside or above it, if it hasn't the view's shape
             val room = if (fits.width < box.width) middle.leftMargin to box.height else box.width to middle.topMargin - all.topMargin
             if (fits != box) {
-                assertShows(screen, "????", FrameLayout.LayoutParams(room.first, room.second).apply { topMargin = all.topMargin })
+                assertShows(screen, Screens.ROOM, FrameLayout.LayoutParams(room.first, room.second).apply { topMargin = all.topMargin })
             }
             screens.onMain { view.scale = VideoScale.FILL }
             assertShows(screen, VideoPage.CORNERS, all)

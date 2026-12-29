@@ -100,10 +100,11 @@ const opening = [];
 // the elements that show a video, with the pages they're in
 let shown = [];
 // Shows a video in a web view of its own, which the app makes for the page this opens. That page is this one's, so it can be given the
-// stream, which no other page can. What the video leaves free has the color [rest], if there's one. Returns whether the web view lets it.
+// stream, which no other page can. What the video leaves free has the color [rest], if there's one, and is black where the web view would paint it white,
+// whatever background it's given: Chrome 91 does, 95 doesn't. Returns whether the web view lets it.
 function show(name, fit, rest) {
   const view = window.open('', 'video' + opened++);
-  opening.push({ view: view, name: name, fit: fit, rest: rest || '' });
+  opening.push({ view: view, name: name, fit: fit, rest: rest || (chromium > 89 && chromium < 95 ? 'black' : '') });
   return !!view;
 }
 // goes on with the page opened first, once it has the web view the app gave it

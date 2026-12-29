@@ -2073,6 +2073,30 @@ test('the microphone moves to the line the other side listens in now, and back i
   assert.deepEqual(sent(), [null, null, null]);
 });
 
+test('the microphone starts at any time of an offer, and so may the camera, as only the first offer makes lines, before the other side said anything', async () => {
+  const page = new Page();
+  // the camera starts if this says so
+  const maySend = () => page.js("isReceived('audio') && isReceived('video')");
+  page.js(`wants = ${JSON.stringify({ audio: SENDS, video: SENDS })}; offer({}, 'main', {}); startMicrophone(2, true)`);
+  assert.deepEqual([...page.js('pc.lines.map((it) => it.mid)')], [null, null]);
+  assert.equal(maySend(), true);
+  page.asked[0]();
+  await page.run(20);
+  assert.deepEqual(page.types(2), ['accepted']);
+  page.js('pc.lines.forEach((it, i) => { it.mid = String(i); })');
+  page.js(`accept(1, ${JSON.stringify(description({ media: ['audio', 'video'] }))}); stopMicrophone()`);
+  await page.run(20);
+  // the web view takes its time with a later offer
+  page.js('pc.setLocalDescription = () => new Promise(() => {}); offerAgain(4)');
+  await page.run(20);
+  assert.equal(page.js('pc.lines.length'), 2);
+  assert.equal(maySend(), true);
+  page.js('startMicrophone(5, true)');
+  page.asked[1]();
+  await page.run(20);
+  assert.deepEqual(page.types(5), ['accepted']);
+});
+
 test('the level on iOS is what arrives, and 0 while nothing plays', async () => {
   for (const [volume, paused, level] of [[1, false, 0.5], [0.5, false, 0.5], [0, false, 0], [1, true, 0]]) {
     const page = await answers({ audio: RECEIVES }, 'audio');

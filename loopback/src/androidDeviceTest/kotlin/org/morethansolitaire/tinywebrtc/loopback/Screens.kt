@@ -83,6 +83,16 @@ class Screens : ExternalResource() {
         return done.await()
     }
 
+    /** Fails unless the screen gets to show a picture with these [corners], of which only the last may be white, or if it shows white before, but for a frame in Chrome 90 to 94 */
+    suspend fun assertNeverWhite(activity: Activity, corners: String) {
+        val seen = mutableListOf<String>()
+        while (seen.lastOrNull() != corners && seen.size < 1000) seen += seen(activity, BOX)
+        println("The view showed ${seen.groupingBy { it }.eachCount()}")
+        // Chrome 91 can still paint one before the page's color counts: in 2 of 50 views, and for much longer in 20 of 50 without that color
+        val most = if (webViewVersion() in 90..94) 1 else 0
+        check(seen.last() == corners && seen.count { 'w' in it.take(3) } <= most) { "The screen showed $seen" }
+    }
+
     /** Fails unless the screen gets to show a picture with these [corners] in [box] */
     suspend fun assertShows(activity: Activity, corners: String, box: FrameLayout.LayoutParams = BOX) {
         var seen = ""
@@ -129,5 +139,8 @@ class Screens : ExternalResource() {
     companion object {
         /** Where a video goes, in pixels: below a phone's status bar, and with room for another below it on an emulator's small screen */
         val BOX = FrameLayout.LayoutParams(160, 120).apply { topMargin = 200 }
+
+        /** What a green view shows beside its picture, as in [VideoPage.CORNERS]: its background, but Chrome 90 to 94 have black there */
+        val ROOM get() = if (webViewVersion() in 90..94) "????" else "gggg"
     }
 }

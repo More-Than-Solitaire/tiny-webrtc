@@ -9,8 +9,8 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 
 /**
- * Shows a [track], in a web view it has while it's in a window. What the picture leaves free shows this view's background. Only for the main
- * thread, like any view.
+ * Shows a [track], in a web view it has while it's in a window. What the picture leaves free shows this view's background, but
+ * is black in Chrome 90 to 94. Only for the main thread, like any view.
  */
 public class VideoView
 @JvmOverloads

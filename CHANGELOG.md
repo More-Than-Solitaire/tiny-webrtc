@@ -11,6 +11,7 @@ Most of this is about old web views, such as the Chrome 91 that Android 12 has i
   the camera started for nobody.
 - **On iOS, `transceivers` still had a line that ended**, with the engine, after both sides had agreed on that. Now it's gone, as on Android.
 - **Before Chrome 88, a new track of the other side was lost if it used a line that this side had ended** with the engine or `tiny-webrtc-compat`. Now it's a new line.
+- **In Chrome 91, a view for video was white before its first picture, and beside one that doesn't fill it.** Now that's black in Chrome 90 to 94, though a single white frame can still come first. In all others, it still shows the view's background.
 
 ## 0.12.1 (2026-12-29)
 

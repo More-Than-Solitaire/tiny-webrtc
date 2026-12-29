@@ -626,6 +626,14 @@ test('a view cuts off what does not fit, or has the whole picture', () => {
   assert.equal(FakeElement.all.at(-1).style.background, 'black');
 });
 
+test('what a picture leaves free is black where the web view would paint it white', () => {
+  for (const [chrome, color] of [[89, ''], [90, 'black'], [94, 'black'], [95, ''], [109, ''], [null, '']]) {
+    const it = page({ chrome, window: { open: () => ({ document: fakeDocument() }) } });
+    it.js("newView(7, '0/2', true, false, true, ''); openView(7); fill()");
+    assert.equal(FakeElement.all.at(-1).style.background, color, chrome);
+  }
+});
+
 test('a view keeps the last picture when its feed ends, and goes on with the next one of that name', () => {
   const it = page({ window: { open: () => ({ document: fakeDocument() }) } });
   it.context.one = new FakeTrack('one');
