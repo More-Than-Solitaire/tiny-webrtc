@@ -1,6 +1,5 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
-import android.os.Build
 import android.widget.FrameLayout
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -92,18 +91,25 @@ class RtcVideoViewTest {
         // twice as wide as the picture, which leaves a quarter free on either side
         val wide = FrameLayout.LayoutParams(240, 90).apply { topMargin = Screens.BOX.topMargin }
         val view = screens.onMain { RtcVideoView(screen).also { it.track = track } }
+        screens.onMain { view.setBackgroundColor(android.graphics.Color.GREEN) }
         screens.onMain { screen.root.addView(view, wide) }
         val middle = FrameLayout.LayoutParams(120, 90).apply {
             topMargin = wide.topMargin
             leftMargin = 60
         }
         screens.assertShows(screen, VideoPage.CORNERS, middle)
-        // the emulator of Android 12 has Chrome 91, which paints it white
-        if (Build.VERSION.SDK_INT != 31) screens.assertShows(screen, "????", wide)
+        screens.assertShows(screen, Screens.ROOM, wide)
         val web = screens.onMain { view.getChildAt(0).also { view.scale = VideoScale.FILL } }
         screens.assertShows(screen, VideoPage.CORNERS, wide)
         // in the same page, so that the picture isn't gone for a moment
         assertSame(web, screens.onMain { view.getChildAt(0) })
+    }
+
+    @Test
+    fun isNotWhiteBeforeThePicture() = withPictures { track, _ ->
+        val screen = screens.activity()
+        screens.onMain { screen.root.addView(RtcVideoView(screen).also { it.track = track }, Screens.BOX) }
+        screens.assertNeverWhite(screen, VideoPage.CORNERS)
     }
 
     @Test

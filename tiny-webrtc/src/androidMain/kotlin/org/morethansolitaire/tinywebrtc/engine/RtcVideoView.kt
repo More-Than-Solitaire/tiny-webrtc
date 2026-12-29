@@ -13,7 +13,7 @@ import org.morethansolitaire.tinywebrtc.VideoWindow
 
 /**
  * Shows a [track] of an engine, in a web view it has while it's in a window, as [org.morethansolitaire.tinywebrtc.VideoView] does for one of `TinyWebRtc`. What the picture leaves free
- * shows this view's background. The last picture stays once the track is over. Only for the main thread, like any view.
+ * shows this view's background, but is black in Chrome 90 to 94. The last picture stays once the track is over. Only for the main thread, like any view.
  */
 @EngineApi
 public class RtcVideoView

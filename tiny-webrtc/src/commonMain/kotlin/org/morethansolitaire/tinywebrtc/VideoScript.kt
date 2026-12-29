@@ -18,7 +18,7 @@ internal object VideoScript {
 
     /**
      * The script that opens a page for the video [name], for which the web view asks the app for another web view; [FILL] shows it there. What the video leaves free has the CSS color [rest], or
-     * is transparent if that's null, which is white in Chrome 91. Gives whether it may open one.
+     * is transparent if that's null, but black in Chrome 90 to 94. Gives whether it may open one.
      */
     fun show(name: String, scale: VideoScale, rest: String? = null): String {
         val fit =

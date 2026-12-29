@@ -41,6 +41,7 @@ class Page {
       get videoHeight() { return page.size[1]; },
     };
     this.context = vm.createContext({
+      chromium: 124,
       players: {},
       setups: {},
       extras: { answered: [], closing: [] },
@@ -481,6 +482,16 @@ test('a page for a video is filled however long it takes to come, unless its vie
   page.js('fill()');
   await page.run(200, 0);
   assert.equal(page.timers.length, 0);
+});
+
+test('what a video leaves free is black where the web view would paint it white, unless the app chose a color', () => {
+  const page = new Page();
+  for (const [chrome, rest, color] of [[89, '', ''], [90, '', 'black'], [94, '', 'black'], [94, 'red', 'red'], [95, '', ''], [NaN, '', '']]) {
+    page.context.window = { open: () => ({}) };
+    page.context.chromium = chrome;
+    page.js(`show('local', 'contain', '${rest}')`);
+    assert.equal(page.js('opening.pop().rest'), color, chrome);
+  }
 });
 
 test('pictures are sent instead of the camera, one after another, and the last one stays', async () => {

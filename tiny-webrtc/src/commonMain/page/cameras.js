@@ -384,8 +384,8 @@ function fill() {
     it.element = play(page, null);
     // it would play as soon as there's a stream
     if (!it.isOn) it.element.pause();
-    // Google's renderer cuts off what doesn't fit, and has the picture's shape if it may choose
-    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', background: it.rest || '' });
+    // Google's renderer cuts off what doesn't fit, and has the picture's shape if it may choose. Chrome 91 would paint what's free white, and 95 doesn't.
+    Object.assign(it.element.style, { position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', background: it.rest || (/Chrome\/9[0-4]/.test(navigator.userAgent) ? 'black' : '') });
     tellSize(it);
     dressView(it.number, it.isMirrored);
     fitView(it.number, it.isWhole);

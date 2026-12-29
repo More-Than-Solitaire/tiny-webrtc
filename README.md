@@ -424,7 +424,7 @@ struct TinyVideo: UIViewRepresentable {
   if (size != null) Video(track) else Text("The camera is off")
   ```
 - **When the connection closes**, `remoteVideo` is null and its views are empty. While the `state` is `INTERRUPTED`, they keep the last picture.
-- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background, but Chrome 91 has it white.
+- `view.scale` is `VideoScale.FIT` for the whole picture or `FILL` for no room around it. That room shows the view's own background, but is black in Chrome 90 to 94.
 - The video is still received while no view shows it.
 
 To send the camera too, say so in the `VideoConfig`, on both sides if both send:
@@ -796,6 +796,7 @@ Messages, sound and pictures that an app makes itself, showing a video, reading 
   shown.
 - **Up to Chrome 93, a call with something other than this library can get stuck once its first line ends**, such as with `stop()` in a browser. `TinyWebRtc` only takes such an offer there if it was the
   other side that made the first one, with all lines bundled, as browsers do; otherwise it refuses that offer and all later ones. Ending any other line, or no longer sending in it, is fine everywhere.
+  By the source of its WebRTC, iOS before 15.4 gets stuck in the same way, whoever made the first offer, and also if your app ends the first line with the engine. That was never tried, and nothing is done about it.
 - **A page that ends the first line of a call has to pass on the candidates it finds then.** Browsers get a new address for the other lines, but `iceGatheringState` still says `complete` for a moment after
   `setLocalDescription`, and the offer has the old address. Without the new one, the call only goes on if the page can reach this device directly, which it can't behind a NAT. That's so in today's Chrome too.
 - **Up to Chrome 94, an offer that says `a=setup:active` is refused**, though the standard allows it. Browsers and Google's library say `actpass`, and so should the other side.
