@@ -348,6 +348,92 @@ test('a frame that cannot be read is told, and the next one is drawn', async () 
   it.js('stopDrawing(1)');
 });
 
+test('on iOS, a frame of more than 16 megapixels is refused, as nothing would be drawn there, and the one before stays', async () => {
+  for (const isIos of [true, false]) {
+    const it = drawing();
+    if (isIos) it.js('window.webkit = {}');
+    // refused as the first one, and later
+    for (const name of ['first', 'second']) {
+      Object.assign(it.draw(name), { naturalWidth: 4097, naturalHeight: 4096 }).ready();
+      await it.waited();
+      assert.equal(/16 megapixels at most, and it has 4097 by 4096/.test(it.last('drawn')), isIos);
+      if (isIos && name === 'second') {
+        // the one before is still sent, again and again, as large as it was
+        const canvas = it.js('sources.get(1).pen.canvas'), before = canvas.drawn.length;
+        await new Promise((done) => setTimeout(done, 150));
+        assert.deepEqual([canvas.width, canvas.height, canvas.drawn.at(-1), canvas.drawn.length > before], [64, 36, 'small', true]);
+      }
+      it.draw('small').ready();
+      await it.waited();
+      assert.equal(it.js('sources.get(1).picture.image.name'), 'small');
+      assert.equal(it.js('!!tracks.get(2).live'), true);
+    }
+    it.js('stopDrawing(1)');
+  }
+});
+
+/** iOS's page with a frame of the app's own, and a sender of its track that has these parameters */
+async function sharpening(parameters = {}) {
+  const it = drawing();
+  it.js(own('shades'));
+  it.js(own('sharp'));
+  const sender = { parameters, set: 0, refusals: 0, async replaceTrack(track) { this.track = track; }, getParameters() { return { ...this.parameters }; }, async setParameters(to) {
+    this.set++;
+    if (this.refusals-- > 0) throw new Error('InvalidStateError');
+    this.parameters = to;
+  } };
+  it.context.sender = sender;
+  it.js('tracks.get(2).users.add((track) => gives(sender, track, 0))');
+  it.draw('a').ready();
+  await it.settled();
+  return Object.assign(it, { sender, prefers: () => sender.parameters.degradationPreference });
+}
+
+test("a source's pictures that should stay sharp keep their size on iOS, for as long as the hint says so", async () => {
+  const it = await sharpening();
+  assert.deepEqual([it.sender.track, it.prefers()], [it.js('tracks.get(2).live'), undefined]);
+  it.js('hintSource(1, true)');
+  await it.settled();
+  assert.equal(it.prefers(), 'maintain-resolution');
+  // once is enough
+  const set = it.sender.set;
+  it.js('hintSource(1, true)');
+  await it.settled();
+  assert.equal(it.sender.set, set);
+  it.js('hintSource(1, false)');
+  await it.settled();
+  assert.equal(it.prefers(), 'balanced');
+  it.js('stopDrawing(1)');
+});
+
+test('what the app itself chose for a slow network counts more than the hint', async () => {
+  const it = await sharpening({ degradationPreference: 'maintain-framerate' });
+  it.js('hintSource(1, true)');
+  await it.settled();
+  assert.equal(it.prefers(), 'maintain-framerate');
+  it.js('hintSource(1, false)');
+  await it.settled();
+  assert.deepEqual([it.prefers(), it.sender.set], ['maintain-framerate', 0]);
+  it.js('stopDrawing(1)');
+});
+
+test('a sender that refuses it while a description changes is asked again, for what the hint says by then', async () => {
+  const it = await sharpening();
+  it.sender.refusals = 1;
+  it.js('hintSource(1, true)');
+  await it.settled();
+  assert.equal(it.prefers(), undefined);
+  await new Promise((done) => setTimeout(done, 260));
+  assert.equal(it.prefers(), 'maintain-resolution');
+  it.sender.refusals = 1;
+  it.js('hintSource(1, false)');
+  await it.settled();
+  it.js('hintSource(1, true)');
+  await new Promise((done) => setTimeout(done, 260));
+  assert.equal(it.prefers(), 'maintain-resolution');
+  it.js('stopDrawing(1)');
+});
+
 test("leaving the app closes cameras, but the app's own frames go on", async () => {
   const it = drawing();
   it.draw('a').ready();

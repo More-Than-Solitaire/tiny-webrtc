@@ -162,8 +162,11 @@ function drawFrame(number, rotation, data) {
     // the app stopped it meanwhile, so nothing may be seen of it
     if (turn !== it.draws) return;
     const isFirst = !it.pen, isTurned = rotation % 180 !== 0;
+    const width = isTurned ? picture.naturalHeight : picture.naturalWidth, height = isTurned ? picture.naturalWidth : picture.naturalHeight;
+    // iOS draws nothing on a larger canvas, without a word
+    if (window.webkit && width * height > 16777216) throw 'It can have 16 megapixels at most, and it has ' + width + ' by ' + height;
     if (isFirst) it.pen = document.createElement('canvas').getContext('2d');
-    const width = isTurned ? picture.naturalHeight : picture.naturalWidth, height = isTurned ? picture.naturalWidth : picture.naturalHeight, canvas = it.pen.canvas;
+    const canvas = it.pen.canvas;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     it.picture = { image: picture, rotation: rotation };

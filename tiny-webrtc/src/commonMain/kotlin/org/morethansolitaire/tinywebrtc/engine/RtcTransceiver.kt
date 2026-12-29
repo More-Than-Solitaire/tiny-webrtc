@@ -227,7 +227,7 @@ public class RtcTransceiver internal constructor(
 
     /**
      * Has the next description name only [codecs] for it, in this order, or all if there are none; false if it has ended. If there's no such codec, [RtcEngine.Events.onProblem] says so.
-     * On iOS, H.265 is only there if it's among [codecs]: the simulator's web view never sends a whole picture with it, so that the other side sees nothing.
+     * On iOS, H.265 among [codecs] changes nothing: the simulator's web view never sends a whole picture with it, so it's left out until somebody has seen it work on an iPhone.
      */
     public fun prefer(codecs: List<RtcCodec>): Boolean = lines.prefer(this, codecs)
 

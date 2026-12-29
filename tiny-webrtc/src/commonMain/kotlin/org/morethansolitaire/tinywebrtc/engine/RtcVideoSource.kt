@@ -174,8 +174,10 @@ public class RtcVideoSource internal constructor(
      * Opens the camera with the system's [id], or another one in place of the one that's on, and tells [listener]; returns the number that it's told with. Without such a camera,
      * it's one that [isFront] or not.
      * @throws IllegalStateException if the engine is closed
+     * @throws UnsupportedOperationException on iOS, where the engine has no cameras yet; `TinyWebRtc` has them
      */
     public fun start(id: String, isFront: Boolean, width: Int, height: Int, frameRate: Int, listener: CameraListener): Int {
+        engine.noCamera?.let { throw UnsupportedOperationException(it) }
         // before the lock, as that takes the engine's
         val page = engine.page()
         // if this is a new page, as the one before is gone, the app's preview is there again with the camera

@@ -32,7 +32,7 @@ function addLine(key, t, stream, ids) {
   leaveOut(t);
   return it;
 }
-// Leaves out H.265 on iOS, for both sides, unless the app asks for it with preferCodecs. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a
+// Leaves out H.265 on iOS, as taller.js does in the other side's descriptions. An iOS web view that sends H.264 can change to it, and in the simulator it then never sent a
 // whole picture, without which the others can't be shown; see video.js.
 function leaveOut(t) {
   if (chromium || kindOf(t) !== 'video' || !t.setCodecPreferences) return;
@@ -345,8 +345,9 @@ function setParameters(key, wants, tries) {
   });
 }
 // Has the next description name only these codecs for a line, each by its type and its parameters, in this order, or all if there are none. The web view wants those that it said
-// itself.
+// itself. On iOS, H.265 is as if the app hadn't said it, so that no line is left with it alone, which the web view then can't use.
 function preferCodecs(key, wants) {
+  if (!chromium) wants = wants.filter((one) => !/h265/i.test(one[0]));
   const it = anyLine(key);
   if (!it || isOver || isStopped(it.t)) return;
   const kind = kindOf(it.t), all = codecsOf(RTCRtpSender, kind).codecs.concat(codecsOf(RTCRtpReceiver, kind).codecs);

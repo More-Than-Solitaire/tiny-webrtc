@@ -668,6 +668,23 @@ override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransc
 `track.frames` gives an app the pictures of any track, and on Android so does `track.drawOn(surface, width, height)`, as [those of a `VideoTrack`](#a-videos-pictures) do. On Android, there's none for some
 0.2 seconds after another size.
 
+A source gives tracks their pictures, such as a drawing, a filtered camera or the screen. On iOS, any `CIImage` can be one, and with it a `CVPixelBuffer`; on Android, your app makes the JPEGs itself, with an
+`OwnPicture` of its own:
+
+```kotlin
+val source = engine.source()
+source.hint(isScreen = true) // stays as large as it is on a slow network, with rather fewer pictures
+connection.addTrack(engine.video("my-drawing", source), streams = listOf("me"))
+val painter = EngineWorker() // one for all pictures; painter.end() in the end
+source.draw(OwnPicture(image), painter) // for each new one; of those that come too quickly, only the last is sent
+```
+
+One that stands still is sent again by itself. iOS stops the web view a while after your app left the screen, and then nothing new is sent.
+
+On iOS, all H.264 that the engine sends says that it's of level 5.1, also a small picture's, as WebKit sends nothing larger than 720 by 1280 otherwise, and `setTrack` can bring a screen at any time. Nobody
+has tried that with the decoders of old phones. A side that asks for less than 3.1 gets what it asked for. Pictures of more than 9 megapixels, up to the 16 there can be, don't go out with H.264: leave it
+out with `prefer` for those, as the engine doesn't change the codec by itself.
+
 **To hide a video, turn its track off** with `track.enable(false)`, which sends black for as long as it's off. From one iOS web view to another, in the simulator, the other side usually saw it after 0.4 to
 0.8 seconds, but after up to 3.6 now and then, and mostly after 2 to 3 if the picture had stood still, such as a shared screen. Until then, it shows the last picture.
 
@@ -686,10 +703,11 @@ On Android, a connection of `engine.connect(encrypts = true)` encrypts audio and
 | | Android | iOS |
 |---|---|---|
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
-| Showing a track, its sound as samples, changing the microphone's | yes | yes, in the simulator. H.265 is left out unless your app asks for it with `prefer`, as its pictures never came there |
+| Showing a track, its sound as samples, changing the microphone's | yes | yes, in the simulator. H.265 is always left out, also if your app asks for it with `prefer`, until somebody has seen it work on an iPhone, as its pictures never came in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
 | Encrypting from device to device | yes, with Chrome 109 | not yet: `connect(encrypts = true)` throws an `UnsupportedOperationException` |
-| Cameras, pictures of your own | yes | not yet: `source()` throws an `UnsupportedOperationException` |
+| Pictures of your own | yes | yes, in the simulator |
+| Cameras | yes | not yet: `start` of a source throws an `UnsupportedOperationException` |
 | The pictures of a track as data, `frames` | yes, also `drawOn` a surface | yes, in the simulator |
 
 ## What it can't do

@@ -1,6 +1,6 @@
 package org.morethansolitaire.tinywebrtc.engine
 
-/** A picture that an app made itself; Android only so far */
+/** A picture that an app made itself; on iOS, `OwnPicture(image)` makes one */
 @EngineApi
 public interface OwnPicture {
     /** By how many degrees it has to be turned to the right to be upright: 0, 90, 180 or 270 */

@@ -648,9 +648,15 @@ class EngineTest {
     }
 
     @Test
-    fun aPlatformWithoutPicturesSaysSo() {
-        val without = RtcEngine({ FakePage(0) }, thread, object : RtcEngine.Events {}, "None here")
-        assertEquals("None here", assertFailsWith<UnsupportedOperationException> { without.source() }.message)
+    fun aPlatformWithoutCamerasSaysSo() {
+        val source = RtcEngine({ FakePage(0) }, thread, object : RtcEngine.Events {}, "None here").source()
+        assertEquals(
+            "None here",
+            assertFailsWith<UnsupportedOperationException> {
+                source.start("1", true, 640, 480, 30, Camera("none"))
+            }.message,
+        )
+        assertFalse(source.isFilming)
         assertEquals(emptyList(), run())
     }
 

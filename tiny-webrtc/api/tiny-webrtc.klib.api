@@ -968,6 +968,8 @@ final val org.morethansolitaire.tinywebrtc.engine/frames // org.morethansolitair
 final val org.morethansolitaire.tinywebrtc/frames // org.morethansolitaire.tinywebrtc/frames|@org.morethansolitaire.tinywebrtc.VideoTrack{}frames[0]
     final fun (org.morethansolitaire.tinywebrtc/VideoTrack).<get-frames>(): kotlinx.coroutines.flow/Flow<platform.CoreImage/CIImage> // org.morethansolitaire.tinywebrtc/frames.<get-frames>|<get-frames>@org.morethansolitaire.tinywebrtc.VideoTrack(){}[0]
 
+final fun org.morethansolitaire.tinywebrtc.engine/EngineWorker(): org.morethansolitaire.tinywebrtc.engine/EngineWorker // org.morethansolitaire.tinywebrtc.engine/EngineWorker|EngineWorker(){}[0]
+final fun org.morethansolitaire.tinywebrtc.engine/OwnPicture(platform.CoreImage/CIImage, kotlin/Int = ...): org.morethansolitaire.tinywebrtc.engine/OwnPicture // org.morethansolitaire.tinywebrtc.engine/OwnPicture|OwnPicture(platform.CoreImage.CIImage;kotlin.Int){}[0]
 final fun org.morethansolitaire.tinywebrtc.engine/RtcEngine(org.morethansolitaire.tinywebrtc.engine/RtcEngine.Events, org.morethansolitaire.tinywebrtc.engine/EngineThread = ...): org.morethansolitaire.tinywebrtc.engine/RtcEngine // org.morethansolitaire.tinywebrtc.engine/RtcEngine|RtcEngine(org.morethansolitaire.tinywebrtc.engine.RtcEngine.Events;org.morethansolitaire.tinywebrtc.engine.EngineThread){}[0]
 final fun org.morethansolitaire.tinywebrtc.engine/mainThread(): org.morethansolitaire.tinywebrtc.engine/EngineThread // org.morethansolitaire.tinywebrtc.engine/mainThread|mainThread(){}[0]
 final fun org.morethansolitaire.tinywebrtc/TinyWebRtc(): org.morethansolitaire.tinywebrtc/TinyWebRtc // org.morethansolitaire.tinywebrtc/TinyWebRtc|TinyWebRtc(){}[0]

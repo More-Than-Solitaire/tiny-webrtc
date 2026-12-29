@@ -2,7 +2,6 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
@@ -70,7 +69,4 @@ class EngineTest {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.showsNothingOfWhatIsEncrypted() }
     }
-
-    @Test
-    fun hasPictures() = runBlocking { assertFalse(tests.refusesPictures()) }
 }
