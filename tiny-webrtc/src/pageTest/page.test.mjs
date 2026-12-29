@@ -1779,7 +1779,7 @@ test('a page that has only a moment ends itself, but Chrome 69 not before it was
     await page.run(1_000);
     page.context.slowly = () => new Promise((done) => page.timers.push({ at: page.now + answers, block: () => done(new Map()) }));
     // closing one that was used asks too, and without a link it never ends
-    page.js('pc.getStats = slowly; channels.clear(); channels.set(9, { c: { readyState: "open", bufferedAmount: 0, close() {} }, used: true, gone: new Promise(() => {}), settled: Promise.resolve() }); shut(500)');
+    page.js('pc.getStats = slowly; channels.clear(); channels.set(9, { c: { readyState: "open", bufferedAmount: 0, close() {} }, used: true, early: [], gone: new Promise(() => {}), settled: Promise.resolve() }); shut(500)');
     await page.run(490);
     assert.ok(!page.types(0).includes('shut'));
     await page.run(20);

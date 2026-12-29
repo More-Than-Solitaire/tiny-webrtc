@@ -38,7 +38,7 @@ function report(it) {
   post('sent', Math.max(0, it.taken - waiting), it.key);
 }
 function use(c, key) {
-  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null, heard: 0, tells: 'onclosing' in c, closingAt: NaN, broke: false };
+  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: [], waits: false, ready: false, settled: null, heard: 0, tells: 'onclosing' in c, closingAt: NaN, broke: false };
   it.gone = new Promise((done) => {
     it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
   });
@@ -95,7 +95,7 @@ function use(c, key) {
     const listen = (heard) => later(closes.late).then(() => (it.heard === heard ? end() : listen(it.heard)));
     listen(it.heard);
   };
-  c.onbufferedamountlow = () => report(it);
+  c.onbufferedamountlow = () => { report(it); pump(); };
   c.onmessage = (e) => {
     it.ready = true;
     it.heard++;
@@ -133,12 +133,8 @@ function arrive(c) {
   // and 74 don't drop it.
   if (closes.locksUp) return;
   const it = channels.get(key);
-  it.early = [];
-  const flush = () => {
-    const early = it.early;
-    it.early = null;
-    early.forEach((message) => put(it, message.data, message.size));
-  };
+  it.waits = true;
+  const flush = () => { it.waits = false; pump(); };
   reallyOpen(c.id, 50).then(flush, flush);
 }
 // Returns once WebRTC says that the channel [id] isn't connecting any more, or after [tries] if it says nothing about it. That can take a
@@ -214,7 +210,86 @@ function send(key, data, size) {
   const it = channels.get(key);
   if (!it) return;
   it.used = true;
-  if (it.early) it.early.push({ data: data, size: size }); else put(it, data, size);
+  if (!it.waits && !takesTurns) return put(it, data, size);
+  it.early.push({ data: data, size: size });
+  pump();
+}
+// Channels take turns in web views whose SCTP can stop for good otherwise: that of Chrome 78 to 99 and iOS before 16.4 (seen in Chrome 83 to 99). All
+// channels share its 256 KB. It takes a message of which only a part fits, and sends nothing of another channel until it has the rest. WebRTC hands that over
+// once `spare` bytes are free, which is never if the other channels' messages fill too much. So once all of them could have more in there than is safe, only
+// one goes on, the `owner` of the turn, until there's little left.
+// `inside` is how many bytes of the channels it may still have had to send at the last look, and got since, as they count on the wire, `slack` by how much that can
+// be too many, `base` the traffic at that look, and `quickest` the shortest round trip so far, in ms, or 0. `isDue` is whether a channel waits for its turn, and
+// `looking` whether the page waits until there's little left.
+let inside = 0, slack = 0, base = { sent: 0, received: 0 }, quickest = 0, owner = null, isDue = false, looking = false;
+// how many bytes of all channels wait for the SCTP
+const allWaiting = () => Array.from(channels.values()).reduce((sum, it) => sum + it.c.bufferedAmount, 0);
+// Hands over what waits in the page, as far as it may, a message of each channel in turn.
+function pump() {
+  if (looking) return;
+  let more = true, stuck;
+  while (more) {
+    more = false;
+    stuck = null;
+    channels.forEach((it) => {
+      if (it.early.length === 0 || it.waits) return;
+      const size = it.early[0].size, cost = size * 1.06 + 30;
+      if (takesTurns && it.c.readyState === 'open') {
+        if (it.c.bufferedAmount > $AHEAD) return;
+        if (it !== owner && inside + cost > $SAFE - spare) { stuck = stuck || it; return; }
+        inside += cost;
+        // a message that's given up after a while may never go out
+        slack += it.c.maxPacketLifeTime === null && it.c.maxRetransmits === null ? size * 0.01 + 25 : cost;
+      }
+      more = true;
+      put(it, it.early.shift().data, size);
+    });
+    // not while another one may have a message begun
+    if (!more && stuck && !owner && allWaiting() <= stuck.c.bufferedAmount) { owner = stuck; more = true; }
+  }
+  if (!stuck || isDue) return;
+  isDue = true;
+  empty(performance.now() + (allWaiting() > 0 ? $TURN_MS + 10 * quickest : 0));
+}
+// Ends the turn from [end] on, in ms, once the SCTP has little left to send. It never has more than what fits into it, and what went out within the last round trip still
+// takes room there, as nobody can have confirmed it. Counting from there, what's lost and sent again, which looks like more, can't add up from turn to turn.
+// Waiting for silence each time would be slow, as the old SCTP begins with a few packets after that.
+function empty(end) {
+  // how much may be left, the traffic at the looks of the last round trip, when something last went out, in ms, and when the SCTP had taken all
+  let left = Infinity, since, from;
+  const seen = [];
+  const look = () => {
+    looking = performance.now() >= end;
+    const waiting = allWaiting(), asked = Date.now(), last = seen[seen.length - 1];
+    traffic().then((now) => {
+      // but for what answers the other side, which is up to a tenth of what that sends
+      const out = (then, part) => now.sent - then.sent - (now.received - then.received) / part;
+      // nothing goes out either while the system has stopped the app
+      if (!last || now.at - last.at > 3000) since = now.at; else if (out(last, 10) > 600) since = now.at;
+      if (last) left -= Math.max(0, out(last, 20));
+      seen.push(now);
+      if (now.quickest > 0) quickest = Math.min(quickest || now.quickest, now.quickest);
+      while (seen[0].made < now.made - quickest) seen.shift();
+      // What the web view says can be from before this look. WebRTC may have the rest of a message that it has begun, and doesn't count it.
+      if (looking && now.made >= asked) left = Math.min(left, $ROOM + (waiting + largest) * 1.06 - out(seen[0], 20));
+      if (waiting > 0 || !from) from = now.at;
+      const still = now.at - since, isCounted = inside - slack - out(base, 20) < $LEFT;
+      // room for some messages of others, before the next one goes on
+      const isLittle = left < $SAFE - spare - $LEFT;
+      // It had less in it if it falls silent, but it's also silent for a while if much is lost at once. With much else on the line, it may never look silent.
+      const isSilent = (isCounted && still > 60 + 1.5 * now.delay) || (still > quietEnough() && !lost() && !isDeaf());
+      const isOut = isSilent || now.at - from > (isCounted ? 3000 : 30000);
+      if (!looking || (!isLittle && (waiting > 0 || !isOut))) return later(looking ? 10 : 50).then(look);
+      inside = slack = isLittle ? left : $LEFT;
+      base = now;
+      // it's the last one now
+      if (owner && channels.delete(owner.key)) channels.set(owner.key, owner);
+      owner = null;
+      isDue = looking = false;
+      pump();
+    }).catch(() => { isDue = looking = false; });
+  };
+  look();
 }
 function put(it, data, size) {
   if (it.c.readyState !== 'open') return;
@@ -303,11 +378,18 @@ const quietEnough = () => Math.min(65000, Math.max(250 * closes.lull, 2.5 * paus
 // how many bytes the connection has sent and received, but for media, and whether it has some; what the app had given it for its channels; and when that was
 function traffic() {
   return ask(pc).then((stats) => {
-    const bytes = { sent: 0, received: 0, media: false, handed: handed, at: performance.now(), calm: false };
+    const bytes = { sent: 0, received: 0, media: false, handed: handed, at: performance.now(), calm: false, made: 0, delay: 0, quickest: 0 };
     stats.forEach((s) => {
       // media is never quiet, and says nothing about the channels
       const sign = { 'candidate-pair': 1, 'outbound-rtp': -1, 'inbound-rtp': -1 }[s.type] || 0;
       if (sign < 0) bytes.media = true;
+      if (sign > 0) {
+        const delay = (s.currentRoundTripTime || 0) * 1000;
+        bytes.made = s.timestamp;
+        bytes.delay = Math.max(bytes.delay, delay);
+        // a pair that isn't used may not have one
+        if (delay > 0) bytes.quickest = Math.min(bytes.quickest || delay, delay);
+      }
       bytes.sent += sign * ((s.bytesSent || 0) + (s.headerBytesSent || 0));
       bytes.received += sign * ((s.bytesReceived || 0) + (s.headerBytesReceived || 0));
     });
@@ -332,6 +414,10 @@ const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, 
 // Whether large messages arrive whole here. The SCTP that Chrome had before 100 and iOS before 16.4 hands over what's larger than 64 KB in parts, and another message can get in between, in
 // any channel: then one gets the start of the other, or the start is lost, and nobody is told. iOS's page is told by its system (WKWebViewScriptPage.kt), as an app can change what the web view calls itself.
 const keepsWhole = window.getsWhole === undefined ? chromium >= 100 : window.getsWhole;
+// whether channels take turns, see `inside`
+const takesTurns = !keepsWhole && !(chromium < 78);
+// how many bytes have to be free in an old SCTP until WebRTC hands over more
+const spare = chromium >= 86 ? 65536 : 131072;
 // the line with which the web view itself said how much it takes, if it was too much
 let ownSize = '';
 const inSize = (sdp, change) => sdp.split(/^(?=m=)/m).map((part) => (isData(part.slice(2)) ? part.replace(/^a=max-message-size:(\d+)/m, change) : part)).join('');
@@ -359,6 +445,7 @@ function clear(quiet) {
     if (!now || !quiet || again(quiet, now, true) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
     if (now.at - sentAt < quietEnough()) return clear(quiet);
     cleared = now.handed;
+    if (allWaiting() === 0) { inside = slack = 0; base = now; }
     clearing = false;
     pause = 0;
   }).catch(() => { clearing = false; });
@@ -367,7 +454,7 @@ function clear(quiet) {
 // it fell silent, and [silent] for how long it's been, in ms. Says `sending` as long as something goes out, however slowly.
 function drained(it, since, quiet, silent = 0) {
   if (it.c.readyState !== 'open') return Promise.resolve();
-  if (it.early) return later(10).then(() => drained(it));
+  if (it.waits || it.early.length > 0) return later(10).then(() => drained(it));
   if (it.c.bufferedAmount > 0) {
     if (it.c.bufferedAmount !== it.waiting) more();
     it.waiting = it.c.bufferedAmount;
@@ -465,7 +552,7 @@ function shut(soon) {
     isTooLong = now.at - endedAt > $LONGEST_MS && now.sent - first.sent < $SLOW * (now.at - first.at);
     if (now.at - Math.max(gotAt, endedAt) < quietEnough()) more();
     if (now.at - askedAt < $GIVE_UP_CLOSING_MS) return later(2000).then(stay);
-    if (handed > cleared) post('gaveUp', 'A closed connection was given up, as nothing went out any more or it took too long; what was sent last may be lost');
+    if (handed > cleared || isDue) post('gaveUp', 'A closed connection was given up, as nothing went out any more or it took too long; what was sent last may be lost');
     unsure = true;
     finish();
   }).catch(() => {});

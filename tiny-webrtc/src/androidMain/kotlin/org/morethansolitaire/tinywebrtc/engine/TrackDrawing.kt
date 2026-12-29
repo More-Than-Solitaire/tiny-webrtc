@@ -100,7 +100,8 @@ constructor(
                     }
                 },
             )
-        page.run(Views.add(shown, feed, isOn = true, isMirrored = false, isWhole, rest = if (isWhole) "black" else ""))
+        // not left open, as Chrome 90 to 94 would have it black then: what they draw before the video has to stay white, which VideoDisplay knows isn't the video's yet
+        page.run(Views.add(shown, feed, isOn = true, isMirrored = false, isWhole, rest = if (isWhole) "black" else "transparent"))
         made =
             VideoDisplay(
                 page.page as VideoWindow.Opener,
