@@ -56,6 +56,9 @@ internal object PeerPage {
      */
     const val SETTLES_MS = 1500
 
+    /** The most bytes of a message that a web view with an old SCTP takes, as it can tear larger ones */
+    const val LARGEST_WHOLE = 65536
+
     /** How often the page looks whether this side is connected too, in ms, while a channel is open and it isn't yet */
     const val LOOKS_MS = 100
 

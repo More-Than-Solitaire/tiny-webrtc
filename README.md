@@ -7,7 +7,7 @@ gives you its connections as a small coroutine API, so your app doesn't have to 
 
 | | Added to an Android release app¹ | Encryption and protocols from | Needs |
 |---|---|---|---|
-| **tiny-webrtc** 0.12.0 | **0.1 MB** | the system's web view | a web view, Android 6+ |
+| **tiny-webrtc** 0.12.1 | **0.1 MB** | the system's web view | a web view, Android 6+ |
 | [DitchOoM/webrtc](https://github.com/DitchOoM/webrtc) 0.35.6 | 1 MB | its own Kotlin code | Android 9+ |
 | [stream-webrtc-android](https://github.com/GetStream/webrtc-android) 1.3.10 | 44 MB (7 to 13 MB for one kind of processor) | Google's WebRTC, built in | |
 
@@ -25,9 +25,9 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 
 | | It's for you if | Where | Adds² |
 |---|---|---|---|
-| **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 113 KB, 153 KB with audio and video |
+| **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 113 KB, 154 KB with audio and video |
 | [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android, iOS | 99 KB with the microphone and a view |
-| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 100 KB, 126 KB with audio, video and the camera |
+| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 101 KB, 127 KB with audio, video and the camera |
 
 The first two are in the same artifact, and an app only gets the code of what it uses.
 
@@ -48,7 +48,7 @@ The first two are in the same artifact, and an app only gets the code of what it
 
 ```kotlin
 dependencies {
-    implementation("org.morethansolitaire:tiny-webrtc:0.12.0")
+    implementation("org.morethansolitaire:tiny-webrtc:0.12.1")
 }
 ```
 
@@ -397,7 +397,7 @@ val view = VideoView(context) // on iOS: VideoView()
 peer.remoteVideo.collect { view.track = it } // on the main thread
 ```
 
-In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.12.0`, which needs Compose 1.12 or later:
+In Compose, on both, `Video` shows it. That's in `org.morethansolitaire:tiny-webrtc-compose:0.12.1`, which needs Compose 1.12 or later:
 
 ```kotlin
 val track by peer.remoteVideo.collectAsState()
@@ -775,6 +775,10 @@ Messages, sound and pictures that an app makes itself, showing a video, reading 
 - **On Android**, `WebView.pauseTimers()` anywhere in your app also pauses this page. A few devices have no web view: check `isSupported`.
 - **Android's log** can have a line of a description that the web view can't parse, such as one with an ICE password. The web view's own process writes that,
   so an app can't stop it. This library logs no description, password or message.
+- **A message can have 64 KB or 256 KB**, depending on the web view that gets it, and `send` throws if it's larger. `maxMessageSize` has the limit as soon as the connection is open. It's 65,536 bytes
+  for Chrome before 100 and iOS before 16.4: those from Chrome 76 on take more, but can tear it if another message comes right after, and nobody is told. That was measured with Chrome 91, and is from
+  the source code for the others. If such a web view makes the offer, it can't send more than that either, as browsers then answer with the same limit. If the other side has a version of this library
+  before 0.12.1, or is a web page in such a browser, it doesn't say so: then stay below 64 KB yourself.
 - **Empty messages** are lost in web views from around 2019. Phones update theirs, but an old emulator or a device without Google Play may not.
 - **If the other side doesn't use this library** and closes a channel right after sending, web views up to Chrome 143 often never hear that it closed: `state` stays `OPEN` and
   `incoming` doesn't end, though every message came. That was so in up to half of the tries, and nothing tells the page. Have that side say which message is the last, or

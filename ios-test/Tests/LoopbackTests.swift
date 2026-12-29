@@ -30,6 +30,10 @@ final class LoopbackTests: XCTestCase {
     @MainActor
     func testCarriesEmptyMessages() async throws { try await loopback.carriesEmptyMessages() }
 
+    // iOS before 16.4 would tear larger ones, and the simulator is a later one
+    @MainActor
+    func testStatesTheLargestMessageItTakes() async throws { try await loopback.statesTheLargestMessageItTakes(tears: false) }
+
     @MainActor
     func testDeliversALastMessage() async throws { try await loopback.deliversALastMessage() }
 

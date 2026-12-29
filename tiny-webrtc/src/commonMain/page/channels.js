@@ -329,6 +329,20 @@ function traffic() {
 // page of the app runs any script after that.
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
 const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, late: 0, locksUp: true } : { lull: chromium >= 125 && chromium < 146 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, late: chromium >= 144 ? 0 : 300, locksUp: false };
+// Whether large messages arrive whole here. The SCTP that Chrome had before 100 and iOS before 16.4 hands over what's larger than 64 KB in parts, and another message can get in between, in
+// any channel: then one gets the start of the other, or the start is lost, and nobody is told. iOS's page is told by its system (WKWebViewScriptPage.kt), as an app can change what the web view calls itself.
+const keepsWhole = window.getsWhole === undefined ? chromium >= 100 : window.getsWhole;
+// the line with which the web view itself said how much it takes, if it was too much
+let ownSize = '';
+const inSize = (sdp, change) => sdp.split(/^(?=m=)/m).map((part) => (isData(part.slice(2)) ? part.replace(/^a=max-message-size:(\d+)/m, change) : part)).join('');
+// This side's description for the other side, which keeps to the size in it. Without the line it's 64 KB anyway, and 0 is no limit.
+const bounded = (sdp) => (keepsWhole ? sdp : inSize(sdp, (line, size) => {
+  if (size > 0 && size <= $LARGEST_WHOLE) return line;
+  ownSize = line;
+  return 'a=max-message-size:$LARGEST_WHOLE';
+}));
+// the other way round, for the web view, as it would send no more than that itself
+const unbounded = (sdp) => (ownSize ? inSize(sdp, (line, size) => (size === '$LARGEST_WHOLE' ? ownSize : line)) : sdp);
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
 // what other channels send, and says false then. A small one can also be the answer to what the other side sent, up to 200 ms later, unless it was [calm] by then.
 const again = (then, now, calm = then.calm) => {

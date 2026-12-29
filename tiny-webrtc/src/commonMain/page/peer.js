@@ -47,7 +47,7 @@ function describe() {
   const own = pc.localDescription;
   if (!own) return;
   const answers = own.type === 'answer' ? '$ANSWERS' + origin(theirs).join(' ') + '\r\n' : '';
-  say('sdp', own.sdp + (named ? '$MAIN_IS_FIRST\r\n' : '') + ids + answers);
+  say('sdp', bounded(own.sdp) + (named ? '$MAIN_IS_FIRST\r\n' : '') + ids + answers);
   if (complete.indexOf(ufrags(own.sdp)[0]) >= 0 && !isMoving(own.sdp)) say('gathered');
 }
 // Takes note that the step [number] made this side's description, or that it's about the one [others] made. Steps that still look for

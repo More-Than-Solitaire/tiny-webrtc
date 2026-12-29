@@ -199,6 +199,70 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         soon("end of the other side's") { far.state.first { it == RtcChannelState.CLOSED } }
     }
 
+    /**
+     * Every description of this side that the app gets says that it takes 64 KB at most if the web view [tears] what's larger, and more otherwise. The app hands them back as they are, and that doesn't
+     * limit what this side sends if the web view [sendsMore] than that and the other side takes it.
+     */
+    @Throws(Exception::class)
+    suspend fun statesTheLargestMessageItTakes(tears: Boolean, sendsMore: Boolean) {
+        val problems = Channel<String>(Channel.UNLIMITED)
+        val events =
+            object : RtcEngine.Events {
+                override fun onProblem(text: String, isError: Boolean) {
+                    problems.trySend(text)
+                }
+            }
+        withTwo(events) { _, one, two ->
+            val near = one.connection.openChannel(RtcChannelConfig("large"))!!
+            val state = Ear(near).state
+
+            fun limited(it: RtcDescription) = it.also {
+                val size = it.sdp.largestMessage()
+                check(if (tears) size in 1..65_536 else size > 65_536) { "This ${it.type} takes $size bytes" }
+            }
+            // later ones say it too
+            for (turn in 1..2) {
+                val offer = limited(one.connection.createOffer())
+                one.connection.setLocalDescription(offer)
+                limited(one.connection.local!!)
+                two.connection.setRemoteDescription(offer)
+                val answer = limited(two.connection.createAnswer())
+                two.connection.setLocalDescription(answer)
+                limited(two.connection.local!!)
+                one.connection.setRemoteDescription(answer)
+                if (turn > 1) continue
+                one.connection.askStats(RtcConnection.Report { one.ready() })
+                two.connection.askStats(RtcConnection.Report { two.ready() })
+                soon("open channel") { state.first { it == RtcChannelState.OPEN } }
+                if (!tears) continue
+                check(!near.send("a".repeat(65_537))) { "It took more than the other side does" }
+                val problem = soon("reason") { problems.receive() }
+                check("65537 bytes" in problem && "the other side's limit of 65536" in problem) { problem }
+                check(near.send("a".repeat(65_536))) { "It didn't take as much as the other side does" }
+                val far = Ear(soon("channel") { two.channel.first { it != null }!! })
+                check(soon("message") { far.messages.receive() }.length == 65_536) { "Not the whole message" }
+            }
+        }
+        if (!sendsMore) return
+        withTwo { _, one, two ->
+            val near = one.connection.openChannel(RtcChannelConfig("larger"))!!
+            val state = Ear(near).state
+            val offer = one.connection.createOffer()
+            one.connection.setLocalDescription(offer)
+            two.connection.setRemoteDescription(offer)
+            val answer = two.connection.createAnswer()
+            two.connection.setLocalDescription(answer)
+            one.connection.setRemoteDescription(RtcDescription(answer.type, answer.sdp.withMaximum(262_144)))
+            one.connection.askStats(RtcConnection.Report { one.ready() })
+            two.connection.askStats(RtcConnection.Report { two.ready() })
+            soon("open channel") { state.first { it == RtcChannelState.OPEN } }
+            // one message alone is never torn
+            check(near.send("a".repeat(200_000))) { "What this side takes limits what it sends" }
+            val far = Ear(soon("channel") { two.channel.first { it != null }!! })
+            check(soon("message") { far.messages.receive() }.length == 200_000) { "Not the whole message" }
+        }
+    }
+
     /** What the app wants is done in its order, says how it went, and nothing comes after closing */
     @Throws(Exception::class)
     suspend fun stepsAreDoneInTheirOrder() = withTwo { _, one, two ->

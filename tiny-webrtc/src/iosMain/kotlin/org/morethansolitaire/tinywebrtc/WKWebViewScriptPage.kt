@@ -1,11 +1,13 @@
 package org.morethansolitaire.tinywebrtc
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.useContents
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 import platform.UIKit.UISceneActivationStateForegroundActive
@@ -25,6 +27,8 @@ import platform.WebKit.WKScriptMessageHandlerProtocol
 import platform.WebKit.WKSecurityOrigin
 import platform.WebKit.WKUIDelegateProtocol
 import platform.WebKit.WKUserContentController
+import platform.WebKit.WKUserScript
+import platform.WebKit.WKUserScriptInjectionTime
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebsiteDataStore
@@ -40,6 +44,11 @@ import platform.darwin.dispatch_time
 
 /** WebRTC with iOS's WKWebView */
 public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true, CANNOT_ENCRYPT) { WKWebViewScriptPage() }
+
+/** Whether this iOS hands over messages of more than 64 KB whole, which it does since it has another SCTP */
+@OptIn(ExperimentalForeignApi::class)
+private val getsWhole: Boolean
+    get() = NSProcessInfo.processInfo.operatingSystemVersion.useContents { majorVersion > 16 || (majorVersion == 16L && minorVersion >= 4) }
 
 /** A page of this library's for the engine, which has its own scripts */
 internal fun newScriptPage(): ScriptPage = WKWebViewScriptPage()
@@ -94,6 +103,14 @@ private class WKWebViewScriptPage :
         val configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore()
         configuration.userContentController.addScriptMessageHandler(delegate, name = PeerPage.BRIDGE_NAME)
+        // before any of the page's own, see `keepsWhole` in channels.js
+        val tellsWhole =
+            WKUserScript(
+                "window.getsWhole = $getsWhole",
+                WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart,
+                forMainFrameOnly = true,
+            )
+        configuration.userContentController.addUserScript(tellsWhole)
         if (setup.plays) configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone
         // without the second, an iPhone shows a video on the whole screen; the pages this one opens have the same settings
         if (setup.opens) {

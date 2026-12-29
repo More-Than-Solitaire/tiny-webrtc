@@ -116,6 +116,18 @@ internal fun String.onlyAt(address: String, port: Int): String = trimEnd().lines
     .flatMap { if (it.startsWith("a=ice-pwd:")) listOf(it, "a=candidate:1 1 udp 2122260223 $address $port typ host") else listOf(it) }
     .joinToString("\r\n", postfix = "\r\n")
 
+/** The line of a description that says how many bytes a message to that side can have */
+private val LARGEST = Regex("a=max-message-size:(\\d+)")
+
+/** How many bytes a message to the side that this description is of can have, which is 64 KB if it doesn't say */
+internal fun String.largestMessage(): Long = LARGEST.find(this)?.groupValues?.get(1)?.toLong() ?: 65_536
+
+/** This description, whose only section is that of the channels, with [maximum] instead. Offers of web views from 2019 don't have the line, nor do those of any that take 64 KB. */
+internal fun String.withMaximum(maximum: Int): String {
+    val line = "a=max-message-size:$maximum"
+    return if (LARGEST in this) replace(LARGEST, line) else "${trimEnd()}\r\n$line\r\n"
+}
+
 /** What two apps send each other to connect */
 internal sealed interface Signal {
     /** For `acceptOffer` */

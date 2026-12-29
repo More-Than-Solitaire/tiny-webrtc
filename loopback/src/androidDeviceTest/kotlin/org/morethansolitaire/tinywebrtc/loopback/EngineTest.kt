@@ -17,6 +17,15 @@ class EngineTest {
     fun channelsCarryMessages() = runBlocking { tests.channelsCarryMessages() }
 
     @Test
+    fun statesTheLargestMessageItTakes() = runBlocking {
+        tests.statesTheLargestMessageItTakes(
+            tears = webViewVersion() < 100,
+            sendsMore =
+            webViewVersion() >= 80,
+        )
+    }
+
+    @Test
     fun stepsAreDoneInTheirOrder() = runBlocking { tests.stepsAreDoneInTheirOrder() }
 
     @Test
