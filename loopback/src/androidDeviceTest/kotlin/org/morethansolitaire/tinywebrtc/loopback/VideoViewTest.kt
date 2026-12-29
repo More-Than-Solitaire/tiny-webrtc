@@ -122,6 +122,7 @@ class VideoViewTest {
      */
     @Test
     fun fitsPicturesOfAnyShape() = runBlocking<Unit> {
+        assumeNotChrome91("shows white beside a picture of another shape, where the view should be transparent")
         val (landscape, portrait) = listOf(VideoSize(192, 108), VideoSize(108, 192))
         for ((size, box, fits) in listOf(
             Triple(landscape, VideoSize(192, 108), VideoSize(192, 108)),

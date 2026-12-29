@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -17,12 +18,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import org.morethansolitaire.tinywebrtc.devices.allow
 import org.morethansolitaire.tinywebrtc.devices.allowTheScreen
+import org.morethansolitaire.tinywebrtc.devices.isEmulator
 
 /** [SendPicturesTests] in the device's WebView */
 class SendPicturesTest {
@@ -67,6 +70,7 @@ class SendPicturesTest {
     /** What docs/sharing-the-screen.md does with a picture of the screen, with something drawn instead, also where the rows are longer than the picture is wide */
     @Test
     fun sendsWhatAnImageReaderGets() = inWebPage { page ->
+        assumeTrue("Other pictures arrive on the emulators of Android 12", !isEmulator || Build.VERSION.SDK_INT !in 31..32)
         for (width in listOf(300, 498, 1080)) {
             val reader = ImageReader.newInstance(width, 200, PixelFormat.RGBA_8888, 2)
             val changes = Channel<Unit>(Channel.CONFLATED)

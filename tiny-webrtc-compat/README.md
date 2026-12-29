@@ -198,7 +198,7 @@ Google removed since, and `api/missing.txt` those that aren't here. CI fails if 
 ## Google's own tests
 
 They're in `src/androidTest`, from [a99b1de360ea](https://webrtc.googlesource.com/src/+/a99b1de360ea/sdk/android/instrumentationtests/src/org/webrtc), and run on
-Android 9, 10 and 15. What's changed in them:
+Android 9, 10, 12 and 15. What's changed in them:
 
 | Test | Change | Why |
 |---|---|---|
@@ -221,7 +221,7 @@ Android 9, 10 and 15. What's changed in them:
 | `EglRendererTest` | None | |
 | `YuvHelperTest` | It loads no native library | There's none; the same is written in Java |
 | `VideoFileRendererTest` | The same, and the file is in the app's own folder | Android has no folder any more that every app may write to |
-| `SurfaceTextureHelperTest`, `GlRectDrawerTest` | Three are skipped on the emulator of Android 15 | They fail there with Google's own library too, as the emulator gives black instead of a texture |
+| `SurfaceTextureHelperTest`, `GlRectDrawerTest` | Three are skipped on the emulators of Android 12 and 15 | They fail there with Google's own library too, as the emulator gives black instead of a texture |
 | `RtpCapabilitiesTest` | It has Google's codec factories instead of its own, and looks for VP9 instead of H.264 | An app's own throw, and not every web view has H.264 |
 | | `testSetCodecPreferences` is skipped before Chrome 76 | The web view chooses the codecs there |
 | `VideoFrameBufferTest` | It loads no native library | There's none; what it asks of it is Java in `NativeStandIns` |

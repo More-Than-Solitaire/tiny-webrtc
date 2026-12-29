@@ -804,7 +804,7 @@ and what the other side sends, is never run as a script. All of this holds for t
 
 ## Tested on
 
-CI runs the tests on emulators of Android 9, 10 and 15 and on an iPhone simulator, in their real web views, and names those that an old web view leaves out. Android is also tested on a phone.
+CI runs the tests on emulators of Android 9, 10, 12 and 15 and on an iPhone simulator, in their real web views, and names those that an old web view leaves out. Android is also tested on a phone.
 [What nobody has tried yet](#not-tried-yet) has a list of its own.
 
 It was made for [Tabs Lite](https://github.com/More-Than-Solitaire/Tabs-Lite), to show guitar tabs in a TV's web browser.
