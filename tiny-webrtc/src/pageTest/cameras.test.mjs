@@ -631,6 +631,9 @@ test('what a picture leaves free is black where the web view would paint it whit
     const it = page({ chrome, window: { open: () => ({ document: fakeDocument() }) } });
     it.js("newView(7, '0/2', true, false, true, ''); openView(7); fill()");
     assert.equal(FakeElement.all.at(-1).style.background, color, chrome);
+    // what reads the pictures tells by the white that the video isn't there yet
+    it.js("newView(8, '0/2', true, false, false, 'transparent'); openView(8); fill()");
+    assert.equal(FakeElement.all.at(-1).style.background, 'transparent', chrome);
   }
 });
 
