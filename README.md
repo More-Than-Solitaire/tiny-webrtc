@@ -796,6 +796,8 @@ Messages, sound and pictures that an app makes itself, showing a video, reading 
   shown.
 - **Up to Chrome 93, a call with something other than this library can get stuck once its first line ends**, such as with `stop()` in a browser. `TinyWebRtc` only takes such an offer there if it was the
   other side that made the first one, with all lines bundled, as browsers do; otherwise it refuses that offer and all later ones. Ending any other line, or no longer sending in it, is fine everywhere.
+- **A page that ends the first line of a call has to pass on the candidates it finds then.** Browsers get a new address for the other lines, but `iceGatheringState` still says `complete` for a moment after
+  `setLocalDescription`, and the offer has the old address. Without the new one, the call only goes on if the page can reach this device directly, which it can't behind a NAT. That's so in today's Chrome too.
 - **Up to Chrome 94, an offer that says `a=setup:active` is refused**, though the standard allows it. Browsers and Google's library say `actpass`, and so should the other side.
 - **Android 11 or later with an old web view** can't connect if your app targets SDK 30 or higher: Android refuses what the web view needs to find
   the device's addresses. That's so with Chrome 83, which Android 11 emulators have, and not with Chrome 91. `createOffer()` and `acceptOffer()` then

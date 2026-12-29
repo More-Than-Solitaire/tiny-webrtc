@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.ChannelConfig
+import org.morethansolitaire.tinywebrtc.IceCandidate
 import org.morethansolitaire.tinywebrtc.PeerConfig
 import org.morethansolitaire.tinywebrtc.PeerConnection
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
@@ -654,7 +655,20 @@ class UpstreamMediaTests(
             val answer = within("the answer") { peer.acceptOffer(change(offer)) }
             page.runSoon("takeAnswer(${inPage(answer)}); ''")
             page.next("taken")
+            if (" 0 " in offer.lines().first { it.startsWith("m=") }) scope.launch { passLateCandidates() }
             return offer to answer
+        }
+
+        /**
+         * Passes on what the page found since its offer, and in the next 3 seconds, as an app would. A browser whose first line ends looks for new candidates, but
+         * still says for a moment that it has them all, so its offer has the old ones, which nobody can reach any more.
+         */
+        private suspend fun passLateCandidates() = repeat(15) {
+            for (it in page.runSoon("late.splice(0).join('|')").split('|').filter { it.isNotEmpty() }) {
+                // the connection may be over by now
+                runCatching { peer.addCandidate(IceCandidate(it.substringAfter(' '), sdpMid = it.substringBefore(' '))) }
+            }
+            delay(200.milliseconds)
         }
 
         /** Has the page answer [offer], or a new one of [peer], which [change] may change on its way, as [changeAnswer] the answer; gives both */
@@ -747,7 +761,7 @@ class UpstreamMediaTests(
          */
         val MEDIA_PAGE =
             """
-            var pc = null, sdp = '', taken = '', counted = '', errors = [], wants = {}, lines = {}, restarts = false, endsChannels = false, withoutChannels = false, screens = {}, seen = null, mine = new MediaStream();
+            var pc = null, sdp = '', taken = '', counted = '', errors = [], wants = {}, lines = {}, restarts = false, endsChannels = false, withoutChannels = false, late = [], screens = {}, seen = null, mine = new MediaStream();
             var context = context || new (window.AudioContext || window.webkitAudioContext)();
             var failed = (e) => errors.push(String(e));
             var tone = null;
@@ -795,6 +809,7 @@ class UpstreamMediaTests(
               errors = [];
               restarts = endsChannels = withoutChannels = false;
               pc.ondatachannel = (e) => use(e.channel);
+              pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) late.push(e.candidate.sdpMid + ' ' + e.candidate.candidate); };
               pc.ontrack = (e) => {
                 var it = e.track.kind === 'audio' ? new Audio() : document.createElement('video');
                 it.muted = true;
@@ -830,6 +845,7 @@ class UpstreamMediaTests(
               pc.getTransceivers().forEach((it) => { if (it.receiver.track.kind === 'video' && !it.stopped && it.setCodecPreferences) it.setCodecPreferences(codecs); });
             }
             function described(description) {
+              late = [];
               return pc.setLocalDescription(description).then(() => new Promise((done) => {
                 var look = (tries) => { if (pc.iceGatheringState === 'complete' || (tries > 200 && /a=candidate/.test(pc.localDescription.sdp))) done(); else setTimeout(look, 50, tries + 1); };
                 look(0);
