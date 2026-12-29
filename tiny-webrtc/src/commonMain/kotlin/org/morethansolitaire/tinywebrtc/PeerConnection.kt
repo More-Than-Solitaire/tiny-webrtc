@@ -65,7 +65,7 @@ public interface PeerConnection {
 
     /**
      * Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it. It isn't null if the other side
-     * closed its last channel before this side was ready; see [DataChannel.failure].
+     * closed its last channel before this side was ready, or ended without closing it; see [DataChannel.failure].
      */
     public val failure: PeerConnectionException?
 
@@ -339,8 +339,9 @@ public interface PeerConnection {
     public suspend fun stats(): ConnectionStats
 
     /**
-     * Closes the connection and every channel. What was sent still goes out before the web view is freed, unless nothing does for 30 seconds,
-     * or for up to 100 right after an outage. [state] is [PeerConnectionState.CLOSED] at once. Does nothing the second time.
+     * Closes the connection and every channel. What was sent still goes out before the web view is freed, for as long as about 1 KB a second or more gets through, but
+     * for 10 minutes at most if it's less than 8 KB a second. It's given up after 30 seconds without anything getting through, or up to 100 if packets got lost: then the log says so here, and the
+     * other side has a [failure], but this one doesn't. So if a message matters, wait for an answer before you close. [state] is [PeerConnectionState.CLOSED] at once. Does nothing the second time.
      */
     public fun close()
 }

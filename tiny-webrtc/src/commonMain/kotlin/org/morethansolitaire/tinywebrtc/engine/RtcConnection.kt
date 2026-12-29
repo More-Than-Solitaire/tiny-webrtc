@@ -356,7 +356,9 @@ public class RtcConnection internal constructor(
         when (type) {
             "shut" -> ended()
 
-            "sending" -> if (isClosed && !hasEnded) lingerOn()
+            "sending", "asking" -> if (isClosed && !hasEnded) lingerOn()
+
+            "gaveUp" -> tellProblem(value)
 
             "stats" -> report(key, value)
 

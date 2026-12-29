@@ -50,6 +50,9 @@ fun iosRenegotiationTests(): RenegotiationTests = RenegotiationTests(TinyWebRtc(
 /** [UpstreamRenegotiationTests] in iOS's web view, for Swift */
 fun iosUpstreamRenegotiationTests(): UpstreamRenegotiationTests = UpstreamRenegotiationTests(TinyWebRtc(), ::PosixNetwork)
 
+/** [ClosingTests] in iOS's web view, for Swift */
+fun iosClosingTests(): ClosingTests = ClosingTests(TinyWebRtc(), ::PosixNetwork)
+
 /** [UpstreamNetworkTests] in iOS's web view, for Swift */
 fun iosUpstreamNetworkTests(): UpstreamNetworkTests = UpstreamNetworkTests(TinyWebRtc(), newNetwork = ::PosixNetwork)
 

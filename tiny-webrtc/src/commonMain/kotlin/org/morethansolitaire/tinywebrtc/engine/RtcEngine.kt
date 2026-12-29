@@ -56,6 +56,9 @@ public class RtcEngine internal constructor(
     internal fun interface SizeListener {
         /** It has a picture of this size, the first one or one of another size; called on the engine's thread */
         fun onSize(width: Int, height: Int)
+
+        /** The same, but at once and on the page's thread, even while the engine's waits */
+        fun onShown() {}
     }
 
     /** Changes the microphone's sound, such as to disguise a voice */
@@ -72,6 +75,10 @@ public class RtcEngine internal constructor(
         object : FactoryPage.Shared {
             override fun onPosted(page: FactoryPage, type: String, key: Int, value: String) =
                 this@RtcEngine.onPosted(page, type, key, value)
+
+            override fun onShown(key: Int) {
+                lock.hold { sizes[key] }?.onShown()
+            }
 
             override fun onGone(page: FactoryPage, reason: String) = this@RtcEngine.onGone(page, reason)
 

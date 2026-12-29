@@ -1,7 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.11.5 (2026-12-28)
 
+**If your app closes a connection right after it sent something, please update: on a bad line, the last messages could be lost without a word.** The same goes if it has calls and may run on old devices, such as with Android 9: closing one could
+stop all web views of the app.
+
+- **If a closed connection is given up, the other side now has a `failure`.** `close()` lets what you sent go out first, but gives up on a line that lets nothing through. Until now, the other side then
+  closed as if it had everything: that was so in 37 of 57 tries on an Android 12 emulator, on a line that let only small packets through. The failure says that what was sent last _may_ be lost, as nobody can tell for sure. Both the
+  connection and its channels have it. It takes this library at both sides, in any version since 0.2.0 at the one that closes, and Chrome 81 or iOS 15.4 or later at the other. This side's log now has a line too.
+- **An app that ends without `close()`, such as one that crashes or that the system stops, can now give the other side a `failure` too.** Until now, that often looked like a proper end. If your app shows an
+  error for each `failure`, it may show one more often now. Browsers and other libraries that just end a connection still give none.
+- **A closed connection has as long as it needs on a slow line,** if about 1 KB a second or more gets through. If it's less than 8 KB a second, it has 10 minutes at most. Web views that send the rest by
+  themselves, which are Chrome before 80 and from 125 on, were ended after 30 seconds, even though much was still going out.
+- **After several lost packets in a row, closing waits longer,** as WebRTC then waits up to a minute until it sends again. Closing could take that for the end, and what was left was lost. The same went for the time in which the
+  system had stopped the app.
+- **In web views before Chrome 74, closing a connection could stop all web views of the app for good,** as on Android 9 if its web view was never updated. None of them ran any script then, so no connection worked and
+  none could be made, until the last web view was gone or the app started again. Those web views do that if a connection ends before they have answered a question for stats, which the library asks too. All versions since 0.1.1
+  have this. Since 0.5.1, the page waited for the answer, but only for 0.4 seconds, and with much video the answer can take longer: a test with four voices and four videos stopped in 9 of 48 runs. Now the page waits for as long as it takes.
+- **`tiny-webrtc-compat`: the first frame whose pixels an app read could be a blank one,** mostly black, from before the video had a picture. That was so if the web view took more than a second to show the
+  first one, as on a slow device. An `EglRenderer` could draw it, and a frame that's sent on in another track went out like that. Now the app gets the first real one, or none if it takes more than 2 seconds.
 - **On iOS, the engine gives an app the pictures of a track too:** `RtcTrack.frames`, as `VideoTrack.frames` does.
 
 ## 0.11.4 (2026-12-28)

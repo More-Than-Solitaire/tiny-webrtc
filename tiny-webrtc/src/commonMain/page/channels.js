@@ -38,7 +38,7 @@ function report(it) {
   post('sent', Math.max(0, it.taken - waiting), it.key);
 }
 function use(c, key) {
-  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null, heard: 0 };
+  const it = { c: c, key: key, taken: 0, waiting: 0, recent: 0, count: 0, before: 0, used: false, closing: false, early: null, ready: false, settled: null, heard: 0, tells: 'onclosing' in c, closingAt: NaN, broke: false };
   it.gone = new Promise((done) => {
     it.end = () => { if (channels.delete(key)) post('closed', '', key); done(); };
   });
@@ -72,6 +72,9 @@ function use(c, key) {
     // see closeChannel
     if (it.closing) finishClosing(it);
   };
+  // The other side closes its channels before the connection, so this one is `closing` for a while. If it ends the connection without that, both events come at once.
+  c.onclosing = () => { it.closingAt = performance.now(); };
+  c.onerror = () => { it.broke = true; };
   // closing the connection right after can drop the channel's close, and the other side would wait for a timeout
   c.onclose = () => {
     // it may never say that it was open
@@ -79,14 +82,16 @@ function use(c, key) {
     if (it.closing) return later(300).then(it.end);
     // without SCTP, one of the sides takes no channels, and nothing was sent; but it also ends that way for a channel that was open
     const sctp = pc.sctp, inUse = sctp && (sctp.state !== 'closed' || it.settled);
+    const torn = !!it.settled && isTorn(it);
     const end = () => {
       if (!it.ready && inUse && channels.delete(key)) post('refused', 'The other side closed it before this side was ready; what was sent in it may be lost', key);
+      if (torn && channels.delete(key)) post('refused', 'The other side ended before it closed this channel; what it sent last may be lost', key);
       it.end();
     };
     // nothing came in one that never opened
     if (!closes.late || !it.settled) return end();
     // The app can't send any more, but may still get messages. Without `ready`, there may be a failure to tell first.
-    if (it.ready) post('closing', '', key);
+    if (it.ready && !torn) post('closing', '', key);
     const listen = (heard) => later(closes.late).then(() => (it.heard === heard ? end() : listen(it.heard)));
     listen(it.heard);
   };
@@ -96,6 +101,13 @@ function use(c, key) {
     it.heard++;
     if (waiting) waiting.push(e.data); else take(e.data);
   };
+}
+// whether the other side is this library, which marks what it makes
+const isOurs = () => theirs.indexOf('$MAIN_IS_FIRST') >= 0 || theirs.indexOf('$ANSWERS') >= 0;
+// Whether the other side ended the connection without closing a channel first, as this library only does if it gave up or its app is gone. If only its last answer
+// got lost, the channel was `closing` before. Others often end like that, and web views from before 2020 don't tell enough.
+function isTorn(it) {
+  return it.tells && isOurs() && !(performance.now() - it.closingAt >= $HEARS_MS) && (it.broke || (!!pc.sctp && pc.sctp.state === 'closed'));
 }
 // the ids of the channels that aren't announced
 const agreed = [];
@@ -193,7 +205,7 @@ function recover() {
     } else {
       resending--;
     }
-    if (ending && !lost()) post('sending');
+    if (ending && !lost()) more();
     if (resending > 0) tick();
   });
   tick();
@@ -221,21 +233,77 @@ function count(it, size) {
   clearing = true;
   clear();
 }
+// when the app closed the connection, and when the page last asked for more time, in ms; and whether it had too much of it
+let endedAt = 0, askedAt = 0, isTooLong = false;
+// asks for more time for what still goes out once the app closed the connection
+function more() {
+  if (isTooLong) return;
+  askedAt = performance.now();
+  post('sending');
+}
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
-// the questions for stats that aren't answered yet
+// the questions for stats that aren't answered yet, and whether there may be no more of them, as the connection is about to end
 const asking = new Set();
+let asksNoMore = false;
+// whether the app was asked for more time just now
+let holds = false;
 // asks [of], which is the connection or one of its receivers, for its stats
 function ask(of) {
+  if (asksNoMore) return Promise.reject(new Error('The connection is closed'));
   const answer = of.getStats();
   const end = () => asking.delete(answer);
   asking.add(answer);
   answer.then(end, end);
   return answer;
 }
-// how many bytes the connection has sent and received, but for media, and whether it has some; and what the app had given it for its channels
+// Has the app keep a page that's ending until it's answered (see `closes`), as ending it any sooner locks up the others too. Chrome 69 can take many
+// seconds while it plays much.
+function hold() {
+  if (!closes.locksUp || holds || asking.size === 0) return;
+  holds = true;
+  post('asking');
+  later(10000).then(() => { holds = false; hold(); });
+}
+// calls [end], which ends the connection, once that locks nothing up
+function whenAnswered(end) {
+  if (!closes.locksUp) return end();
+  asksNoMore = true;
+  if (asking.size === 0) return end();
+  hold();
+  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(end);
+}
+// the traffic at the last look, when something last came by that, and when something was last sent, in ms
+let last = null, heardAt = 0, sentAt = 0;
+// For how long nothing had been sent until something was sent again, in ms. WebRTC waits twice as long each time a packet gets lost.
+let pause = 0;
+// when much last got through, in ms, and the traffic some 3 and 6 s ago to tell that by
+let gotAt = 0, marks = [];
+// takes note of the traffic [now]
+function note(now) {
+  if (!last || now.received > last.received) heardAt = now.at;
+  now.calm = now.at - heardAt >= 500;
+  // looks that are due are less than 8 s apart, unless the system stopped the app meanwhile, and nothing went out then
+  if (!last || now.handed !== last.handed || now.at - last.at > 8000) {
+    sentAt = now.at;
+  } else if (again(last, now)) {
+    // a long one counts less and less once much goes out again
+    pause = Math.max(now.at - sentAt, pause * 0.9);
+    sentAt = now.at;
+  }
+  last = now;
+  // On a line that lets only small packets through, the same large one is sent every 3 s or less often, and old web views send a small one with it, which is answered.
+  if (marks.length > 0 && now.received > marks[0].received && now.sent - marks[0].sent > 4500 + (now.received - marks[0].received) / 5) {
+    gotAt = now.at;
+    marks = [];
+  }
+  if (marks.length === 0 || now.at - marks[marks.length - 1].at > 3000) marks = marks.slice(-1).concat(now);
+}
+// for how long nothing may go out until it's certain that nothing is left, in ms; WebRTC never waits longer than a minute
+const quietEnough = () => Math.min(65000, Math.max(250 * closes.lull, 2.5 * pause));
+// how many bytes the connection has sent and received, but for media, and whether it has some; what the app had given it for its channels; and when that was
 function traffic() {
   return ask(pc).then((stats) => {
-    const bytes = { sent: 0, received: 0, media: false, handed: handed };
+    const bytes = { sent: 0, received: 0, media: false, handed: handed, at: performance.now(), calm: false };
     stats.forEach((s) => {
       // media is never quiet, and says nothing about the channels
       const sign = { 'candidate-pair': 1, 'outbound-rtp': -1, 'inbound-rtp': -1 }[s.type] || 0;
@@ -243,6 +311,7 @@ function traffic() {
       bytes.sent += sign * ((s.bytesSent || 0) + (s.headerBytesSent || 0));
       bytes.received += sign * ((s.bytesReceived || 0) + (s.headerBytesReceived || 0));
     });
+    note(bytes);
     return bytes;
   });
 }
@@ -256,12 +325,16 @@ function traffic() {
 // id can get lost: with longer waits, Chrome 69 locked up more often, before the page stopped asking for stats then (see ROADMAP.md).
 // `late` is for how long nothing may come in a channel that the other side closed until it's over, in ms, or 0 to end it at once. If that side closes right
 // after sending, Chrome 115 to 143 can tell of the end first and hand over the last messages after it, up to 17 ms later when it was measured. 144 doesn't.
-// `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, no other of the app may work any more after that.
+// `locksUp` is whether a connection mustn't end while it's asked for stats: in Chrome 69, it waits for the answer on the very thread that has to give it, and no
+// page of the app runs any script after that.
 const chromium = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]);
 const closes = chromium < 80 ? { lull: 1, giveUp: $GIVE_UP_OLD_S, tells: false, late: 0, locksUp: true } : { lull: chromium >= 125 && chromium < 146 ? 1 : 13, giveUp: $GIVE_UP_S, tells: true, late: chromium >= 144 ? 0 : 300, locksUp: false };
 // Whether something went out between two looks at the traffic, though it's only a packet that's sent again. That can't be told from media or from
-// what other channels send, and says false then.
-const again = (then, now) => !now.media && now.handed === then.handed && now.sent - then.sent > 1000 + now.received - then.received;
+// what other channels send, and says false then. A small one can also be the answer to what the other side sent, up to 200 ms later, unless it was [calm] by then.
+const again = (then, now, calm = then.calm) => {
+  const sent = now.sent - then.sent, received = now.received - then.received;
+  return !now.media && now.handed === then.handed && (sent > 1000 + received || (calm && sent > 0 && received === 0));
+};
 // what `handed` was when all of it was known to be out, and whether the page is finding that out
 let cleared = 0, clearing = false;
 // Looks whether everything is out once the app has sent nothing for a second, so that a channel that closes later needn't wait. [quiet] is the
@@ -269,18 +342,20 @@ let cleared = 0, clearing = false;
 function clear(quiet) {
   const last = handed;
   later(quiet ? 4000 : 1000).then(() => (handed === last && !isDeaf() ? traffic() : null)).then((now) => {
-    if (!now || !quiet || again(quiet, now) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
+    if (!now || !quiet || again(quiet, now, true) || now.sent - quiet.sent > 32000 + (now.received - quiet.received) / 5) return clear(now);
+    if (now.at - sentAt < quietEnough()) return clear(quiet);
     cleared = now.handed;
     clearing = false;
+    pause = 0;
   }).catch(() => { clearing = false; });
 }
 // Waits until nothing more of a channel goes out. [since] is what the connection had sent when the buffer was empty, [quiet] its traffic when
-// it fell silent, and [quarters] for how long it's been. Says `sending` as long as something goes out, however slowly.
-function drained(it, since, quiet, quarters) {
+// it fell silent, and [silent] for how long it's been, in ms. Says `sending` as long as something goes out, however slowly.
+function drained(it, since, quiet, silent = 0) {
   if (it.c.readyState !== 'open') return Promise.resolve();
   if (it.early) return later(10).then(() => drained(it));
   if (it.c.bufferedAmount > 0) {
-    if (it.c.bufferedAmount !== it.waiting) post('sending');
+    if (it.c.bufferedAmount !== it.waiting) more();
     it.waiting = it.c.bufferedAmount;
     return later(50).then(() => drained(it));
   }
@@ -294,15 +369,16 @@ function drained(it, since, quiet, quarters) {
     // answering what the other side sends takes bytes too, but far fewer than it sends
     if (sent > 2000 + (after.received - before.received) / 5) {
       if (after.sent - from >= enough) return;
-      post('sending');
+      more();
       return drained(it, from);
     }
     if (closes.lull === 1 || !it.used || cleared === handed) return;
     // a packet that's sent again isn't worth a `sending`, which would go on forever if the other side hangs.
     const start = quiet || before;
-    if (isDeaf() || again(start, after)) return drained(it, from);
-    const silent = (quarters || 0) + 1;
-    if (silent < closes.lull) return drained(it, from, start, silent);
+    if (isDeaf() || again(start, after) || again(before, after)) return drained(it, from);
+    // no look counts for more than a second, as the system may have stopped the app meanwhile, and nothing went out then
+    const now = silent + Math.min(after.at - before.at, 1000);
+    if (now < quietEnough()) return drained(it, from, start, now);
   }));
 }
 // closes a channel once what waits in it is out, and returns when it's gone
@@ -333,15 +409,15 @@ function closeOpen(it) {
   it.c.close();
   if (it.c.negotiated) giveUp(it, closes.giveUp);
 }
-// whether what was sent in a channel may not have got there
-let unsure = false;
+// Whether what was sent in a channel may not have got there, and whether the page has other connections and goes on after this one.
+let unsure = false, shared = false;
 // Ends a channel after [seconds] with a link. Without one, what was sent last may still be on its way, and old web views can take long
 // to try it again once the link is back.
 function giveUp(it, seconds) {
   later(1000).then(() => {
     if (channels.get(it.key) !== it) return;
     // the app would end the page 30 s after the last one, and timers can run late
-    if (closes.tells && !lost()) post('sending');
+    if (closes.tells && !lost()) more();
     if (seconds > 1) return giveUp(it, lost() ? $GIVE_UP_LATE_S : seconds - 1);
     unsure = unsure || (closes.tells && it.used);
     it.end();
@@ -352,14 +428,33 @@ function drop(it) {
   it.c.close();
   it.c.onclose();
 }
-function shut() {
+// Closes the channels and then the connection, and says `shut`, on which the app ends the page. If that's to be [soon], it gives up after so many ms.
+function shut(soon) {
+  let isOver = false, first = null;
   // The other side takes a goodbye as a sign that it has everything. Without one it has a `failure`, once it notices.
-  const end = () => { if (pc && !unsure) pc.close(); post('shut'); };
+  const end = () => { if (pc && (!unsure || shared)) pc.close(); post('shut'); };
   // the app may end the page 500 ms after the last channel closed, answered or not
   const finish = () => {
-    if (closes.locksUp && asking.size > 0) Promise.race([Promise.all(Array.from(asking, (it) => it.catch(() => {}))), later(400)]).then(end); else end();
+    if (isOver) return;
+    isOver = true;
+    whenAnswered(end);
   };
   ending = true;
+  endedAt = askedAt = performance.now();
+  // the app can't tell how long a busy page takes until it runs this, so the page looks at the time itself
+  if (soon) later(soon).then(() => { unsure = unsure || !isOver; finish(); });
+  // Asks for more time for as long as something gets through, however slowly, or may be sent again. Gives up a moment before the app ends the page.
+  const stay = () => (isOver ? Promise.reject() : traffic()).then((now) => {
+    if (isOver) return;
+    first = first || now;
+    // a line that's fast enough may take as long as it needs
+    isTooLong = now.at - endedAt > $LONGEST_MS && now.sent - first.sent < $SLOW * (now.at - first.at);
+    if (now.at - Math.max(gotAt, endedAt) < quietEnough()) more();
+    if (now.at - askedAt < $GIVE_UP_CLOSING_MS) return later(2000).then(stay);
+    if (handed > cleared) post('gaveUp', 'A closed connection was given up, as nothing went out any more or it took too long; what was sent last may be lost');
+    unsure = true;
+    finish();
+  }).catch(() => {});
   // nobody expects to be heard or seen after closing, though what was sent before may take a while
   each('closing');
   held.clear();
@@ -368,4 +463,6 @@ function shut() {
   const next = () => (channels.size > 0 ? Promise.all(Array.from(channels.keys(), closeChannel)).then(next) : finish());
   if (pc) onLink(() => { if (linkState() === 'failed') finish(); else if (lost() && !resending) recover(); });
   next();
+  // most are closed by then, and Chrome 69 is better not asked for more than it takes
+  if (pc) later(5000).then(stay);
 }

@@ -16,7 +16,8 @@ public interface DataChannel {
 
     /**
      * Why it closed, set before [state] is [PeerConnectionState.CLOSED]; null if it's open or either side closed it. It isn't null if the other side
-     * closed it before this one was ready, which can happen right after connecting: what was sent in it may be lost then.
+     * closed it before this one was ready, which can happen right after connecting, or ended the connection without closing it, as this library does if it gives up on
+     * a bad line, or if its app ends: what was sent in it may be lost then. Of the second, only this library's other side can be told.
      */
     public val failure: PeerConnectionException?
 
@@ -44,7 +45,7 @@ public interface DataChannel {
 
     /**
      * Closes the channel, and the connection if it was the last. [state] is [PeerConnectionState.CLOSED] at once, and the
-     * other side's once it has everything that was sent. Does nothing the second time.
+     * other side's once it has everything that was sent, or can't get it any more; see [PeerConnection.close]. Does nothing the second time.
      */
     public fun close()
 }

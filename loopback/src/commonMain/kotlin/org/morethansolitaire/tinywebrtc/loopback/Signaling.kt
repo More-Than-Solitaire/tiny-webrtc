@@ -18,6 +18,7 @@ import org.morethansolitaire.tinywebrtc.PeerPage
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 /**
  * A network between two sides that every packet between them goes through, with a UDP socket for each. A side that's given the other's
@@ -62,6 +63,15 @@ class Line {
     /** How long a packet takes, in ms: any time in here, so that one can overtake another */
     @Volatile var delayMs = 0..0
 
+    /** How many bytes get through in a second, both ways together, or 0 for no limit */
+    @Volatile var rate = 0
+
+    /** What [freeAt] counts from */
+    private val start = TimeSource.Monotonic.markNow()
+
+    /** When the packets that came so far are through at this [rate], in ms */
+    @Volatile private var freeAt = 0L
+
     /** How many packets came, lost or not */
     val count = MutableStateFlow(0)
 
@@ -72,7 +82,16 @@ class Line {
     fun take(length: Int): Int? {
         count.update { it + 1 }
         longest.update { maxOf(it, length) }
-        return if (isDown || length > largestPacket || (0..99).random() < lost) null else delayMs.random()
+        if (isDown || length > largestPacket || (0..99).random() < lost) return null
+        return if (rate == 0) delayMs.random() else wait(length)?.plus(delayMs.random())
+    }
+
+    /** How long a packet of [length] bytes waits for those before it at this [rate], in ms, or null if that's more than a router keeps */
+    private fun wait(length: Int): Int? {
+        val now = start.elapsedNow().inWholeMilliseconds
+        if (freeAt - now > 1_500) return null
+        freeAt = maxOf(freeAt, now) + (length + 28) * 1_000L / rate
+        return (freeAt - now).toInt()
     }
 }
 
