@@ -110,8 +110,10 @@ peer.close()
   minute later than that if packets got lost or the link was just down.
 - **An app that ends without `close()`** leaves the other side with a `failure`, as what it sent last may be lost. The other side can only tell with
   Chrome 81 or later, or iOS 15.4.
-- **Web views from around 2021 can stop sending for good** if messages of 5 KB or more wait in several channels at once. That was seen with Chrome 91,
-  and not with 109 or later. Send larger messages over one channel at a time if your app has to work with those.
+- **In web views from around 2021, channels take turns** if much waits in several of them, as the web view could stop sending for good otherwise.
+  That's so in Chrome 78 to 99 and iOS before 16.4, and takes nothing from your app but some speed: a small message can wait for some ten round
+  trips, and until 400 KB of the other channels are out. If the line fails for some seconds meanwhile, it can still stop. The other side may have a
+  newer web view; only the one that sends counts.
 - `incoming` keeps messages in memory until you collect them, so none are lost, and gives each to one collector. Collect them as they come: if
   your app runs out of memory for them, the connection closes with a `failure`.
 - The channel is ordered and reliable. `ChannelConfig` changes that, and its name.

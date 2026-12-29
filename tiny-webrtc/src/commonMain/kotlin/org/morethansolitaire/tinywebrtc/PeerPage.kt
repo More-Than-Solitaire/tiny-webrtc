@@ -59,6 +59,21 @@ internal object PeerPage {
     /** The most bytes of a message that a web view with an old SCTP takes, as it can tear larger ones */
     const val LARGEST_WHOLE = 65536
 
+    /** How many bytes an old SCTP's channels may have in it and what has to be free there, together, so that none can hold up the others for good */
+    const val SAFE = 235000
+
+    /** The most bytes an old SCTP can have in it, with what's added on the wire */
+    const val ROOM = 290000
+
+    /** How many bytes may be left in an old SCTP once the next channels have their turn */
+    const val LEFT = 60000
+
+    /** How many bytes of a channel the web view may keep before the page waits with more, if channels take turns */
+    const val AHEAD = 130000
+
+    /** How long a channel goes on once another one waits for its turn, in ms */
+    const val TURN_MS = 100
+
     /** How often the page looks whether this side is connected too, in ms, while a channel is open and it isn't yet */
     const val LOOKS_MS = 100
 

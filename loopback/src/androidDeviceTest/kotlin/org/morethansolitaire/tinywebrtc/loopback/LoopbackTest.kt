@@ -55,14 +55,12 @@ class LoopbackTest {
 
     @Test
     fun closesAChannelWhileAnotherIsBusy() {
-        assumeNotChrome91("can stall for good when several channels are busy, as in 1 of 7 tries here")
         runBlocking { Loopback(webRtc).closesAChannelWhileAnotherIsBusy() }
     }
 
     @Test
     fun deliversEveryChannelOnClose() {
         // the app is told that something may be lost, but this test wants all of it
-        assumeNotChrome91("can stall for good when several channels are busy, and then closing loses what waits")
         runBlocking { Loopback(webRtc, canGetStuck = webViewVersion() < 80).deliversEveryChannelOnClose() }
     }
 
