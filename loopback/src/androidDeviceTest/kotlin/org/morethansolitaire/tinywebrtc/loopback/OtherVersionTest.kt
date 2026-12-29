@@ -62,7 +62,11 @@ class OtherVersionTest {
     fun carriesMessages() = bothWays { Loopback(it).carriesMessages() }
 
     @Test
-    fun deliversEveryChannelOnClose() = bothWays { Loopback(it, canGetStuck = webViewVersion() < 80).deliversEveryChannelOnClose() }
+    fun deliversEveryChannelOnClose() {
+        // the app is told that something may be lost, but this test wants all of it
+        assumeNotChrome91("can stall for good when several channels are busy, and then closing loses what waits")
+        bothWays { Loopback(it, canGetStuck = webViewVersion() < 80).deliversEveryChannelOnClose() }
+    }
 
     @Test
     fun channelsGoOnThroughNewOffers() = bothWays { RenegotiationTests(it, ::UdpNetwork).channelsGoOnThroughNewOffers() }

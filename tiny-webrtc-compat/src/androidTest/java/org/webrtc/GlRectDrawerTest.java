@@ -228,7 +228,7 @@ public class GlRectDrawerTest {
   @Test
   @MediumTest
   public void testOesRendering() throws InterruptedException {
-    org.junit.Assume.assumeFalse("The emulator of Android 15 gives black", android.os.Build.VERSION.SDK_INT == 35 && android.os.Build.HARDWARE.equals("ranchu"));
+    org.junit.Assume.assumeFalse("The emulators of Android 12 and 15 give black", (android.os.Build.VERSION.SDK_INT == 31 || android.os.Build.VERSION.SDK_INT == 35) && android.os.Build.HARDWARE.equals("ranchu"));
     // Stub class to convert RGB ByteBuffers to OES textures by drawing onto a SurfaceTexture.
     class StubOesTextureProducer {
       private final EglBase eglBase;

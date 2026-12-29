@@ -42,6 +42,7 @@ class UpstreamNetworkTest {
     @Test
     fun theOfferingSideCanBeTheClient() {
         assumeWebView(80, "refuses an offer that insists on a role")
+        assumeNotChrome91("refuses its own answer to an offer that insists on a role")
         runBlocking { upstream.theOfferingSideCanBeTheClient() }
     }
 

@@ -36,7 +36,10 @@ class SendSoundTest {
     fun sendsSoundAtAnyRate() = inWebPage { tests.sendsSoundAtAnyRate(it) }
 
     @Test
-    fun sendsDialTones() = inWebPage { tests.sendsDialTones(it) }
+    fun sendsDialTones() {
+        assumeNotChrome91("goes back in time between the packets of two tones")
+        inWebPage { tests.sendsDialTones(it) }
+    }
 
     @Test
     fun sendsDialTonesOfTheRightLength() = inWebPage { tests.sendsDialTonesOfTheRightLength(it) }
