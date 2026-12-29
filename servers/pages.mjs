@@ -57,6 +57,8 @@ async function open({ html, address, bridge }, onPosted) {
   });
   await call('Runtime.enable');
   await call('Page.enable');
+  // only the page in front runs its timers more than once a second, and a test's pictures come from one
+  await call('Emulation.setFocusEmulationEnabled', { enabled: true });
   await call('Runtime.addBinding', { name: 'postToTests' });
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.${bridge} = { post: (text) => postToTests(text) };` });
   const url = address ?? 'http://pages.invalid/';

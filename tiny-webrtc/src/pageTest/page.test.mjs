@@ -1898,7 +1898,7 @@ test('up to Chrome 93, all lines have one way from the start if the offer has it
   const both = description({ media: ['audio'] });
   for (const [chrome, offer, expected] of [
     [93, bundled('data 0', both), 'max-bundle'], [94, bundled('data 0', both), undefined], [NaN, bundled('data 0', both), undefined],
-    [91, both, undefined], [91, bundled('data', both), undefined], [91, bundled('0', both), undefined],
+    [91, both, undefined], [91, description({}), undefined], [91, bundled('data', description({})), 'max-bundle'], [91, bundled('data', both), undefined], [91, bundled('0', both), undefined],
     [91, bundled('0', description({ media: ['audio'], data: null })), undefined],
     [91, bundled('0', description({ media: ['audio'], data: null })) + 'a=rtpmap:111 opus/48000/2\r\n', 'max-bundle'],
   ]) {

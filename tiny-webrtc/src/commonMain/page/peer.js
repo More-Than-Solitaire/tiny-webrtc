@@ -133,7 +133,7 @@ function offer(configuration, label, options, line, others) {
 // Whether a connection that answers this offer should have one way for all lines from the start. Up to Chrome 93, it would refuse all offers from the one on in which the first
 // line has ended. The same web views then refuse an offer whose lines don't share a way, and have to take the first line themselves.
 function sharesWay(sdp) {
-  const all = sdp.split(/^m=/m).slice(1), shared = (/^a=group:BUNDLE (.*)/m.exec(sdp) || ['', ''])[1].trim().split(' ');
+  const all = sdp.split(/^m=/m).slice(1), shared = (/^a=group:BUNDLE.*/m.exec(sdp) || [''])[0].match(/ \S+/g) || [];
   return chromium < 94 && all.length === shared.length && /opus|VP8|webrtc-datachannel/i.test(all[0]);
 }
 function answer(configuration, sdp, all) {
