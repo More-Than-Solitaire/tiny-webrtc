@@ -9,8 +9,9 @@ before 16.4, where it was 262,144. `TinyWebRtc`'s `send` throws an `IllegalArgum
   start of the large one, and the rest as a message of its own. With two channels, the start was lost and the rest arrived as if it were a whole message. In Chrome 91, that was so for 10 of 61 messages
   of 200,000 bytes, and for up to 25 of 60 on a line that loses 5% of its packets, ordered or not. All versions have this.
 
-  Those web views now say in their offers and answers that they take 64 KB at most, which other libraries and browsers keep to as well. Of 4,190 messages of that size, none was torn. That's
-  measured with Chrome 91. For Chrome 76 to 99 and iOS before 16.4, it's from the source code of their WebRTC.
+  Those web views now say in their offers and answers that they take 64 KB at most, which other libraries and browsers keep to as well. If such a web view makes the offer, it can't send more either,
+  as WebRTC answers with the smaller of both limits. Of 1,800 messages of that size, none was torn. That's measured with Chrome 91. For Chrome 76 to 99 and iOS before 16.4, it's from the source code
+  of their WebRTC.
 - **The side that has such a web view needs this version,** as only it can say so. An update at the side that sends isn't enough.
 - **The error for a message that's too large says that it's the other side's limit,** and where to find it.
 

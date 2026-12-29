@@ -252,7 +252,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             two.connection.setRemoteDescription(offer)
             val answer = two.connection.createAnswer()
             two.connection.setLocalDescription(answer)
-            one.connection.setRemoteDescription(RtcDescription(answer.type, answer.sdp.replace(LARGEST, "a=max-message-size:262144")))
+            one.connection.setRemoteDescription(RtcDescription(answer.type, answer.sdp.withMaximum(262_144)))
             one.connection.askStats(RtcConnection.Report { one.ready() })
             two.connection.askStats(RtcConnection.Report { two.ready() })
             soon("open channel") { state.first { it == RtcChannelState.OPEN } }
