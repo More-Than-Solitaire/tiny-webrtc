@@ -362,6 +362,17 @@ test('the first line of those that share their way rests where the web view coul
   }
 });
 
+test('a line that ended is gone once both sides know, also where the web view still has it, as on iOS', async () => {
+  const it = await withTwoLines(null);
+  it.pc.keepsEnded = true;
+  it.js('at(1).stopLine(1)');
+  await it.steps('setLocal(null)');
+  assert.deepEqual(told(it).map(({ key, stopped }) => [key, stopped]), [[1, true], [2, false]]);
+  await it.steps(set('answer', theirs(['0', 'inactive'], ['1', 'inactive'])));
+  assert.equal(it.pc.lines.length, 2);
+  assert.deepEqual(told(it).map(({ key, stopped }) => [key, stopped]), [[2, false]]);
+});
+
 test('a new track of the app gets another line than the one that rests', async () => {
   const it = await withTwoLines(91), [line] = it.pc.lines;
   it.js("at(1).stopLine(1); at(1).stopLine(2)");

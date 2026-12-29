@@ -107,6 +107,8 @@ export class FakeAudio {
 /** One with lines for audio, whose descriptions say what they send. The other side's are made with `theirs`. */
 export class FakeMedia extends FakeConnection {
   lines = [];
+  /** Whether a line that ended stays in the list without its mid, as in WebKit */
+  keepsEnded = false;
   line(track, direction, stream, mid = null) {
     const it = {
       mid, direction, currentDirection: null, stopped: false, stream, first: track ? track.id : `web-track-${++made}`,
@@ -147,7 +149,8 @@ export class FakeMedia extends FakeConnection {
       it.hasSent = it.hasSent || sends;
       if (it.direction === 'stopped') Object.assign(it, { stopped: true, currentDirection: 'stopped' });
     });
-    this.lines = this.lines.filter((it) => !it.stopped);
+    if (this.keepsEnded) this.lines.forEach((it) => { if (it.stopped) it.mid = null; });
+    else this.lines = this.lines.filter((it) => !it.stopped);
   }
   async setLocalDescription(it) {
     this.lines.forEach((line) => { line.mid = line.mid ?? line.next; });

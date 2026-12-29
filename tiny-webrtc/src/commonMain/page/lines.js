@@ -264,8 +264,8 @@ function awaitPackets(it, which, before) {
 function followLines() {
   if (isOver) return;
   resting.forEach(renew);
-  // one that rests is gone once both sides know
-  const all = pc.getTransceivers().filter((t) => !resting.has(t) || t.currentDirection !== 'inactive'), offered = /^have-remote/.test(pc.signalingState);
+  // one that rests is gone once both sides know, and WebKit still has one that ended, but without its mid
+  const all = pc.getTransceivers().filter((t) => (resting.has(t) ? t.currentDirection !== 'inactive' : t.mid !== null || !isStopped(t))), offered = /^have-remote/.test(pc.signalingState);
   const about = new Map(sections((pc.remoteDescription && pc.remoteDescription.sdp) || '').slice(1).map((part) => [midOf(part), part]));
   const now = [];
   let isQuiet = false;

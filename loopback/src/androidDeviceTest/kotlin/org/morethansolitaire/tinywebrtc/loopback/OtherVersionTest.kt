@@ -166,7 +166,8 @@ class OtherVersionTest {
     @Test
     fun linesOfTheOtherSideCanEnd() = runBlocking {
         assumeWebView(74, "doesn't tell when the others go on another way")
-        val upstream = UpstreamMediaTests(here, isOld = webViewVersion() < 80)
+        // Chrome 74 only notices after some 15 s that a page of today's Chrome closed, also without a line that ended
+        val upstream = UpstreamMediaTests(here, isOld = webViewVersion() < 80, leavesQuietly = webViewVersion() < 80)
         for (test in listOf(upstream::theFirstLineCanEnd, upstream::mediaEndsAndComesBack, upstream::theChannelsLineCanEnd)) {
             println("Next is ${test.name}")
             inComputerPage { test(it) }
