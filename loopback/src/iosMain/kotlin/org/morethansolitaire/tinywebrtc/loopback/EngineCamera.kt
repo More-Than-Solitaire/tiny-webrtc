@@ -41,6 +41,7 @@ class EngineCamera {
         theirs.has("320x240")
         source.limit(0, 0, 0)
         ours.has("640x480")
+        theirs.has("640x480")
         source.stop()
         check(!source.isFilming)
         ear.hears("closed")
