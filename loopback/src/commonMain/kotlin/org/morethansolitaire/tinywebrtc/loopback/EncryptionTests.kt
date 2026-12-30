@@ -502,13 +502,20 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                 val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
                 within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
                 delay(3.seconds)
-                val (_, sound, _, sources) = decoded(frames = true)
-                val encrypted = Regex("a=ssrc:(\\d+)").find(offer[1])?.groupValues?.get(1)
-                // the silence is one of them
-                check((sound > 0.001) == isHeard && sources == (if (isHeard) 2.0 else 1.0)) {
-                    val wanted = if (isHeard) "the tone" else "nothing"
-                    "It played $sound of sound from ${sources.toInt()} sources, which should be $wanted; the server: ${server.state()}; " +
-                        "encrypted is $encrypted, and of all: $eachSource"
+                val (_, sound, samples) = decoded(frames = true)
+                val encrypted = Regex("a=ssrc:(\\d+)").find(offer[1])!!.groupValues[1]
+                val counted = Regex("\"(\\d+)\":\\[\\d+,\\d+,(\\d+)]").findAll(eachSource)
+                val passed = counted.associate { it.groupValues[1] to it.groupValues[2].toInt() }
+                // A web view gives all decrypted sound of a line to the source that came last, so only the frames say whose it was.
+                // Each frame has 20 ms at 48 kHz.
+                val most = passed.values.sum() * 960
+                check((passed[encrypted] ?: 0) > 0 && passed.all { it.key == encrypted || it.value == 0 }) {
+                    "Not only what's encrypted was passed on: $eachSource"
+                }
+                check(if (isHeard) sound > 0.001 && samples > most else sound <= 0.001 && samples <= most) {
+                    val wanted = if (isHeard) "the tone as well" else "nothing but the silence"
+                    "It played $sound of sound and $samples samples, which should be $wanted, with $most from what was passed on; " +
+                        "the server: ${server.state()}; encrypted is $encrypted, and of all: $eachSource"
                 }
             } finally {
                 peer.close()
