@@ -175,6 +175,8 @@ export class FakeMedia extends FakeConnection {
 export class FakeSources extends FakeMedia {
   /** The descriptions of the other side that it was given */
   given = [];
+  /** Whether this side's own offer counts as a start without a named source, as from Chrome 124 on */
+  startsWithOffer = true;
   /** What happens before and after it takes each of them, as candidates come at any time */
   meanwhile = () => {};
   line(...all) { return Object.assign(super.line(...all), { all: false }); }
@@ -183,7 +185,7 @@ export class FakeSources extends FakeMedia {
     this.start();
     const had = this.signalingState;
     await super.setLocalDescription(it);
-    if (it.type === 'offer' && had === 'stable') this.lines.filter((one) => /recv/.test(one.direction)).forEach((one) => { one.all = true; });
+    if (this.startsWithOffer && it.type === 'offer' && had === 'stable') this.lines.filter((one) => /recv/.test(one.direction)).forEach((one) => { one.all = true; });
   }
   async setRemoteDescription(it) {
     this.given.push(it);

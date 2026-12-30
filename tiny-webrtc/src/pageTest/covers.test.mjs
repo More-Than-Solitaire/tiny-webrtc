@@ -15,12 +15,12 @@ const theirs = (version, ...parts) => `v=0\r\no=- 1 ${version} IN IP4 127.0.0.1\
 const remote = (type, sdp) => `setRemote(${JSON.stringify({ type, sdp })})`;
 const back = 'setRemote({ type: "rollback", sdp: "" })', backHere = 'setLocal({ type: "rollback", sdp: "" })';
 
-/** A page with the connection 1, which encrypts, and 2, which doesn't; `change` makes something else of the script */
-function sealed(change = (it) => it) {
-  const all = [], it = page({ connection: FakeSources });
+/** A page of this Chrome with the connection 1, which encrypts, and 2, which doesn't; `change` makes something else of the script */
+function sealed(change = (it) => it, chrome = 124) {
+  const all = [], it = page({ connection: FakeSources, chrome });
   // what the web view needs for it
   Object.assign(it.context, { RTCRtpScriptTransform: class {} });
-  Object.assign(it.context.window, { RTCPeerConnection: class extends FakeSources { constructor() { super(); all.push(this); } }, isSecureContext: true, crypto: { subtle: {} }, RTCRtpScriptTransform: class {} });
+  Object.assign(it.context.window, { RTCPeerConnection: class extends FakeSources { constructor() { super(); this.startsWithOffer = chrome >= 124; all.push(this); } }, isSecureContext: true, crypto: { subtle: {} }, RTCRtpScriptTransform: class {} });
   it.js('crypto = window.crypto; newTrack(7, {}, true); newTrack(8, {}, true); connections.clear(); sealed.add(1)');
   it.js(change(SCRIPT));
   // a page's window is its global object, which the fake one isn't
@@ -84,7 +84,7 @@ async function call(it, random) {
 test('in calls of all kinds, nothing is played as it is, whatever sources are named', async () => {
   let seen = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const it = sealed(), leaked = await call(it, chance(seed * 7919));
+    const it = sealed(undefined, seed % 2 ? 124 : 109), leaked = await call(it, chance(seed * 7919));
     assert.deepEqual([leaked, it.posts.filter((one) => /^1 (failed|undone)/.test(one))], [[], []], `seed ${seed}`);
     seen += it.first.given.filter(({ sdp }) => /a=ssrc/.test(sdp)).length;
   }
@@ -98,6 +98,7 @@ test('the same calls play something if any part of it is missing', async () => {
     'what this side takes back is forgotten': ["if (this.covered && it.type === 'rollback') this.settle(false);", ''],
     'what the other side takes back is forgotten': ['if (isBack || (isOffer', 'if (false || (isOffer'],
     "an offer takes back this side's": [" || (isOffer && this.signalingState === 'have-local-offer')", ''],
+    'an offer of this side counts nowhere it was not seen to': [">= 124", '>= 1'],
     'only lines in which this side offers to receive are covered by that': ['if (!/^a=(sendonly|inactive)/m.test(part)) ', ''],
   };
   for (const [what, [from, to]] of Object.entries(without)) {
@@ -108,7 +109,7 @@ test('the same calls play something if any part of it is missing', async () => {
         const next = now.replace(one, other);
         assert.notEqual(next, now, `${what} isn't written like that any more`);
         return next;
-      }, text));
+      }, text), seed % 2 ? 124 : 109);
       leaked = (await call(it, chance(seed * 7919))).length;
     }
     assert.ok(leaked > 0, what);
@@ -134,6 +135,33 @@ test('the web view gets a line without its sources first, then as it is, and the
   await other.does('setLocal(null)');
   assert.equal(await other.does(remote('answer', theirs(1, ['0', 'sendrecv', 5]))), 'done ');
   assert.deepEqual([other.first.given.map(({ sdp }) => sdp.includes('a=ssrc:5')), other.first.plain()], [[true], []]);
+});
+
+test('in an old web view, an answer goes there without its sources, which the app still sees, and the next offer brings them', async () => {
+  const it = sealed(undefined, 109), answer = theirs(1, ['0', 'sendrecv', 5]);
+  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  await it.does('setLocal(null)');
+  assert.equal(await it.does(remote('answer', answer)), 'done ');
+  assert.deepEqual([it.first.given.map(({ sdp }) => sdp.includes('a=ssrc')), it.first.plain()], [[false], []]);
+  assert.equal(it.last('remote'), `answer\n${answer}`);
+  // WebRTC adds candidates to it
+  it.first.remote = { type: 'answer', sdp: `${it.first.remote.sdp}a=candidate:1\r\n`.replace(/^o=.*/m, 'o=- 1 1 IN IP4 0.0.0.0') };
+  it.first.onicegatheringstatechange();
+  assert.equal(it.last('remote'), `answer\n${answer.replace(/^o=.*/m, 'o=- 1 1 IN IP4 0.0.0.0').replace('a=ssrc', 'a=candidate:1\r\na=ssrc')}`);
+  // also once an offer was taken back
+  const offer = theirs(2, ['0', 'sendrecv', 8], ['b', 'sendonly', 9]), unnamed = theirs(2, ['0', 'sendrecv']);
+  await it.does(remote('offer', unnamed));
+  assert.equal(it.last('remote'), `offer\n${unnamed}`);
+  await it.does(back);
+  assert.match(it.last('remote'), /^answer[^]*a=ssrc:5 /);
+  await it.does(remote('offer', offer));
+  await it.does('setLocal(null)');
+  assert.deepEqual([it.first.remote.sdp, it.first.plain(), it.last('remote')], [offer, [], `offer\n${offer}`]);
+  // a later answer goes there as it is, and nothing of the first is left in it
+  const later = theirs(3, ['0', 'sendrecv'], ['b', 'sendonly', 12]);
+  await it.does('setLocal(null)');
+  assert.equal(await it.does(remote('answer', later)), 'done ');
+  assert.deepEqual([it.first.remote.sdp, it.last('remote'), it.first.plain()], [later, `answer\n${later}`, []]);
 });
 
 test('a line starts with the stream and the track of its server, also if only its sources say them', async () => {
