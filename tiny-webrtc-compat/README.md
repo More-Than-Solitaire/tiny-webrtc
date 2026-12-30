@@ -75,7 +75,7 @@ These cost nothing, and aren't even in the app, unless it uses them. The log say
 | calls `SurfaceViewRenderer.addFrameListener` | the same, until the listener has its picture | the same for that long | 41 KB |
 | has a `VideoProcessor`, or a `CapturerObserver` of its own, for a camera | Google's own capturer films, in the app's process, and what the app sends of it goes into the web view as JPEG | so long for each picture that 30 a second are the most at 720 by 1280, and 12 at 1080 by 2400, so ask for a smaller one | 47 KB |
 | has an `AudioRecordDataCallback` of Stream's version | the microphone's sound goes from the web view to the app and back | 110 ms of delay; by its design it's never below 60 or above 200 | 8 KB |
-| has a [`FrameCryptor`](#encryption-with-framecryptor) | the web view encrypts and decrypts each frame in a thread of its own | some processor time, which wasn't measured, and 30 bytes more for each frame | 22 KB |
+| has a [`FrameCryptor`](#encryption-with-framecryptor) | the web view encrypts and decrypts each frame in a thread of its own | some processor time, which wasn't measured, and 30 bytes more for each frame | 26 KB |
 | has an `AudioTrackSink` or a `SamplesReadyCallback` | the web view hands out the sound | a tenth of a core for each, and one of the some ten sound outputs that all web views of an app have | 7 KB |
 
 ## What's different

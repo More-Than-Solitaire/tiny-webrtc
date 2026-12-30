@@ -57,7 +57,7 @@ jobs:
         include:
           # Chrome 109, the oldest that can encrypt, and one whose frames don't say their codec
           - api-level: 33
-            tests: -Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.EncryptionTest
+            tests: -Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.EncryptionTest,org.morethansolitaire.tinywebrtc.loopback.EngineTest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -110,6 +110,9 @@ jobs:
       matrix:
         # see android
         api-level: [28, 29, 31, 35]
+        include:
+          - api-level: 33
+            tests: -Pandroid.testInstrumentationRunnerArguments.class=org.webrtc.FrameCryptorTest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -135,7 +138,7 @@ jobs:
           script: |
             adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
             sh servers/await-calm.sh
-            ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain
+            ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain ${{ matrix.tests }}
       - name: Say how many tests ran, and see that none is missing
         if: always()
         run: python3 .github/tests.py tiny-webrtc-compat/build/outputs/androidTest-results compat-${{ matrix.api-level }}

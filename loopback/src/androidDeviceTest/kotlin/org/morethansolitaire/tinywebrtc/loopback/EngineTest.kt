@@ -1,9 +1,12 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import android.Manifest
+import android.media.audiofx.Visualizer
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.morethansolitaire.tinywebrtc.devices.allow
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 
@@ -71,6 +74,53 @@ class EngineTest {
     fun encryptsFromWithinCalls() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.encryptsFromWithinCalls() }
+    }
+
+    @Test
+    fun playsNothingPlainInAnOffer() = playsNothingPlain(EngineTests.Way.OFFER)
+
+    @Test
+    fun playsNothingPlainInAnAnswer() = playsNothingPlain(EngineTests.Way.ANSWER)
+
+    @Test
+    fun playsNothingPlainInALaterOffer() = playsNothingPlain(EngineTests.Way.LATER)
+
+    @Test
+    fun playsNothingPlainOnceAnOfferWasTakenBack() = playsNothingPlain(EngineTests.Way.TAKEN_BACK)
+
+    @Test
+    fun playsNothingPlainInAnOfferThatTakesBackThisSides() = playsNothingPlain(EngineTests.Way.TAKES_BACK)
+
+    @Test
+    fun playsNothingPlainInALineThatIsUsedAgain() = playsNothingPlain(EngineTests.Way.AGAIN)
+
+    /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */
+    @Test
+    fun playsNothingPlainAloud() {
+        assumeWebView(109, "can't encrypt")
+        assumeEmulator()
+        allow(Manifest.permission.RECORD_AUDIO)
+        // of all that the device plays, in a hundredth of a dB
+        val output = Visualizer(0)
+        try {
+            output.enabled = false
+            output.measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
+            output.enabled = true
+            val now = Visualizer.MeasurementPeakRms()
+            runBlocking {
+                tests.playsNothingPlainAloud {
+                    check(output.getMeasurementPeakRms(now) == Visualizer.SUCCESS) { "The output can't be measured" }
+                    now.mPeak / 100
+                }
+            }
+        } finally {
+            output.release()
+        }
+    }
+
+    private fun playsNothingPlain(way: EngineTests.Way) {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsNothingPlain(way) }
     }
 
     @Test

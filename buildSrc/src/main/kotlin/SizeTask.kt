@@ -192,11 +192,11 @@ abstract class SizeTask : DefaultTask() {
                         "layers.js",
                         "servers.js",
                     ),
-                "encrypted" to media + setOf("cryptor.js", "encryption.js"),
+                "encrypted" to media + setOf("cryptor.js", "sources.js", "encryption.js"),
                 "engine" to engine,
                 "compat" to engine,
                 "filmed" to engine,
-                "sealed" to engine + setOf("cryptor.js", "cryptors.js"),
+                "sealed" to engine + setOf("cryptor.js", "cryptors.js", "sources.js", "covers.js"),
             )
         }
     }

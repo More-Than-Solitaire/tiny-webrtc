@@ -1,4 +1,4 @@
-// Goes after cryptor.js and the scripts for media in the pages of connections that encrypt it. What this can't encrypt isn't sent, and what it can't
+// Goes after cryptor.js, sources.js and the scripts for media in the pages of connections that encrypt it. What this can't encrypt isn't sent, and what it can't
 // decrypt isn't played, whatever goes wrong.
 let worker = null;
 // The tracks that wait for the first key or for the worker to have their line, by what sends them, and whether there's a key. A phone whose first
@@ -32,9 +32,7 @@ extras.connecting.push((configuration) => {
   watch();
 });
 extras.offering.push(guardLines);
-// The lines of which every source goes through the worker. If a line's sources are named when it starts to receive, WebRTC only has those go through, and plays
-// any other one a server sends in it as it is. If they aren't, it's all of them, also once some are named. So the web view doesn't get to see those of a line
-// the first time. Later, that would interrupt it.
+// The lines of which every source goes through the worker (see sources.js). The web view doesn't get to see those of another line the first time. Later, that would interrupt it.
 const covered = new WeakSet();
 // whether it gets to see them all the same
 let showsSources = false;
@@ -42,44 +40,19 @@ const uncovered = prepare;
 prepare = (text) => {
   const sdp = uncovered(text);
   if (showsSources) return sdp;
-  const known = pc.getTransceivers().filter((line) => !line.stopped && covered.has(line)).map((line) => line.mid);
-  return sdp.split(/^m=/m).map((part, i) => {
-    const isKnown = i === 0 || known.indexOf((/^a=mid:([^\r\n]*)/m.exec(part) || [])[1]) >= 0;
-    return isKnown ? part : part.replace(/^a=ssrc(-group)?:.*\r?\n?/gm, '');
-  }).join('m=');
+  return withoutSources(sdp, (mid) => covered.has(lineOf(mid)));
 };
-// What the connection [to] made of the other side's description, for each line for sound or pictures: its mid, whether the other side sends in it, and whether
-// a source is named. This is WebRTC's own text: a server can write one that WebRTC reads in another way than a script. What the server chose is in there as
-// it was, also what a script takes for the end of a line, so it's only taken apart where WebRTC does.
-function readBack(to) {
-  const parts = [];
-  to.remoteDescription.sdp.split('\r\n').forEach((text) => {
-    if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), mid: null, sends: true, isNamed: false, isOff: isOff(text.slice(2)) });
-    const part = parts[parts.length - 1];
-    if (!part) return;
-    if (text.indexOf('a=mid:') === 0) part.mid = text.slice(6);
-    if (text === 'a=recvonly' || text === 'a=inactive') part.sends = false;
-    if (text.indexOf('a=ssrc') === 0) part.isNamed = true;
-    if (text === 'a=bundle-only') part.isOff = false;
-  });
-  // one that ended can still name them
-  return parts.filter((part) => part.isMedia && !part.isOff);
-}
-const lineOf = (part) => pc.getTransceivers().find((line) => !line.stopped && line.mid === part.mid);
+const lineOf = (mid) => pc.getTransceivers().find((line) => !line.stopped && line.mid === mid);
 // refuses what the connection [to] took if a line in it has only some of its sources go through the worker
 function examine(to) {
-  const bad = readBack(to).find((part) => part.sends && part.isNamed && !covered.has(lineOf(part)));
-  if (bad) throw new Error("It names the sources of the line " + bad.mid + " in a way that would let others be played without being decrypted");
+  const bad = readBack(to).find((part) => part.isNamed && !covered.has(lineOf(part.mid)));
+  if (bad) throw uncoveredLine(bad.mid);
 }
 const cover = () => readBack(pc).forEach((part) => {
-  const line = lineOf(part);
-  if (line && part.sends && !part.isNamed && isGuarded(line.receiver)) covered.add(line);
+  const line = lineOf(part.mid);
+  if (line && !part.isNamed && isGuarded(line.receiver)) covered.add(line);
 });
-// what no honest side writes, and what a script and WebRTC take apart in different ways
-extras.checking.push((sdp) => {
-  if (/\r(?!\n)|[\u2028\u2029]/.test(sdp)) return 'It has odd line breaks';
-  if (sdp.split(/^m=/m).some((part) => (part.match(/^a=mid:/gm) || []).length > 1)) return 'One of its lines has several names';
-});
+extras.checking.push(oddityOf);
 // before the connection gets to see it, which goes on as it was then
 judge = (trial, offer) => trial.setRemoteDescription({ type: 'offer', sdp: prepare(offer) }).then(() => examine(trial));
 // An offer then goes to the web view again with its sources, as some servers only tell the voices of several people apart by their sources. An answer can't, but it's only

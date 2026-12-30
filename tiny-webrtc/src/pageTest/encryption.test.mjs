@@ -420,7 +420,7 @@ class Page {
     context.window = context;
     vm.createContext(context);
     this.context = context;
-    this.run([['channels', 'PeerPage'], ['peer', 'PeerPage'], ['media', 'PeerPage'], ['senders', 'PeerPage'], ['limits', 'PeerPage'], ['playing', 'PeerPage'], ['audio', 'PeerPage'], ['outputs', 'PeerPage'], ['sound', 'PeerPage'], ['video', 'VideoScript'], ['pictures', 'VideoScript'], ['cryptor', 'PeerPage'], ['encryption', 'PeerPage']].map((it) => change(script(...it), it[0])).join('\n'));
+    this.run([['channels', 'PeerPage'], ['peer', 'PeerPage'], ['media', 'PeerPage'], ['senders', 'PeerPage'], ['limits', 'PeerPage'], ['playing', 'PeerPage'], ['audio', 'PeerPage'], ['outputs', 'PeerPage'], ['sound', 'PeerPage'], ['video', 'VideoScript'], ['pictures', 'VideoScript'], ['cryptor', 'PeerPage'], ['sources', 'PeerPage'], ['encryption', 'PeerPage']].map((it) => change(script(...it), it[0])).join('\n'));
     this.run('wants = { audio: { most: 2, sends: true }, video: { most: 2, sends: true } }; setups.video = null');
   }
 

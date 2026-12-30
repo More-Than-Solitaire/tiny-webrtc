@@ -384,8 +384,8 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         val careless =
             library {
                 it.changed(
-                    "return isKnown ? part : part.replace(" to "return true ? part : part.replace(",
-                    "if (bad) throw new Error(" to "if (false) throw new Error(",
+                    "return withoutSources(" to "return sdp; (",
+                    "if (bad) throw uncoveredLine(" to "if (false) throw uncoveredLine(",
                 )
             }
         for ((library, isHeard) in listOf(library() to false, careless to true)) {

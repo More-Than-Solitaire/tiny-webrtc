@@ -11,9 +11,11 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.morethansolitaire.tinywebrtc.engine.FactoryPage;
 
 /** How long a key provider counts, and for what. Whether what it encrypts can be read is tried in compare/, beside Stream's library. */
 public class FrameCryptorTest {
@@ -138,6 +140,73 @@ public class FrameCryptorTest {
     }).start();
   }
 
+  /** Neither before the app makes a cryptor nor after that, though the other side names another source than it sends */
+  @Test
+  public void playsNothingThatIsNotEncrypted() throws Exception {
+    assumeTrue(WebViewVersion.get() >= 109);
+    film();
+    FrameCryptorKeyProvider keys = keys();
+    Side viewer = new Side(), sender = new Side();
+    sender.sendTo(viewer, true, FrameCryptorTest::withAnotherSource);
+    FrameCryptor sends = FrameCryptorFactory.createFrameCryptorForRtpSender(factory, sender.connection.getSenders().get(0), "me", FrameCryptorAlgorithm.AES_GCM, keys);
+    sends.setEnabled(false);
+    sender.waitUntilSent(50);
+    assertEquals("Pictures were played without a cryptor", 0, viewer.decoded() + viewer.seen.get());
+    FrameCryptor receives = FrameCryptorFactory.createFrameCryptorForRtpReceiver(factory, viewer.receiver, "me", FrameCryptorAlgorithm.AES_GCM, keys);
+    Thread.sleep(1_000);
+    receives.setEnabled(true);
+    Thread.sleep(1_000);
+    keys.setSharedKey(0, new byte[] {1});
+    Thread.sleep(1_000);
+    assertEquals("Pictures were played that aren't encrypted", 0, viewer.decoded() + viewer.seen.get());
+    sends.setEnabled(true);
+    for (long end = System.nanoTime() + 60_000_000_000L; viewer.decoded() < 5 && System.nanoTime() < end;) Thread.sleep(100);
+    assertTrue("Nothing encrypted was played", viewer.decoded() >= 5);
+    // a track has only what comes from the source that its line names
+    sender.offer(viewer, it -> it);
+    viewer.waitForPictures();
+    sends.setEnabled(false);
+    // what's on its way
+    Thread.sleep(1_000);
+    int before = viewer.seen.get();
+    long decoded = viewer.decoded();
+    receives.dispose();
+    Thread.sleep(2_000);
+    assertEquals("Pictures were played after the cryptor was gone", decoded + before, viewer.decoded() + viewer.seen.get());
+  }
+
+  /** What the test above is good for: the web view alone does play some */
+  @Test
+  public void aWebViewAlonePlaysWhatIsNotEncrypted() throws Exception {
+    assumeTrue(WebViewVersion.get() >= 109);
+    film();
+    FrameCryptorKeyProvider keys = keys();
+    // the first connection brings the script that holds it back
+    FactoryPage page = new Side().connection.page();
+    String isDone = "";
+    for (long end = System.nanoTime() + 20_000_000_000L; !isDone.equals("true") && System.nanoTime() < end;) {
+      CompletableFuture<String> done = new CompletableFuture<>();
+      // it isn't there before the page is
+      String script = "typeof PlainConnection === 'function' && !!(window.RTCPeerConnection = PlainConnection)";
+      InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> LostPage.webView(page).evaluateJavascript(script, done::complete));
+      isDone = done.get(20, TimeUnit.SECONDS);
+      Thread.sleep(50);
+    }
+    assertEquals("true", isDone);
+    Side viewer = new Side(), sender = new Side();
+    sender.sendTo(viewer, true, FrameCryptorTest::withAnotherSource);
+    FrameCryptorFactory.createFrameCryptorForRtpSender(factory, sender.connection.getSenders().get(0), "me", FrameCryptorAlgorithm.AES_GCM, keys).setEnabled(false);
+    sender.waitUntilSent(50);
+    long decoded = viewer.decoded();
+    System.out.println("By itself, the web view played " + decoded + " pictures that weren't encrypted, and the app got " + viewer.seen.get());
+    assertTrue("The web view plays nothing that isn't encrypted by itself either", decoded > 0);
+  }
+
+  /** {@code it} with another source in place of each of its own */
+  private static SessionDescription withAnotherSource(SessionDescription it) {
+    return new SessionDescription(it.type, it.description.replaceAll("(?m)^a=ssrc-group:.*\r?\n", "").replaceAll("(?m)^a=ssrc:\\d+", "a=ssrc:1000"));
+  }
+
   /** The system can end the page at any time, also right before the app makes its cryptors. Google's library has nothing like that, so an app doesn't expect an exception there. */
   @Test
   public void aCryptorForALostConnectionDoesNothing() throws Exception {
@@ -195,6 +264,9 @@ public class FrameCryptorTest {
   private class Side implements PeerConnection.Observer {
     final PeerConnection connection = factory.createPeerConnection(new PeerConnection.RTCConfiguration(new ArrayList<>()), this);
 
+    /** Where the pictures arrive, once there are some; a second call of getReceivers would dispose of it, and of its track */
+    RtpReceiver receiver;
+
     /** How many pictures arrived */
     final AtomicInteger seen = new AtomicInteger();
 
@@ -207,22 +279,60 @@ public class FrameCryptorTest {
 
     /** The same, in a line that's made for it if {@code inOwnLine} */
     void sendTo(Side them, boolean inOwnLine) throws Exception {
+      sendTo(them, inOwnLine, it -> it);
+    }
+
+    /** The same, where {@code them} are told what {@code change} makes of the offer */
+    void sendTo(Side them, boolean inOwnLine, UnaryOperator<SessionDescription> change) throws Exception {
       VideoTrack track = factory.createVideoTrack("gray", source);
       if (inOwnLine) connection.addTransceiver(track); else connection.addTrack(track);
-      SessionDescription offer = made(it -> connection.createOffer(it, new MediaConstraints()));
-      made(it -> connection.setLocalDescription(it, offer));
-      made(it -> them.connection.setRemoteDescription(it, offer));
-      ((VideoTrack) them.connection.getReceivers().get(0).track()).addSink(frame -> them.seen.incrementAndGet());
-      SessionDescription answer = made(it -> them.connection.createAnswer(it, new MediaConstraints()));
-      made(it -> them.connection.setLocalDescription(it, answer));
-      made(it -> connection.setRemoteDescription(it, answer));
+      offer(them, change);
+      them.receiver = them.connection.getReceivers().get(0);
+      ((VideoTrack) them.receiver.track()).addSink(frame -> them.seen.incrementAndGet());
       other.complete(them);
       them.other.complete(this);
     }
 
+    /** Has both agree on what this side offers, of which {@code them} are told what {@code change} makes of it */
+    void offer(Side them, UnaryOperator<SessionDescription> change) throws Exception {
+      SessionDescription offer = made(it -> connection.createOffer(it, new MediaConstraints()));
+      made(it -> connection.setLocalDescription(it, offer));
+      made(it -> them.connection.setRemoteDescription(it, change.apply(offer)));
+      SessionDescription answer = made(it -> them.connection.createAnswer(it, new MediaConstraints()));
+      made(it -> them.connection.setLocalDescription(it, answer));
+      made(it -> connection.setRemoteDescription(it, answer));
+    }
+
+    /** The sum of {@code name} in the stats of this kind */
+    private long sum(String type, String name) throws Exception {
+      CompletableFuture<Long> sum = new CompletableFuture<>();
+      connection.getStats(report -> {
+        long all = 0;
+        for (RTCStats it : report.getStatsMap().values()) {
+          Object value = it.getType().equals(type) ? it.getMembers().get(name) : null;
+          if (value != null) all += ((Number) value).longValue();
+        }
+        sum.complete(all);
+      });
+      return sum.get(20, TimeUnit.SECONDS);
+    }
+
+    /** How many pictures of the other side were decoded */
+    long decoded() throws Exception {
+      return sum("inbound-rtp", "framesDecoded");
+    }
+
+    /** Waits until this many packets went out */
+    void waitUntilSent(int count) throws Exception {
+      for (long end = System.nanoTime() + 60_000_000_000L; sum("outbound-rtp", "packetsSent") < count && System.nanoTime() < end;) Thread.sleep(100);
+      assertTrue("Too little was sent", sum("outbound-rtp", "packetsSent") >= count);
+      Thread.sleep(500);
+    }
+
     void waitForPictures() throws Exception {
       for (long end = System.nanoTime() + 60_000_000_000L; seen.get() < 5 && System.nanoTime() < end;) Thread.sleep(100);
-      assertTrue("Only " + seen.get() + " pictures arrived", seen.get() >= 5);
+      String decoded = seen.get() >= 5 ? "" : ", of " + decoded() + " that were decoded and " + sum("inbound-rtp", "packetsReceived") + " packets";
+      assertTrue("Only " + seen.get() + " pictures arrived" + decoded, seen.get() >= 5);
     }
 
     @Override public void onIceCandidate(IceCandidate it) { other.thenAccept(them -> them.connection.addIceCandidate(it)); }

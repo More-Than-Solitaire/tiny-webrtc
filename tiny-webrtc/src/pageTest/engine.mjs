@@ -15,7 +15,8 @@ export const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=
 /** What WebRTC does with offers and answers */
 export class FakeConnection {
   localDescription = null;
-  remoteDescription = null;
+  /** What `remoteDescription` is, which is the class's own as in a web view */
+  remote = null;
   signalingState = 'stable';
   connectionState = 'new';
   iceConnectionState = 'new';
@@ -23,6 +24,8 @@ export class FakeConnection {
   sctp = null;
   asked = [];
 
+  get remoteDescription() { return this.remote; }
+  set remoteDescription(it) { this.remote = it; }
   addEventListener() {}
   getTransceivers() { return []; }
   createDataChannel(label) { return { label, id: null, readyState: 'connecting', bufferedAmount: 0, addEventListener() {}, close() { this.readyState = 'closed'; } }; }
@@ -36,7 +39,7 @@ export class FakeConnection {
   }
   async setRemoteDescription(it) {
     if (it.sdp === 'bad') throw new Error('Not an SDP');
-    this.remoteDescription = it;
+    this.remote = it;
     this.change(it.type === 'offer' ? 'have-remote-offer' : 'stable');
   }
   async addIceCandidate(it) { this.candidate = it; if (!it.candidate) throw new Error('Chrome 74 wants one'); }
@@ -142,7 +145,7 @@ export class FakeMedia extends FakeConnection {
   async createOffer(options) { this.asked.push(options); return { type: 'offer', sdp: this.describe() }; }
   async createAnswer() { return { type: 'answer', sdp: this.describe() }; }
   agree() {
-    const about = (it) => new RegExp(`a=mid:${it.mid}\\r\\n[^]*?a=(sendrecv|sendonly|recvonly|inactive)`).exec(this.remoteDescription.sdp)?.[1] ?? 'inactive';
+    const about = (it) => new RegExp(`a=mid:${it.mid}\\r\\n[^]*?a=(sendrecv|sendonly|recvonly|inactive)`).exec(this.remote.sdp)?.[1] ?? 'inactive';
     this.lines.forEach((it) => {
       const sends = /send/.test(it.direction) && /recv/.test(about(it)), receives = /recv/.test(it.direction) && /send/.test(about(it));
       it.currentDirection = sends && receives ? 'sendrecv' : sends ? 'sendonly' : receives ? 'recvonly' : 'inactive';
@@ -158,11 +161,63 @@ export class FakeMedia extends FakeConnection {
     return super.setLocalDescription(it);
   }
   async setRemoteDescription(it) {
-    this.remoteDescription = it;
+    this.remote = it;
     for (const [, mid] of it.sdp.matchAll(/a=mid:(\S+)/g)) if (!this.lines.some((line) => line.mid === mid)) this.line(null, 'recvonly', null, mid);
     if (it.type === 'answer') this.agree();
     return super.setRemoteDescription(it);
   }
+}
+
+/**
+ * One that knows which sources go through what decrypts, as Chrome with `encodedInsertableStreams` was seen to: all of a line, once it started to receive without any that's named, which this side's
+ * own offer does as well, and only those that are named otherwise. What was made for a description that's taken back is forgotten.
+ */
+export class FakeSources extends FakeMedia {
+  /** The descriptions of the other side that it was given */
+  given = [];
+  line(...all) { return Object.assign(super.line(...all), { all: false }); }
+  async setLocalDescription(it) {
+    if (it.type === 'rollback') return this.goBack();
+    this.start();
+    const had = this.signalingState;
+    await super.setLocalDescription(it);
+    if (it.type === 'offer' && had === 'stable') this.lines.filter((one) => /recv/.test(one.direction)).forEach((one) => { one.all = true; });
+  }
+  async setRemoteDescription(it) {
+    this.given.push(it);
+    if (it.type === 'rollback') return this.goBack();
+    if (it.sdp.includes('refused')) throw new Error('Not an SDP');
+    if (it.type === 'offer' && this.signalingState === 'have-local-offer') this.goBack();
+    this.start();
+    const had = this.lines.length, change = this.change;
+    // the same state again is no event
+    if (it.type === 'offer' && this.signalingState === 'have-remote-offer') this.change = () => {};
+    // lines that this side added take the other side's
+    for (const [, mid] of it.sdp.matchAll(/a=mid:(\S+)/g)) {
+      const free = this.lines.find((one) => one.mid === null && !one.stopped && one.isAdded);
+      if (free && !this.lines.some((one) => one.mid === mid)) free.mid = mid;
+    }
+    try { await super.setRemoteDescription(it); } finally { this.change = change; }
+    this.lines.slice(had).forEach((one) => { one.isTheirs = true; });
+    for (const part of it.sdp.split(/^m=/m).slice(1)) if (/^a=send/m.test(part) && !/^a=ssrc:/m.test(part)) this.lines.find((one) => one.mid === /^a=mid:(\S+)/m.exec(part)[1]).all = true;
+  }
+  /** Remembers what a rollback goes back to */
+  start() {
+    if (this.signalingState !== 'stable') return;
+    this.last = { remote: this.remote, localDescription: this.localDescription, lines: this.lines.map((it) => [it, it.mid, it.all]) };
+  }
+  goBack() {
+    const { lines, ...both } = this.last;
+    lines.forEach(([it, mid, all]) => Object.assign(it, { mid, all }));
+    this.lines = this.lines.filter((it) => !it.isTheirs || lines.some(([one]) => one === it));
+    this.lines.filter((it) => !lines.some(([one]) => one === it)).forEach((it) => Object.assign(it, { mid: null, all: false }));
+    Object.assign(this, both);
+    this.change('stable');
+  }
+  addTrack(...all) { const sender = super.addTrack(...all); this.lines.find((it) => it.sender === sender).isAdded = true; return sender; }
+  close() { super.close(); this.signalingState = 'closed'; }
+  /** The lines in which something would be played as it is now */
+  plain() { return this.signalingState === 'closed' ? [] : this.lines.filter((it) => /recv/.test(it.currentDirection ?? '') && !it.all).map((it) => it.mid); }
 }
 
 /** The other side's description with these lines, each its mid, its direction and the ids of what it sends */

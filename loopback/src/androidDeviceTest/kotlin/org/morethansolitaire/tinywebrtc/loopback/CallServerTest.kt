@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -32,6 +33,19 @@ import org.morethansolitaire.tinywebrtc.VideoConfig
 import org.morethansolitaire.tinywebrtc.VideoLayer
 import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.devices.allow
+import org.morethansolitaire.tinywebrtc.engine.EngineApi
+import org.morethansolitaire.tinywebrtc.engine.RtcCandidate
+import org.morethansolitaire.tinywebrtc.engine.RtcConfig
+import org.morethansolitaire.tinywebrtc.engine.RtcConnection
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptor
+import org.morethansolitaire.tinywebrtc.engine.RtcCryptorRules
+import org.morethansolitaire.tinywebrtc.engine.RtcDescription
+import org.morethansolitaire.tinywebrtc.engine.RtcEngine
+import org.morethansolitaire.tinywebrtc.engine.RtcTrack
+import org.morethansolitaire.tinywebrtc.engine.RtcTransceiver
+import org.morethansolitaire.tinywebrtc.engine.createAnswer
+import org.morethansolitaire.tinywebrtc.engine.setLocalDescription
+import org.morethansolitaire.tinywebrtc.engine.setRemoteDescription
 import org.morethansolitaire.tinywebrtc.frames
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -39,6 +53,7 @@ import java.io.IOException
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.sin
@@ -275,6 +290,184 @@ class CallServerTest {
             }
         } finally {
             sender.close()
+        }
+    }
+
+    @Test
+    fun theEngineTellsPeopleOnJanusApart() = tellsPeopleApart("janus", hasMids = true)
+
+    @Test
+    fun theEngineTellsPeopleOnJanusApartWithoutMids() = tellsPeopleApart("janus", hasMids = false)
+
+    @Test
+    fun theEngineTellsPeopleOnLiveKitApart() = tellsPeopleApart("livekit", hasMids = true)
+
+    @Test
+    fun theEngineTellsPeopleOnLiveKitApartWithoutMids() = tellsPeopleApart("livekit", hasMids = false)
+
+    /**
+     * A connection of the engine that encrypts gets several people of the server [kind], who come and go. On LiveKit they encrypt, and those with the same secret are seen and heard; on Janus they don't,
+     * so there's nothing until the app says that it wants that. If not [hasMids], the server can't write into its packets which line they're for, so only the sources in its offers tell.
+     */
+    @OptIn(EngineApi::class)
+    private fun tellsPeopleApart(kind: String, hasMids: Boolean) = onServer(kind) { bridge ->
+        val encrypts = kind == "livekit"
+        val engine = RtcEngine(instrumentation.targetContext, object : RtcEngine.Events {})
+        engine.mute(microphone = false, playing = true)
+        val connection = engine.connect(true)
+        val problem = AtomicReference<String?>(null)
+        val people = ConcurrentHashMap<RtcTransceiver, Person>()
+        val events =
+            object : RtcConnection.Events {
+                override fun onState(state: String) {
+                    if (state == "failed") problem.set("It failed")
+                }
+
+                override fun onTransceivers(added: List<RtcTransceiver>, removed: List<RtcTransceiver>) {
+                    // a line that somebody else has later is the same one, with the same cryptor
+                    for (it in added) if (!people.containsKey(it)) people[it] = Person(it)
+                }
+            }
+
+        suspend fun join(name: String, secret: String = ListeningServer.SECRET) =
+            if (encrypts) bridge.joinEncrypting(name, secret, "vp8") else bridge.join(name)
+
+        /** Waits until those who are seen and heard are [names], by the size of their pictures and how loud they are */
+        suspend fun has(vararg names: String) {
+            var last = ""
+            val isDone =
+                withTimeoutOrNull(60.seconds) {
+                    while (true) {
+                        val now = people.values.map { it.now() }
+                        last = "$now"
+                        problem.get()?.let { error(it) }
+                        val seen = now.mapNotNull { it.first }.filter { it > 0 }.sorted()
+                        val heard = now.mapNotNull { it.second }.filter { it > 0.02 }.sorted()
+                        val numbers = names.map { NAMES.indexOf(it) }.sorted()
+                        if (seen == numbers.map { 160 + 16 * it } && heard.size == numbers.size &&
+                            heard.zip(numbers).all { (level, number) -> level in 0.06 * (number + 1)..0.15 * (number + 1) }
+                        ) {
+                            break
+                        }
+                        delay(500.milliseconds)
+                    }
+                    true
+                }
+            check(isDone == true) { "Not ${names.toList()} but width and loudness: $last" }
+            bridge.note("$kind ${if (hasMids) "with" else "without"} mids, the engine has ${names.toList()}: $last")
+        }
+        try {
+            coroutineScope {
+                connection.start(RtcConfig(), rollsBack = true, events)
+                launch {
+                    for (offer in bridge.offers) {
+                        val told = if (hasMids) offer else offer.replace(Regex("(?m)^a=extmap:.*sdes:mid.*\r?\n"), "")
+                        connection.setRemoteDescription(RtcDescription("offer", told))
+                        val answer = connection.createAnswer()
+                        check(hasMids || "sdes:mid" !in answer.sdp) { "The server can still write mids" }
+                        connection.setLocalDescription(answer)
+                        bridge.ask("answer", "sdp" to answer.sdp)
+                    }
+                }
+                launch {
+                    for (it in bridge.candidates) {
+                        connection.addCandidate(
+                            RtcCandidate(it.candidate, it.sdpMid, it.sdpMLineIndex ?: 0),
+                            null,
+                        )
+                    }
+                }
+                bridge.ask("listen")
+                join("anna")
+                join("cleo")
+                // only LiveKit tells people apart by what they encrypt with
+                if (encrypts) join("ben", "somebody else's secret")
+                bridge.ask("update")
+                val count = if (encrypts) 6 else 4
+                within("$count lines") { while (people.size < count) delay(100.milliseconds) }
+                // its app takes its time
+                delay(5.seconds)
+                check(
+                    people.values.all {
+                        it.isUntouched
+                    },
+                ) { "Something was played before it was decrypted: ${people.values.map { it.now() }}" }
+
+                /** Has everybody go through a cryptor, which on Janus lets them through as they are */
+                fun open() = people.values.forEach { it.open(encrypts) }
+                open()
+                has("anna", "cleo")
+                bridge.ask("leave", "name" to "anna")
+                join("dora")
+                bridge.ask("update")
+                // those that come later are told of one by one
+                val opening = launch {
+                    while (true) {
+                        open()
+                        delay(200.milliseconds)
+                    }
+                }
+                has("cleo", "dora")
+                opening.cancel()
+                bridge.offers.close()
+                bridge.candidates.close()
+            }
+        } finally {
+            connection.release()
+            engine.close()
+        }
+    }
+
+    /** What the engine's app gets in [line], once it's played */
+    @OptIn(EngineApi::class)
+    private class Person(private val line: RtcTransceiver) :
+        RtcTrack.FrameListener,
+        RtcTrack.SampleListener {
+        /** How wide its pictures are, when the last one or a block of sound came by [System.nanoTime], and how loud its last second was, from 0 to 1 */
+        @Volatile private var width = 0
+
+        @Volatile private var came = 0L
+
+        @Volatile private var loudness = 0.0
+
+        /** How loud each of the last 50 blocks was */
+        private val last = ArrayDeque<Int>()
+
+        /** What lets it through, or null as long as nothing may be played */
+        private var cryptor: RtcCryptor? = null
+
+        /** Whether nothing came so far */
+        val isUntouched get() = width == 0 && loudness == 0.0
+
+        init {
+            if (line.isAudio) line.remoteTrack.addSampleListener(this) else line.remoteTrack.addFrameListener(this)
+        }
+
+        /** Has it played from now on, if it's encrypted with the secret or, if it isn't [encrypted], as it is */
+        fun open(encrypted: Boolean) {
+            if (cryptor != null) return
+            cryptor = line.decrypt(RtcCryptorRules("LKFrameEncryptionKey".encodeToByteArray())).also {
+                it.setKey(0, ListeningServer.SECRET.encodeToByteArray())
+                it.turn(encrypted)
+            }
+        }
+
+        /** The width of its pictures if there are some now, or how loud it is; the other one is null */
+        fun now(): Pair<Int?, Double?> {
+            val isOver = System.nanoTime() - came > 2_000_000_000
+            return if (line.isAudio) null to (if (isOver) 0.0 else loudness) else (if (isOver) 0 else width) to null
+        }
+
+        override fun onFrames(count: Int, width: Int, height: Int) {
+            this.width = width
+            came = System.nanoTime()
+        }
+
+        override fun onSamples(data: ByteArray, rate: Int, number: Long) {
+            last += (1 until data.size step 2).maxOf { data[it] }.toInt()
+            if (last.size > 50) last.removeFirst()
+            loudness = last.max() / 127.0
+            came = System.nanoTime()
         }
     }
 

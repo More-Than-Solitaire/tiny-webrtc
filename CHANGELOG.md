@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security: a connection of the engine or `tiny-webrtc-compat` that encrypts now plays nothing that isn't encrypted, whatever the offers and answers it gets say.** Before, that
+  depended on them. Nothing that your app sends was affected, nor `TinyWebRtc`. If you use `connect(encrypts = true)` or a `FrameCryptor`, please update.
+  - A description that can't be made safe is refused. If the web view only finds that out once it has taken it, the connection fails, and nothing is played before that.
+  - This adds 3.7 KB to apps that encrypt with either, 0.1 KB to those that encrypt with `TinyWebRtc`, and nothing to others.
 - **With the engine and `tiny-webrtc-compat`, the first candidate could come before the state `gathering`** on a busy device, as the web view tells of them in that order now and then, also today's. Now `gathering` always comes
   first, also after an ICE restart.
 
