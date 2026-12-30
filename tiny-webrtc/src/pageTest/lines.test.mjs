@@ -637,6 +637,30 @@ test('parameters that WebRTC refuses for a moment are tried again, and the app h
   assert.match(it.last('parameters'), /InvalidStateError/);
 });
 
+test('a step that comes just as a stopped line can end still comes after that', async () => {
+  for (const isAnswered of [true, false]) {
+    for (let turns = 0; turns < (isAnswered ? 20 : 2); turns++) {
+      const it = sending(), said = [], [line] = it.pc.lines, make = it.pc.createOffer.bind(it.pc);
+      let done = null;
+      it.sender.getParameters = () => ({ encodings: [{}] });
+      it.sender.setParameters = () => new Promise((end) => { done = end; });
+      line.stop = () => { said.push('stop'); };
+      it.pc.createOffer = (...all) => { said.push('createOffer'); return make(...all); };
+      it.js('at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)');
+      await it.settled();
+      // a clock that's past the time of whoever looks second
+      let now = 0;
+      if (!isAnswered) it.context.performance = { now: () => { now += 200.5; return now; } };
+      it.js('at(1).stopLine(1)');
+      if (isAnswered) done();
+      for (let i = 0; i < turns; i++) await null;
+      it.js('at(1).step(7, () => at(1).offer({}))');
+      for (let i = 0; i < 100 && said.length < 2; i++) await new Promise((end) => setTimeout(end, 10));
+      assert.deepEqual(said, ['stop', 'createOffer'], `${isAnswered}, ${turns} turns later`);
+    }
+  }
+});
+
 test('a line or its connection only ends once nothing is being set about its senders, or after a while', async () => {
   const change = 'at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)', wait = (ms) => new Promise((done) => setTimeout(done, ms));
   /** A page that sets something about its sender until `done` is called, and `said` is what it did meanwhile */

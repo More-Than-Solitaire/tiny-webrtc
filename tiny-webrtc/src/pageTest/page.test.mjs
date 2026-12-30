@@ -3192,13 +3192,13 @@ test('the last of several quick limits counts, though an older one is set after 
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ video: { ...SENDS } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
   await page.run(20);
-  page.js("let count = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++count === 2) throw 'Not now'; return real(it); }");
+  page.js("let setTimes = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++setTimes === 2) throw 'Not now'; return real(it); }");
   for (const [step, most] of [[2, 150_000], [3, 160_000], [4, 170_000]]) {
     page.js(`limit(${step}, 'video', ${most})`);
     await page.run(20);
   }
   await page.run(1000);
-  assert.deepEqual([page.types(2), page.types(3), page.types(4), page.js('count')], [['accepted'], ['accepted'], ['accepted'], 4]);
+  assert.deepEqual([page.types(2), page.types(3), page.types(4), page.js('setTimes')], [['accepted'], ['accepted'], ['accepted'], 4]);
   assert.equal(page.js('media.video.sender.rate'), 170_000);
 });
 
@@ -3206,12 +3206,12 @@ test('a limit that is refused for good is not left there by another one that cam
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
   await page.run(20);
-  page.js("let count = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++count < 5) throw 'Not now'; return real(it); }");
+  page.js("let setTimes = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++setTimes < 5) throw 'Not now'; return real(it); }");
   page.js("limit(3, 'video', 100000)");
   await page.run(500);
-  page.js("count = 9; keepLimit('video'); count = 0");
+  page.js("setTimes = 9; keepLimit('video'); setTimes = 0");
   await page.run(20);
-  page.js('count = 3');
+  page.js('setTimes = 3');
   await page.run(1000);
   assert.deepEqual([page.types(3), page.js('wants.video.limit'), page.js('media.video.sender.rate')], [['rejected'], 300_000, 300_000]);
 });

@@ -1,10 +1,17 @@
 // What a sender of audio or video can be told. These only need WebRTC's own objects, and channels.js for later(), so that any script for a page can have them.
 // What's being set right now. From Chrome 110 to 144, the web view can crash with all its connections if a line or its connection ends before WebRTC comes to it.
 var setting = window.setting || new Set();
-// waits for that, but not for long, as the app may end the page soon after the last channel
-whenSet = (then, end = performance.now() + 400) => {
-  const left = end - performance.now();
-  return setting.size && left > 0 ? Promise.race([Promise.all(setting), later(left)]).then(() => whenSet(then, end)) : then();
+// the last one that waits for that, or null
+var ahead = window.ahead || null;
+// Waits for that, but not for long, as the app may end the page soon after the last channel. Whoever came first goes first, or a step could overtake the end of a line that it has to know of.
+whenSet = (then) => {
+  if (!setting.size && !ahead) return then();
+  let isLate = false;
+  const end = later(400).then(() => { isLate = true; });
+  const look = () => setting.size && !isLate && Promise.race([Promise.all(setting), end]).then(look);
+  const mine = ahead = Promise.all([ahead, look()]), it = mine.then(then);
+  mine.then(() => { if (ahead === mine) ahead = null; });
+  return it;
 };
 // for each sender the last of what was asked of it, which is through once that's done or has failed for good
 var queues = window.queues || new WeakMap();
