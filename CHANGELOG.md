@@ -2,18 +2,33 @@
 
 ## 0.12.3 (2026-12-30)
 
-- **Security: a connection that encrypts now plays nothing that isn't encrypted, whatever the offers and answers it gets say.** Before, that depended on them. That goes for `TinyWebRtc` with an
-  `EncryptionConfig`, the engine's `connect(encrypts = true)` and a `FrameCryptor` of `tiny-webrtc-compat`. Nothing that your app sends was affected. If your app encrypts, please update.
-  - If the web view can't be made to keep something back, the connection fails, and nothing is played before that.
-  - **With the engine and `tiny-webrtc-compat`, such a connection no longer takes back an offer,** neither with a `rollback` nor by an offer of the other side while its own is open, and takes no provisional
-    answers. Each is refused with the reason, in `onSetFailure` with the latter, and the connection goes on as it was. Connections that don't encrypt still take all of that.
-  - **So if both sides offer at the same time, they can get stuck:** if the other side ignores this one's offer, neither gets an answer, and nothing new can be agreed any more. What was agreed before goes
-    on. Have only one side make offers, which the other can ask for one, or make a new connection once that happened. `TinyWebRtc` sorts it out by itself, as before.
-  - This adds 6.5 KB to apps that encrypt with either, 4.2 KB to those that encrypt with `TinyWebRtc`, and 0.1 KB at most to others.
-- **Security: dial tones went out readable in connections that encrypt,** with the engine's `connect(encrypts = true)` and with a `FrameCryptor` of `tiny-webrtc-compat`, in 0.11.0 to 0.12.2. If your app sent
-  tones in such a call, a call server in between could read which keys were pressed. Nobody else on the way could, as WebRTC encrypts everything up to that server. Sound, video and `TinyWebRtc` weren't affected: it never sent tones with encryption.
-  - Tones go past what encrypts, so now such a connection sends none, also while a cryptor is switched off. `takesTones`, `sendTones`, `canInsertDtmf` and `insertDtmf` return false, and the log says why once.
-  - If your app needs tones, send them in a connection without encryption, or tell the other side the digits in another way that the server can't read.
+### Security: please update if your app encrypts
+
+Both faults are only on Android and only in connections that encrypt: those of `TinyWebRtc` with an `EncryptionConfig`, of the engine with `connect(encrypts = true)`, and of `tiny-webrtc-compat` with a
+`FrameCryptor`. On iOS, the library doesn't encrypt yet. We found both ourselves, and don't know of anybody who used them.
+
+- **A call server could play sound and show pictures of its own in an encrypted call.** In 0.7.0 to 0.12.2 with `TinyWebRtc`, and in 0.11.0 to 0.12.2 with the engine and `tiny-webrtc-compat`.
+  - **Who:** whoever carries both the offers and answers and the sound and video, which is mostly a call server. Nobody else on the way, as WebRTC encrypts everything up to that server.
+  - **What it could do:** write its offers and answers so that the web view played what the server sent as it was, though nothing had encrypted it, and also before your app had set a key. People in the call
+    could hear something that nobody with the key had said. In some cases, pictures could be shown too.
+  - **What it couldn't:** hear or see anything your app sent. That stayed encrypted.
+  - **Now** nothing that isn't encrypted is decoded in such a connection, whatever the offers and answers say, unless your app switches a cryptor off. If the web view can't be made to keep something back, the
+    connection fails, and nothing is played before that.
+  - **What changes for your app** with the engine and `tiny-webrtc-compat`: such a connection takes no `rollback`, no provisional answer, and no offer while its own is open. It refuses them with the reason and goes
+    on as it was. If both sides offer at the same time, neither may get an answer, and nothing new can be agreed any more. So have only one side make offers, or make a new
+    connection once that happened. `TinyWebRtc` sorts it out by itself, as before.
+  - We measured the fault with the code of 0.12.2, not with each version before.
+- **Dial tones went out readable,** in 0.11.0 to 0.12.2, with the engine and `tiny-webrtc-compat`. `TinyWebRtc` never sent any with encryption.
+  - **Who:** a call server in between, and nobody else on the way.
+  - **What it could do:** read which keys were pressed, if your app sent tones in such a call. If those were a PIN or a card's number, see them as known to whoever runs that server.
+  - **What it couldn't:** hear or see anything else. Sound and video stayed encrypted.
+  - **Now** such a connection sends no tones, also while a cryptor is switched off, as they go past what encrypts. `takesTones`, `sendTones`, `canInsertDtmf` and `insertDtmf` return false, and the log says why once. If your app
+    needs tones, send them in a connection without encryption, or tell the other side the digits in another way that the server can't read.
+
+This adds 6.5 KB to apps that encrypt with the engine or a `FrameCryptor`, 4.2 KB to those that encrypt with `TinyWebRtc`, and 0.1 KB at most to others.
+
+### Also fixed
+
 - **With the engine and `tiny-webrtc-compat`, the first candidate could come before the state `gathering`** on a busy device, as the web view tells of them in that order now and then, also today's. Now `gathering` always comes
   first, also after an ICE restart.
 
