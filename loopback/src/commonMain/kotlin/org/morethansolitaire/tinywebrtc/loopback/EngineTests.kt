@@ -1707,34 +1707,52 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
-    /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that it would play them */
-    private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
+    /**
+     * When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that it would play them. [getsThrough] is whether the web view by itself lets their packets
+     * past what holds back, as was measured with 109 and 124, though it plays nothing of a line that ended.
+     */
+    private enum class Early(val getsThrough: Boolean) {
+        NEVER(true),
+        BEFORE_THE_OFFER_IS_SET(true),
+        BEFORE_THE_ANSWER(false),
+        WHILE_THE_ANSWER_IS_SET(true),
+    }
+
+    /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, and how many [packets] of sound got past what holds back */
+    private data class Taken(val pictures: Int, val sound: Double, val packets: Int) {
+        /** Whether that's anything at all */
+        val isAny: Boolean get() = pictures > 0 || sound > 0.0 || packets > 0
+    }
 
     /**
-     * Nothing that isn't encrypted is decoded of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call and in one that goes
-     * on. By itself, the web view would decode it in lines that aren't stopped, or this proves nothing, which is only sure if that's [strict][isStrict].
+     * Nothing that isn't encrypted is decoded, or even let through, of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call
+     * and in one that goes on. By itself, the web view would let it through, or this proves nothing, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean) {
-        fun Pair<Int, Double>.isAny() = first > 0 || second > 0.001
         val played = ArrayList<String>()
         for (early in Early.entries) {
             val (held, plain) = listOf(true, false).map { stoppedEarly(early, it) }
             println(
-                "Of lines stopped early, $early: with the library, the web view decodes $held of what isn't encrypted, and $plain by itself",
+                "Of lines stopped early, $early: of what isn't encrypted, the web view takes $held with the library, and $plain by itself",
             )
-            if (held.any { it.isAny() }) played += "$early: $held"
+            if (held.any { it.isAny }) played += "$early: $held"
             check(
-                early != Early.NEVER || plain.any {
-                    it.isAny()
-                } || !isStrict,
-            ) { "The web view decodes nothing that isn't encrypted by itself either" }
+                !isStrict || !early.getsThrough || plain.all {
+                    it.packets > 0
+                },
+            ) { "By itself, the web view lets nothing through either, $early: $plain" }
+            check(
+                !isStrict || early != Early.NEVER || plain.all {
+                    it.sound > 0.0
+                },
+            ) { "By itself, the web view plays nothing either: $plain" }
         }
-        check(played.isEmpty()) { "It played what isn't encrypted of lines that the app had stopped: $played" }
+        check(played.isEmpty()) { "It took what isn't encrypted of lines that the app had stopped: $played" }
     }
 
-    /** The most that was decoded of such lines at any time, in a new call and once it goes on */
-    private suspend fun stoppedEarly(early: Early, isHeldBack: Boolean): List<Pair<Int, Double>> = coroutineScope {
+    /** The most that was taken in of such lines at any time, in a new call and once it goes on */
+    private suspend fun stoppedEarly(early: Early, isHeldBack: Boolean): List<Taken> = coroutineScope {
         val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
         val gets = Side(mine, true)
         val sends = Side(others, true)
@@ -1775,11 +1793,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 val answer = sends.connection.createAnswer()
                 sends.connection.setLocalDescription(answer)
                 if (early == Early.BEFORE_THE_ANSWER) stop()
-                var most = 0 to 0.0
+                var most = Taken(0, 0.0, 0)
                 val follows = launch {
                     while (true) {
                         val now = decoded(gets)
-                        most = maxOf(most.first, now.first) to maxOf(most.second, now.second)
+                        val packets = gets.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
+                            .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
+                        most = Taken(maxOf(most.pictures, now.first), maxOf(most.sound, now.second), maxOf(most.packets, packets))
                         delay(50.milliseconds)
                     }
                 }
