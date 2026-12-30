@@ -1,6 +1,7 @@
 // In both APIs' pages once an app encrypts, before anything that makes a connection. What the web view keeps back until it goes through what decrypts is only what comes from the sources that it thinks of when it's told to: if a line has
 // some that are named, that's those, and it plays any other one as it is. So each line has to start with none, which must be so before the other side is heard in it, and again whenever WebRTC makes the line anew.
-// Whoever changes this: never decide from the other side's text what's safe to play, and measure sound and pictures in web views from before Chrome 124 and 145 too, which differ.
+// Whoever changes this: never decide from the other side's text what's safe to play, and measure sound and pictures in old web views too, which differ: by themselves, 109 and 124 play the sound of a first
+// answer, and 159 doesn't. Since when isn't known, and WebRTC's source doesn't show it.
 const PlainConnection = window.RTCPeerConnection || class {};
 // the mid in the part [part] of a description, or undefined
 const midIn = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];

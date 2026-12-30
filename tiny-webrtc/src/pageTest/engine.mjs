@@ -201,9 +201,10 @@ export class FakeSources extends FakeMedia {
     Object.defineProperty(it.receiver.track, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
     return it;
   }
+  /** A new channel holds back the sound by itself in Chrome 159 and not in 109 and 124, as measured; nobody knows since when */
   connect(line) {
     if (line.channel || (line.direction === 'stopped' && !line.isBack && !/recv/.test(line.told ?? ''))) return;
-    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome >= 145, pictures: line.isHeld && line.source === null, isEarly: false };
+    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome > 124, pictures: line.isHeld && line.source === null, isEarly: false };
     line.channel.isEarly = this.isEarly && !line.channel.sound;
   }
   /** Has a line start with the source that its description names, or null */
