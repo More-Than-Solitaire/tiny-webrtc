@@ -361,11 +361,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             page.run(MADE_UP)
             page.run(
                 """
-                const opens = navigator.mediaDevices.getUserMedia, given = [];
-                navigator.mediaDevices.getUserMedia = (it) => opens(it).then((stream) => { given.push(...stream.getTracks()); return stream; });
-                setInterval(() => bridge.post('0 shown $number\n' + given.filter((it) => it.readyState === 'live').length + ' ' + given.length), 100);
-                const sets = RTCRtpSender.prototype.setParameters;
-                RTCRtpSender.prototype.setParameters = function (all) { return sets.call(this, all).then(() => new Promise((done) => setTimeout(done, 200))); };
+                {
+                  const opens = navigator.mediaDevices.getUserMedia, given = [];
+                  navigator.mediaDevices.getUserMedia = (it) => opens(it).then((stream) => { given.push(...stream.getTracks()); return stream; });
+                  setInterval(() => bridge.post('0 shown $number\n' + given.filter((it) => it.readyState === 'live').length + ' ' + given.length), 100);
+                  const sets = RTCRtpSender.prototype.setParameters;
+                  RTCRtpSender.prototype.setParameters = function (all) { return sets.call(this, all).then(() => new Promise((done) => setTimeout(done, 200))); };
+                }
                 """.trimIndent(),
             )
             val sender = one.connection.addTrack(engine.microphone("first"), emptyList())
