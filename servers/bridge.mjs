@@ -18,7 +18,7 @@ createServer((socket) => {
       server = await servers[kind](senders);
     },
     join: ({ name, number, simulcast }) => server.join(name, number, { simulcast, data: withData }),
-    leave: ({ name }) => server.leave(name),
+    leave: ({ name }) => (clients[name] ? clients[name].close() : server.leave(name)),
     async listen() {
       listener = await server.listen(async (sdp) => send({ offer: sdp }), (candidate) => send({ candidate }));
     },

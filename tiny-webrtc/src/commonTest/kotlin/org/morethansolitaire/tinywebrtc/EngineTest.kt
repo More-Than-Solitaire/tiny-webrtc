@@ -582,26 +582,24 @@ class EngineTest {
     private fun begins(encrypts: Boolean): List<String> {
         engine.connect(encrypts).start(RtcConfig(), rollsBack = false, object : RtcConnection.Events {})
         return run().filter { "mute" !in it }.map {
-            if ("function addCryptor" in
-                it
-            ) {
-                "${it[0]}: what encrypts"
-            } else {
-                it.substringBefore(", ")
+            when {
+                "const PlainConnection" in it -> "${it[0]}: what covers"
+                "function addCryptor" in it -> "${it[0]}: what encrypts"
+                else -> it.substringBefore(", ")
             }
         }
     }
 
     @Test
     fun aConnectionThatEncryptsIsShutBeforeItBegins() {
-        assertEquals(listOf("1: what encrypts", "1: sealed.add(1)", "1: begin(1"), begins(encrypts = true))
+        assertEquals(listOf("1: what covers", "1: what encrypts", "1: sealed.add(1)", "1: begin(1"), begins(encrypts = true))
         assertEquals(listOf("1: sealed.add(2)", "1: begin(2"), begins(encrypts = true))
     }
 
     @Test
     fun eachConnectionIsWhatItWasMadeAs() {
         assertEquals(listOf("1: begin(1"), begins(encrypts = false))
-        assertEquals(listOf("1: what encrypts", "1: sealed.add(2)", "1: begin(2"), begins(encrypts = true))
+        assertEquals(listOf("1: what covers", "1: what encrypts", "1: sealed.add(2)", "1: begin(2"), begins(encrypts = true))
         assertEquals(listOf("1: begin(3"), begins(encrypts = false))
     }
 
@@ -611,7 +609,7 @@ class EngineTest {
         pages.last().dies()
         run()
         // it has the number of the one that encrypted
-        assertEquals(listOf("2: what encrypts", "2: begin(1"), begins(encrypts = false))
+        assertEquals(listOf("2: what covers", "2: what encrypts", "2: begin(1"), begins(encrypts = false))
         assertEquals(listOf("2: sealed.add(2)", "2: begin(2"), begins(encrypts = true))
         val rules = RtcCryptorRules(byteArrayOf(1))
         assertFailsWith<IllegalStateException> { engine.cryptors().add(engine.page(), 1, 1, sends = true, rules) }

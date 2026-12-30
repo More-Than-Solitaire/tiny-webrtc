@@ -51,7 +51,14 @@ function start(configuration, rollsBack) {
     // the web view's own rule: nothing is sent or played of a line before its frames go through a script
     configuration.encodedInsertableStreams = true;
   }
-  try { pc = new RTCPeerConnection(configuration); } catch (e) { return fail(e); }
+  try {
+    pc = new RTCPeerConnection(configuration);
+    // Only covers.js has this. Without it, or if the web view gave that another object than its own, sound that isn't encrypted could be played without a word, so then this throws.
+    if (isSealed) pc.guardAs(number);
+  } catch (e) {
+    pc = null;
+    return fail(e);
+  }
   pc.onsignalingstatechange = () => { isNeeded = false; describe(); post('signaling', pc.signalingState, running); };
   pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));
   onLink(follow);

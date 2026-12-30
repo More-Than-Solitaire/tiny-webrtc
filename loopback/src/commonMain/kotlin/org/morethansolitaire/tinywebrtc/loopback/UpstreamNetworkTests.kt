@@ -1,9 +1,11 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.update
 import org.morethansolitaire.tinywebrtc.ChannelConfig
 import org.morethansolitaire.tinywebrtc.DataChannel
 import org.morethansolitaire.tinywebrtc.Message
@@ -163,8 +165,12 @@ class UpstreamNetworkTests(private val webRtc: TinyWebRtc, private val safePacke
         // its page ends a moment later
         delay(2.seconds)
         val before = line.count.value
+        val late = MutableStateFlow(emptyList<String>())
+        line.note = { packet -> late.update { it + packet } }
         delay(3.seconds)
-        check(line.count.value == before) { "${line.count.value - before} packets went out after closing" }
+        check(line.count.value == before) {
+            "${line.count.value - before} packets went out from 2 to 5 s after closing: ${late.value.groupingBy { it }.eachCount()}"
+        }
     }
 
     /** WebRTC IceStateSetupFailure, and WPT protocol/ice-state.https.html: a link that never comes up closes both sides, and says so */

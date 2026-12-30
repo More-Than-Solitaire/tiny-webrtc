@@ -75,7 +75,7 @@ These cost nothing, and aren't even in the app, unless it uses them. The log say
 | calls `SurfaceViewRenderer.addFrameListener` | the same, until the listener has its picture | the same for that long | 41 KB |
 | has a `VideoProcessor`, or a `CapturerObserver` of its own, for a camera | Google's own capturer films, in the app's process, and what the app sends of it goes into the web view as JPEG | so long for each picture that 30 a second are the most at 720 by 1280, and 12 at 1080 by 2400, so ask for a smaller one | 47 KB |
 | has an `AudioRecordDataCallback` of Stream's version | the microphone's sound goes from the web view to the app and back | 110 ms of delay; by its design it's never below 60 or above 200 | 8 KB |
-| has a [`FrameCryptor`](#encryption-with-framecryptor) | the web view encrypts and decrypts each frame in a thread of its own | some processor time, which wasn't measured, and 30 bytes more for each frame | 22 KB |
+| has a [`FrameCryptor`](#encryption-with-framecryptor) | the web view encrypts and decrypts each frame in a thread of its own | some processor time, which wasn't measured, and 30 bytes more for each frame | 28 KB |
 | has an `AudioTrackSink` or a `SamplesReadyCallback` | the web view hands out the sound | a tenth of a core for each, and one of the some ten sound outputs that all web views of an app have | 7 KB |
 
 ## What's different
@@ -119,7 +119,7 @@ These cost nothing, and aren't even in the app, unless it uses them. The log say
 | `setConfiguration`, `addIceCandidate` | Return true once the page has them to do. If the web view refuses them later, that's in the log, or goes to the `AddIceObserver` |
 | Old `getStats(StatsObserver, …)` | Has the standard names as the new one does, and none that start with `goog` |
 | `onRenegotiationNeeded` | In web views from around 2019, it can come once more than with Google's library if the app adds several tracks and makes its offer or answer right after that. It's never one too few, so an app only makes an offer that it didn't need |
-| Rollback | Needs Chrome 80; before, `onSetFailure` is called |
+| Rollback | Needs Chrome 80; before, `onSetFailure` is called. Never in a connection that encrypts [with a `FrameCryptor`](#encryption-with-framecryptor) |
 
 ### Encryption with `FrameCryptor`
 
@@ -149,6 +149,10 @@ What goes out in each case; the middle column is what we measured with `stream-w
   encrypted picture in it: in 154 such pictures, it was as like them as pictures that were never sent.
 - **No dial tones:** they can't be encrypted, so a connection that was made while there was a key provider sends none, also with `setEnabled(false)`: `canInsertDtmf` and `insertDtmf` return false, and the log
   says why once. **From 0.11.0 to 0.12.2 they went out, readable for a call server in between.** What Stream's version does with them wasn't tried.
+- **No rollback and no provisional answers:** a connection that was made while there was a key provider refuses both, and an offer while its own has no answer yet, also with `enableImplicitRollback`. The
+  observer hears `onSetFailure` with the reason, and the connection goes on as it was. After one, it couldn't be sure in every web view that nothing is played without being decrypted. **If both
+  sides offer at the same time, that can leave them stuck:** this side can't take its offer back, and if the other side ignores that offer, neither gets an answer. What was agreed before goes on, but
+  nothing new can be agreed any more. So have only one side make offers, which the other can ask for one, or make a new connection once that happened.
 - **Fewer codecs:** VP8, VP9 and H.264, and for sound Opus. Anything else, such as AV1 and H.265, isn't sent, and the observer hears `ENCRYPTIONFAILED`.
 - **`uncryptedMagicBytes` and `setSifTrailer`** let whoever is in between play something of their own: what arrives with these bytes at its end is played as it is. They're for the silence of LiveKit's server.
   Give none if you don't need that.

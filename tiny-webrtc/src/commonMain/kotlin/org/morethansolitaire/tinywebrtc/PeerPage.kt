@@ -186,7 +186,8 @@ internal object PeerPage {
             (if (config.video == null) "" else PageScripts.VIDEO + "\n") +
             (if (config.video?.pictures == true) PageScripts.PICTURES + "\n" else "") +
             (if (config.video?.layers == null) "" else PageScripts.LAYERS + "\n") +
-            (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.ENCRYPTION + "\n") +
+            (if (config.encryption == null) "" else PageScripts.CRYPTOR + "\n" + PageScripts.COVERS + "\n") +
+            (if (config.encryption == null) "" else PageScripts.ENCRYPTION + "\n") +
             (if (config.audio?.codecs == null && config.video?.codecs == null) "" else PageScripts.CODECS + "\n") +
             (if (config.audio?.tones == true) PageScripts.CLOCKS + "\n" + PageScripts.TONES + "\n" else "") +
             more +

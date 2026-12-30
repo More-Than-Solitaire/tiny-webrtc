@@ -215,7 +215,7 @@ function sealed({ standard = true, loads = true, streams = true, chrome = 124, s
   const make = it.context.RTCPeerConnection;
   let worker = null;
   Object.assign(it.context, {
-    RTCPeerConnection: function (configuration) { configurations.push(configuration); return make(); },
+    RTCPeerConnection: function (configuration) { configurations.push(configuration); return Object.assign(make(), { guardAs: () => {} }); },
     Worker: class { constructor() { worker = this; } postMessage(message) { messages.push(message); } },
     Blob: class {}, URL: { createObjectURL: () => 'blob:' }, crypto: { subtle: {} },
     RTCRtpSender: streams ? class { createEncodedStreams() {} } : class {},

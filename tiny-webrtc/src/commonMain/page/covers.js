@@ -1,0 +1,146 @@
+// In both APIs' pages once an app encrypts, before anything that makes a connection. What the web view keeps back until it goes through what decrypts is only what comes from the sources that it thinks of when it's told to: if a line has
+// some that are named, that's those, and it plays any other one as it is. So each line has to start with none, which must be so before the other side is heard in it, and again whenever WebRTC makes the line anew.
+// Whoever changes this: never decide from the other side's text what's safe to play, and measure sound and pictures in web views from before Chrome 124 and 145 too, which differ.
+const PlainConnection = window.RTCPeerConnection || class {};
+// the mid in the part [part] of a description, or undefined
+const midIn = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
+// the text [sdp] with what [change] makes of each line for sound or pictures that isn't turned down, of which it gets the part and the mid
+const eachLine = (sdp, change) => sdp.split(/^m=/m).map((part, i) => (
+  i && /^(audio|video) /.test(part) && (!/^\S+ 0 /.test(part) || /^a=bundle-only/m.test(part)) ? change(part.replace(/[\r\n]*$/, '\r\n'), midIn(part)) : part)).join('m=');
+// a line in which the other side sends nothing, but for that as in [part]
+const quiet = (part) => part.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/gm, '') + (/^a=(sendonly|inactive)/m.test(part) ? 'a=inactive\r\n' : 'a=recvonly\r\n');
+// One without its sources. Some servers only say there what stream and track it is, and a track keeps the id that it starts with. Without any, WebRTC wouldn't let go of what it began to play before.
+const unnamed = (part) => {
+  const text = (/^a=msid:/m.test(part) ? part : part.replace(/^a=ssrc:\d+ msid:/m, 'a=msid:')).replace(/^a=ssrc(-group)?:.*\r?\n/gm, '');
+  return /^a=msid:/m.test(text) ? text : text + 'a=msid:- ' + crypto.randomUUID() + '\r\n';
+};
+// What a connection made of the other side's description, whose text [sdp] is WebRTC's own: for each line for sound or pictures its mid, whether it's sound, whether it's turned down, whether the other side sends in it, and whether a source and a track are
+// named. A server can write a text that WebRTC reads in another way than a script. What the server chose is in there as it was, also what a script takes for the end of a line, so it's only taken apart where WebRTC does.
+function readBack(sdp) {
+  const parts = [];
+  sdp.split('\r\n').forEach((text) => {
+    if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), isSound: /^m=audio /.test(text), mid: null, sends: true, isNamed: false, hasTrack: false, isOff: /^m=\S+ 0 /.test(text) });
+    const part = parts[parts.length - 1];
+    if (!part) return;
+    if (text.indexOf('a=mid:') === 0) part.mid = text.slice(6);
+    if (text === 'a=recvonly' || text === 'a=inactive') part.sends = false;
+    if (text.indexOf('a=ssrc') === 0) part.isNamed = true;
+    if (text.indexOf('a=msid:') === 0) part.hasTrack = true;
+    if (text === 'a=bundle-only') part.isOff = false;
+  });
+  return parts.filter((part) => part.isMedia);
+}
+// why such a description is refused, or undefined: what no honest side writes, and what a script and WebRTC take apart in different ways
+function oddityOf(sdp) {
+  if (/\r(?!\n)|[\u2028\u2029]/.test(sdp)) return 'It has odd line breaks';
+  if (sdp.split(/^m=/m).some((part) => (part.match(/^a=mid:/gm) || []).length > 1)) return 'One of its lines has several names';
+}
+// Has WebRTC look again at what keeps the sound of these lines back. As long as a line has no source, it only does when the track is turned off or on, and everything that comes in it from then on is kept back, whatever is named.
+const lookAgain = (lines) => lines.forEach((t) => {
+  const track = t.receiver.track, is = track.enabled;
+  track.enabled = !is;
+  track.enabled = is;
+});
+// WebKit can't go on from a provisional answer. It has none of its own that keeps anything back either, so all lines this side offers go through what decrypts before that, see encryption.js.
+const goesOnFromProvisional = /Chrome\//.test(navigator.userAgent);
+window.RTCPeerConnection = class extends PlainConnection {
+  constructor(configuration) {
+    super(configuration);
+    if (!configuration.encodedInsertableStreams) return;
+    // the lines, as transceivers, in which nothing is played as it is, whatever is named from then on; there's no such thing in a connection that doesn't encrypt
+    this.covered = new Set();
+    // nobody but this class gives it provisional answers, and nobody else has to know
+    this.addEventListener('signalingstatechange', (e) => { if (super.signalingState === 'have-remote-pranswer') e.stopImmediatePropagation(); });
+  }
+  // What the page calls it, which begins none that can't do this. A page that knows better replaces the next two.
+  guardAs(number) { this.number = number; }
+  // ends the connection, as half of a description is there, which the app can't know
+  end(e) {
+    const it = at(this.number);
+    // the app closed it meanwhile
+    if (!it) return;
+    bridge.post(this.number + ' failed 0\n' + e);
+    it.cut();
+  }
+  // has the lines there are go through what decrypts, where the web view doesn't keep them back by itself
+  guardLines() {}
+  get signalingState() {
+    const it = super.signalingState;
+    return it === 'have-remote-pranswer' ? 'have-local-offer' : it;
+  }
+  // What the app gave, from when WebRTC has a part of it until it has all, as the app can ask or be told at any time: candidates come meanwhile. Until WebRTC has any, it's the one before.
+  get remoteDescription() {
+    const it = super.remoteDescription;
+    return this.toldBy && (it || {}).sdp !== this.before ? this.toldBy : it;
+  }
+  // none for a line without a name, which others can have none of yet either; one that the app stopped has its name until both sides know
+  lineOf(mid) {
+    const all = mid ? this.getTransceivers().filter((t) => t.mid === mid) : [];
+    return all.find((t) => t.direction !== 'stopped') || all[0];
+  }
+  isStopped(mid) { return (this.lineOf(mid) || {}).direction === 'stopped'; }
+  // Why [it] is refused, or undefined. Taking back an offer makes lines anew, and in some versions nothing has their sound kept back then.
+  refusal(it, isTheirs) {
+    if (it.type !== 'offer' && it.type !== 'answer') return 'A connection that encrypts takes no ' + it.type;
+    if (isTheirs && it.type === 'offer' && this.signalingState === 'have-local-offer') return "A connection that encrypts can't take back its offer, which has to be answered first";
+    if (isTheirs) return oddityOf(it.sdp);
+  }
+  setLocalDescription(it) {
+    if (!this.covered) return super.setLocalDescription(it);
+    const refusal = this.refusal(it, false);
+    if (refusal) return Promise.reject(new Error(refusal));
+    // A new line can be heard as soon as there's an answer, and in older versions WebRTC no longer looks once the app stopped it. So it looks now, and what the app stops until then is stopped right after.
+    const lines = this.getTransceivers().filter((t) => !this.covered.has(t)), stops = lines.map((t) => t.stop), stopped = [];
+    lines.forEach((t) => { t.stop = () => { stopped.push(t); }; });
+    const goOn = () => {
+      lines.forEach((t, i) => { t.stop = stops[i]; });
+      if (this.signalingState === 'closed') return;
+      lookAgain(lines);
+      stopped.forEach((t) => t.stop());
+    };
+    return super.setLocalDescription(it).then(goOn, (e) => { goOn(); throw e; });
+  }
+  setRemoteDescription(it) {
+    if (!this.covered) return super.setRemoteDescription(it);
+    const refusal = this.refusal(it, true);
+    if (refusal) return Promise.reject(new Error(refusal));
+    const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional, isNew = (mid) => !this.covered.has(this.lineOf(mid));
+    const read = () => readBack(super.remoteDescription.sdp);
+    // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
+    const real = () => eachLine(it.sdp, (part, mid) => (this.isStopped(mid) ? unnamed(quiet(part)) : isNew(mid) && !isStepwise ? unnamed(part) : part));
+    const bare = eachLine(real(), (part, mid) => (isNew(mid) ? unnamed(quiet(part)) : part));
+    // Sound gets no source at all here: one that goes again would take the way back from what decrypts along, which all sources of a line share, and a server that already sends would never be heard.
+    const made = eachLine(bare, (part, mid) => (!isNew(mid) ? part : /^audio/.test(part) ? part.replace(/^a=msid:.*\r\n/gm, '') : part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n'));
+    // fails if anything could be played as it is in a line for which [isSafe] is false
+    const check = (isSafe) => read().forEach((one) => {
+      if (!one.isOff && !isSafe(one, this.lineOf(one.mid))) throw new Error('What comes in the line ' + one.mid + ' could be played without being decrypted');
+    });
+    let isIn = false;
+    const give = (type, sdp) => super.setRemoteDescription({ type: type, sdp: sdp }).then(() => { isIn = true; });
+    const type = isOffer ? 'offer' : 'pranswer';
+    // New lines come without sources and silent first, so that all of them are kept back, and then as if nobody sent, or with one that nobody sends from. Only that has WebRTC let go of what it may have begun to play in the moment before.
+    const cover = () => give(type, bare).then(() => this.guardLines()).then(() => {
+      const lines = read().filter((one) => !one.isOff && !one.sends && !one.isNamed && one.hasTrack).map((one) => this.lineOf(one.mid)).filter((t) => t && !this.covered.has(t));
+      lookAgain(lines);
+      return give(type, made).then(() => read().forEach((one) => {
+        const t = this.lineOf(one.mid);
+        // for one that was stopped meanwhile, none of this may have had an effect
+        if ((one.isSound ? !one.isNamed && !one.hasTrack : one.isNamed) && !one.sends && lines.indexOf(t) >= 0 && t.direction !== 'stopped') this.covered.add(t);
+      })).then(() => check((one, t) => this.covered.has(t) || this.isStopped(one.mid)));
+    });
+    this.before = (super.remoteDescription || {}).sdp;
+    this.toldBy = it;
+    let stopped;
+    return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => {
+      stopped = this.getTransceivers().filter((t) => t.direction === 'stopped');
+      return give(it.type, real());
+    }).then(() => {
+      if (!isStepwise) read().forEach((one) => { if (!one.isOff && !one.isNamed && this.lineOf(one.mid)) this.covered.add(this.lineOf(one.mid)); });
+      check((one, t) => (stopped.indexOf(t) >= 0 ? !one.isNamed : !one.sends || this.covered.has(t)));
+    }).then(() => { this.toldBy = null; }, (e) => {
+      this.toldBy = null;
+      if (isIn) this.end(e);
+      throw e;
+    });
+  }
+};

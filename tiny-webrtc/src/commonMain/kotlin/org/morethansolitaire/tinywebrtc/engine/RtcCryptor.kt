@@ -91,7 +91,11 @@ internal class Cryptors(private val engine: RtcEngine) {
     private val sealed = HashSet<Int>()
 
     /** Has [page], which is a new one or has no connection that encrypts yet, get what does it */
-    fun start(page: FactoryPage) = page.run("${PageScripts.CRYPTOR}\n${PageScripts.CRYPTORS}")
+    fun start(page: FactoryPage) {
+        // by itself, so that nothing is played as it is also if the other can't start its worker
+        page.run(PageScripts.COVERS)
+        page.run("${PageScripts.CRYPTOR}\n${PageScripts.CRYPTORS}")
+    }
 
     /** Has [page] send and play nothing of its [connection] but what goes through cryptors, before that begins. It's by itself, so that it counts also if the web view can't run the script above. */
     fun seal(page: FactoryPage, connection: Int) {

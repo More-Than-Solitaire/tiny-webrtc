@@ -1,9 +1,12 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import android.Manifest
+import android.media.audiofx.Visualizer
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.morethansolitaire.tinywebrtc.devices.allow
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 
@@ -77,6 +80,72 @@ class EngineTest {
     fun encryptsFromWithinCalls() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.encryptsFromWithinCalls() }
+    }
+
+    @Test
+    fun playsNothingPlainInAnOffer() = playsNothingPlain(EngineTests.Way.OFFER)
+
+    @Test
+    fun playsNothingPlainInAnAnswer() = playsNothingPlain(EngineTests.Way.ANSWER)
+
+    @Test
+    fun playsNothingPlainInALaterOffer() = playsNothingPlain(EngineTests.Way.LATER)
+
+    @Test
+    fun playsNothingPlainOnceAnOfferCouldNotBeTakenBack() = playsNothingPlain(EngineTests.Way.TAKEN_BACK)
+
+    @Test
+    fun playsNothingPlainOnceBothSidesOffered() = playsNothingPlain(EngineTests.Way.TAKES_BACK)
+
+    @Test
+    fun playsNothingPlainInALineThatIsUsedAgain() = playsNothingPlain(EngineTests.Way.AGAIN)
+
+    @Test
+    fun playsNothingPlainInALineThatIsTakenUpAgain() = playsNothingPlain(EngineTests.Way.BACK)
+
+    @Test
+    fun playsNothingPlainOnceTheAppStoppedLines() = playsNothingPlain(EngineTests.Way.STOPPED)
+
+    /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */
+    @Test
+    fun playsNothingPlainAloud() {
+        assumeWebView(109, "can't encrypt")
+        assumeEmulator()
+        allow(Manifest.permission.RECORD_AUDIO)
+        // of all that the device plays, in a hundredth of a dB
+        val output = Visualizer(0)
+        try {
+            output.enabled = false
+            output.measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
+            output.captureSize = Visualizer.getCaptureSizeRange()[1]
+            output.enabled = true
+            val now = Visualizer.MeasurementPeakRms()
+            val wave = ByteArray(output.captureSize)
+            runBlocking {
+                tests.playsNothingPlainAloud {
+                    check(output.getMeasurementPeakRms(now) == Visualizer.SUCCESS && output.getWaveForm(wave) == Visualizer.SUCCESS) {
+                        "The output can't be measured"
+                    }
+                    // a tone rises above the middle once in each of its waves, also if it's only in a part of this; the rate is in a thousandth of a hertz
+                    val rises = (1 until wave.size).filter { wave[it - 1] >= 0 && wave[it] < 0 }
+                    val hertz = if (rises.size <
+                        5
+                    ) {
+                        0L
+                    } else {
+                        (rises.size - 1) * (output.samplingRate / 1_000L) / (rises.last() - rises.first())
+                    }
+                    now.mPeak / 100 to hertz.toInt()
+                }
+            }
+        } finally {
+            output.release()
+        }
+    }
+
+    private fun playsNothingPlain(way: EngineTests.Way) {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsNothingPlain(way) }
     }
 
     @Test
