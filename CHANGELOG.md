@@ -12,7 +12,7 @@
   - This and the next two add 1 to 1.3 KB to apps that use the engine, `tiny-webrtc-compat` or limits, and 0.1 KB at most to others.
 - **A new track could stay unsent without a word,** with the engine and `tiny-webrtc-compat`, if the app had just stopped a line that it only received in: Chrome 159 refuses to add one then. Now it gets another line.
 - **The last of several quick changes to how something is sent didn't always count.** After `setParameters` three times in a row, the second one stayed, such as an older bitrate. It's since 0.11.0, with the engine and
-  `tiny-webrtc-compat`, and with `limitAudio` and `limitVideo` of `TinyWebRtc`. We saw it in Chrome 159; by its source, it's from 110 on.
+  `tiny-webrtc-compat`, and with `limitAudio` and `limitVideo` of `TinyWebRtc`. We saw it in Chrome 159. Those before 110 set it at once, by their source, so they don't have it.
 
 ## 0.12.3 (2026-12-30)
 
