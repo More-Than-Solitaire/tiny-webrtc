@@ -414,7 +414,14 @@ class Page {
         addEventListener() {}
         close() {}
         async setLocalDescription() {}
-        async setRemoteDescription({ type, sdp }) {
+        // one after another, and the page hears of each before the next one counts for it
+        setRemoteDescription(it) {
+          const mine = this.taking ? this.taking.then(() => new Promise((done) => { setImmediate(done); })).then(() => this.take(it)) : this.take(it), end = mine.catch(() => {});
+          this.taking = end;
+          end.then(() => { if (this.taking === end) this.taking = null; });
+          return mine;
+        }
+        async take({ type, sdp }) {
           page.given.push([this === page.pc ? type : 'trial', sdp]);
           this.remote = { type, sdp: reads(sdp) };
           this.remote.sdp.split('\r\nm=').slice(1).forEach((part) => {

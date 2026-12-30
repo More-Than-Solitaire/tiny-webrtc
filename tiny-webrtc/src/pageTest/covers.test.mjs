@@ -37,7 +37,7 @@ function sealed(change = (it) => it, chrome = 124) {
       it.js(`at(${number}).step(${step}, () => at(${number}).${what})`);
       const mine = () => it.posts.find((post) => new RegExp(`^${number} (un)?done ${step}\n`).test(post));
       for (let i = 0; i < 300 && !mine(); i++) await null;
-      await new Promise(setImmediate);
+      for (let i = 0; i < 20 && (!i || !mine()); i++) await new Promise(setImmediate);
       return mine()?.replace(` ${step}\n`, ' ').slice(2).split('\n')[0];
     },
   });
@@ -230,7 +230,7 @@ test('sound that the server sends before this side knows of it is heard once it 
 test('the same calls play something if any part of it is missing', async () => {
   const without = {
     'new lines are made safe first': ['(isStepwise && made !== bare ? cover() : Promise.resolve())', 'Promise.resolve()'],
-    'a source that nobody sends from': ["return give(type, made).then(", "return Promise.resolve(read().forEach((one) => { one.isNamed = true; })).then("],
+    'a source that nobody sends from': ['made = eachLine(silent, ', 'made = eachLine(bare, (part) => part + "a=x\\r\\n"), unused = eachLine(silent, '],
     'a track for every line': ["return /^a=msid:/m.test(text) ? text : text + 'a=msid:- ' + crypto.randomUUID() + '\\r\\n';", 'return text;'],
     'a line that is stopped stays silent': ['(this.isStopped(mid) ? unnamed(quiet(part)) : ', '('],
     'a new line is kept back before the answer': ['      lookAgain(lines);\n      stopped.forEach', '      stopped.forEach'],
@@ -287,6 +287,29 @@ test('an answer goes there the same way, with provisional ones that the app neve
   }
 });
 
+test('an answer is given in both steps before the page does anything else, as new lines are played from the first one on', async () => {
+  const offered = async (change) => {
+    const it = sealed(change);
+    it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+    await it.does('setLocal(null)');
+    return it;
+  };
+  const it = await offered(), answer = theirs(1, ['0', 'sendrecv', 5]).replace(/a=msid:.*/, 'a=msid:');
+  // how many it has as it begins with one and when it's through with it
+  const has = [];
+  it.first.meanwhile = () => has.push(it.first.given.length);
+  await it.does(remote('answer', answer));
+  assert.deepEqual(has, [1, 2, 2, 2, 3, 3]);
+  // nothing of the server's is only in the first, so that WebRTC can't refuse that one alone
+  const [first, second] = it.first.given.map((one) => one.sdp.split('\r\n').filter((text) => !/^a=(sendonly|sendrecv|recvonly|inactive|msid:- -)$/.test(text)));
+  assert.deepEqual(first, second);
+  // and if it does all the same, that's the end
+  const other = await offered((text) => { const next = text.replace('first = give(type, bare)', "first = Promise.reject(new Error('Not like this'))"); assert.notEqual(next, text); return next; });
+  assert.match(await other.does(remote('answer', theirs(1, ['0', 'sendrecv', 5]))), /^undone /);
+  await other.settled();
+  assert.deepEqual([other.first.signalingState, other.last('failed')], ['closed', 'Error: Not like this']);
+});
+
 test('nobody takes a description back or gives a provisional one, and the connection goes on as it was', async () => {
   const it = sealed(), offer = theirs(1, ['a', 'sendrecv', 5]);
   await it.does(remote('offer', offer));
@@ -322,7 +345,7 @@ test('one that WebRTC refuses leaves the connection as it was, and one that it r
   assert.deepEqual([it.first.signalingState, it.posts.filter((one) => /^1 (failed|remote|signaling)/.test(one))], ['stable', []]);
   assert.equal(await it.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), 'done ');
   // in the second and the third step
-  for (const what of ['give(type, made)', 'give(it.type, real())']) {
+  for (const what of ['noted.then(() => give(type, made))', 'give(it.type, real())']) {
     const other = sealed((text) => { const next = text.replace(what, "Promise.reject(new Error('Not like this'))"); assert.notEqual(next, text); return next; });
     assert.match(await other.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), /^undone /);
     await other.settled();

@@ -235,8 +235,15 @@ export class FakeSources extends FakeMedia {
     await super.setLocalDescription(it);
     if (it.type === 'offer') this.lines.forEach((one) => this.connect(one));
   }
-  async setRemoteDescription(it) {
+  /** One after another, as WebRTC does with those that it's given at once; the page hears of each before the next one counts for it */
+  setRemoteDescription(it) {
     this.given.push(it);
+    const mine = this.taking ? this.taking.then(() => new Promise((done) => { setImmediate(done); })).then(() => this.take(it)) : this.take(it), end = mine.catch(() => {});
+    this.taking = end;
+    end.then(() => { if (this.taking === end) this.taking = null; });
+    return mine;
+  }
+  async take(it) {
     if (it.type === 'rollback') return this.goBack();
     this.meanwhile();
     if (it.sdp.includes('refused')) throw new Error('Not an SDP');
