@@ -119,6 +119,15 @@ class EngineTest {
     fun playsNothingPlainOfAnAnswerWithoutSources() = playsNothingPlain(EngineTests.Way.NAMELESS)
 
     @Test
+    fun playsNothingPlainOfLinesThatAreReceivedLater() = playsNothingPlain(EngineTests.Way.LATE)
+
+    @Test
+    fun playsSeveralLinesWithSeveralStreams() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsSeveralLinesWithSeveralStreams() }
+    }
+
+    @Test
     fun playsNothingPlainBeforeAnAnswer() = playsNothingPlain(EngineTests.Way.EARLY)
 
     @Test
@@ -173,7 +182,9 @@ class EngineTest {
     private fun playsNothingPlain(way: EngineTests.Way) {
         assumeWebView(109, "can't encrypt")
         // where the web view doesn't play the sound of this side's lines by itself, there's nothing to compare with
-        val isOwn = way in setOf(EngineTests.Way.ANSWER, EngineTests.Way.TAKEN, EngineTests.Way.EARLY, EngineTests.Way.NAMELESS)
+        val isOwn =
+            way in
+                setOf(EngineTests.Way.ANSWER, EngineTests.Way.TAKEN, EngineTests.Way.EARLY, EngineTests.Way.NAMELESS, EngineTests.Way.LATE)
         runBlocking { tests.playsNothingPlain(way, isStrict = !isOwn || playsAnswers()) }
     }
 

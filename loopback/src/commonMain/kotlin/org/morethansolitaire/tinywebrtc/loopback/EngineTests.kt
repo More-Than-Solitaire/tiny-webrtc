@@ -1649,6 +1649,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** It answers, and then once more for lines that this side offers later, with no sources named at all */
         NAMELESS,
 
+        /** It answers lines in which this side only sends at first, and sends in them once this side offers to receive as well */
+        LATE,
+
         /** This side offers more lines later, and the app listens to them from then on; the other side sends in them for a while before its answer comes, and this side's page has a lot to do then */
         EARLY,
     }
@@ -1818,6 +1821,99 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         } finally {
             for (it in listOf(gets, sends)) it.connection.release()
             for (it in listOf(mine, others)) it.close()
+        }
+    }
+
+    /** Two apps that encrypt hear and see each other in all lines, of which several come at once, each with none, one or several streams, whoever offers them, and the app gets the names of the streams */
+    @Throws(Exception::class)
+    suspend fun playsSeveralLinesWithSeveralStreams() {
+        val key = "a secret nobody may see".encodeToByteArray()
+        for (offers in listOf(true, false)) {
+            val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
+            val gets = Side(mine, true)
+            val sends = Side(others, true)
+            gets.other = sends
+            sends.other = gets
+            try {
+                for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+                sends.connection.page.run(MADE_UP)
+                sends.connection.page.run(PICTURES)
+                sends.connection.page.run("drawn.size(320, 240, 0)")
+                // what each line sends, by its mid
+                val told = HashMap<String?, List<String>>()
+                val first = if (offers) sends else gets
+                val second = first.other
+                for (round in 1..2) {
+                    val before = sends.connection.transceivers()
+                    val known = gets.connection.transceivers()
+
+                    /** Has the other side send in its new lines, with 0, 1 and 3 streams */
+                    fun feed() {
+                        val new = sends.connection.transceivers().filter { it !in before }
+                        new.forEachIndexed { i, it ->
+                            it.setDirection(RtcDirection.SEND_ONLY)
+                            it.sender.setStreams(List(listOf(3, 0, 3, 1)[i]) { n -> "stream-$round-$i-$n" })
+                            Crypt(it.sender::encrypt).it.apply {
+                                setKey(0, key)
+                                turn(true)
+                            }
+                            if (it.isAudio) it.sender.setTrack(others.microphone("a-tone-$round-$i"))
+                        }
+                        sends.connection.page.run(
+                            "[1, 2, 3, 4, 5, 6, 7, 8, -1, -2, -3, -4, -5, -6, -7, -8].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                        )
+                    }
+                    for (kind in listOf(RtcTrack.AUDIO, RtcTrack.AUDIO, RtcTrack.VIDEO, RtcTrack.VIDEO)) {
+                        first.connection.addTransceiver(
+                            kind,
+                            null,
+                            if (offers) RtcDirection.SEND_ONLY else RtcDirection.RECV_ONLY,
+                            emptyList(),
+                            emptyList(),
+                        )
+                    }
+                    if (offers) feed()
+                    val offer = first.connection.createOffer()
+                    first.connection.setLocalDescription(offer)
+                    second.connection.setRemoteDescription(offer)
+                    if (!offers) {
+                        soon("the lines of the offer") { while (sends.connection.transceivers().size < 4 * round) delay(50.milliseconds) }
+                        feed()
+                    }
+                    val answer = second.connection.createAnswer()
+                    second.connection.setLocalDescription(answer)
+                    first.connection.setRemoteDescription(answer)
+                    if (round == 1) {
+                        for (side in listOf(gets, sends)) side.connection.askStats(RtcConnection.Report { side.ready() })
+                        soon("connection, offers: $offers") { gets.state.first { it == "connected" } }
+                    }
+                    for (it in sends.connection.transceivers()) told[it.mid] = it.sender.streams
+                    soon("the new lines") {
+                        while (gets.connection.transceivers().count { it.remoteStreams != null } <
+                            4 * round
+                        ) {
+                            delay(50.milliseconds)
+                        }
+                    }
+                    for (it in gets.connection.transceivers().filter { it !in known }) {
+                        check(it.remoteStreams == told[it.mid]) {
+                            "The line ${it.mid} has the streams ${it.remoteStreams}, not ${told[it.mid]}"
+                        }
+                        Crypt(it::decrypt).it.apply {
+                            setKey(0, key)
+                            turn(true)
+                        }
+                        val ears = Blocks()
+                        val eyes = if (it.isAudio) null else Eye(it.remoteTrack)
+                        if (it.isAudio) it.remoteTrack.addSampleListener(ears)
+                        withTimeoutOrNull(20.seconds) { if (eyes == null) ears.loud.first { it > 10 } else eyes.seen.first { it > 5 } }
+                            ?: error("Nothing of ${it.mid} in round $round, offers: $offers, ${arrived(gets)}")
+                    }
+                }
+            } finally {
+                for (it in listOf(gets, sends)) it.connection.release()
+                for (it in listOf(mine, others)) it.close()
+            }
         }
     }
 
@@ -1997,7 +2093,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
             }
             sends.connection.page.run(
-                "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, -2].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, -2, -3, -4].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
             )
         }
 
@@ -2095,6 +2191,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             if (way == Way.ANSWER || way == Way.NAMELESS) {
                 add(gets, RtcDirection.RECV_ONLY)
                 answered(own())
+            } else if (way == Way.LATE) {
+                add(gets, RtcDirection.SEND_ONLY)
+                answered(own())
             } else {
                 if (way == Way.TAKES_BACK) {
                     add(gets, RtcDirection.SEND_RECV)
@@ -2123,6 +2222,10 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 add(sends, RtcDirection.SEND_ONLY)
                 if (way == Way.LATER) sends.connection.restartIce()
                 offered(2000)
+            }
+            if (way == Way.LATE) {
+                for (it in gets.connection.transceivers()) it.setDirection(RtcDirection.RECV_ONLY)
+                answered(own())
             }
             if (way == Way.NAMELESS) {
                 add(gets, RtcDirection.RECV_ONLY)
