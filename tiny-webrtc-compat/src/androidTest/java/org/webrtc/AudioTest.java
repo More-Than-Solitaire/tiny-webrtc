@@ -41,8 +41,8 @@ public class AudioTest {
       InstrumentationRegistry.getInstrumentation().getTargetContext()).replaceFirst(".*Chrome/(\\d+).*", "$1"));
 
   /**
-   * Has the page make up its microphones, after `wait` ms or not at all if it `refuses`, and has the stats of a connection say how loud what arrives is, from 0 to 1, and
-   * how many of the microphones are open
+   * Has the page make up its microphones, after `wait` ms or not at all if it `refuses`, and has the stats of a connection say how loud what arrives is, from 0 to 1,
+   * whether it's the tone of a telephone's 1, and how many of the microphones are open
    */
   private static final String MADE_UP = "window.made = { all: [], wait: 0, refuses: false, ears: new Map(), context: new AudioContext() };\n"
       + "navigator.mediaDevices.getUserMedia = (asks) => new Promise((done) => setTimeout(done, made.wait)).then(() => {\n"
@@ -54,11 +54,18 @@ public class AudioTest {
       + "  if (!made.ears.has(track)) { const ear = made.context.createAnalyser(); made.context.createMediaStreamSource(new MediaStream([track])).connect(ear); made.ears.set(track, ear); }\n"
       + "  const now = new Float32Array(2048); made.ears.get(track).getFloatTimeDomainData(now); return now.reduce((most, it) => Math.max(most, Math.abs(it)), 0);\n"
       + "};\n"
+      + "const dialed = (track) => {\n"
+      + "  loudness(track); const now = new Float32Array(2048), rate = made.context.sampleRate; made.ears.get(track).getFloatTimeDomainData(now);\n"
+      + "  const level = (hertz) => { let a = 0, b = 0; now.forEach((it, i) => { a += it * Math.cos(2 * Math.PI * hertz * i / rate); b += it * Math.sin(2 * Math.PI * hertz * i / rate); });\n"
+      + "    return 2 * (a * a + b * b) / now.length / now.length; };\n"
+      + "  const power = now.reduce((sum, it) => sum + it * it, 0) / now.length;\n"
+      + "  return power > 0.0005 && level(697) + level(1209) > 0.7 * power && Math.min(level(697), level(1209)) > 0.1 * power;\n"
+      + "};\n"
       + "const real = RTCPeerConnection.prototype.getStats;\n"
       + "RTCPeerConnection.prototype.getStats = function () {\n"
       + "  return real.call(this).then((all) => { const list = new Map(); all.forEach((it, id) => list.set(id, it));\n"
       + "    const level = this.getReceivers().filter((it) => it.track.kind === 'audio').reduce((most, it) => Math.max(most, loudness(it.track)), 0);\n"
-      + "    return list.set('heard', { id: 'heard', type: 'heard', timestamp: Date.now(), level: level, open: made.all.filter((it) => it.readyState === 'live').length }); });\n"
+      + "    return list.set('heard', { id: 'heard', type: 'heard', timestamp: Date.now(), level: level, dialed: this.getReceivers().some((it) => it.track.kind === 'audio' && dialed(it.track)), open: made.all.filter((it) => it.readyState === 'live').length }); });\n"
       + "};";
 
   private final BlockingQueue<String> microphone = new LinkedBlockingQueue<>();
@@ -158,6 +165,17 @@ public class AudioTest {
       RTCStats it = report.get(PATIENCE_S, TimeUnit.SECONDS).getStatsMap().get("heard");
       assertNotNull("The connection is closed", it);
       return new double[] {((Number) it.getMembers().get("level")).doubleValue(), ((Number) it.getMembers().get("open")).doubleValue()};
+    }
+
+    /** How often in 4 s this side hears the tone of a telephone's 1 and hardly anything else */
+    int timesDialed() throws Exception {
+      int times = 0;
+      for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(4); System.nanoTime() < end; Thread.sleep(50)) {
+        CompletableFuture<RTCStatsReport> report = new CompletableFuture<>();
+        connection.getStats(report::complete);
+        if (Boolean.TRUE.equals(report.get(PATIENCE_S, TimeUnit.SECONDS).getStatsMap().get("heard").getMembers().get("dialed"))) times++;
+      }
+      return times;
     }
 
     /** Waits until this side hears something, or nothing for a second */
@@ -533,6 +551,49 @@ public class AudioTest {
     them.waitFor(false);
     us.connection.close();
     assertFalse(tones.canInsertDtmf());
+  }
+
+  /** They go past what encrypts, so somebody without the key would hear them */
+  @Test
+  public void aCallWithAFrameCryptorSendsNoTones() throws Exception {
+    assumeTrue(CHROME >= 109);
+    Side them = new Side(), plain = new Side(), ear = new Side();
+    FrameCryptorKeyProvider keys = FrameCryptorFactory.createFrameCryptorKeyProvider(true, new byte[] {1, 2, 3}, 0, new byte[0], -1, 16, false);
+    try {
+      keys.setSharedKey(0, new byte[] {1});
+      Side us = new Side();
+      RtpSender sender = us.connection.addTrack(track);
+      FrameCryptor cryptor = FrameCryptorFactory.createFrameCryptorForRtpSender(factory, sender, "me", FrameCryptorAlgorithm.AES_GCM, keys);
+      cryptor.setEnabled(true);
+      negotiate(us, them);
+      // noise, as it has no key
+      them.waitFor(true);
+      // the web view takes tones a moment later
+      Thread.sleep(3_000);
+      StringBuilder all = new StringBuilder();
+      int most = 0;
+      for (boolean isOn : new boolean[] {true, false}) {
+        cryptor.setEnabled(isOn);
+        Thread.sleep(1_000);
+        boolean can = sender.dtmf().canInsertDtmf(), is = sender.dtmf().insertDtmf("1", 2000, 50);
+        int times = them.timesDialed();
+        all.append("on ").append(isOn).append(": can ").append(can).append(", is sent ").append(is).append(", heard ").append(times).append(" times; ");
+        most = Math.max(most, can || is ? 1 : times);
+      }
+      // proves that they'd have been noticed
+      AudioTrack another = factory.createAudioTrack("another", source);
+      RtpSender usual = plain.connection.addTrack(another);
+      negotiate(plain, ear);
+      ear.waitFor(true);
+      Thread.sleep(3_000);
+      assertTrue(usual.dtmf().insertDtmf("1", 2000, 50));
+      int noticed = ear.timesDialed();
+      System.out.println("Tones beside a FrameCryptor: " + all + "without one, heard " + noticed + " times");
+      assertTrue("It notices no tones", noticed > 5);
+      assertEquals("Tones went out as they are: " + all, 0, most);
+    } finally {
+      keys.dispose();
+    }
   }
 
   /** Every order of `items`, one after another */

@@ -230,7 +230,7 @@ public class RtcEngine internal constructor(
 
     /**
      * The same, and if it [encrypts], it sends and plays nothing but what goes through an [RtcCryptor] of [RtcSender.encrypt] or [RtcTransceiver.decrypt], as long as it's there. What's meant to go
-     * out as it is needs one too, which is switched off. That takes a web view with Chrome 109; in an older one, it fails at once.
+     * out as it is needs one too, which is switched off. That takes a web view with Chrome 109; in an older one, it fails at once. It sends no dial tones, as they go past what encrypts.
      * @throws IllegalStateException if this is closed
      * @throws UnsupportedOperationException if it's to encrypt on iOS, where that hasn't been tried on a real iPhone yet
      */
@@ -244,7 +244,7 @@ public class RtcEngine internal constructor(
             var number = 0
             page.add {
                 number = it
-                RtcConnection(this, page, thread, it).also { made -> connection = made }.link
+                RtcConnection(this, page, thread, it, encrypts).also { made -> connection = made }.link
             }
             val made = connection ?: continue
             // the page has to know that before the app can begin
