@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.4 (2026-12-30)
 
 - **All connections of an app could fail at once with "The WebView crashed",** if one of them was closed, or one of its lines ended, right after something about its sound or video was set. That's a fault of
   WebRTC, which has it in Chrome 110 to 144 by its source. We saw the crash in 124 and 144, and pages that never answered again in 113, 119 and 124. It's gone from 145 on, and older ones and iOS don't
