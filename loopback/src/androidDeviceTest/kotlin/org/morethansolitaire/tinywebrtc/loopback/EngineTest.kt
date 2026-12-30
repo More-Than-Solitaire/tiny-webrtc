@@ -112,6 +112,18 @@ class EngineTest {
     @Test
     fun playsNothingPlainOnceTheAppStoppedLines() = playsNothingPlain(EngineTests.Way.STOPPED)
 
+    @Test
+    fun playsWhatComesEarly() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsWhatComesEarly() }
+    }
+
+    @Test
+    fun playsNothingPlainOfLinesStoppedEarly() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsNothingPlainOfLinesStoppedEarly(isStrict = playsAnswers()) }
+    }
+
     /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */
     @Test
     fun playsNothingPlainAloud() {
@@ -151,7 +163,7 @@ class EngineTest {
 
     private fun playsNothingPlain(way: EngineTests.Way) {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.playsNothingPlain(way) }
+        runBlocking { tests.playsNothingPlain(way, isStrict = way != EngineTests.Way.ANSWER || playsAnswers()) }
     }
 
     @Test
