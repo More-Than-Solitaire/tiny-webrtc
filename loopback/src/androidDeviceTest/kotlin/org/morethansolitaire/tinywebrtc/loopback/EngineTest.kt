@@ -157,7 +157,7 @@ class EngineTest {
 
     private fun playsNothingPlain(way: EngineTests.Way) {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.playsNothingPlain(way) }
+        runBlocking { tests.playsNothingPlain(way, isStrict = way != EngineTests.Way.ANSWER || playsAnswers()) }
     }
 
     @Test

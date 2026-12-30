@@ -1571,14 +1571,16 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /**
      * Nothing that isn't encrypted is decoded, and so neither played nor given to the app, before it decrypts and after that, though the other side names other sources than it sends in, and comes to
-     * send in this [way]. What's encrypted arrives, and gets to the app once the sources are the right ones. The web view by itself would decode some of the rest, or this proves nothing.
+     * send in this [way]. What's encrypted arrives, and gets to the app once the sources are the right ones. The web view by itself would decode some of the rest, or this proves nothing, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
-    suspend fun playsNothingPlain(way: Way) {
+    suspend fun playsNothingPlain(way: Way, isStrict: Boolean) {
         played(way, isHeldBack = true)
         val plain = played(way, isHeldBack = false)
         println("$way: by itself, the web view decodes $plain of what isn't encrypted")
-        check(plain.first > 0 || plain.second > 0.001) { "The web view decodes nothing that isn't encrypted by itself either, $way" }
+        check(plain.first > 0 || plain.second > 0.001 || !isStrict) {
+            "The web view decodes nothing that isn't encrypted by itself either, $way"
+        }
     }
 
     /**

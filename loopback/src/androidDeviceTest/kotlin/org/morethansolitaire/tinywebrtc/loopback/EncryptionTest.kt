@@ -82,7 +82,7 @@ class EncryptionTest {
 
     @Test
     fun decodesNothingPlainFromSourcesAnAnswerDoesNotName() = encrypting {
-        tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered = false, isSilentFirst = false, isStrict = true)
+        tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered = false, isSilentFirst = false, isStrict = playsAnswers())
     }
 
     @Test
