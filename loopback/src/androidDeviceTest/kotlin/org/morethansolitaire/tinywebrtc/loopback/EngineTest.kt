@@ -116,6 +116,9 @@ class EngineTest {
     fun playsNothingPlainInALineOfThisSideThatAnOfferTakes() = playsNothingPlain(EngineTests.Way.TAKEN)
 
     @Test
+    fun playsNothingPlainOfAnAnswerWithoutSources() = playsNothingPlain(EngineTests.Way.NAMELESS)
+
+    @Test
     fun playsNothingPlainBeforeAnAnswer() = playsNothingPlain(EngineTests.Way.EARLY)
 
     @Test
@@ -170,7 +173,7 @@ class EngineTest {
     private fun playsNothingPlain(way: EngineTests.Way) {
         assumeWebView(109, "can't encrypt")
         // where the web view doesn't play the sound of this side's lines by itself, there's nothing to compare with
-        val isOwn = way == EngineTests.Way.ANSWER || way == EngineTests.Way.TAKEN || way == EngineTests.Way.EARLY
+        val isOwn = way in setOf(EngineTests.Way.ANSWER, EngineTests.Way.TAKEN, EngineTests.Way.EARLY, EngineTests.Way.NAMELESS)
         runBlocking { tests.playsNothingPlain(way, isStrict = !isOwn || playsAnswers()) }
     }
 

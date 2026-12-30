@@ -1643,8 +1643,11 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** The app stops lines, one of its own offer as well, in which it sends all the same as it doesn't know yet */
         STOPPED,
 
-        /** Its first offer takes a line that this side added before */
+        /** Its first offer takes a line that this side added before, in which both send from then on */
         TAKEN,
+
+        /** It answers, and then once more for lines that this side offers later, with no sources named at all */
+        NAMELESS,
 
         /** This side offers more lines later, and the app listens to them from then on; the other side sends in them for a while before its answer comes, and this side's page has a lot to do then */
         EARLY,
@@ -1664,9 +1667,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
      */
     private data class Decoded(val pictures: Int, val sound: Double, val samples: Long)
 
-    /** What [side] decoded so far, in the lines there are now */
-    private suspend fun decoded(side: Side): Decoded {
-        val all = side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it }
+    /** What [side] decoded so far, in the lines there are now, but for what comes from the source [besides] */
+    private suspend fun decoded(side: Side, besides: String? = null): Decoded {
+        val all = side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"ssrc\":$besides," !in it }
 
         fun sum(name: String) = all.sumOf { it.substringAfter("\"$name\":", "0").takeWhile { c -> c !in ",}]" }.toDoubleOrNull() ?: 0.0 }
         return Decoded(sum("framesDecoded").toInt(), sum("totalAudioEnergy"), sum("jitterBufferEmittedCount").toLong())
@@ -1829,7 +1832,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /**
      * Nothing that isn't encrypted gets to a decoder of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call
-     * and in one that goes on. By itself, the web view would let it through, or this proves nothing, which is only sure if that's [strict][isStrict].
+     * and in one that goes on. A tone that's encrypted plays beside them, as the web view takes no sound at all out of its buffers otherwise. By itself, the web view would let it through, or this
+     * proves nothing, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean) {
@@ -1875,6 +1879,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             sends.connection.page.run("drawn.size(320, 240, 0)")
             // stays, and brings the others through the network; nothing comes in it
             gets.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            val beside = gets.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            val key = "a secret nobody may see".encodeToByteArray()
+            Crypt(beside::decrypt).it.apply {
+                setKey(0, key)
+                turn(true)
+            }
             (1..2).map { round ->
                 val lines = listOf(RtcTrack.AUDIO, RtcTrack.VIDEO).map {
                     gets.connection.addTransceiver(it, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
@@ -1891,8 +1901,16 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 gets.connection.setLocalDescription(offer)
                 sends.connection.setRemoteDescription(offer)
                 delay(500.milliseconds)
-                val fed = sends.connection.transceivers().filter { !it.isStopped }.drop(1)
-                for (it in fed) {
+                val all = sends.connection.transceivers().filter { !it.isStopped }
+                if (round == 1) {
+                    all[1].setDirection(RtcDirection.SEND_ONLY)
+                    Crypt(all[1].sender::encrypt).it.apply {
+                        setKey(0, key)
+                        turn(true)
+                    }
+                    all[1].sender.setTrack(others.microphone("a-tone"))
+                }
+                for (it in all.drop(2)) {
                     it.setDirection(RtcDirection.SEND_ONLY)
                     Crypt(it.sender::encrypt).it.turn(false)
                     if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
@@ -1904,10 +1922,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 sends.connection.setLocalDescription(answer)
                 if (early == Early.BEFORE_THE_ANSWER) stop()
                 var most = Taken(0, 0.0, 0, 0)
+                // the session, the line for the network, the one that plays, and those that are stopped
+                val parts = answer.sdp.split("\r\nm=")
+                val source = Regex("a=ssrc:(\\d+)").find(parts[2])!!.groupValues[1]
                 val follows = launch {
                     while (true) {
-                        val now = decoded(gets)
-                        val packets = gets.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
+                        val now = decoded(gets, besides = source)
+                        val packets = gets.connection.stats().split("},{")
+                            .filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it && "\"ssrc\":$source," !in it }
                             .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
                         most = Taken(
                             maxOf(most.pictures, now.pictures),
@@ -1918,7 +1940,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                         delay(50.milliseconds)
                     }
                 }
-                val told = RtcDescription("answer", named(answer.sdp, 1000 * round))
+                val rest = named(parts.drop(3).joinToString("") { "\r\nm=$it" }, 1000 * round)
+                val told = RtcDescription("answer", parts.take(3).joinToString("\r\nm=") + rest)
                 val takes = launch(start = CoroutineStart.UNDISPATCHED) { gets.connection.setRemoteDescription(told) }
                 if (early == Early.WHILE_THE_ANSWER_IS_SET) stop()
                 takes.join()
@@ -1932,7 +1955,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 // or there would be nothing to play
                 val sent = sends.connection.stats().split("},{").filter { "\"outbound-rtp\"" in it }
                     .map { it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit).toInt() }
-                check(sent.count { it > 20 } >= 2) { "Not every line sent something, $early: $sent" }
+                check(sent.count { it > 20 } >= 3) { "Not every line sent something, $early: $sent" }
+                check(decoded(gets).samples > 0) { "Nothing plays beside the lines that are stopped, $early" }
                 most
             }
         } finally {
@@ -1986,15 +2010,16 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
         }
 
-        /** The other side takes this one's [offer], sends in all its lines, and answers with sources from 1000 on; [meanwhile] is before this side knows that */
-        suspend fun answered(offer: RtcDescription, meanwhile: suspend () -> Unit = {}) {
+        /** The other side takes this one's [offer], sends in all its lines, and answers with sources from 1000 on, or none if not [isNamed]; [meanwhile] is before this side knows that */
+        suspend fun answered(offer: RtcDescription, isNamed: Boolean = true, meanwhile: suspend () -> Unit = {}) {
             sends.connection.setRemoteDescription(offer)
             delay(500.milliseconds)
             feed()
             val answer = sends.connection.createAnswer()
             sends.connection.setLocalDescription(answer)
             meanwhile()
-            gets.connection.setRemoteDescription(RtcDescription("answer", named(answer.sdp, 1000)))
+            val told = if (isNamed) named(answer.sdp, 1000) else answer.sdp.replace(Regex("(?m)^a=ssrc.*\r?\n"), "")
+            gets.connection.setRemoteDescription(RtcDescription("answer", told))
         }
 
         /** This side's offer, which it goes on with */
@@ -2067,7 +2092,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             sends.connection.page.run("made.hertz = $hertz")
             sends.connection.page.run(PICTURES)
             sends.connection.page.run("drawn.size(320, 240, 0)")
-            if (way == Way.ANSWER) {
+            if (way == Way.ANSWER || way == Way.NAMELESS) {
                 add(gets, RtcDirection.RECV_ONLY)
                 answered(own())
             } else {
@@ -2078,15 +2103,30 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 // only one that's added like this is taken by the other side's offer
                 if (way == Way.TAKEN) gets.connection.addTrack(mine.microphone("mine"), listOf("mine"))
                 add(sends, RtcDirection.SEND_ONLY)
-                offered(1000)
+                offered(1000) { if (way == Way.TAKEN) sends.connection.transceivers().last().setDirection(RtcDirection.SEND_RECV) }
             }
             gets.connection.askStats(RtcConnection.Report { gets.ready() })
             sends.connection.askStats(RtcConnection.Report { sends.ready() })
             soon("connection $way") { gets.state.first { it == "connected" } }
+            if (way == Way.TAKEN) {
+                // or the offer would have made another line, and nobody would hear the app
+                soon("the app's own line to be taken") {
+                    while (gets.connection.transceivers().map { it.currentDirection }.toSet() !=
+                        setOf(RtcDirection.RECV_ONLY, RtcDirection.SEND_RECV)
+                    ) {
+                        delay(50.milliseconds)
+                    }
+                }
+                check(gets.connection.transceivers().size == 2) { "It has ${gets.connection.transceivers().size} lines" }
+            }
             if (way == Way.LATER || way == Way.TAKES_BACK) {
                 add(sends, RtcDirection.SEND_ONLY)
                 if (way == Way.LATER) sends.connection.restartIce()
                 offered(2000)
+            }
+            if (way == Way.NAMELESS) {
+                add(gets, RtcDirection.RECV_ONLY)
+                answered(own(), isNamed = false)
             }
             if (way == Way.BACK) {
                 add(sends, RtcDirection.SEND_ONLY)
@@ -2150,7 +2190,11 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             var lines = emptyList<RtcTransceiver>()
             withTimeoutOrNull(20.seconds) {
                 while (lines.size < fed.size) {
-                    lines = gets.connection.transceivers().filter { it.currentDirection == RtcDirection.RECV_ONLY }
+                    lines =
+                        gets.connection.transceivers().filter {
+                            it.currentDirection == RtcDirection.RECV_ONLY ||
+                                it.currentDirection == RtcDirection.SEND_RECV
+                        }
                     delay(50.milliseconds)
                 }
             }
