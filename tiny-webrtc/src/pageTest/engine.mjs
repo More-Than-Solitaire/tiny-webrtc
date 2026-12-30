@@ -120,8 +120,9 @@ export class FakeMedia extends FakeConnection {
       mid, direction, currentDirection: null, stopped: false, stream, first: track ? track.id : `web-track-${++made}`,
       sender: { track, async replaceTrack(to) { if (it.stopped) throw new Error('InvalidStateError'); this.track = to; } },
       receiver: { track: Object.assign(new FakeTrack('theirs'), { kind: 'audio' }), async getStats() { return new Map([['in', { type: 'inbound-rtp', packetsReceived: 3 }]]); } },
-      stop() { this.direction = 'stopped'; },
     };
+    // not its own, as in a web view
+    Object.setPrototypeOf(it, { stop() { this.direction = 'stopped'; } });
     this.lines.push(it);
     return it;
   }
@@ -195,14 +196,15 @@ export class FakeSources extends FakeMedia {
   /** A line; the web view gives it what holds back at once if this side made it, and otherwise only a moment after the line is there */
   line(track, direction, stream, mid = null) {
     const it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false });
-    it.stop = () => { if (it.direction === 'stopped') return; it.direction = 'stopped'; it.isLost = !!it.channel; };
+    Object.setPrototypeOf(it, { stop() { if (it.direction === 'stopped') return; it.direction = 'stopped'; it.isLost = !!it.channel; } });
     // turning its track off and on has WebRTC look at what holds back once more
     Object.defineProperty(it.receiver.track, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
     return it;
   }
+  /** A new channel holds back the sound by itself in Chrome 159 and not in 109 and 124, as measured; nobody knows since when */
   connect(line) {
     if (line.channel || (line.direction === 'stopped' && !line.isBack && !/recv/.test(line.told ?? ''))) return;
-    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome >= 145, pictures: line.isHeld && line.source === null, isEarly: false };
+    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome > 124, pictures: line.isHeld && line.source === null, isEarly: false };
     line.channel.isEarly = this.isEarly && !line.channel.sound;
   }
   /** Has a line start with the source that its description names, or null */

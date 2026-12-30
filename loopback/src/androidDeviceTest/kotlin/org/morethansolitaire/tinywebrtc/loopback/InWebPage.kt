@@ -85,6 +85,12 @@ internal fun webViewVersion(): Int {
     return name?.substringBefore('.')?.toIntOrNull() ?: 0
 }
 
+/**
+ * Whether the device's web view is known to play plain sound that a first answer doesn't name, if nothing keeps it from that. 109 and 124 do, and 159 doesn't; nobody measured those in between, and WebRTC's source doesn't tell
+ * them apart.
+ */
+internal fun playsAnswers(): Boolean = webViewVersion() <= 124
+
 /** Skips the test in web views before Chrome [version], as on Android 9 without updates, because one like that [does] something else */
 internal fun assumeWebView(version: Int, does: String) = assumeTrue("Chrome ${webViewVersion()} $does", webViewVersion() >= version)
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **In a connection that encrypts, a line could no longer be stopped** if two of this side's descriptions took effect at once, in 0.12.3, with the engine and `tiny-webrtc-compat` on Android.
+
 ## 0.12.3 (2026-12-30)
 
 ### Security: please update if your app encrypts
