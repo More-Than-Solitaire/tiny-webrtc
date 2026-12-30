@@ -116,7 +116,8 @@ function stopLine(key) {
   if (!it) return;
   it.track = null;
   leave(it);
-  if (it.t.stop && !carriesOthers(it.t)) return it.t.stop();
+  // the next step waits for the same, and later, so it knows that the line ended
+  if (it.t.stop && !carriesOthers(it.t)) return whenSet(() => it.t.stop());
   resting.set(it.t, sentIn(theirPart(it.t)));
   it.t.direction = 'inactive';
   it.give(null);
@@ -367,6 +368,8 @@ function endLines() {
 function setParameters(key, wants, tries) {
   const it = senderLine(key);
   if (!it || isOver || isStopped(it.t)) return;
+  // a description that's on its way can end the line
+  if (running) return void steps.then(() => setParameters(key, wants, tries));
   tune(it.t.sender, (now) => {
     // Chrome 69 and 74 have none before there's an answer
     if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));

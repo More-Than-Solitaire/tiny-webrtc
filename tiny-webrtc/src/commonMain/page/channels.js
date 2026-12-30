@@ -339,13 +339,15 @@ function hold() {
   post('asking');
   later(10000).then(() => { holds = false; hold(); });
 }
+// calls [then], which can end a line, once nothing is being set about a sender any more, and returns what that does; only senders.js sets anything
+let whenSet = (then) => then();
 // calls [end], which ends the connection, once that locks nothing up
 function whenAnswered(end) {
-  if (!closes.locksUp) return end();
+  if (!closes.locksUp) return whenSet(end);
   asksNoMore = true;
-  if (asking.size === 0) return end();
+  if (asking.size === 0) return whenSet(end);
   hold();
-  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(end);
+  Promise.all(Array.from(asking, (it) => it.catch(() => {}))).then(() => whenSet(end));
 }
 // the traffic at the last look, when something last came by that, and when something was last sent, in ms
 let last = null, heardAt = 0, sentAt = 0;

@@ -484,6 +484,63 @@ test('parameters that WebRTC refuses for a moment are tried again, and the app h
   assert.match(it.last('parameters'), /InvalidStateError/);
 });
 
+test('a line or its connection only ends once nothing is being set about its senders, or after a while', async () => {
+  const change = 'at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)', wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  /** A page that sets something about its sender until `done` is called, and `said` is what it did meanwhile */
+  const setting = async () => {
+    const it = sending(), said = [], [line] = it.pc.lines, { pc } = it;
+    Object.assign(it, { said, done: () => {} });
+    it.sender.getParameters = () => ({ encodings: [{}] });
+    it.sender.setParameters = () => { said.push('set'); return new Promise((done) => { it.done = done; }); };
+    line.stop = () => { said.push('stop'); };
+    for (const what of ['close', 'createOffer', 'setRemoteDescription']) {
+      const real = pc[what].bind(pc);
+      pc[what] = (...all) => { said.push(what); return real(...all); };
+    }
+    it.js(change);
+    await it.settled();
+    assert.deepEqual(said, ['set']);
+    return it;
+  };
+  const ways = {
+    // the offer after that has to know that it ended
+    'at(1).stopLine(1); at(1).step(7, () => at(1).offer({}))': ['stop', 'createOffer'],
+    "at(1).step(7, () => at(1).setRemote({ type: 'offer', sdp: 'v=0\\r\\n' }))": ['setRemoteDescription'],
+    'at(1).close()': ['close'],
+    'at(1).cut()': ['close'],
+  };
+  for (const [what, does] of Object.entries(ways)) {
+    for (const ends of [true, false]) {
+      const it = await setting(), { said } = it;
+      it.js(what);
+      await wait(100);
+      assert.deepEqual(said, ['set'], what);
+      if (ends) it.done(); else await wait(400);
+      await it.settled();
+      assert.deepEqual(said, ['set', ...does], `${what} ${ends}`);
+    }
+    // nothing waits if nothing is being set
+    const it = await setting(), { said } = it;
+    it.done();
+    await it.settled();
+    it.js(what);
+    if (!what.includes('step')) assert.deepEqual(said, ['set', ...does], what);
+  }
+  // nor is anything set while a description is on its way, which can end the line
+  const it = await setting(), { said, pc } = it;
+  it.done();
+  await it.settled();
+  let goOn;
+  pc.setRemoteDescription = () => { said.push('begins'); return new Promise((done) => { goOn = () => { said.push('ends'); done(); }; }); };
+  it.js("at(1).step(8, () => at(1).setRemote({ type: 'offer', sdp: 'v=0\\r\\n' }))");
+  await it.settled();
+  it.js(change);
+  await it.settled();
+  goOn();
+  await it.settled();
+  assert.deepEqual(said, ['set', 'begins', 'ends', 'set']);
+});
+
 test('tones are only sent while they can be, and the app hears after each which still wait', async () => {
   const it = sending(), sent = [], dtmf = { canInsertDTMF: false, toneBuffer: '', insertDTMF: (...all) => sent.push(all) };
   it.sender.dtmf = dtmf;

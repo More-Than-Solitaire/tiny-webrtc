@@ -3107,6 +3107,28 @@ test('a page that has no limit gets the script for it with the first one, and ag
   assert.deepEqual(page.types(4), ['accepted']);
 });
 
+test('a connection only ends, and only takes the next description, once a limit was set, or after a while', async () => {
+  for (const [what, does] of [['shut()', 'close'], ['offerAgain(9)', 'createOffer']]) {
+    for (const ends of [true, false]) {
+      const page = new Page(), said = [];
+      page.js(`wants = ${JSON.stringify({ video: SENDS })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+      await page.run(20);
+      page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+      await page.run(20);
+      page.context.said = said;
+      page.js(`const real = pc.${does}.bind(pc); pc.${does} = (...all) => { said.push('${does}'); return real(...all); };
+        let done; media.video.sender.setParameters = () => { said.push('set'); return new Promise((it) => { done = it; }); }; limit(2, 'video', 300000); ${what}`);
+      // the channel closes first, which takes its time
+      if (what === 'shut()') page.js('channels.clear()');
+      await page.run(100);
+      assert.deepEqual(said, ['set'], what);
+      if (ends) page.js('done()');
+      await page.run(what === 'shut()' ? 8000 : 400);
+      assert.deepEqual(said.slice(0, 2), ['set', does], `${what} ${ends}`);
+    }
+  }
+});
+
 test('a limit the web view refuses for good leaves the one before, and one it refuses once counts', async () => {
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);

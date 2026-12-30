@@ -31,6 +31,8 @@ This adds 6.5 KB to apps that encrypt with the engine or a `FrameCryptor`, 4.2 K
 
 - **With the engine and `tiny-webrtc-compat`, the first candidate could come before the state `gathering`** on a busy device, as the web view tells of them in that order now and then, also today's. Now `gathering` always comes
   first, also after an ICE restart.
+- **The web view could crash, with every connection of the app in it,** if a connection or a line ended right after something about its sound or video was set, such as a limit or the engine's `setParameters`.
+  WebRTC has that fault in Chrome 110 to 144. Now the page waits until it's set, 0.4 s at most, before it closes the connection, stops a line or takes the next description.
 
 ## 0.12.2 (2026-12-29)
 

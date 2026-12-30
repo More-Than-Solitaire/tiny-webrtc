@@ -98,7 +98,7 @@ function openChannel(key, label, options) {
 let steps = Promise.resolve(), running = 0;
 // Runs a step, which the app calls [id], and says how it went. The descriptions come first, as the app may ask for them right then.
 function step(id, run) {
-  steps = steps.then(() => { running = id; return run(); }).then((it) => {
+  steps = steps.then(() => whenSet(() => { running = id; return run(); })).then((it) => {
     running = 0;
     describe();
     followLines();
