@@ -27,17 +27,24 @@ function keepLimit(kind) {
 // has all lines keep to the limits there are, as another line may have taken the place of one
 function keepLimits() {
   Object.keys(wants).forEach((kind) => {
-    if (wants[kind].limit || (shape && kind === 'video')) keepLimit(kind).catch((e) => post('warn', 'limit\nThe limit for ' + kind + ' does not count: ' + e));
+    if (wants[kind].limit || (shape && kind === 'video')) keepLimit(kind).catch((e) => ending || post('warn', 'limit\nThe limit for ' + kind + ' does not count: ' + e));
   });
 }
 // lets [kind] have at most [most] bits a second from now on, or as many as there's room for if it's null, as the step [number], or 0 for none
 function limit(number, kind, most) {
-  const before = wants[kind].limit;
-  wants[kind].limit = most;
-  // without a step it's from before the first description, and the answer has it done again
-  inTurn(() => keepLimit(kind)).then(() => number && post('accepted', '', number), (e) => {
+  const it = wants[kind];
+  // what counts again if this one is refused: the last one that wasn't, or without a step this one, which is from before the first description, and the answer has it done again
+  if (!number) it.kept = most;
+  else if (it.kept === undefined) it.kept = it.limit || null;
+  it.limit = most;
+  it.asked = number;
+  inTurn(() => keepLimit(kind)).then(() => {
     if (!number) return;
-    if (wants[kind].limit === most) wants[kind].limit = before;
+    it.kept = most;
+    post('accepted', '', number);
+  }, (e) => {
+    if (!number) return;
+    if (it.asked === number) it.limit = it.kept;
     post('rejected', e, number);
   });
 }
