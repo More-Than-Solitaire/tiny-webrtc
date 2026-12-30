@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.3 (2026-12-30)
 
 - **Security: a connection that encrypts now plays nothing that isn't encrypted, whatever the offers and answers it gets say.** Before, that depended on them. That goes for `TinyWebRtc` with an
   `EncryptionConfig`, the engine's `connect(encrypts = true)` and a `FrameCryptor` of `tiny-webrtc-compat`. Nothing that your app sends was affected. If your app encrypts, please update.
