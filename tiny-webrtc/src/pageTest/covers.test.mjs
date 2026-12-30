@@ -93,7 +93,7 @@ async function call(it, random, isWhole = true) {
 test('in calls of all kinds, nothing is played as it is, whatever sources are named', async () => {
   let seen = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const it = sealed(undefined, [109, 124, 159][seed % 3]), leaked = await call(it, chance(seed * 7919));
+    const it = sealed(undefined, [109, 124, 133, 140, 159][seed % 5]), leaked = await call(it, chance(seed * 7919));
     assert.deepEqual([leaked, it.posts.filter((one) => /^1 failed/.test(one))], [[], []], `seed ${seed}`);
     seen += it.first.given.filter(({ sdp }) => /a=ssrc/.test(sdp)).length;
   }
@@ -111,6 +111,9 @@ const WAYS = {
     "at(1).addTrack(1, 7, 'mic', ['me'])", (offer) => offer(1, ['a', 'sendrecv']), back, (offer) => offer(2, ['a', 'sendrecv', 5]), 'setLocal(null)'],
   'an offer with sources that the app takes back, an offer of this side, and an answer': [
     "at(1).addTrack(1, 7, 'mic', ['me'])", (offer) => offer(1, ['a', 'sendrecv', 5]), back, 'setLocal(null)', (_, answer) => answer(2, ['0', 'sendrecv', 5])],
+  'a line of this side that the first offer takes': ["at(1).addTrack(1, 7, 'mic', ['me'])", (offer) => offer(1, ['a', 'sendrecv', 5]), 'setLocal(null)'],
+  'a first answer in which the server sends nothing yet, and an offer in which it does': [
+    "at(1).addTrack(1, 7, 'mic', ['me'])", 'setLocal(null)', (_, answer) => answer(1, ['0', 'recvonly']), (offer) => offer(2, ['0', 'sendrecv', 5]), 'setLocal(null)'],
   'a first answer': ["at(1).addTrack(1, 7, 'mic', ['me'])", 'setLocal(null)', (_, answer) => answer(1, ['0', 'sendrecv', 5])],
   'a line that an offer turns down and the next one takes up before there is an answer': [
     (offer) => offer(1, ['a', 'sendonly', 5]), 'setLocal(null)', (offer) => offer(2, ['a', 'gone']), (offer) => offer(3, ['a', 'sendonly', 6]), 'setLocal(null)'],
@@ -119,7 +122,7 @@ const WAYS = {
 };
 for (const [what, steps] of Object.entries(WAYS)) {
   test(`plays nothing as it is: ${what}`, async () => {
-    for (const chrome of [109, 124, 159]) for (const isEarly of [false, true]) {
+    for (const chrome of [109, 124, 133, 140, 159]) for (const isEarly of [false, true]) {
       const it = sealed(undefined, chrome);
       it.first.isEarly = isEarly;
       for (const step of steps) {
@@ -148,7 +151,7 @@ test('a line that the app stopped is no reason to end the call, and plays nothin
 const during = (it, what) => { const { start } = it.first; it.first.start = function () { delete this.start; start.call(this); what(); }; };
 
 test('a line of its own offer that the app stops plays nothing of the sources that are named, whenever it does that', async () => {
-  for (const chrome of [109, 124, 159]) for (const when of ['before the offer is set', 'while the offer is set', 'before the answer', 'while the answer is set']) for (const isEarly of [false, true]) {
+  for (const chrome of [109, 124, 133, 140, 159]) for (const when of ['before the offer is set', 'while the offer is set', 'before the answer', 'while the answer is set']) for (const isEarly of [false, true]) {
     const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${when}`;
     it.first.isEarly = isEarly;
     it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
@@ -242,7 +245,7 @@ test('the same calls play something if any part of it is missing', async () => {
         const next = now.replace(one, other);
         assert.notEqual(next, now, `${what} isn't written like that any more`);
         return next;
-      }, text), [109, 124, 159][seed % 3]);
+      }, text), [109, 124, 133, 140, 159][seed % 5]);
       leaked = (await call(it, chance(seed * 7919), false)).length;
     }
     assert.ok(leaked > 0, what);
@@ -256,7 +259,7 @@ const lines = ({ sdp }) => sdp.split(/^m=/m).slice(1).map((it) => [/^a=mid:(.*)\
 test('the web view gets a line silent and without its sources first, then as if nobody sent, then as it is, and the app only sees that', async () => {
   const it = sealed(), given = theirs(1, ['a', 'sendrecv', 5], ['b', 'sendonly', 6, 7]);
   assert.equal(await it.does(remote('offer', given)), 'done ');
-  assert.deepEqual(it.first.given.map(lines), [['a recvonly', 'b inactive'], ['a recvonly -', 'b inactive -'], ['a sendrecv 5', 'b sendonly 6 7']]);
+  assert.deepEqual(it.first.given.map(lines), [['a sendonly', 'b sendonly'], ['a recvonly -', 'b inactive -'], ['a sendrecv 5', 'b sendonly 6 7']]);
   assert.equal(it.first.given[2].sdp, given);
   assert.deepEqual(it.posts.filter((one) => /^1 (remote|signaling|lines|done)/.test(one)).map((one) => one.split('\n')[0].split(' ')[1]), ['remote', 'signaling', 'lines', 'done']);
   assert.equal(it.last('remote'), `offer\n${given}`);
@@ -266,18 +269,18 @@ test('the web view gets a line silent and without its sources first, then as if 
   assert.equal(it.first.given.length, 4);
   await it.does('setLocal(null)');
   await it.does(remote('offer', theirs(3, ['a', 'sendrecv', 8], ['b', 'sendonly', 6], ['c', 'sendonly', 9])));
-  assert.deepEqual(it.first.given.slice(4).map((one) => lines(one)), [['a sendrecv 8', 'b sendonly 6', 'c inactive'], ['a sendrecv 8', 'b sendonly 6', 'c inactive -'], ['a sendrecv 8', 'b sendonly 6', 'c sendonly 9']]);
+  assert.deepEqual(it.first.given.slice(4).map((one) => lines(one)), [['a sendrecv 8', 'b sendonly 6', 'c sendonly'], ['a sendrecv 8', 'b sendonly 6', 'c inactive -'], ['a sendrecv 8', 'b sendonly 6', 'c sendonly 9']]);
 });
 
 test('an answer goes there the same way, with provisional ones that the app never hears of', async () => {
-  for (const chrome of [109, 124, 159]) {
+  for (const chrome of [109, 124, 133, 140, 159]) {
     const it = sealed(undefined, chrome), answer = theirs(1, ['0', 'sendrecv', 5]), states = [];
     it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
     await it.does('setLocal(null)');
     it.first.meanwhile = () => states.push(it.first.signalingState);
     it.posts.length = 0;
     assert.equal(await it.does(remote('answer', answer)), 'done ');
-    assert.deepEqual(it.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 recvonly'], ['pranswer', '0 recvonly -'], ['answer', '0 sendrecv 5']]);
+    assert.deepEqual(it.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 sendonly'], ['pranswer', '0 recvonly -'], ['answer', '0 sendrecv 5']]);
     assert.deepEqual([it.first.plain(), it.last('remote')], [[], `answer\n${answer}`]);
     assert.deepEqual(states.filter((one, i) => one !== states[i - 1]), ['have-local-offer', 'stable']);
     assert.deepEqual(it.posts.filter((one) => /^1 signaling/.test(one)).map((one) => one.split('\n')[1]), ['stable']);
@@ -348,7 +351,7 @@ test('a description that WebRTC reads in another way than the script ends the co
 test('a line with the port 0 that goes along with another is made safe like any, and its end need not have a line break', async () => {
   const it = sealed(), along = theirs(1, ['a', 'sendrecv', 5]).replace('audio 9', 'audio 0').replace('a=ssrc', 'a=bundle-only\r\na=ssrc');
   await it.does(remote('offer', along.trim()));
-  assert.deepEqual(it.first.given.map(lines).slice(0, 2), [['a recvonly'], ['a recvonly -']]);
+  assert.deepEqual(it.first.given.map(lines).slice(0, 2), [['a sendonly'], ['a recvonly -']]);
 });
 
 test('a connection that would not have the guard fails before it begins, whether its script is missing or without effect', async () => {

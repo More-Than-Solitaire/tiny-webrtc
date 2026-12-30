@@ -198,13 +198,15 @@ export class FakeSources extends FakeMedia {
     const it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false });
     Object.setPrototypeOf(it, { stop() { if (it.direction === 'stopped') return; it.direction = 'stopped'; it.isLost = !!it.channel; } });
     // turning its track off and on has WebRTC look at what holds back once more
-    Object.defineProperty(it.receiver.track, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
+    Object.defineProperty(it.receiver.track, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (this.tellsSwitch && is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
     return it;
   }
-  /** A new channel holds back the sound by itself in Chrome 159 and not in 109 and 124, as measured; nobody knows since when */
+  /** Whether WebRTC hears of a track that's turned off or on, which it doesn't in Chrome 133 and from 138 on, by their source */
+  get tellsSwitch() { return this.chrome < 133 || (this.chrome > 133 && this.chrome < 138); }
+  /** A new channel holds back the sound by itself from Chrome 145 on, by its source: a line has it from the start there. Measured in 109, 124, 133 and 159. */
   connect(line) {
     if (line.channel || (line.direction === 'stopped' && !line.isBack && !/recv/.test(line.told ?? ''))) return;
-    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome > 124, pictures: line.isHeld && line.source === null, isEarly: false };
+    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome >= 145, pictures: line.isHeld && line.source === null, isEarly: false };
     line.channel.isEarly = this.isEarly && !line.channel.sound;
   }
   /** Has a line start with the source that its description names, or null */
@@ -271,6 +273,8 @@ export class FakeSources extends FakeMedia {
       line.named = source;
       if (line.direction === 'stopped' && !line.isBack) {
         line.isBare = source === null && /^a=msid:/m.test(part);
+        // what nobody names comes with the volume 0 in one that's stopped, as measured in 133
+        if (source === null && this.chrome >= 133 && line.channel) line.channel.sound = true;
         // nothing keeps back what's named now, unless everything in the channel is
         return;
       }

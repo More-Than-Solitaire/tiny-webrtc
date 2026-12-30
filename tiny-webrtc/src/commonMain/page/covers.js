@@ -1,7 +1,7 @@
 // In both APIs' pages once an app encrypts, before anything that makes a connection. What the web view keeps back until it goes through what decrypts is only what comes from the sources that it thinks of when it's told to: if a line has
 // some that are named, that's those, and it plays any other one as it is. So each line has to start with none, which must be so before the other side is heard in it, and again whenever WebRTC makes the line anew.
-// Whoever changes this: never decide from the other side's text what's safe to play, and measure sound and pictures in old web views too, which differ: by themselves, 109 and 124 play the sound of a first
-// answer, and 159 doesn't. Since when isn't known, and WebRTC's source doesn't show it.
+// Whoever changes this: never decide from the other side's text what's safe to play, and measure sound and pictures in 109, 124, 133, 140 and the newest: by their source, a track that's turned off or on doesn't
+// reach WebRTC in 133 and from 138 on, and lines have what holds back from the start in 145 and later.
 const PlainConnection = window.RTCPeerConnection || class {};
 // the mid in the part [part] of a description, or undefined
 const midIn = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
@@ -109,9 +109,11 @@ window.RTCPeerConnection = class extends PlainConnection {
     const read = () => readBack(super.remoteDescription.sdp);
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
     const real = () => eachLine(it.sdp, (part, mid) => (this.isStopped(mid) ? unnamed(quiet(part)) : isNew(mid) && !isStepwise ? unnamed(part) : part));
-    const bare = eachLine(real(), (part, mid) => (isNew(mid) ? unnamed(quiet(part)) : part));
+    const silent = eachLine(real(), (part, mid) => (isNew(mid) ? unnamed(quiet(part)) : part));
+    // WebRTC only keeps back the sound of sources without a name once it's told that somebody sends without one. Turning the track off and on does that too, but not in every version.
+    const bare = eachLine(silent, (part, mid) => (!isNew(mid) || !goesOnFromProvisional || !/^audio/.test(part) ? part : part.replace(/^a=(recvonly|inactive)\r\n/gm, 'a=sendonly\r\n')));
     // Sound gets no source at all here: one that goes again would take the way back from what decrypts along, which all sources of a line share, and a server that already sends would never be heard.
-    const made = eachLine(bare, (part, mid) => (!isNew(mid) ? part : /^audio/.test(part) ? part.replace(/^a=msid:.*\r\n/gm, '') : part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n'));
+    const made = eachLine(silent, (part, mid) => (!isNew(mid) ? part : /^audio/.test(part) ? part.replace(/^a=msid:.*\r\n/gm, '') : part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n'));
     // fails if anything could be played as it is in a line for which [isSafe] is false
     const check = (isSafe) => read().forEach((one) => {
       if (!one.isOff && !isSafe(one, this.lineOf(one.mid))) throw new Error('What comes in the line ' + one.mid + ' could be played without being decrypted');
@@ -119,9 +121,9 @@ window.RTCPeerConnection = class extends PlainConnection {
     let isIn = false;
     const give = (type, sdp) => super.setRemoteDescription({ type: type, sdp: sdp }).then(() => { isIn = true; });
     const type = isOffer ? 'offer' : 'pranswer';
-    // New lines come without sources and silent first, so that all of them are kept back, and then as if nobody sent, or with one that nobody sends from. Only that has WebRTC let go of what it may have begun to play in the moment before.
+    // New lines come without sources first, so that all of them are kept back, and then as if nobody sent, or with one that nobody sends from. Only that has WebRTC let go of what it may have begun to play in the moment before.
     const cover = () => give(type, bare).then(() => this.guardLines()).then(() => {
-      const lines = read().filter((one) => !one.isOff && !one.sends && !one.isNamed && one.hasTrack).map((one) => this.lineOf(one.mid)).filter((t) => t && !this.covered.has(t));
+      const lines = read().filter((one) => !one.isOff && one.sends === (one.isSound && goesOnFromProvisional) && !one.isNamed && one.hasTrack).map((one) => this.lineOf(one.mid)).filter((t) => t && !this.covered.has(t));
       lookAgain(lines);
       return give(type, made).then(() => read().forEach((one) => {
         const t = this.lineOf(one.mid);
