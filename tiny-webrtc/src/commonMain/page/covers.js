@@ -210,8 +210,9 @@ window.RTCPeerConnection = class extends PlainConnection {
       unhush();
     }, (e) => {
       this.toldBy = null;
-      unhush();
+      // first, as what's refused may not be kept back
       if (isIn) this.end(e);
+      unhush();
       throw e;
     });
   }

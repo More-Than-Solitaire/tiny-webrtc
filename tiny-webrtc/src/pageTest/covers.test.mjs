@@ -317,6 +317,21 @@ test('nobody hears a new line before the whole answer is there, and what the app
   }
 });
 
+test('nobody hears a line of an answer that is refused halfway, as the connection ends first', async () => {
+  const it = sealed(undefined, 144);
+  it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', [])");
+  assert.equal(await it.does('setLocal(null)'), 'done ');
+  const [line] = it.first.lines, plain = Object.getPrototypeOf(Object.getPrototypeOf(it.first)), real = plain.setRemoteDescription, close = it.first.close;
+  let heard;
+  it.first.close = function () { heard = line.isOn ?? true; return close.call(this); };
+  plain.setRemoteDescription = function (to) { return this === it.first && to.type === 'answer' ? Promise.reject(new Error('No')) : real.call(this, to); };
+  const said = await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5])));
+  plain.setRemoteDescription = real;
+  assert.ok(!/^done/.test(said), said);
+  assert.equal(heard, false);
+  assert.equal(line.receiver.track.enabled, true);
+});
+
 test('what the app stops while its offer takes effect is stopped right after, and its tracks stay on or off', async () => {
   const it = sealed();
   it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
