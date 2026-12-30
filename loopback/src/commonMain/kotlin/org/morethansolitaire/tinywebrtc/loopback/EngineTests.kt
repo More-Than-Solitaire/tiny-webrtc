@@ -1649,7 +1649,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** It answers, and then once more for lines that this side offers later, with no sources named at all */
         NAMELESS,
 
-        /** It answers lines in which this side only sends at first, and sends in them once this side offers to receive as well */
+        /** It answers lines in which this side only sends at first, and sends in them as soon as this side offers to receive as well, before its answer comes; then this side goes back to that once, and on again */
         LATE,
 
         /** This side offers more lines later, and the app listens to them from then on; the other side sends in them for a while before its answer comes, and this side's page has a lot to do then */
@@ -2229,8 +2229,22 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 offered(2000)
             }
             if (way == Way.LATE) {
-                for (it in gets.connection.transceivers()) it.setDirection(RtcDirection.RECV_ONLY)
-                answered(own())
+                for (round in 1..2) {
+                    if (round > 1) {
+                        for (it in gets.connection.transceivers()) it.setDirection(RtcDirection.SEND_ONLY)
+                        answered(own())
+                    }
+                    for (it in gets.connection.transceivers()) it.setDirection(RtcDirection.RECV_ONLY)
+                    val before = decoded(gets)
+                    // up to 144, the web view plays what comes from this side's offer on
+                    answered(own()) {
+                        delay(2.seconds)
+                        val now = decoded(gets)
+                        check(!isHeldBack || (now.pictures == before.pictures && now.samples == before.samples)) {
+                            "It played before the answer: $before and then $now"
+                        }
+                    }
+                }
             }
             if (way == Way.NAMELESS) {
                 add(gets, RtcDirection.RECV_ONLY)

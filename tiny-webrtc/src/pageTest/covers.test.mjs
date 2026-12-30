@@ -17,10 +17,12 @@ const theirs = (version, ...parts) => `v=0\r\no=- 1 ${version} IN IP4 127.0.0.1\
 const remote = (type, sdp) => `setRemote(${JSON.stringify({ type, sdp })})`;
 const back = 'setRemote({ type: "rollback", sdp: "" })', backHere = 'setLocal({ type: "rollback", sdp: "" })';
 
-/** The answer `sdp`, but sending nothing in lines in which the offer `own` receives nothing, as WebRTC refuses that; servers know */
+/** The answer `sdp`, but with the other side sending nothing in lines in which this side receives nothing in the offer `own`, and the other way round, as WebRTC refuses that; servers know */
 const fitting = (sdp, own) => sdp.split(/^(?=m=)/m).map((part) => {
-  const mid = /^a=mid:.*\r$/m.exec(part)?.[0], line = mid && own.split(/^(?=m=)/m).find((it) => it.includes(mid));
-  return !line || !/^a=(sendonly|inactive)\r$/m.test(line) ? part : part.replace(/^a=(ssrc|msid).*\r\n/gm, '').replace(/^a=sendrecv\r$/m, 'a=recvonly\r').replace(/^a=sendonly\r$/m, 'a=inactive\r');
+  const mid = /^a=mid:.*\r$/m.exec(part)?.[0], line = mid && own.split(/^(?=m=)/m).find((it) => it.includes(mid)), way = line && /^a=(sendrecv|sendonly|recvonly|inactive)\r$/m.exec(line)?.[1];
+  if (!way) return part;
+  const heard = /recv/.test(way) ? part : part.replace(/^a=(ssrc|msid).*\r\n/gm, '').replace(/^a=sendrecv\r$/m, 'a=recvonly\r').replace(/^a=sendonly\r$/m, 'a=inactive\r');
+  return /send/.test(way) ? heard : heard.replace(/^a=sendrecv\r$/m, 'a=sendonly\r').replace(/^a=recvonly\r$/m, 'a=inactive\r');
 }).join('');
 
 /** A page of this Chrome with the connection 1, which encrypts, and 2, which doesn't; `change` makes something else of the script */
@@ -150,7 +152,7 @@ test('a line that the app stopped is no reason to end the call, and plays nothin
     if (isAsked) await it.does('setLocal(null)');
     it.first.lines[0].stop();
     // the server doesn't know yet
-    assert.equal(await it.does(remote(isAsked ? 'answer' : 'offer', theirs(2, ['a', 'sendrecv', 5], ['b', 'sendrecv', 6]))), 'done ');
+    assert.equal(await it.does(remote(isAsked ? 'answer' : 'offer', theirs(2, ...(isAsked ? [['a', 'sendonly', 5], ['b', 'sendonly', 6]] : [['a', 'sendrecv', 5], ['b', 'sendrecv', 6]])))), 'done ');
     assert.deepEqual([it.first.plain(), it.last('failed')], [[], undefined]);
   }
 });
@@ -235,38 +237,62 @@ test('the fake connection refuses what WebRTC does: the same track in two lines,
   };
   assert.match(await told((it) => it.replace("'a=msid:- ' + crypto.randomUUID()", "'a=msid:- -'"), 'recvonly', 'recvonly')(), /Duplicate a=msid/);
   assert.match(await told((it) => it.replace('tracked(nameless(part))', "part + 'a=msid:- other\\r\\n'"), 'recvonly')(), /Two different track IDs/);
-  assert.match(await told((it) => it.replace(' && !isDeaf(mid);', ';'), 'sendonly')(), /Incompatible receive direction/);
+  assert.match(await told((it) => it.replace('return receiving(part);', 'return part;'), 'sendonly')(), /Incompatible receive direction/);
 });
 
-test('a line in which this side only sends, or nothing, is answered as ever, and stays new until this side receives in it', async () => {
+test('a line in which this side only sends, or nothing, is made safe like any, which neither side hears of', async () => {
   for (const chrome of [109, 124, 133, 140, 144, 159]) for (const way of ['sendonly', 'inactive']) for (const names of [[], [5]]) for (const isBeside of [false, true]) {
     const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${way}, names ${names}`, answer = theirs(1, ['0', way === 'sendonly' ? 'recvonly' : 'inactive'], ...(isBeside ? [['1', 'sendonly', 7]] : []));
     it.first.isEarly = true;
     it.js(`at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], '${way}', [])`);
     if (isBeside) it.js("at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
     await it.does('setLocal(null)');
+    const own = () => [it.first.localDescription.sdp, it.last('local')].map((sdp) => sdp.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm)[0]);
+    assert.deepEqual([own(), it.first.local.sdp.match(/^a=(sendrecv|recvonly)(?=\r$)/gm)[0]], [[`a=${way}`, `a=${way}`], way === 'sendonly' ? 'a=sendrecv' : 'a=recvonly'], what);
     assert.equal(await it.does(remote('answer', answer)), 'done ', what);
-    // nothing else is made of its part at any time
-    for (const { sdp } of it.first.given) assert.equal(sdp.split(/^m=/m)[1].trim(), answer.split(/^m=/m)[1].trim());
-    assert.deepEqual([it.first.given.length, it.first.covered.has(it.first.lines[0]), it.first.plain()], [isBeside ? 3 : 1, false, []], what);
+    assert.deepEqual([it.first.covered.has(it.first.lines[0]), it.first.lines[0].currentDirection, it.first.plain(), it.last('remote'), own()[0]], [true, way, [], `answer\n${answer}`, `a=${way}`], what);
+    // the app's own offer is enough for WebRTC to play it
     it.js("at(1).setDirection(1, 'sendrecv')");
     await it.does('setLocal(null)');
+    assert.deepEqual([it.first.plain(), it.first.local.sdp.includes(own()[0])], [[], true], what);
+    const given = it.first.given.length;
     assert.equal(await it.does(remote('answer', theirs(2, ['0', 'sendrecv', ...names], ...(isBeside ? [['1', 'sendonly', 7]] : [])))), 'done ', what);
-    assert.deepEqual([it.first.covered.has(it.first.lines[0]), it.first.plain(), it.last('failed')], [true, [], undefined], what);
+    assert.deepEqual([it.first.given.length - given, it.first.plain(), it.last('failed')], [1, [], undefined], what);
+    // nor does it lose its names when it goes to only sending and back, as that would take its sound away
+    it.js("at(1).setDirection(1, 'sendonly')");
+    await it.does('setLocal(null)');
+    const last = theirs(3, ['0', 'recvonly', ...names], ...(isBeside ? [['1', 'sendonly', 7]] : []));
+    assert.equal(await it.does(remote('answer', last)), 'done ', what);
+    assert.equal(it.first.given.at(-1).sdp, last, what);
   }
 });
 
-test('what a server names or sends in a line in which this side receives nothing never gets to WebRTC, and the call goes on', async () => {
+test('what a server names or sends in a new line in which this side receives nothing never gets to WebRTC, and the call goes on', async () => {
   for (const way of ['sendonly', 'inactive']) for (const [told, ...names] of [['sendrecv', 5], ['sendonly', 5], ['recvonly', 5], ['inactive', 5], ['sendrecv'], ['none', 5]]) {
-    const it = sealed(undefined, 133), what = `${way}, ${told} ${names}`;
+    const it = sealed(undefined, 133), what = `${way}, ${told} ${names}`, isWrong = way === 'inactive' && ['sendrecv', 'recvonly', 'none'].includes(told);
     it.first.isEarly = true;
     it.js(`at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], '${way}', [])`);
     await it.does('setLocal(null)');
-    assert.equal(await it.does(remote('answer', theirs(1, ['0', told, ...names]).replace(/a=none\r\n/, '').replace(/^(a=ssrc)/m, 'a=msid:them 0\r\n$1').replace(/^(a=msid:them 0\r\n){2}/m, '$1'))), 'done ', what);
-    assert.deepEqual([it.first.given.map(({ sdp }) => sdp.match(/^a=(ssrc|msid|send).*/gm)), it.first.plain(), it.last('failed')], [[null], [], undefined], what);
+    const how = await it.does(remote('answer', theirs(1, ['0', told, ...names]).replace(/a=none\r\n/, '').replace(/^(a=ssrc)/m, 'a=msid:them 0\r\n$1').replace(/^(a=msid:them 0\r\n){2}/m, '$1')));
+    // one that receives what nobody sends is refused by WebRTC, and leaves the connection as it was
+    assert.match(how, isWrong ? /^undone .*Incompatible send direction/ : /^done /, what);
+    assert.deepEqual([it.first.given.some(({ sdp }) => /^a=(ssrc|msid:them)/m.test(sdp)), it.first.plain(), it.last('failed')], [false, [], undefined], what);
+    if (isWrong) continue;
     it.js("at(1).setDirection(1, 'sendrecv')");
     await it.does('setLocal(null)');
     assert.deepEqual([it.first.lines[0].source, it.first.plain()], [null, []], what);
+  }
+});
+
+test('an answer whose lines have no mids is taken as WebRTC takes it, by their place', async () => {
+  for (const chrome of [109, 133, 144, 159]) for (const ways of [['sendonly', 'recvonly'], ['sendrecv', 'inactive'], ['recvonly', 'sendonly']]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${ways}`, back = { sendonly: 'recvonly', recvonly: 'sendonly', sendrecv: 'sendrecv', inactive: 'inactive' };
+    it.first.isEarly = true;
+    ways.forEach((way, i) => it.js(`at(1).addTransceiver(${i + 1}, 'audio', null, null, [], '${way}', [])`));
+    await it.does('setLocal(null)');
+    const answer = theirs(1, ...ways.map((way, i) => [String(i), back[way], ...(/recv/.test(way) ? [5 + i] : [])])).replace(/^a=mid:.*\r\n/gm, '');
+    assert.equal(await it.does(remote('answer', answer)), 'done ', what);
+    assert.deepEqual([it.first.lines.map((line) => it.first.covered.has(line)), it.first.plain(), it.last('remote').replace(/^a=mid:.*\r\n/gm, ''), it.last('failed')], [[true, true], [], `answer\n${answer}`, undefined], what);
   }
 });
 
@@ -375,7 +401,7 @@ test('an answer goes there the same way, with provisional ones that the app neve
     it.first.meanwhile = () => states.push(it.first.signalingState);
     it.posts.length = 0;
     assert.equal(await it.does(remote('answer', answer)), 'done ');
-    assert.deepEqual(it.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 sendonly'], ['pranswer', '0 recvonly -'], ['answer', '0 sendrecv 5']]);
+    assert.deepEqual(it.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 sendrecv'], ['pranswer', '0 recvonly -'], ['answer', '0 sendrecv 5']]);
     assert.deepEqual([it.first.plain(), it.last('remote')], [[], `answer\n${answer}`]);
     assert.deepEqual(states.filter((one, i) => one !== states[i - 1]), ['have-local-offer', 'stable']);
     assert.deepEqual(it.posts.filter((one) => /^1 signaling/.test(one)).map((one) => one.split('\n')[1]), ['stable']);
@@ -432,7 +458,7 @@ test('nobody takes a description back or gives a provisional one, and the connec
   assert.match(await it.does(back), /^undone /);
   assert.match(it.posts.at(-1), /takes no rollback/);
   await it.does('setLocal(null)');
-  it.js("at(1).setDirection(1, 'sendrecv')");
+  it.js("at(1).setDirection(-1, 'sendrecv')");
   await it.does('setLocal(null)');
   for (const what of [backHere, remote('offer', theirs(2, ['a', 'sendrecv', 6])), remote('pranswer', offer)]) assert.match(await it.does(what), /^undone /);
   assert.deepEqual([it.first.given.length, it.first.signalingState, it.last('failed')], [given, 'have-local-offer', undefined]);

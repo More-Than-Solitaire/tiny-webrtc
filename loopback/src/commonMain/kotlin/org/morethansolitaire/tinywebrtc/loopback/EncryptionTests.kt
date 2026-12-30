@@ -70,18 +70,25 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
 
     /**
      * What the last connection decoded so far: how many pictures, how much sound, which is 0 for silence and for what it plays with no volume, how many samples of sound came out of its buffer, whatever
-     * they're like, and from how many sources; it can only be asked once
+     * they're like, and from how many sources; it can only be asked once. With [frames], the library's worker has to be [counting].
      */
-    private suspend fun decoded(): List<Double> {
+    private suspend fun decoded(frames: Boolean = false): List<Double> {
         val (page, looked) = last!!
         page.run(
             """
-            pc.getStats().then((all) => {
+            const counted = new Promise((done) => {
+              if (!$frames) return done('');
+              const asked = new BroadcastChannel('counted');
+              asked.onmessage = (e) => done('; frames by their source, all, empty and passed on: ' + JSON.stringify(e.data));
+              asked.postMessage(0);
+              setTimeout(() => done('; the worker counted nothing'), 2000);
+            });
+            Promise.all([pc.getStats(), counted]).then(([all, frames]) => {
               let pictures = 0, sound = 0, samples = 0, sources = 0;
               const each = [];
               all.forEach((it) => { if (it.type === 'inbound-rtp') { pictures += it.framesDecoded || 0; sound += it.totalAudioEnergy || 0; samples += it.jitterBufferEmittedCount || 0; if (it.jitterBufferEmittedCount) sources++;
                 each.push(['ssrc', 'packetsReceived', 'totalSamplesReceived', 'jitterBufferEmittedCount', 'concealedSamples', 'totalAudioEnergy', 'audioLevel'].map((name) => name + ' ' + it[name]).join(', ')); } });
-              post('looked', [pictures, sound, samples, sources].join(' ') + '\n' + each.join('; '));
+              post('looked', [pictures, sound, samples, sources].join(' ') + '\n' + each.join('; ') + frames);
             })
             """.trimIndent(),
         )
@@ -89,6 +96,17 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         eachSource = each
         return all.split(' ').map { it.toDouble() }
     }
+
+    /** This page with a worker that counts the frames of each source: all, those that are empty, which it passes on as they are, and those it could decrypt */
+    private fun String.counting() = changed(
+        "if (frame.data.byteLength === 0) return to.enqueue(frame);" to
+            "if (!self.counted) { self.counted = {}; self.asked = new BroadcastChannel('counted'); " +
+            "self.asked.onmessage = () => self.asked.postMessage(self.counted); } " +
+            "const about = frame.getMetadata().synchronizationSource; " +
+            "const its = self.counted[about] = self.counted[about] || [0, 0, 0]; its[0]++; " +
+            "if (frame.data.byteLength === 0) { its[1]++; return to.enqueue(frame); }",
+        "frame.data = data.buffer;" to "frame.data = data.buffer; its[2]++;",
+    )
 
     /** A connection's settings that send the app's own sound and pictures */
     private fun sending(encryption: EncryptionConfig?, channel: ChannelConfig? = ChannelConfig()) = PeerConfig(
@@ -407,8 +425,9 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** The library if it only had all lines go through the worker, and left the rest to the web view */
-    private fun careless() = library { it.changed("if (!configuration.encodedInsertableStreams) return;" to "return;") }
+    /** The library if it only had all lines go through the worker, and left the rest to the web view, with what [change] makes of its page besides */
+    private fun careless(change: (String) -> String = { it }) =
+        library { change(it).changed("if (!configuration.encodedInsertableStreams) return;" to "return;") }
 
     /**
      * Plain sound and pictures of lines that the server turns down and takes up again aren't decoded, though it goes on sending in them and the library's page has a lot to do, and encrypted ones are
@@ -463,7 +482,7 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlainBesideWhatIsEncrypted() {
-        for ((library, isHeard) in listOf(library() to false, careless() to true)) {
+        for ((library, isHeard) in listOf(library { it.counting() } to false, careless { it.counting() } to true)) {
             val server = ListeningServer(newPage())
             val peer = library.connect(PeerConfig(channel = null, audio = AudioConfig(maxIncoming = 4), encryption = EncryptionConfig(key)))
             try {
@@ -483,7 +502,7 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                 val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
                 within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
                 delay(3.seconds)
-                val (_, sound, _, sources) = decoded()
+                val (_, sound, _, sources) = decoded(frames = true)
                 val encrypted = Regex("a=ssrc:(\\d+)").find(offer[1])?.groupValues?.get(1)
                 // the silence is one of them
                 check((sound > 0.001) == isHeard && sources == (if (isHeard) 2.0 else 1.0)) {

@@ -405,10 +405,12 @@ class Page {
       },
       RTCPeerConnection: class {
         lines = [];
+        local = null;
         remote = { sdp: 'v=0\r\n' };
         state = 'stable';
         constructor(configuration) { if (!page.pc) { page.configuration = configuration; page.pc = this; } }
         // the class's own, as in a web view
+        get localDescription() { return this.local; }
         get remoteDescription() { return this.remote; }
         get signalingState() { return this.state; }
         addEventListener() {}
@@ -589,7 +591,7 @@ test('does the same for the first answer that sends in a line of this side, but 
     const answered = async (sdp) => { page.context.sdp = sdp; page.given.length = 0; await page.run("take(pc, 'answer', sdp)"); page.run("each('answered')"); return page.given.map(([type, it]) => [type, ...lines(it)]); };
     const heard = 'v=0\r\n' + part('audio', 0, 20) + part('video', 1, 21);
     assert.deepEqual(await answered(heard), webkit ? [['answer', '0 sendrecv', '1 sendrecv']]
-      : [['pranswer', '0 sendonly', '1 recvonly'], ['pranswer', '0 recvonly -', '1 recvonly *'], ['answer', '0 sendrecv 20', '1 sendrecv 21']]);
+      : [['pranswer', '0 sendrecv', '1 recvonly'], ['pranswer', '0 recvonly -', '1 recvonly *'], ['answer', '0 sendrecv 20', '1 sendrecv 21']]);
     // from then on nothing is played as it is, whatever is named
     assert.deepEqual(await answered(heard), [['answer', '0 sendrecv 20', '1 sendrecv 21']]);
     assert.deepEqual(page.posts.filter((it) => it.startsWith('failed')), []);
@@ -651,7 +653,7 @@ test('takes the next offer only once the first one is answered, though the app g
       });
     },
     async createAnswer() { return { type: 'answer', sdp: 'v=0\r\n' }; },
-    async setLocalDescription(it) { this.localDescription = it; },
+    async setLocalDescription(it) { this.local = it; },
   });
   page.run(`answer({}, ${JSON.stringify(first)})`);
   await soon();

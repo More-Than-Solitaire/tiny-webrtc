@@ -14,8 +14,8 @@ export const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=
 
 /** What WebRTC does with offers and answers */
 export class FakeConnection {
-  localDescription = null;
-  /** What `remoteDescription` is, which is the class's own as in a web view */
+  /** What `localDescription` and `remoteDescription` are, which are the class's own as in a web view */
+  local = null;
   remote = null;
   /** The same of `signalingState` */
   state = 'stable';
@@ -25,6 +25,8 @@ export class FakeConnection {
   sctp = null;
   asked = [];
 
+  get localDescription() { return this.local; }
+  set localDescription(it) { this.local = it; }
   get remoteDescription() { return this.remote; }
   set remoteDescription(it) { this.remote = it; }
   get signalingState() { return this.state; }
@@ -37,7 +39,7 @@ export class FakeConnection {
   change(state) { this.state = state; this.onsignalingstatechange?.(); }
   async setLocalDescription(it) {
     if (!it) throw new Error('Old web views want one');
-    this.localDescription = it;
+    this.local = it;
     this.change(it.type === 'offer' ? 'have-local-offer' : 'stable');
   }
   async setRemoteDescription(it) {
@@ -247,12 +249,14 @@ export class FakeSources extends FakeMedia {
     const all = this.lines.slice(), open = all.filter((it) => it.direction === 'stopped' && !it.stopped && it.channel && (it.told ?? 'stopped') !== 'stopped');
     super.agree();
     open.forEach((it) => { it.stopped = false; });
+    all.forEach((it) => { it.isAgreed = it.isAgreed || this.remote.sdp.split(/^m=/m).some((part) => part.includes(`a=mid:${it.mid}\r\n`) && !/^\S+ 0 /.test(part)); });
     this.lines = all.filter((it) => !it.stopped);
   }
   async setLocalDescription(it) {
     if (it.type === 'rollback') return this.goBack();
     this.start();
-    this.lines.forEach((line) => { line.told = it.type === 'offer' ? line.offered : line.direction; });
+    const ways = new Map(it.sdp.split(/^m=/m).slice(1).map((part) => [/^a=mid:(\S+)/m.exec(part)?.[1], /^\S+ 0 /.test(part) ? 'stopped' : /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(part)?.[1]]));
+    this.lines.forEach((line) => { line.told = it.type === 'offer' ? ways.get(line.mid ?? line.next) : line.direction; });
     await super.setLocalDescription(it);
     if (it.type === 'offer') this.lines.forEach((one) => this.connect(one));
   }
@@ -323,16 +327,19 @@ export class FakeSources extends FakeMedia {
     if (state !== before) this.change(state);
     this.meanwhile();
   }
-  /** Why WebRTC refuses such an answer to this side's offer, or undefined: nobody sends in a line in which this side receives nothing. Measured in 126 and later. */
+  /** Why WebRTC refuses such an answer to this side's offer, or undefined: nobody sends in a line in which this side receives nothing, or receives in one in which it sends nothing. Measured in 144 and 159. */
   wrongWay(sdp) {
     const ways = (text) => new Map(text.split(/^m=/m).slice(1).filter((part) => !/^\S+ 0 /.test(part)).map((part) => [/^a=mid:(\S+)/m.exec(part)?.[1], /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(part)?.[1]]));
-    const own = ways(this.localDescription?.sdp ?? '');
-    for (const [mid, way] of ways(sdp)) if (/^send/.test(way) && /^(sendonly|inactive)$/.test(own.get(mid) ?? '')) return 'Incompatible receive direction';
+    const own = ways(this.local?.sdp ?? '');
+    for (const [mid, way] of ways(sdp)) {
+      if (/^send/.test(way) && /^(sendonly|inactive)$/.test(own.get(mid) ?? '')) return 'Incompatible receive direction';
+      if (/recv/.test(way) && /^(recvonly|inactive)$/.test(own.get(mid) ?? '')) return 'Incompatible send direction';
+    }
   }
   /** Remembers what a rollback goes back to */
   start() {
     if (this.state !== 'stable') return;
-    this.last = { remote: this.remote, localDescription: this.localDescription, lines: this.lines.map((it) => [it, it.mid]) };
+    this.last = { remote: this.remote, local: this.local, lines: this.lines.map((it) => [it, it.mid]) };
   }
   goBack() {
     const { lines, ...both } = this.last, isOwn = this.state === 'have-local-offer';
@@ -351,10 +358,10 @@ export class FakeSources extends FakeMedia {
   close() { super.close(); this.state = 'closed'; }
   /** The lines in which nobody hears any more what the other side sent before this side knew of it, also once it's decrypted */
   deaf() { return this.lines.filter((it) => it.channel?.isDeaf).map((it) => it.mid); }
-  /** What would be played as it is now: the line, and whether it's sound or pictures */
+  /** What would be played as it is now: the line, and whether it's sound or pictures. In a line that was agreed on before, this side's offer to receive is enough, as measured in 133 to 144. */
   plain() {
     if (this.state === 'closed') return [];
-    return this.lines.filter((it) => it.channel && (it.isBack || (it.direction === 'stopped' ? this.state === 'stable' && !!this.remote && /recv/.test(it.told ?? '') : /recv/.test(it.currentDirection ?? ''))))
+    return this.lines.filter((it) => it.channel && (it.isBack || (it.direction === 'stopped' ? this.state === 'stable' && !!this.remote && /recv/.test(it.told ?? '') : /recv/.test((this.state === 'have-local-offer' && it.isAgreed && it.told) || it.currentDirection || ''))))
       .flatMap(({ mid, channel }) => ['sound', 'pictures'].filter((kind) => !channel[kind] || channel.isEarly).map((kind) => `${mid} ${kind}`));
   }
 }
