@@ -296,6 +296,27 @@ test('an answer whose lines have no mids is taken as WebRTC takes it, by their p
   }
 });
 
+test('nobody hears a new line before the whole answer is there, and what the app chose for it meanwhile counts then', async () => {
+  for (const chrome of [109, 133, 144, 159]) for (const isRefused of [false, true]) {
+    const it = sealed(undefined, chrome), heard = [];
+    it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
+    const [first, second] = it.first.lines, really = () => [first.isOn ?? true, second.isOn ?? true];
+    it.js('at(1).hear(2, false, 1)');
+    assert.equal(await it.does('setLocal(null)'), 'done ');
+    const plain = Object.getPrototypeOf(Object.getPrototypeOf(it.first)), real = plain.setRemoteDescription;
+    plain.setRemoteDescription = function (to) {
+      if (this === it.first) { heard.push(really()); it.js('at(1).hear(1, false, 1); at(1).hear(2, true, 1)'); }
+      if (this === it.first && isRefused) return Promise.reject(new Error('No'));
+      return real.call(this, to);
+    };
+    const said = await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6])));
+    plain.setRemoteDescription = real;
+    assert.equal(/^done/.test(said), !isRefused, said);
+    assert.ok(heard.length > 1 && heard.every((all) => !all[0] && !all[1]), `Chrome ${chrome}: ${JSON.stringify(heard)}`);
+    assert.deepEqual([really(), first.receiver.track.enabled, second.receiver.track.enabled], [[false, true], false, true]);
+  }
+});
+
 test('what the app stops while its offer takes effect is stopped right after, and its tracks stay on or off', async () => {
   const it = sealed();
   it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");

@@ -48,10 +48,25 @@ function oddityOf(sdp) {
 }
 // Has WebRTC look again at what keeps the sound of these lines back. As long as a line has no source, it only does when the track is turned off or on, and everything that comes in it from then on is kept back, whatever is named.
 const lookAgain = (lines) => lines.forEach((t) => {
-  const track = t.receiver.track, is = track.enabled;
-  track.enabled = !is;
-  track.enabled = is;
+  const track = t.receiver.track, kind = Object.getPrototypeOf(track), is = Reflect.get(kind, 'enabled', track);
+  Reflect.set(kind, 'enabled', !is, track);
+  Reflect.set(kind, 'enabled', is, track);
 });
+// Has nobody hear the tracks of these lines, until what this gives is called. What the page chooses for them meanwhile counts from then on.
+function hush(lines) {
+  const all = lines.map((t) => {
+    const track = t.receiver.track;
+    let is = track.enabled;
+    track.enabled = false;
+    Object.defineProperty(track, 'enabled', { configurable: true, get: () => is, set: (it) => { is = it; } });
+    return track;
+  });
+  return () => all.forEach((track) => {
+    const is = track.enabled;
+    delete track.enabled;
+    track.enabled = is;
+  });
+}
 // WebKit can't go on from a provisional answer. It has none of its own that keeps anything back either, so all lines this side offers go through what decrypts before that, see encryption.js.
 const goesOnFromProvisional = /Chrome\//.test(navigator.userAgent);
 window.RTCPeerConnection = class extends PlainConnection {
@@ -181,6 +196,8 @@ window.RTCPeerConnection = class extends PlainConnection {
     };
     this.before = (super.remoteDescription || {}).sdp;
     this.toldBy = it;
+    // Up to 144, what comes between the first steps of an answer is played in new lines: the busier the device is, the longer.
+    const unhush = hush(isOffer || !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t)));
     let stopped;
     return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => {
       stopped = this.getTransceivers().filter((t) => t.direction === 'stopped');
@@ -188,8 +205,12 @@ window.RTCPeerConnection = class extends PlainConnection {
     }).then(() => {
       if (!isStepwise) read().forEach((one) => { if (!one.isOff && !one.isNamed && this.lineOf(one.mid)) this.covered.add(this.lineOf(one.mid)); });
       check((one, t) => (stopped.indexOf(t) >= 0 ? !one.isNamed : !one.sends || this.covered.has(t)));
-    }).then(() => { this.toldBy = null; }, (e) => {
+    }).then(() => {
       this.toldBy = null;
+      unhush();
+    }, (e) => {
+      this.toldBy = null;
+      unhush();
       if (isIn) this.end(e);
       throw e;
     });

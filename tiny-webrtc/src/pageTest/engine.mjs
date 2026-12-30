@@ -221,7 +221,10 @@ export class FakeSources extends FakeMedia {
     const it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false });
     Object.setPrototypeOf(it, { stop() { if (it.direction === 'stopped') return; it.direction = 'stopped'; it.isLost = !!it.channel; } });
     // turning its track off and on has WebRTC look at what holds back once more
-    Object.defineProperty(it.receiver.track, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (this.tellsSwitch && is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
+    delete it.receiver.track.enabled;
+    const kind = Object.create(Object.getPrototypeOf(it.receiver.track));
+    Object.defineProperty(kind, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (this.tellsSwitch && is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
+    Object.setPrototypeOf(it.receiver.track, kind);
     return it;
   }
   /** Whether WebRTC hears of a track that's turned off or on, which it doesn't in Chrome 133 and from 138 on, by their source */
