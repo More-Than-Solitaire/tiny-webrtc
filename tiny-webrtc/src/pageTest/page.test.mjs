@@ -2482,6 +2482,26 @@ test('the sound gets more bits once nothing gets lost, and fewer when much does,
   assert.equal(await after(10_000, 0), 32_000);
 });
 
+test("the sound's rate isn't set while a description is on its way, as that can end the line", async () => {
+  const { page } = await sounding();
+  page.js(sound(5, 5, 100));
+  page.reported = 0;
+  await page.run(25_000);
+  assert.equal(page.js('media.audio.sender.rate'), 128_000);
+  page.js(`const real = pc.setRemoteDescription.bind(pc); let goOn; pc.setRemoteDescription = (it) => new Promise((done) => { goOn = () => done(real(it)); });
+    offerAgain(8)`);
+  await page.run(20);
+  page.js(`accept(9, ${JSON.stringify(description({ version: 3, setup: 'passive', media: ['audio'] }))})`);
+  await page.run(20);
+  assert.equal(page.js('typeof goOn'), 'function');
+  page.js('stopSound(5)');
+  await page.run(20);
+  assert.equal(page.js('media.audio.sender.rate'), 128_000);
+  page.js('goOn()');
+  await page.run(20);
+  assert.equal(page.js('media.audio.sender.rate'), 32_000);
+});
+
 test('beside video, the sound only gets more bits if the network can take both', async () => {
   for (const [video, room, expected] of [['{}', 300_000, null], ['{}', 500_000, 128_000], ['null', 300_000, 128_000], ['{}', undefined, 128_000]]) {
     const { page } = await sounding();

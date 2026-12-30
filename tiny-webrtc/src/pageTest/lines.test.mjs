@@ -560,6 +560,73 @@ test('a line or its connection only ends once nothing is being set about its sen
   assert.deepEqual(said.slice(4), ['begins', 'ends', 'set']);
 });
 
+/** A connection like `talking`'s that sets something about its line 1 until `done` is called, and the app stopped that line meanwhile */
+async function ending() {
+  const it = await talking(), [line] = it.pc.lines, set = [];
+  Object.assign(line.sender, { getParameters: () => ({ encodings: [{}] }), setParameters: () => new Promise((done) => { set.push(1); it.done = done; }) });
+  it.js('newTrack(8, {}, true); at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)');
+  await it.settled();
+  assert.deepEqual([set.length, it.open().length], [1, 1]);
+  it.js('at(1).stopLine(1)');
+  assert.equal(line.direction, 'sendrecv');
+  return Object.assign(it, { line });
+}
+
+test('nothing that the app does with a line that is about to end opens the microphone', async () => {
+  for (const what of ["at(1).setTrack(1, 8)", "at(1).setDirection(1, 'sendonly')", "at(1).addTrack(3, 8, 'mic-2', [])"]) {
+    const it = await ending();
+    it.js(what);
+    await it.settled();
+    assert.deepEqual([it.open().length, it.line.direction, heard(it) === 'the microphone'], [0, 'sendrecv', false], what);
+    it.done();
+    await it.settled();
+    assert.deepEqual([it.open().length, it.line.direction, heard(it) === 'the microphone'], [0, 'stopped', false], what);
+  }
+});
+
+test('a new track gets another line than one that is about to end, or has, though the web view would take that', async () => {
+  for (const refuses of [false, true]) {
+    const it = speaking();
+    it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'recvonly', [])");
+    const [line] = it.pc.lines, { pc } = it;
+    if (refuses) {
+      // as Chrome 159 does
+      pc.addTrack = () => { throw new Error('The existing transceiver is stopping.'); };
+    } else {
+      Object.assign(line.sender, { getParameters: () => ({ encodings: [{}] }), setParameters: () => new Promise((done) => { it.done = done; }) });
+      it.js('at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)');
+      await it.settled();
+    }
+    it.js("at(1).stopLine(1); at(1).addTrack(2, 7, 'mic', ['me'])");
+    assert.deepEqual([pc.lines.length, line.sender.track, pc.lines[1].direction], [2, null, 'sendrecv'], `${refuses}`);
+    if (it.done) it.done();
+    await it.steps('setLocal(null)', set('answer', theirs(['0', 'inactive'], ['1', 'recvonly'])));
+    await it.settled();
+    assert.deepEqual([pc.lines.length, heard(it), it.open().length], [1, 'the microphone', 1], `${refuses}`);
+  }
+});
+
+test('what is set while a description is on its way reaches the line that the app meant', async () => {
+  const it = speaking(), set = [];
+  // the other side's line is there first, so the web view puts the track into it, and not into one of its own
+  await it.steps(`setRemote(${JSON.stringify({ type: 'offer', sdp: theirs(['0', 'sendrecv', 'them mic']) })})`);
+  it.js("at(1).addTrack(5, 7, 'mic', ['me'])");
+  const [line] = it.pc.lines;
+  Object.assign(line.sender, { getParameters: () => ({ encodings: [{}] }), setParameters: async (all) => { set.push(all.encodings[0].maxBitrate); } });
+  const real = it.pc.setLocalDescription.bind(it.pc);
+  let goOn;
+  it.pc.setLocalDescription = (all) => new Promise((done) => { goOn = () => done(real(all)); });
+  it.js('at(1).step(9, () => at(1).setLocal(null))');
+  await it.settled();
+  // the app hears where the track is, and says that it knows, before the step is over
+  it.js('at(1).setParameters(5, { encodings: [{ active: true, maxBitrate: 9 }], degradationPreference: null }, 1); at(1).settled(5)');
+  await it.settled();
+  assert.deepEqual(set, []);
+  goOn();
+  await it.settled();
+  assert.deepEqual(set, [9]);
+});
+
 test('tones are only sent while they can be, and the app hears after each which still wait', async () => {
   const it = sending(), sent = [], dtmf = { canInsertDTMF: false, toneBuffer: '', insertDTMF: (...all) => sent.push(all) };
   it.sender.dtmf = dtmf;

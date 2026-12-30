@@ -17,7 +17,9 @@ const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
 // Lines that the app ended and the web view can't: for the app they're over, and in the descriptions they stay, inactive. Each with what the other side sent in it then.
 const resting = new Map();
-const isStopped = (t) => resting.has(t) || t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
+// Those that the app ended and that wait until they can (see `whenSet`): over for the app as well, though the web view doesn't know yet
+const stopping = new Set();
+const isStopped = (t) => resting.has(t) || stopping.has(t) || t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 // whether all that this connection sends and plays has to go through cryptors.js, which is so before it's made; functions here call tracks [number] too
 const isSealed = sealed.has(number);
 function addLine(key, t, stream, ids) {
@@ -45,13 +47,19 @@ function leaveOut(t) {
 function addTrack(key, number, id, streams) {
   if (!pc) return;
   const stream = new MediaStream(), silent = placeholder(tracks.get(number).source ? 'video' : 'audio');
-  const sender = pc.addTrack(silent, stream);
-  let t = pc.getTransceivers().find((it) => it.sender === sender);
-  // the web view takes it for a free one, but for the app it's over
-  if (resting.has(t)) {
-    pc.removeTrack(sender);
-    t = pc.addTransceiver(silent, { streams: [stream] });
+  let t = null;
+  try {
+    const sender = pc.addTrack(silent, stream);
+    t = pc.getTransceivers().find((it) => it.sender === sender);
+    // the web view takes it for a free one, but for the app it's over
+    if (isStopped(t)) {
+      pc.removeTrack(sender);
+      t = null;
+    }
+  } catch (e) {
+    // newer ones refuse to take one that the app stopped, and look for no other
   }
+  t = t || pc.addTransceiver(silent, { streams: [stream] });
   const it = lineOf(t) || addLine(lines.has(key) ? --theirLines : key, t);
   it.stream = stream;
   it.silent = silent;
@@ -119,6 +127,7 @@ function stopLine(key) {
   if (it.t.stop && !carriesOthers(it.t)) {
     // nothing is heard any more, though the line may only end in a moment
     it.t.receiver.track.stop();
+    stopping.add(it.t);
     // the next step waits for the same, and later, so it knows that the line ended
     return whenSet(() => it.t.stop());
   }
@@ -370,11 +379,9 @@ function endLines() {
 }
 // Sets how a line's track is sent, as the app wants it. WebRTC refuses it while there's a new description, so it's tried again then.
 function setParameters(key, wants, tries) {
-  const it = senderLine(key);
-  if (!it || isOver || isStopped(it.t)) return;
-  const inTurn = (then) => steps.then(then);
-  if (running) return void inTurn(() => setParameters(key, wants, tries));
-  tune(it.t.sender, (now) => {
+  // looked up only now, as the key can mean another line later
+  const it = senderLine(key), inTurn = (then) => steps.then(then);
+  const set = () => it && !isOver && !isStopped(it.t) && tune(it.t.sender, (now) => {
     // Chrome 69 and 74 have none before there's an answer
     if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
     wants.encodings.forEach((one, i) => {
@@ -387,6 +394,7 @@ function setParameters(key, wants, tries) {
     // nothing is sent any more, so it doesn't matter how
     if (!isOver && !isStopped(it.t)) post('parameters', e, key);
   });
+  if (running) inTurn(set); else set();
 }
 // Has the next description name only these codecs for a line, each by its type and its parameters, in this order, or all if there are none. The web view wants those that it said
 // itself. On iOS, H.265 is as if the app hadn't said it, so that no line is left with it alone, which the web view then can't use.

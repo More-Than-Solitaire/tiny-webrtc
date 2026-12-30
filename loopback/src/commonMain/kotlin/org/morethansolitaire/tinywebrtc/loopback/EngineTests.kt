@@ -339,6 +339,59 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         page.run("busy.forEach((it) => it.terminate())")
     }
 
+    /**
+     * What the app does with a line that it stopped, while the page still waits to end it, doesn't open the microphone again: it closes and stays closed, by what the app hears and by the tracks
+     * themselves. A new track gets another line then, and is sent.
+     */
+    @Throws(Exception::class)
+    suspend fun aLineThatEndsOpensNothing() {
+        val microphone = MutableStateFlow<Boolean?>(null)
+        val events =
+            object : RtcEngine.Events {
+                override fun onMicrophone(isOpen: Boolean) {
+                    microphone.value = isOpen
+                }
+            }
+        withTwo(events) { engine, one, two ->
+            engine.mute(microphone = false, playing = false)
+            val page = one.connection.page
+            // how many tracks of a microphone are open, and how many there were
+            val tracks = MutableStateFlow(-1 to -1)
+            val number = engine.hearSize { open, all -> tracks.value = open to all }
+            page.run(MADE_UP)
+            page.run(
+                """
+                const opens = navigator.mediaDevices.getUserMedia, given = [];
+                navigator.mediaDevices.getUserMedia = (it) => opens(it).then((stream) => { given.push(...stream.getTracks()); return stream; });
+                setInterval(() => bridge.post('0 shown $number\n' + given.filter((it) => it.readyState === 'live').length + ' ' + given.length), 100);
+                const sets = RTCRtpSender.prototype.setParameters;
+                RTCRtpSender.prototype.setParameters = function (all) { return sets.call(this, all).then(() => new Promise((done) => setTimeout(done, 200))); };
+                """.trimIndent(),
+            )
+            val sender = one.connection.addTrack(engine.microphone("first"), emptyList())
+            agree(one, two)
+            soon("microphone") { microphone.first { it == true }!! }
+            soon("open track") { tracks.first { it.first > 0 } }
+
+            check(sender.setParameters(listOf(RtcEncoding(maxBitrate = 20_000)), null))
+            sender.transceiver.stop(now = false)
+            check(sender.setTrack(engine.microphone("second"))) { "It should only end with the next offer" }
+            delay(3.seconds)
+            check(microphone.value == false && tracks.value.first == 0) {
+                "The microphone is open: ${microphone.value}, and ${tracks.value.first} of its ${tracks.value.second} tracks"
+            }
+
+            val ended = one.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            check(ended.sender.setParameters(listOf(RtcEncoding(maxBitrate = 20_000)), null))
+            ended.stop(now = false)
+            val again = one.connection.addTrack(engine.microphone("third"), emptyList())
+            agree(one, two)
+            soon("microphone in another line") { microphone.first { it == true }!! }
+            check(again.transceiver !== ended && !again.transceiver.isStopped) { "The new track is in the line that ended" }
+            engine.stopHearing(number)
+        }
+    }
+
     /** One track is sent in both directions of a line, turned off, taken out and given back, and the microphone closes with the last sender */
     @Throws(Exception::class)
     suspend fun soundGoesBothWays() {

@@ -89,7 +89,7 @@ function enrich(is) {
   isRich = is;
   audioBits = (is ? $SOUND_KBITS : $VOICE_KBITS) * 1000;
   // nothing depends on it, so a web view that can't do it goes on without
-  keepLimit('audio').catch(() => {});
+  inTurn(() => keepLimit('audio')).catch(() => {});
 }
 // has the microphone's [track] sent with the sound, or none if it's null, and gives the track that has both
 function mixVoice(track) {
