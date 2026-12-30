@@ -17,7 +17,9 @@ const lineOf = (t) => Array.from(lines.values()).find((it) => it.t === t);
 const kindOf = (t) => t.receiver.track.kind;
 // Lines that the app ended and the web view can't: for the app they're over, and in the descriptions they stay, inactive. Each with what the other side sent in it then.
 const resting = new Map();
-const isStopped = (t) => resting.has(t) || t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
+// Those that the app ended and that wait until they can (see `whenSet`): over for the app as well, though the web view doesn't know yet
+const stopping = new Set();
+const isStopped = (t) => resting.has(t) || stopping.has(t) || t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 // whether all that this connection sends and plays has to go through cryptors.js, which is so before it's made; functions here call tracks [number] too
 const isSealed = sealed.has(number);
 function addLine(key, t, stream, ids) {
@@ -45,13 +47,19 @@ function leaveOut(t) {
 function addTrack(key, number, id, streams) {
   if (!pc) return;
   const stream = new MediaStream(), silent = placeholder(tracks.get(number).source ? 'video' : 'audio');
-  const sender = pc.addTrack(silent, stream);
-  let t = pc.getTransceivers().find((it) => it.sender === sender);
-  // the web view takes it for a free one, but for the app it's over
-  if (resting.has(t)) {
-    pc.removeTrack(sender);
-    t = pc.addTransceiver(silent, { streams: [stream] });
+  let t = null;
+  try {
+    const sender = pc.addTrack(silent, stream);
+    t = pc.getTransceivers().find((it) => it.sender === sender);
+    // the web view takes it for a free one, but for the app it's over
+    if (isStopped(t)) {
+      t = null;
+      pc.removeTrack(sender);
+    }
+  } catch (e) {
+    // newer ones refuse to take one that the app stopped, and look for no other
   }
+  t = t || pc.addTransceiver(silent, { streams: [stream] });
   const it = lineOf(t) || addLine(lines.has(key) ? --theirLines : key, t);
   it.stream = stream;
   it.silent = silent;
@@ -116,11 +124,19 @@ function stopLine(key) {
   if (!it) return;
   it.track = null;
   leave(it);
-  if (it.t.stop && !carriesOthers(it.t)) return it.t.stop();
+  if (it.t.stop && !carriesOthers(it.t)) {
+    // nothing is heard any more, though the line may only end in a moment
+    it.t.receiver.track.stop();
+    stopping.add(it.t);
+    // the next step waits for the same, and later, so it knows that the line ended
+    return whenSet(() => it.t.stop());
+  }
   resting.set(it.t, sentIn(theirPart(it.t)));
   it.t.direction = 'inactive';
   it.give(null);
 }
+// calls [then] once no description is on its way
+const inTurn = (then) => steps.then(then);
 // Makes a line that rests a new one if the other side sends another track in it now, as for that side it's a free one. The one from before may still be there, and doesn't count.
 function renew(before, t) {
   const now = sentIn(theirPart(t));
@@ -138,7 +154,7 @@ function renew(before, t) {
     delete one.maxBitrate;
     delete one.maxFramerate;
     delete one.scaleResolutionDownBy;
-  }), 0).catch(() => {});
+  }), 0, inTurn).catch(() => {});
 }
 // stops sending in a line what's sent there now
 function leave(it) {
@@ -365,9 +381,11 @@ function endLines() {
 }
 // Sets how a line's track is sent, as the app wants it. WebRTC refuses it while there's a new description, so it's tried again then.
 function setParameters(key, wants, tries) {
+  // looked up only now, as the key can mean another line later
   const it = senderLine(key);
-  if (!it || isOver || isStopped(it.t)) return;
-  tune(it.t.sender, (now) => {
+  if (it) tune(it.t.sender, (now) => {
+    // it may have waited, and may not start while the line or the connection ends
+    if (isOver || isStopped(it.t)) throw new TypeError();
     // Chrome 69 and 74 have none before there's an answer
     if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
     wants.encodings.forEach((one, i) => {
@@ -376,7 +394,7 @@ function setParameters(key, wants, tries) {
       Object.keys(one).forEach((name) => { if (one[name] === null) delete to[name]; else to[name] = one[name]; });
     });
     if (wants.degradationPreference) now.degradationPreference = wants.degradationPreference;
-  }, tries).catch((e) => {
+  }, tries, inTurn).catch((e) => {
     // nothing is sent any more, so it doesn't matter how
     if (!isOver && !isStopped(it.t)) post('parameters', e, key);
   });

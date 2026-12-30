@@ -41,6 +41,12 @@ class EngineTest {
     fun theFirstLineCanEnd() = runBlocking { tests.theFirstLineCanEnd() }
 
     @Test
+    fun linesEndRightAfterSomethingWasSet() = runBlocking { tests.linesEndRightAfterSomethingWasSet() }
+
+    @Test
+    fun aLineThatEndsOpensNothing() = runBlocking { tests.aLineThatEndsOpensNothing() }
+
+    @Test
     fun tellsWhatArrivesAgain() = runBlocking { tests.tellsWhatArrivesAgain() }
 
     @Test

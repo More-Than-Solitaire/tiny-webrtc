@@ -2482,6 +2482,26 @@ test('the sound gets more bits once nothing gets lost, and fewer when much does,
   assert.equal(await after(10_000, 0), 32_000);
 });
 
+test("the sound's rate isn't set while a description is on its way, as that can end the line", async () => {
+  const { page } = await sounding();
+  page.js(sound(5, 5, 100));
+  page.reported = 0;
+  await page.run(25_000);
+  assert.equal(page.js('media.audio.sender.rate'), 128_000);
+  page.js(`const real = pc.setRemoteDescription.bind(pc); let goOn; pc.setRemoteDescription = (it) => new Promise((done) => { goOn = () => done(real(it)); });
+    offerAgain(8)`);
+  await page.run(20);
+  page.js(`accept(9, ${JSON.stringify(description({ version: 3, setup: 'passive', media: ['audio'] }))})`);
+  await page.run(20);
+  assert.equal(page.js('typeof goOn'), 'function');
+  page.js('stopSound(5)');
+  await page.run(20);
+  assert.equal(page.js('media.audio.sender.rate'), 128_000);
+  page.js('goOn()');
+  await page.run(20);
+  assert.equal(page.js('media.audio.sender.rate'), 32_000);
+});
+
 test('beside video, the sound only gets more bits if the network can take both', async () => {
   for (const [video, room, expected] of [['{}', 300_000, null], ['{}', 500_000, 128_000], ['null', 300_000, 128_000], ['{}', undefined, 128_000]]) {
     const { page } = await sounding();
@@ -3107,6 +3127,49 @@ test('a page that has no limit gets the script for it with the first one, and ag
   assert.deepEqual(page.types(4), ['accepted']);
 });
 
+test('a connection only ends, and only takes the next description, once a limit was set, or after a while', async () => {
+  for (const [what, does] of [['shut()', 'close'], ['offerAgain(9)', 'createOffer']]) {
+    for (const ends of [true, false]) {
+      const page = new Page(), said = [];
+      page.js(`wants = ${JSON.stringify({ video: SENDS })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+      await page.run(20);
+      page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+      await page.run(20);
+      page.context.said = said;
+      page.js(`const real = pc.${does}.bind(pc); pc.${does} = (...all) => { said.push('${does}'); return real(...all); };
+        let done; media.video.sender.setParameters = () => { said.push('set'); return new Promise((it) => { done = it; }); }; limit(2, 'video', 300000)`);
+      // the app's calls come one by one
+      await page.run(1);
+      page.js(what);
+      // the channel closes first, which takes its time
+      if (what === 'shut()') page.js('channels.clear()');
+      await page.run(100);
+      assert.deepEqual(said, ['set'], what);
+      if (ends) page.js('done()');
+      await page.run(what === 'shut()' ? 8000 : 400);
+      assert.deepEqual(said.slice(0, 2), ['set', does], `${what} ${ends}`);
+    }
+  }
+});
+
+test('a limit is only set once the description on its way is there, as that can end the line', async () => {
+  const page = new Page(), said = [];
+  page.js(`wants = ${JSON.stringify({ video: SENDS })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.context.said = said;
+  page.js(`const real = pc.setRemoteDescription.bind(pc); let goOn;
+    pc.setRemoteDescription = (it) => new Promise((done) => { goOn = () => { said.push('described'); done(real(it)); }; });
+    media.video.sender.setParameters = async () => { said.push('set'); };
+    accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+  await page.run(20);
+  page.js("limit(2, 'video', 300000)");
+  await page.run(20);
+  assert.deepEqual([said, page.types(2)], [[], []]);
+  page.js('goOn()');
+  await page.run(20);
+  assert.deepEqual([said[0], page.types(1), page.types(2)], ['described', ['accepted'], ['accepted']]);
+});
+
 test('a limit the web view refuses for good leaves the one before, and one it refuses once counts', async () => {
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
@@ -3123,6 +3186,120 @@ test('a limit the web view refuses for good leaves the one before, and one it re
   await page.run(2000);
   assert.ok(!page.posts.some((it) => it.key === 0 && ['accepted', 'rejected'].includes(it.type)));
   assert.equal(page.js('wants.video.limit'), 100_000);
+});
+
+test('the last of several quick limits counts, though an older one is set after it', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js("let setTimes = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++setTimes === 2) throw 'Not now'; return real(it); }");
+  for (const [step, most] of [[2, 150_000], [3, 160_000], [4, 170_000]]) {
+    page.js(`limit(${step}, 'video', ${most})`);
+    await page.run(20);
+  }
+  await page.run(1000);
+  assert.deepEqual([page.types(2), page.types(3), page.types(4), page.js('setTimes')], [['accepted'], ['accepted'], ['accepted'], 4]);
+  assert.equal(page.js('media.video.sender.rate'), 170_000);
+});
+
+test('a limit that is refused for good is not left there by another one that came meanwhile', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js("let setTimes = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++setTimes < 5) throw 'Not now'; return real(it); }");
+  page.js("limit(3, 'video', 100000)");
+  await page.run(500);
+  page.js("setTimes = 9; keepLimit('video'); setTimes = 0");
+  await page.run(20);
+  page.js('setTimes = 3');
+  await page.run(1000);
+  assert.deepEqual([page.types(3), page.js('wants.video.limit'), page.js('media.video.sender.rate')], [['rejected'], 300_000, 300_000]);
+});
+
+/** A page that sends video with this `limit`, once it has its answer; `said` is what the web view was told, and a rate is only set once `done` is called */
+async function limited(limit) {
+  const page = new Page(), said = page.context.said = [];
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js(`accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+  await page.run(20);
+  page.js(`let done; media.video.sender.setParameters = ({ encodings: [{ maxBitrate }] }) => { said.push(maxBitrate); return new Promise((it) => { done = () => { said.push('done'); it(); }; }); };
+    { const close = pc.close.bind(pc); pc.close = () => { said.push('close'); close(); }; const make = pc.createOffer.bind(pc); pc.createOffer = (...all) => { said.push('createOffer'); return make(...all); }; }`);
+  /** As the app sends each limit */
+  const again = (then) => page.js(`${script('senders', 'PeerPage')}\n${script('limits', 'PeerPage')}\n${then}`);
+  return { page, said, again };
+}
+
+test('the script of a second limit knows what the first one is still setting', async () => {
+  // a second one waits for the first
+  let { page, said, again } = await limited();
+  again("limit(2, 'video', 100000)");
+  await page.run(20);
+  again("limit(3, 'video', 200000)");
+  await page.run(20);
+  assert.deepEqual(said, [100_000]);
+  page.js('done()');
+  await page.run(20);
+  assert.deepEqual(said, [100_000, 'done', 200_000]);
+  // and so do the next description and the end of the connection, which can take a line along
+  for (const [what, does, ms] of [['offerAgain(9)', 'createOffer', 0], ['channels.clear(); shut()', 'close', 8000]]) {
+    ({ page, said, again } = await limited());
+    // how long it takes if nothing is being set
+    page.js(what);
+    await page.run(ms + 20);
+    assert.deepEqual(said, [does]);
+    ({ page, said, again } = await limited());
+    again("limit(2, 'video', 100000)");
+    await page.run(20);
+    again('');
+    page.js(what);
+    await page.run(ms ? 100 : 200);
+    assert.deepEqual(said, [100_000], what);
+    page.js('done()');
+    await page.run(ms + 20);
+    assert.deepEqual(said, [100_000, 'done', does], what);
+  }
+  // whoever waits already goes first
+  for (let turns = 0; turns < 20; turns++) {
+    ({ page, said, again } = await limited());
+    again("limit(2, 'video', 100000)");
+    await page.run(20);
+    page.js("whenSet(() => said.push('first'))");
+    again('done()');
+    for (let i = 0; i < turns; i++) await null;
+    page.js("whenSet(() => said.push('second'))");
+    await page.run(20);
+    assert.deepEqual(said, [100_000, 'done', 'first', 'second'], `${turns} turns later`);
+  }
+});
+
+test('no limit is set any more once the connection ends, and nobody is told that those that wait do not count', async () => {
+  const { page, said } = await limited(300_000);
+  page.js("limit(2, 'video', 100000); limit(3, 'video', 200000); keepLimits(); keepLimits()");
+  await page.run(20);
+  assert.deepEqual(said, [200_000]);
+  page.js('shut(); channels.clear(); done()');
+  await page.run(8000);
+  assert.deepEqual(said, [200_000, 'done', 'close']);
+  assert.deepEqual(page.posts.filter((it) => it.type === 'warn'), []);
+});
+
+test('if several limits are refused, the last one that was not counts again', async () => {
+  const { page } = await limited(300_000), limit = () => page.js('wants.video.limit');
+  page.js("media.video.sender.setParameters = async () => { throw 'Not now'; }; limit(2, 'video', 100000); limit(3, 'video', 200000)");
+  await page.run(5000);
+  assert.deepEqual([page.types(2), page.types(3), limit()], [['rejected'], ['rejected'], 300_000]);
+  page.js("media.video.sender.setParameters = async () => {}; limit(4, 'video', 150000)");
+  await page.run(20);
+  page.js("media.video.sender.setParameters = async () => { throw 'Not now'; }; limit(5, 'video', null); limit(6, 'video', 200000)");
+  await page.run(5000);
+  assert.deepEqual([page.types(4), page.types(5), page.types(6), limit()], [['accepted'], ['rejected'], ['rejected'], 150_000]);
+  // the same one again, of which only the first is refused
+  page.js("limit(7, 'video', 90000); limit(8, 'video', 90000)");
+  for (let i = 0; i < 500 && !page.types(7).length; i++) await page.run(10);
+  page.js('media.video.sender.setParameters = async () => {}');
+  await page.run(1000);
+  assert.deepEqual([page.types(7), page.types(8), limit()], [['rejected'], ['accepted'], 90_000]);
 });
 
 test('stats say what this side sends with', async () => {

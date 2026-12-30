@@ -111,7 +111,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     /** What a channel told: its messages, texts as they are and others as the list of their bytes */
-    private class Ear(channel: RtcChannel) : RtcChannel.Listener {
+    private class Ear(val channel: RtcChannel) : RtcChannel.Listener {
         /** The messages */
         val messages = Channel<String>(Channel.UNLIMITED)
 
@@ -292,6 +292,107 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(told == listOf("signaling have-local-offer", "signaling stable", "signaling closed")) { "It told $told" }
         // the other one hears that nothing comes any more
         soon("end at the other side") { two.state.first { it == "disconnected" || it == "failed" || it == "closed" } }
+    }
+
+    /**
+     * Connections and lines end right after something was set about their senders, on a device that's busy, and another connection in the same web view goes on. WebRTC in Chrome 110 to 144
+     * reads what's gone by then, which would crash the web view with all connections.
+     */
+    @Throws(Exception::class)
+    suspend fun linesEndRightAfterSomethingWasSet() = withTwo { engine, one, two ->
+        val page = one.connection.page
+        val ours = Ear(one.connection.openChannel(RtcChannelConfig("goes on"))!!)
+        agree(one, two)
+        soon("open channel") { ours.state.first { it == RtcChannelState.OPEN } }
+        val far = Ear(soon("channel") { two.channel.first { it != null }!! })
+        page.run(BUSY)
+        for (round in 1..ROUNDS) {
+            for (way in listOf("closed", "stopped", "turned down")) {
+                val (from, to) = listOf(Side(engine), Side(engine))
+                from.other = to
+                to.other = from
+                for (it in listOf(from, to)) it.connection.start(RtcConfig(), rollsBack = false, it)
+                val lines = List(LINES) {
+                    from.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+                }
+                agree(from, to)
+                val answer = if (way == "turned down") {
+                    val offer = from.connection.createOffer()
+                    from.connection.setLocalDescription(offer)
+                    to.connection.setRemoteDescription(offer)
+                    to.connection.createAnswer().let { RtcDescription(it.type, it.sdp.replace(Regex("m=audio \\d+"), "m=audio 0")) }
+                } else {
+                    null
+                }
+                for (it in lines) check(it.sender.setParameters(listOf(RtcEncoding(maxBitrate = 20_000 + round)), null))
+                when (way) {
+                    "closed" -> from.connection.release()
+                    "stopped" -> for (it in lines) it.stop(now = true)
+                    else -> from.connection.setRemoteDescription(answer!!)
+                }
+                // this comes back once the page is through with it, or fails if the page is gone
+                if (way != "closed") from.connection.createOffer()
+                for (it in listOf(from, to)) it.connection.release()
+                check(ours.channel.send("$round $way")) { "The other connection is gone in round $round, $way" }
+                check(soon("message in round $round, $way") { far.messages.receive() } == "$round $way")
+            }
+        }
+        page.run("busy.forEach((it) => it.terminate())")
+    }
+
+    /**
+     * What the app does with a line that it stopped, while the page still waits to end it, doesn't open the microphone again: it closes and stays closed, by what the app hears and by the tracks
+     * themselves. A new track gets another line then, and is sent.
+     */
+    @Throws(Exception::class)
+    suspend fun aLineThatEndsOpensNothing() {
+        val microphone = MutableStateFlow<Boolean?>(null)
+        val events =
+            object : RtcEngine.Events {
+                override fun onMicrophone(isOpen: Boolean) {
+                    microphone.value = isOpen
+                }
+            }
+        withTwo(events) { engine, one, two ->
+            engine.mute(microphone = false, playing = false)
+            val page = one.connection.page
+            // how many tracks of a microphone are open, and how many there were
+            val tracks = MutableStateFlow(-1 to -1)
+            val number = engine.hearSize { open, all -> tracks.value = open to all }
+            page.run(MADE_UP)
+            page.run(
+                """
+                {
+                  const opens = navigator.mediaDevices.getUserMedia, given = [];
+                  navigator.mediaDevices.getUserMedia = (it) => opens(it).then((stream) => { given.push(...stream.getTracks()); return stream; });
+                  setInterval(() => bridge.post('0 shown $number\n' + given.filter((it) => it.readyState === 'live').length + ' ' + given.length), 100);
+                  const sets = RTCRtpSender.prototype.setParameters;
+                  RTCRtpSender.prototype.setParameters = function (all) { return sets.call(this, all).then(() => new Promise((done) => setTimeout(done, 200))); };
+                }
+                """.trimIndent(),
+            )
+            val sender = one.connection.addTrack(engine.microphone("first"), emptyList())
+            agree(one, two)
+            soon("microphone") { microphone.first { it == true }!! }
+            soon("open track") { tracks.first { it.first > 0 } }
+
+            check(sender.setParameters(listOf(RtcEncoding(maxBitrate = 20_000)), null))
+            sender.transceiver.stop(now = false)
+            check(sender.setTrack(engine.microphone("second"))) { "It should only end with the next offer" }
+            delay(3.seconds)
+            check(microphone.value == false && tracks.value.first == 0) {
+                "The microphone is open: ${microphone.value}, and ${tracks.value.first} of its ${tracks.value.second} tracks"
+            }
+
+            val ended = one.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            check(ended.sender.setParameters(listOf(RtcEncoding(maxBitrate = 20_000)), null))
+            ended.stop(now = false)
+            val again = one.connection.addTrack(engine.microphone("third"), emptyList())
+            agree(one, two)
+            soon("microphone in another line") { microphone.first { it == true }!! }
+            check(again.transceiver !== ended && !again.transceiver.isStopped) { "The new track is in the line that ended" }
+            engine.stopHearing(number)
+        }
     }
 
     /** One track is sent in both directions of a line, turned off, taken out and given back, and the microphone closes with the last sender */
@@ -1710,14 +1811,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that the web view would play them */
     private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
 
-    /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, and how many [packets] of sound got past what holds back */
-    private data class Taken(val pictures: Int, val sound: Double, val packets: Int) {
-        /** Whether that's anything at all */
-        val isAny: Boolean get() = pictures > 0 || sound > 0.0 || packets > 0
+    /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, how many [samples] of sound came out of its buffer, silent ones too, and how many [packets] of sound arrived */
+    private data class Taken(val pictures: Int, val sound: Double, val samples: Int, val packets: Int) {
+        /** Whether any of it got as far as a decoder. Newer web views also count the packets that they hold back, so these don't tell. */
+        val isAny: Boolean get() = pictures > 0 || sound > 0.0 || samples > 0
     }
 
     /**
-     * Nothing that isn't encrypted is decoded, or even let through, of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call
+     * Nothing that isn't encrypted gets to a decoder of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call
      * and in one that goes on. By itself, the web view would let it through, or this proves nothing, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
@@ -1736,7 +1837,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             ) { "By itself, the web view lets nothing through either, $early: $plain" }
             check(
                 !isStrict || early != Early.NEVER || plain.all {
-                    it.sound > 0.0
+                    it.sound > 0.0 && it.samples > 0
                 },
             ) { "By itself, the web view plays nothing either: $plain" }
         }
@@ -1754,7 +1855,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         mine.mute(microphone = false, playing = false)
         try {
             for (it in if (isHeldBack) listOf(sends) else listOf(gets, sends)) {
-                it.connection.page.run("window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }")
+                it.connection.page.run(
+                    "window.RTCPeerConnection = class extends PlainConnection { constructor(...all) { super(...all); window.plain = this; } guardAs() {} }",
+                )
             }
             for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
             sends.connection.page.run(MADE_UP)
@@ -1767,7 +1870,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     gets.connection.addTransceiver(it, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
                 }
 
-                fun stop() = lines.forEach { it.stop(now = false) }
+                // The library turns the track off first, and with that some web views hold back by themselves, so there'd be nothing to compare with
+                fun stop() = if (isHeldBack) {
+                    lines.forEach { it.stop(now = false) }
+                } else {
+                    gets.connection.page.run("plain.getTransceivers().slice(-2).forEach((it) => it.stop())")
+                }
                 val offer = gets.connection.createOffer()
                 if (early == Early.BEFORE_THE_OFFER_IS_SET) stop()
                 gets.connection.setLocalDescription(offer)
@@ -1785,13 +1893,21 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 val answer = sends.connection.createAnswer()
                 sends.connection.setLocalDescription(answer)
                 if (early == Early.BEFORE_THE_ANSWER) stop()
-                var most = Taken(0, 0.0, 0)
+                var most = Taken(0, 0.0, 0, 0)
                 val follows = launch {
                     while (true) {
                         val now = decoded(gets)
-                        val packets = gets.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
-                            .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
-                        most = Taken(maxOf(most.pictures, now.first), maxOf(most.sound, now.second), maxOf(most.packets, packets))
+                        val sounds = gets.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
+
+                        fun sum(name: String) = sounds.sumOf {
+                            it.substringAfter("\"$name\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt()
+                        }
+                        most = Taken(
+                            maxOf(most.pictures, now.first),
+                            maxOf(most.sound, now.second),
+                            maxOf(most.samples, sum("jitterBufferEmittedCount")),
+                            maxOf(most.packets, sum("packetsReceived")),
+                        )
                         delay(50.milliseconds)
                     }
                 }
@@ -2166,6 +2282,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         /** The part of a call before the app does anything */
         const val IDLE = "before the app does anything"
+
+        /** How often [linesEndRightAfterSomethingWasSet] does it in each way, and with how many lines */
+        const val ROUNDS = 10
+        const val LINES = 4
+
+        /** Keeps all of the device's cores busy, so that WebRTC's threads have to wait */
+        const val BUSY =
+            "window.busy = Array.from(Array(2 * navigator.hardwareConcurrency), () => new Worker(URL.createObjectURL(new Blob(['for (;;) {}']))))"
 
         /**
          * Has the page's microphone be a tone, so that nothing real is recorded, and the stats of a connection say how loud what arrives is, from 0 to 1: a web view's own don't count what it

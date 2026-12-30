@@ -171,7 +171,7 @@ function createAnswer() {
 let steps = Promise.resolve();
 // Runs a step, which the app calls [number]. One that fails leaves the connection as it was.
 function step(number, run) {
-  steps = steps.then(run).catch((e) => post('rejected', e, number));
+  steps = steps.then(() => whenSet(run)).catch((e) => post('rejected', e, number));
 }
 // whether the next offer has to restart ICE, and whether the one that waits for its answer does; null if none does
 let restart = false, asked = null;

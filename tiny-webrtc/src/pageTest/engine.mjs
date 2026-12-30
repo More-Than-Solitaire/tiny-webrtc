@@ -325,12 +325,12 @@ export const theirs = (...lines) => ['v=0', ''].join('\r\n') + lines.map(([mid, 
 const later = (what, ms) => { const timer = setTimeout(what, ms); if (ms >= 2000) timer.unref(); };
 
 /** A page with one connection, which is `pc`; `adds` is what this web view has besides */
-export function page({ rollsBack = false, adds = {}, chrome = 124, mediaDevices = {}, connection = FakeConnection, window = {} } = {}) {
+export function page({ rollsBack = false, adds = {}, chrome = 124, mediaDevices = {}, connection = FakeConnection, window = {}, soon = Infinity } = {}) {
   const posts = [];
   let pc;
   const context = vm.createContext({
     bridge: { post: (it) => posts.push(it) },
-    window, navigator: { userAgent: `Chrome/${chrome}.0`, mediaDevices }, setTimeout: later, atob, btoa, document: fakeDocument(),
+    window, navigator: { userAgent: `Chrome/${chrome}.0`, mediaDevices }, setTimeout: (what, ms) => later(what, Math.min(ms, soon)), atob, btoa, document: fakeDocument(),
     AudioContext: FakeContext, MediaStream: FakeStream, Audio: FakeAudio, Image: FakeImage, performance,
     RTCPeerConnection: function () { pc = Object.assign(new connection(), adds); return pc; },
   });

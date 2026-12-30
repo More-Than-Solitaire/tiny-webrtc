@@ -467,6 +467,159 @@ test('how a track is sent can be changed before Chrome 74 has any encodings', as
   assert.deepEqual(set, [{ encodings: [{ active: true, maxBitrate: 9 }] }]);
 });
 
+/**
+ * Has the sender of `it` take a moment for each, and refuse one that comes meanwhile but not the next after that, as was seen in Chrome 159; `refuses` says which it never takes. What counts is in the `rate`
+ * it gives back, and all that ever did in `rates`.
+ */
+function slowly(it, { refuses = () => false } = {}) {
+  const now = { rate: null, rates: [] };
+  let busy = 0, isOut = false;
+  it.sender.getParameters = () => ({ encodings: [{}] });
+  it.sender.setParameters = async (all) => {
+    const { maxBitrate } = all.encodings[0];
+    if (refuses(maxBitrate)) throw Object.assign(new Error(`${maxBitrate} is wrong`), { name: 'RangeError' });
+    isOut = busy > 0 && !isOut;
+    if (isOut) throw Object.assign(new Error('Not now'), { name: 'InvalidStateError' });
+    busy++;
+    await new Promise((done) => setTimeout(done, 5));
+    busy--;
+    now.rate = maxBitrate;
+    now.rates.push(maxBitrate);
+  };
+  return now;
+}
+const rate = (most, tries = 4) => `at(1).setParameters(1, { encodings: [{ active: true, maxBitrate: ${most} }], degradationPreference: null }, ${tries})`;
+const passed = (ms) => new Promise((done) => setTimeout(done, ms));
+
+test('the last of several quick parameters counts, though WebRTC refuses some for a moment', async () => {
+  for (const count of [2, 3, 5]) {
+    const it = sending(), now = slowly(it);
+    for (let i = 1; i <= count; i++) it.js(rate(i));
+    await passed(700);
+    assert.deepEqual([now.rate, now.rates.slice().sort(), it.last('parameters')], [count, now.rates, undefined], `${count}: ${now.rates}`);
+  }
+});
+
+test('parameters that waited for a description do not come after newer ones', async () => {
+  const it = sending(), now = slowly(it);
+  const real = it.pc.setLocalDescription.bind(it.pc);
+  let goOn;
+  it.pc.setLocalDescription = (all) => new Promise((done) => { goOn = () => done(real(all)); });
+  it.js(rate(1));
+  await passed(20);
+  it.js('at(1).step(9, () => at(1).setLocal(null))');
+  await it.settled();
+  // refused, and then it waits for the description
+  it.sender.setParameters = ((set) => async (all) => { it.sender.setParameters = set; throw Object.assign(new Error('Not now'), { name: 'InvalidStateError' }); })(it.sender.setParameters);
+  it.js(rate(2));
+  goOn();
+  await passed(20);
+  it.js(rate(3));
+  await passed(500);
+  assert.deepEqual([now.rate, now.rates, it.last('parameters')], [3, [1, 2, 3], undefined]);
+});
+
+test('parameters from before, during and after a description are set one after another, in the order the app gave them', async () => {
+  const it = sending(), set = [], ends = [];
+  it.sender.getParameters = () => ({ encodings: [{}] });
+  it.sender.setParameters = (all) => new Promise((done) => { set.push(all.encodings[0].maxBitrate); ends.push(done); });
+  const real = it.pc.setLocalDescription.bind(it.pc);
+  let goOn;
+  it.pc.setLocalDescription = (all) => new Promise((done) => { goOn = () => done(real(all)); });
+  it.js('at(1).step(9, () => at(1).setLocal(null))');
+  await it.settled();
+  it.js(rate(1));
+  it.js("at(1).step(10, () => at(1).setDirection(1, 'sendrecv'))");
+  it.js(rate(2));
+  goOn();
+  await it.settled();
+  it.js(rate(3));
+  await it.settled();
+  assert.deepEqual(set, [1]);
+  for (const all of [[1, 2], [1, 2, 3]]) {
+    ends.pop()();
+    await it.settled();
+    assert.deepEqual(set, all);
+  }
+  ends.pop()();
+  assert.equal(it.last('parameters'), undefined);
+});
+
+test('quick parameters that change different things all count, also if one in between is refused at first', async () => {
+  for (const isRefused of [false, true]) {
+    const it = sending();
+    let now = { encodings: [{ active: true }] }, count = 0;
+    it.sender.getParameters = () => JSON.parse(JSON.stringify(now));
+    it.sender.setParameters = async (all) => {
+      if (isRefused && ++count === 2) throw Object.assign(new Error('Not now'), { name: 'InvalidStateError' });
+      await passed(5);
+      now = JSON.parse(JSON.stringify(all));
+    };
+    const says = (one, preference) => it.js(`at(1).setParameters(1, { encodings: [${one}], degradationPreference: ${preference} }, 4)`);
+    says('{ active: true, maxBitrate: 1 }', 'null');
+    says('{ active: true, maxBitrate: 2, scaleResolutionDownBy: 2 }', "'balanced'");
+    says("{ active: true, maxBitrate: 3, networkPriority: 'high' }", 'null');
+    await passed(300);
+    assert.deepEqual(now, { encodings: [{ active: true, maxBitrate: 3, scaleResolutionDownBy: 2, networkPriority: 'high' }], degradationPreference: 'balanced' }, `${isRefused}`);
+  }
+});
+
+test('nothing is being set when a line, a connection or a step comes to its turn, though the app goes on setting', async () => {
+  const ways = { 'at(1).stopLine(1)': (it) => [it.pc.lines[0], 'stop'], 'at(1).cut()': (it) => [it.pc, 'close'], 'at(1).step(9, () => at(1).setLocal(null))': (it) => [it.pc, 'setLocalDescription'] };
+  for (const [what, end] of Object.entries(ways)) {
+    const it = sending(), [on, name] = end(it), real = on[name];
+    let from = 0, busy = 0, seen = null, count = 0, isGoing = false, late = 0;
+    it.sender.getParameters = () => ({ encodings: [{}] });
+    it.sender.setParameters = async () => { late += isGoing; busy++; count++; await passed(5); busy--; };
+    on[name] = function (...all) {
+      seen = seen ?? [busy, performance.now() - from < 200];
+      isGoing = true;
+      const done = real.apply(this, all);
+      return /step/.test(what) ? passed(50).then(() => { isGoing = false; return done; }) : done;
+    };
+    for (let i = 0; i < 40; i++) {
+      // more than it can set, so some always wait
+      for (let j = 0; j < 4; j++) it.js(rate(4 * i + j));
+      if (i === 20) {
+        from = performance.now();
+        it.js(what);
+      }
+      await passed(1);
+    }
+    for (let last = -1; last !== count;) {
+      last = count;
+      await passed(100);
+    }
+    assert.deepEqual([seen, late, it.last('parameters')], [[0, true], 0, undefined], what);
+    assert.equal(count === 160, /step/.test(what), `${what}: ${count}`);
+  }
+});
+
+test('one that WebRTC never finishes holds up the next ones for a while only, and the app hears of it', async () => {
+  const it = page({ connection: FakeMedia, soon: 100 });
+  it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'sendrecv', [])");
+  const { sender } = it.pc.lines[0], set = [];
+  sender.getParameters = () => ({ encodings: [{}] });
+  sender.setParameters = (all) => { set.push(all.encodings[0].maxBitrate); return set.length === 1 ? new Promise(() => {}) : Promise.resolve(); };
+  it.js(rate(1));
+  it.js(rate(2));
+  await it.settled();
+  assert.deepEqual(set, [1]);
+  await passed(200);
+  assert.deepEqual(set, [1, 2]);
+  assert.match(it.last('parameters'), /No answer/);
+});
+
+test('parameters that are wrong take no others with them, and the app hears of those alone', async () => {
+  for (const wrong of [2, 3]) {
+    const it = sending(), now = slowly(it, { refuses: (one) => one === wrong });
+    for (const one of [1, 2, 3]) it.js(rate(one, 2));
+    await passed(700);
+    assert.equal(now.rate, wrong === 3 ? 2 : 3, `${wrong}`);
+    assert.deepEqual(it.posts.filter((one) => one.startsWith('1 parameters ')).map((one) => /\d is wrong/.exec(one)?.[0]), [`${wrong} is wrong`]);
+  }
+});
+
 test('parameters that WebRTC refuses for a moment are tried again, and the app hears if it never takes them', async () => {
   const it = sending();
   let tries = 0, most = 1;
@@ -482,6 +635,182 @@ test('parameters that WebRTC refuses for a moment are tried again, and the app h
   await new Promise((done) => setTimeout(done, 300));
   assert.equal(tries, 2);
   assert.match(it.last('parameters'), /InvalidStateError/);
+});
+
+test('a step that comes just as a stopped line can end still comes after that', async () => {
+  for (const isAnswered of [true, false]) {
+    for (let turns = 0; turns < (isAnswered ? 20 : 2); turns++) {
+      const it = sending(), said = [], [line] = it.pc.lines, make = it.pc.createOffer.bind(it.pc);
+      let done = null;
+      it.sender.getParameters = () => ({ encodings: [{}] });
+      it.sender.setParameters = () => new Promise((end) => { done = end; });
+      line.stop = () => { said.push('stop'); };
+      it.pc.createOffer = (...all) => { said.push('createOffer'); return make(...all); };
+      it.js('at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)');
+      await it.settled();
+      // a clock that's past the time of whoever looks second
+      let now = 0;
+      if (!isAnswered) it.context.performance = { now: () => { now += 200.5; return now; } };
+      it.js('at(1).stopLine(1)');
+      if (isAnswered) done();
+      for (let i = 0; i < turns; i++) await null;
+      it.js('at(1).step(7, () => at(1).offer({}))');
+      for (let i = 0; i < 100 && said.length < 2; i++) await new Promise((end) => setTimeout(end, 10));
+      assert.deepEqual(said, ['stop', 'createOffer'], `${isAnswered}, ${turns} turns later`);
+    }
+  }
+});
+
+test('a line or its connection only ends once nothing is being set about its senders, or after a while', async () => {
+  const change = 'at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)', wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  /** A page that sets something about its sender until `done` is called, and `said` is what it did meanwhile */
+  const setting = async () => {
+    const it = sending(), said = [], [line] = it.pc.lines, { pc } = it;
+    Object.assign(it, { said, done: () => {} });
+    it.sender.getParameters = () => ({ encodings: [{}] });
+    it.sender.setParameters = () => { said.push('set'); return new Promise((done) => { it.done = done; }); };
+    line.stop = () => { said.push('stop'); };
+    for (const what of ['close', 'createOffer', 'setRemoteDescription']) {
+      const real = pc[what].bind(pc);
+      pc[what] = (...all) => { said.push(what); return real(...all); };
+    }
+    it.js(change);
+    await it.settled();
+    assert.deepEqual(said, ['set']);
+    return it;
+  };
+  const ways = {
+    // the offer after that has to know that it ended
+    'at(1).stopLine(1); at(1).step(7, () => at(1).offer({}))': ['stop', 'createOffer'],
+    "at(1).step(7, () => at(1).setRemote({ type: 'offer', sdp: 'v=0\\r\\n' }))": ['setRemoteDescription'],
+    'at(1).close()': ['close'],
+    'at(1).cut()': ['close'],
+  };
+  for (const [what, does] of Object.entries(ways)) {
+    for (const ends of [true, false]) {
+      const it = await setting(), { said } = it;
+      it.js(what);
+      await wait(100);
+      assert.deepEqual(said, ['set'], what);
+      if (ends) it.done(); else await wait(400);
+      await it.settled();
+      assert.deepEqual(said, ['set', ...does], `${what} ${ends}`);
+    }
+    // nothing waits if nothing is being set
+    const it = await setting(), { said } = it;
+    it.done();
+    await it.settled();
+    it.js(what);
+    if (!what.includes('step')) assert.deepEqual(said, ['set', ...does], what);
+  }
+  // what's received ends at once all the same
+  const stopping = await setting();
+  let isHeard = true;
+  stopping.pc.lines[0].receiver.track.stop = () => { isHeard = false; };
+  stopping.js('at(1).stopLine(1)');
+  assert.deepEqual([isHeard, stopping.said], [false, ['set']]);
+  // nor is anything set while a description is on its way, which can end the line, not even as a second try
+  const it = await setting(), { said, pc } = it;
+  it.done();
+  await it.settled();
+  let goOn;
+  pc.setRemoteDescription = () => { said.push('begins'); return new Promise((done) => { goOn = () => { said.push('ends'); done(); }; }); };
+  it.js("at(1).step(8, () => at(1).setRemote({ type: 'offer', sdp: 'v=0\\r\\n' }))");
+  await it.settled();
+  it.js(change);
+  await it.settled();
+  goOn();
+  await it.settled();
+  assert.deepEqual(said, ['set', 'begins', 'ends', 'set']);
+  it.done();
+  await it.settled();
+  let refusals = 1;
+  const real = it.sender.setParameters;
+  it.sender.setParameters = (all) => (refusals-- > 0 ? Promise.reject(new Error('InvalidStateError')) : real(all));
+  it.js(change);
+  await it.settled();
+  it.js("at(1).step(9, () => at(1).setRemote({ type: 'offer', sdp: 'v=0\\r\\n' }))");
+  await wait(300);
+  assert.deepEqual(said.slice(4), ['begins']);
+  goOn();
+  await it.settled();
+  assert.deepEqual(said.slice(4), ['begins', 'ends', 'set']);
+});
+
+/** A connection like `talking`'s that sets something about its line 1 until `done` is called, and the app stopped that line meanwhile */
+async function ending() {
+  const it = await talking(), [line] = it.pc.lines, set = [];
+  Object.assign(line.sender, { getParameters: () => ({ encodings: [{}] }), setParameters: () => new Promise((done) => { set.push(1); it.done = done; }) });
+  it.js('newTrack(8, {}, true); at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)');
+  await it.settled();
+  assert.deepEqual([set.length, it.open().length], [1, 1]);
+  it.js('at(1).stopLine(1)');
+  assert.equal(line.direction, 'sendrecv');
+  return Object.assign(it, { line });
+}
+
+test('nothing that the app does with a line that is about to end opens the microphone', async () => {
+  for (const what of ["at(1).setTrack(1, 8)", "at(1).setDirection(1, 'sendonly')", "at(1).addTrack(3, 8, 'mic-2', [])"]) {
+    const it = await ending();
+    it.js(what);
+    await it.settled();
+    assert.deepEqual([it.open().length, it.line.direction, heard(it) === 'the microphone'], [0, 'sendrecv', false], what);
+    it.done();
+    await it.settled();
+    assert.deepEqual([it.open().length, it.line.direction, heard(it) === 'the microphone'], [0, 'stopped', false], what);
+  }
+});
+
+test('a new track gets another line than one that is about to end, or has, though the web view would take that', async () => {
+  for (const refuses of [false, true]) {
+    const it = speaking();
+    it.js("at(1).addTransceiver(1, 'audio', null, 'x', [], 'recvonly', [])");
+    const [line] = it.pc.lines, { pc } = it;
+    if (refuses) {
+      // as Chrome 159 does
+      pc.addTrack = () => { throw new Error('The existing transceiver is stopping.'); };
+    } else {
+      Object.assign(line.sender, { getParameters: () => ({ encodings: [{}] }), setParameters: () => new Promise((done) => { it.done = done; }) });
+      it.js('at(1).setParameters(1, { encodings: [{ active: true }], degradationPreference: null }, 1)');
+      await it.settled();
+    }
+    it.js("at(1).stopLine(1); at(1).addTrack(2, 7, 'mic', ['me'])");
+    assert.deepEqual([pc.lines.length, line.sender.track, pc.lines[1].direction], [2, null, 'sendrecv'], `${refuses}`);
+    if (it.done) it.done();
+    await it.steps('setLocal(null)', set('answer', theirs(['0', 'inactive'], ['1', 'recvonly'])));
+    await it.settled();
+    assert.deepEqual([pc.lines.length, heard(it), it.open().length], [1, 'the microphone', 1], `${refuses}`);
+  }
+});
+
+test('a new track is not lost if the web view would not take it out of a line that is about to end', async () => {
+  const it = await ending();
+  it.pc.removeTrack = () => { throw new Error('InvalidStateError'); };
+  it.pc.addTrack = () => { it.pc.lines[0].sender.track = null; return it.pc.lines[0].sender; };
+  it.js("at(1).addTrack(3, 8, 'mic-2', [])");
+  assert.deepEqual([it.pc.lines.length, it.pc.lines[1]?.direction], [2, 'sendrecv']);
+  it.done();
+});
+
+test('what is set while a description is on its way reaches the line that the app meant', async () => {
+  const it = speaking(), set = [];
+  // the other side's line is there first, so the web view puts the track into it, and not into one of its own
+  await it.steps(`setRemote(${JSON.stringify({ type: 'offer', sdp: theirs(['0', 'sendrecv', 'them mic']) })})`);
+  it.js("at(1).addTrack(5, 7, 'mic', ['me'])");
+  const [line] = it.pc.lines;
+  Object.assign(line.sender, { getParameters: () => ({ encodings: [{}] }), setParameters: async (all) => { set.push(all.encodings[0].maxBitrate); } });
+  const real = it.pc.setLocalDescription.bind(it.pc);
+  let goOn;
+  it.pc.setLocalDescription = (all) => new Promise((done) => { goOn = () => done(real(all)); });
+  it.js('at(1).step(9, () => at(1).setLocal(null))');
+  await it.settled();
+  // the app hears where the track is, and says that it knows, before the step is over
+  it.js('at(1).setParameters(5, { encodings: [{ active: true, maxBitrate: 9 }], degradationPreference: null }, 1); at(1).settled(5)');
+  await it.settled();
+  assert.deepEqual(set, []);
+  goOn();
+  await it.settled();
+  assert.deepEqual(set, [9]);
 });
 
 test('tones are only sent while they can be, and the app hears after each which still wait', async () => {
