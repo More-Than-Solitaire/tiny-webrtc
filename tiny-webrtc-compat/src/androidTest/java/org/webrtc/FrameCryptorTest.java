@@ -210,7 +210,11 @@ public class FrameCryptorTest {
     film();
     keys();
     Side viewer = new Side(), sender = new Side();
-    sender.sendTo(viewer);
+    sender.connection.addTrack(factory.createVideoTrack("gray", source));
+    // only an offer that has no answer yet can be taken back
+    SessionDescription offer = made(it -> sender.connection.createOffer(it, new MediaConstraints()));
+    made(it -> sender.connection.setLocalDescription(it, offer));
+    made(it -> viewer.connection.setRemoteDescription(it, offer));
     SessionDescription back = new SessionDescription(SessionDescription.Type.ROLLBACK, "");
     for (Step step : new Step[] {it -> viewer.connection.setRemoteDescription(it, back), it -> sender.connection.setLocalDescription(it, back)}) {
       Throwable refusal = assertThrows(ExecutionException.class, () -> made(step)).getCause();
@@ -218,9 +222,11 @@ public class FrameCryptorTest {
     }
     // and both go on
     assertEquals(PeerConnection.SignalingState.HAVE_REMOTE_OFFER, viewer.connection.signalingState());
+    assertEquals(PeerConnection.SignalingState.HAVE_LOCAL_OFFER, sender.connection.signalingState());
     SessionDescription answer = made(it -> viewer.connection.createAnswer(it, new MediaConstraints()));
     made(it -> viewer.connection.setLocalDescription(it, answer));
     made(it -> sender.connection.setRemoteDescription(it, answer));
+    assertEquals(PeerConnection.SignalingState.STABLE, sender.connection.signalingState());
   }
 
   /** {@code it} with another source in place of each of its own */
