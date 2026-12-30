@@ -187,7 +187,7 @@ public class FrameCryptorTest {
     for (long end = System.nanoTime() + 20_000_000_000L; !isDone.equals("true") && System.nanoTime() < end;) {
       CompletableFuture<String> done = new CompletableFuture<>();
       // it isn't there before the page is
-      String script = "typeof PlainConnection === 'function' && !!(window.RTCPeerConnection = PlainConnection)";
+      String script = "typeof PlainConnection === 'function' && !!(window.RTCPeerConnection = class extends PlainConnection { guardAs() {} })";
       InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> LostPage.webView(page).evaluateJavascript(script, done::complete));
       isDone = done.get(20, TimeUnit.SECONDS);
       Thread.sleep(50);

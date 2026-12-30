@@ -786,7 +786,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         init {
             // so that the web view lets the page have the frames; the engine itself doesn't know
-            side.connection.page.run("sealed.add(1)")
+            side.connection.page.run("sealed.add(1); window.RTCPeerConnection = class extends RTCPeerConnection { guardAs() {} }")
         }
 
         /** Begins, once the other side sends in a line here, the one with this [key] */
@@ -1532,7 +1532,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             ) { "The app got what isn't encrypted $what, $way" }
         }
         try {
-            if (!isHeldBack) gets.connection.page.run("window.RTCPeerConnection = PlainConnection")
+            if (!isHeldBack) gets.connection.page.run("window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }")
             for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
             sends.connection.page.run(MADE_UP)
             sends.connection.page.run(PICTURES)

@@ -42,7 +42,8 @@ prepare = (text) => {
   if (showsSources) return sdp;
   return withoutSources(sdp, (mid) => covered.has(lineOf(mid)));
 };
-const lineOf = (mid) => pc.getTransceivers().find((line) => !line.stopped && line.mid === mid);
+// none for a line without a name, which others can have none of yet either
+const lineOf = (mid) => mid && pc.getTransceivers().find((line) => !line.stopped && line.mid === mid);
 // refuses what the connection [to] took if a line in it has only some of its sources go through the worker
 function examine(to) {
   const bad = readBack(to).find((part) => part.isNamed && !covered.has(lineOf(part.mid)));

@@ -175,6 +175,8 @@ export class FakeMedia extends FakeConnection {
 export class FakeSources extends FakeMedia {
   /** The descriptions of the other side that it was given */
   given = [];
+  /** What happens before and after it takes each of them, as candidates come at any time */
+  meanwhile = () => {};
   line(...all) { return Object.assign(super.line(...all), { all: false }); }
   async setLocalDescription(it) {
     if (it.type === 'rollback') return this.goBack();
@@ -186,6 +188,7 @@ export class FakeSources extends FakeMedia {
   async setRemoteDescription(it) {
     this.given.push(it);
     if (it.type === 'rollback') return this.goBack();
+    this.meanwhile();
     if (it.sdp.includes('refused')) throw new Error('Not an SDP');
     if (it.type === 'offer' && this.signalingState === 'have-local-offer') this.goBack();
     this.start();
@@ -200,6 +203,7 @@ export class FakeSources extends FakeMedia {
     try { await super.setRemoteDescription(it); } finally { this.change = change; }
     this.lines.slice(had).forEach((one) => { one.isTheirs = true; });
     for (const part of it.sdp.split(/^m=/m).slice(1)) if (/^a=send/m.test(part) && !/^a=ssrc:/m.test(part)) this.lines.find((one) => one.mid === /^a=mid:(\S+)/m.exec(part)[1]).all = true;
+    this.meanwhile();
   }
   /** Remembers what a rollback goes back to */
   start() {

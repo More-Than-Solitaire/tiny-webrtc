@@ -5,16 +5,18 @@ const PlainConnection = window.RTCPeerConnection;
 window.RTCPeerConnection = class extends PlainConnection {
   constructor(configuration) {
     super(configuration);
-    this.number = Array.from(connections.keys()).pop();
     // the lines that started without a named source, and whether that's for good, as a description can still be taken back until it's answered; none in a connection that doesn't encrypt
-    if (!configuration.encodedInsertableStreams) return;
-    this.covered = new Map();
-    // if the page's own is one that gives back another object, that has none of what's below, and would play everything without a word
-    if (this.setRemoteDescription === super.setRemoteDescription) throw new Error("This web view's connections can't be made safe");
+    if (configuration.encodedInsertableStreams) this.covered = new Map();
   }
-  // what the app gave while the web view has only seen a part of it, as the app hears of the state by then
-  get remoteDescription() { return this.toldBy || super.remoteDescription; }
-  lineOf(mid) { return this.getTransceivers().find((t) => t.direction !== 'stopped' && t.mid === mid); }
+  // what connection.js calls it, which begins none that can't do this
+  guardAs(number) { this.number = number; }
+  // What the app gave, from when WebRTC has a part of it until it has all, as the app can ask or be told at any time: candidates come meanwhile. Until WebRTC has any, it's the one before.
+  get remoteDescription() {
+    const it = super.remoteDescription;
+    return this.toldBy && (it || {}).sdp !== this.before ? this.toldBy : it;
+  }
+  // none for a line without a name, which others can have none of yet either
+  lineOf(mid) { return mid && this.getTransceivers().find((t) => t.direction !== 'stopped' && t.mid === mid); }
   cover(mid) {
     const t = this.lineOf(mid);
     if (t && !this.covered.has(t)) this.covered.set(t, false);
@@ -23,7 +25,7 @@ window.RTCPeerConnection = class extends PlainConnection {
   settle(isGood) { this.covered.forEach((is, t) => { if (isGood) this.covered.set(t, true); else if (!is) this.covered.delete(t); }); }
   // By WebRTC's own text, as the other side can write one that it reads in another way than a script. Whoever changes this: never decide from the other side's text what's safe to play.
   examine() {
-    readBack(this).forEach(({ mid, isNamed }) => { if ((isNamed && !this.covered.has(this.lineOf(mid))) || !this.cover(mid)) throw uncoveredLine(mid); });
+    readBack({ remoteDescription: super.remoteDescription }).forEach(({ mid, isNamed }) => { if ((isNamed && !this.covered.has(this.lineOf(mid))) || !this.cover(mid)) throw uncoveredLine(mid); });
   }
   setLocalDescription(it) {
     if (this.covered && it.type === 'rollback') this.settle(false);
@@ -42,15 +44,15 @@ window.RTCPeerConnection = class extends PlainConnection {
     if (isBack) return super.setRemoteDescription(it);
     const sdp = withoutSources(it.sdp, (mid) => this.covered.has(this.lineOf(mid)));
     let isIn = false;
+    this.before = (super.remoteDescription || {}).sdp;
     this.toldBy = it;
     return super.setRemoteDescription({ type: it.type, sdp: sdp }).then(() => {
       isIn = true;
-      this.toldBy = null;
       this.examine();
       // an answer can't be set twice, and has no lines but those that this side offered
       if (isOffer && sdp !== it.sdp) return super.setRemoteDescription(it).then(() => this.examine());
       if (!isOffer) this.settle(true);
-    }).catch((e) => {
+    }).then(() => { this.toldBy = null; }, (e) => {
       this.toldBy = null;
       // half of it is there, which the app can't know
       if (isIn) {

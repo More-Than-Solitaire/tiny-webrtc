@@ -172,18 +172,53 @@ test('a description that WebRTC reads in another way than the script ends the co
   assert.deepEqual(odd.first.given, []);
 });
 
-test('a connection that would not have the guard fails before it begins', async () => {
-  const it = page({ connection: FakeSources });
-  Object.assign(it.context, { RTCRtpScriptTransform: class {} });
-  const wrapped = function () { return new FakeSources(); };
-  wrapped.prototype = FakeSources.prototype;
-  Object.assign(it.context.window, { RTCPeerConnection: wrapped, isSecureContext: true, crypto: { subtle: {} }, RTCRtpScriptTransform: class {} });
-  it.js('crypto = window.crypto; connections.clear(); sealed.add(1)');
-  it.js(SCRIPT);
-  it.context.RTCPeerConnection = it.context.window.RTCPeerConnection;
-  it.js('begin(1, {}, true)');
+test('a connection that would not have the guard fails before it begins, whether its script is missing or without effect', async () => {
+  for (const isThere of [true, false]) {
+    const it = page({ connection: FakeSources }), made = [];
+    Object.assign(it.context, { RTCRtpScriptTransform: class {} });
+    const wrapped = function () { made.push(new FakeSources()); return made[made.length - 1]; };
+    wrapped.prototype = FakeSources.prototype;
+    Object.assign(it.context.window, { RTCPeerConnection: wrapped, isSecureContext: true, crypto: { subtle: {} }, RTCRtpScriptTransform: class {} });
+    it.js('crypto = window.crypto; connections.clear(); sealed.add(1)');
+    if (isThere) it.js(SCRIPT);
+    it.context.RTCPeerConnection = it.context.window.RTCPeerConnection;
+    it.js('begin(1, {}, true)');
+    await it.settled();
+    assert.match(it.last('failed'), /guardAs is not a function/, `${isThere}`);
+    // and nothing the app does gets to it
+    assert.equal(made.length, 1);
+    it.js("newTrack(7, {}, true); at(1).addTrack(1, 7, 'mic', ['me']); at(1).cut()");
+    assert.deepEqual(made[0].lines, []);
+    // one that doesn't encrypt needs none
+    it.posts.length = 0;
+    it.js('begin(2, {}, true)');
+    assert.equal(it.posts.some((one) => /^2 failed/.test(one)), false);
+  }
+});
+
+test('the app never gets the text without the sources, also if candidates come while it takes effect', async () => {
+  const it = sealed(), told = [], seen = () => told.push((it.first.remoteDescription || { sdp: '' }).sdp);
+  let number = 0;
+  // what has the page tell the app of both descriptions
+  it.first.meanwhile = () => { seen(); it.first.onicecandidate({ candidate: { candidate: `candidate:${++number}`, sdpMid: 'a', sdpMLineIndex: 0, usernameFragment: 'x' } }); it.first.onicegatheringstatechange(); };
+  const first = theirs(1, ['a', 'sendrecv', 5]), second = theirs(2, ['a', 'sendrecv', 5], ['b', 'sendonly', 6]);
+  assert.equal(await it.does(remote('offer', first)), 'done ');
+  await it.does('setLocal(null)');
+  assert.equal(await it.does(remote('offer', second)), 'done ');
+  assert.ok(number >= 8, number);
+  // before WebRTC has any of it, it's the one before
+  assert.deepEqual(told.filter((one, i) => one !== told[i - 1]), ['', first, second]);
+  assert.deepEqual(it.posts.filter((one) => /^1 remote/.test(one)).map((one) => one.split('\n').slice(1).join('\n')), [`offer\n${first}`, `offer\n${second}`]);
+});
+
+test('a line that WebRTC gives no name ends the connection, also if another one has none yet', async () => {
+  const it = sealed(), agree = it.first.change;
+  it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', [])");
+  it.first.change = function (state) { this.remote = { type: 'offer', sdp: this.remote.sdp.replace('a=mid:a\r\n', '') }; agree.call(this, state); };
+  assert.match(await it.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), /^undone /);
   await it.settled();
-  assert.match(it.last('failed'), /can't be made safe/);
+  assert.match(it.last('failed'), /names the sources of the line null in a way/);
+  assert.equal(it.first.signalingState, 'closed');
 });
 
 test('a connection that does not encrypt gets everything at once', async () => {
