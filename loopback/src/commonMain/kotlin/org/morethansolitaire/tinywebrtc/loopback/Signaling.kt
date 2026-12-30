@@ -81,8 +81,12 @@ class Line {
     /** How many bytes the longest packet had */
     val longest = MutableStateFlow(0)
 
-    /** In how many ms a packet of [length] bytes goes on, or null if it's lost */
-    fun take(length: Int): Int? {
+    /** Gets what each packet is and whose, from any thread, as [packetKind] says it */
+    @Volatile var note: ((String) -> Unit)? = null
+
+    /** In how many ms the packet in the first [length] bytes of [packet] goes on, which the offering side sent or not, or null if it's lost */
+    fun take(packet: ByteArray, length: Int, isOffering: Boolean): Int? {
+        note?.invoke("${if (isOffering) "the offering" else "the answering"} side's ${packet.packetKind(length)}")
         count.update { it + 1 }
         longest.update { maxOf(it, length) }
         if (isDown || length > largestPacket || (0..99).random() < lost) return null
@@ -103,6 +107,23 @@ class Line {
  * round
  */
 class RtpHeader(val stream: Int, val kind: Int, val time: Int, val place: Short)
+
+/** What the packet in the first [length] bytes is, by how RFC 7983 tells them apart, and how long */
+internal fun ByteArray.packetKind(length: Int): String {
+    val first = if (length == 0) -1 else this[0].toInt() and 0xff
+    val kind =
+        when (first) {
+            // a check has an answer with the same id, whose type has another bit
+            0, 1 -> if (first == 0) "ICE check" else "answer to an ICE check"
+
+            20, 21, 22, 23 -> "DTLS record of the type $first"
+
+            in 128..191 -> "sound, video or a report about them"
+
+            else -> "packet that starts with $first"
+        }
+    return "$kind, $length bytes"
+}
 
 /** The header of the packet in the first [length] bytes, or null if it's neither sound nor video */
 internal fun ByteArray.rtpHeader(length: Int): RtpHeader? {

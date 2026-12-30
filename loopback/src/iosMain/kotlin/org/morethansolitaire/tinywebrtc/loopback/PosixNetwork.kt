@@ -126,7 +126,7 @@ internal class PosixNetwork : Network {
                 val bytes = packet.readBytes(length.toInt())
                 val client = routes.target(bytes, bytes.size, source) ?: to.client
                 line.watch?.let { watch -> bytes.rtpHeader(bytes.size)?.let(watch) }
-                val delay = line.take(length.toInt())
+                val delay = line.take(bytes, bytes.size, isOffering = from === answering)
                 if (client == null || delay == null) continue
                 if (delay == 0) {
                     client.usePinned {
