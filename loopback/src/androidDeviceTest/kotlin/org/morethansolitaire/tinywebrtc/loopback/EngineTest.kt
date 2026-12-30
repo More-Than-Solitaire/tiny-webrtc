@@ -113,6 +113,12 @@ class EngineTest {
     fun playsNothingPlainOnceTheAppStoppedLines() = playsNothingPlain(EngineTests.Way.STOPPED)
 
     @Test
+    fun playsNothingPlainInALineOfThisSideThatAnOfferTakes() = playsNothingPlain(EngineTests.Way.TAKEN)
+
+    @Test
+    fun playsNothingPlainBeforeAnAnswer() = playsNothingPlain(EngineTests.Way.EARLY)
+
+    @Test
     fun playsWhatComesEarly() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.playsWhatComesEarly() }

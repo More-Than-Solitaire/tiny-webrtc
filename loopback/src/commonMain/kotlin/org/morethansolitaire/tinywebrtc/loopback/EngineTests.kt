@@ -1642,6 +1642,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         /** The app stops lines, one of its own offer as well, in which it sends all the same as it doesn't know yet */
         STOPPED,
+
+        /** Its first offer takes a line that this side added before */
+        TAKEN,
+
+        /** This side offers more lines later, and the app listens to them from then on; the other side sends in them for a while before its answer comes, and this side's page has a lot to do then */
+        EARLY,
     }
 
     /** [sdp] with sources from [first] on in place of its own, and without what groups them */
@@ -1959,7 +1965,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
 
         /** The other side takes this one's [offer], sends in all its lines, and answers with sources from 1000 on; [meanwhile] is before this side knows that */
-        suspend fun answered(offer: RtcDescription, meanwhile: () -> Unit = {}) {
+        suspend fun answered(offer: RtcDescription, meanwhile: suspend () -> Unit = {}) {
             sends.connection.setRemoteDescription(offer)
             delay(500.milliseconds)
             feed()
@@ -2047,6 +2053,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     add(gets, RtcDirection.SEND_RECV)
                     open = own()
                 }
+                // only one that's added like this is taken by the other side's offer
+                if (way == Way.TAKEN) gets.connection.addTrack(mine.microphone("mine"), listOf("mine"))
                 add(sends, RtcDirection.SEND_ONLY)
                 offered(1000)
             }
@@ -2069,6 +2077,27 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                         gets.connection.setRemoteDescription(RtcDescription("offer", told))
                         gets.connection.setLocalDescription(gets.connection.createAnswer())
                     }
+                }
+            }
+            if (way == Way.EARLY) {
+                add(gets, RtcDirection.RECV_ONLY)
+                val before = decoded(gets)
+                val line = gets.connection.transceivers().last()
+                val ear = Blocks().also { line.remoteTrack.addSampleListener(it) }
+                ears[line] = ear
+                answered(own()) {
+                    delay(3.seconds)
+                    val now = decoded(gets)
+                    check(now.first == before.first && now.second - before.second < 0.001) {
+                        "It played before the answer: $before and then $now"
+                    }
+                    gets.connection.page.run(
+                        "setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)",
+                    )
+                }
+                delay(500.milliseconds)
+                check(!isHeldBack || ear.loud.value == 0) {
+                    "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came"
                 }
             }
             if (way == Way.STOPPED) {
@@ -2106,6 +2135,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             if (lines.size < fed.size) error("No lines $way: ${all(gets)}, and ${all(sends)} of the other side")
             check(lines.size == fed.size) { "It gets ${lines.size} lines of ${fed.size}, $way" }
             for (it in lines) {
+                if (it in ears) continue
                 if (it.isAudio) {
                     ears[it] = Blocks().also { ear -> it.remoteTrack.addSampleListener(ear) }
                 } else {
