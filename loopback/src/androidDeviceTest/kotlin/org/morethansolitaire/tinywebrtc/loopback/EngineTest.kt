@@ -115,7 +115,7 @@ class EngineTest {
     @Test
     fun playsNothingPlainOfLinesStoppedEarly() {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.playsNothingPlainOfLinesStoppedEarly() }
+        runBlocking { tests.playsNothingPlainOfLinesStoppedEarly(isStrict = playsAnswers()) }
     }
 
     /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */

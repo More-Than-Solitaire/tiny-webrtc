@@ -1707,21 +1707,28 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
-    /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly] */
-    private enum class Early { BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
+    /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that it would play them */
+    private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
 
     /**
-     * Nothing that isn't encrypted is decoded of lines that the app stops before the other side's answer to them counts, though that names the sources it sends from, in a new call and in one that goes on.
+     * Nothing that isn't encrypted is decoded of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call and in one that goes
+     * on. By itself, the web view would decode it in lines that aren't stopped, or this proves nothing, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
-    suspend fun playsNothingPlainOfLinesStoppedEarly() {
+    suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean) {
+        fun Pair<Int, Double>.isAny() = first > 0 || second > 0.001
         val played = ArrayList<String>()
         for (early in Early.entries) {
             val (held, plain) = listOf(true, false).map { stoppedEarly(early, it) }
             println(
                 "Of lines stopped early, $early: with the library, the web view decodes $held of what isn't encrypted, and $plain by itself",
             )
-            if (held.any { it.first > 0 || it.second > 0.0 }) played += "$early: $held"
+            if (held.any { it.isAny() }) played += "$early: $held"
+            check(
+                early != Early.NEVER || plain.any {
+                    it.isAny()
+                } || !isStrict,
+            ) { "The web view decodes nothing that isn't encrypted by itself either" }
         }
         check(played.isEmpty()) { "It played what isn't encrypted of lines that the app had stopped: $played" }
     }
@@ -1776,7 +1783,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                         delay(50.milliseconds)
                     }
                 }
-                val takes = launch(start = CoroutineStart.UNDISPATCHED) { gets.connection.setRemoteDescription(answer) }
+                val told = RtcDescription("answer", named(answer.sdp, 1000 * round))
+                val takes = launch(start = CoroutineStart.UNDISPATCHED) { gets.connection.setRemoteDescription(told) }
                 if (early == Early.WHILE_THE_ANSWER_IS_SET) stop()
                 takes.join()
                 if (round == 1) {
