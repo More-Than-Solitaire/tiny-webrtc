@@ -1707,16 +1707,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
-    /**
-     * When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that it would play them. [getsThrough] is whether the web view by itself lets their packets
-     * past what holds back, as was measured with 109 and 124, though it plays nothing of a line that ended.
-     */
-    private enum class Early(val getsThrough: Boolean) {
-        NEVER(true),
-        BEFORE_THE_OFFER_IS_SET(true),
-        BEFORE_THE_ANSWER(false),
-        WHILE_THE_ANSWER_IS_SET(true),
-    }
+    /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that the web view would play them */
+    private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
 
     /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, and how many [packets] of sound got past what holds back */
     private data class Taken(val pictures: Int, val sound: Double, val packets: Int) {
@@ -1738,7 +1730,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             )
             if (held.any { it.isAny }) played += "$early: $held"
             check(
-                !isStrict || !early.getsThrough || plain.all {
+                !isStrict || plain.all {
                     it.packets > 0
                 },
             ) { "By itself, the web view lets nothing through either, $early: $plain" }
