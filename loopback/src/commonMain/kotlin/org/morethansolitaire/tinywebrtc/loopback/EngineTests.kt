@@ -2013,8 +2013,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         const val IDLE = "before the app does anything"
 
         /** How often [linesEndRightAfterSomethingWasSet] does it in each way, and with how many lines */
-        const val ROUNDS = 5
-        const val LINES = 12
+        const val ROUNDS = 10
+        const val LINES = 4
 
         /** Keeps all of the device's cores busy, so that WebRTC's threads have to wait */
         const val BUSY =
