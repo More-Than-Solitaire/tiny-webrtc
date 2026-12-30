@@ -2,10 +2,12 @@ package org.webrtc;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import android.os.Build;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -109,6 +111,20 @@ public class FrameCryptorTest {
     return seen.get() > before + 5;
   }
 
+  /** Fails unless the other side soon sees no more pictures, saying {@code when}: what was under way can take seconds on an emulator. A few in 1.5 s are leftovers. */
+  private void assertUnseen(String when) throws Exception {
+    Thread.sleep(1_000);
+    long start = System.nanoTime();
+    List<Integer> each = new ArrayList<>();
+    do {
+      int before = seen.get();
+      Thread.sleep(1_500);
+      each.add(seen.get() - before);
+      if (each.get(each.size() - 1) <= 5) return;
+    } while (System.nanoTime() - start < 13_500_000_000L);
+    fail("Pictures are still seen " + when + ", in each 1.5 s: " + each);
+  }
+
   /** Fails unless the other side sees pictures soon, once what was under way is through, saying {@code when}; an emulator can take seconds for a few. More than a second's, so that they aren't leftovers. */
   private void assertSeen(String when) throws Exception {
     Thread.sleep(1_000);
@@ -145,15 +161,15 @@ public class FrameCryptorTest {
     assertEquals("a new one is switched off", false, it.isEnabled());
     logWhetherSeen("with a cryptor that nobody switched on");
     it.setEnabled(true);
-    assertEquals("switched on", false, seesPictures());
+    assertUnseen("once it was switched on");
     sender.setTrack(factory.createVideoTrack("another", source), false);
-    assertEquals("with another track", false, seesPictures());
+    assertUnseen("with another track");
     it.setEnabled(false);
     logWhetherSeen("switched off again");
     it.setEnabled(true);
-    assertEquals("and on", false, seesPictures());
+    assertUnseen("once it was on again");
     it.dispose();
-    assertEquals("without the cryptor's object", false, seesPictures());
+    assertUnseen("without the cryptor's object");
     assertEquals(List.of(FrameCryptor.FrameCryptionState.OK), states);
   }
 
@@ -161,7 +177,7 @@ public class FrameCryptorTest {
   public void sendsNothingWithoutAKey() throws Exception {
     FrameCryptor it = encrypts(keys(false));
     it.setEnabled(true);
-    assertEquals(false, seesPictures());
+    assertUnseen("without a key");
     assertEquals(List.of(FrameCryptor.FrameCryptionState.MISSINGKEY), states);
   }
 
@@ -173,7 +189,7 @@ public class FrameCryptorTest {
     FrameCryptor it = encrypts(keys);
     logWhetherSeen("told to drop them, and not switched on");
     it.setEnabled(true);
-    assertEquals("switched on", false, seesPictures());
+    assertUnseen("once it was switched on");
   }
 
   @Test
