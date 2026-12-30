@@ -87,7 +87,7 @@ class RtcLinesTest {
 
     /** The lines of the connection 3 */
     private val lines =
-        RtcLines(engine, page, 3, { answer }) { added, removed ->
+        RtcLines(engine, page, 3, encrypts = false, { answer }) { added, removed ->
             news += "+${added.map { it.remoteTrack.id }} -${removed.map { it.remoteTrack.id }}"
         }
 
@@ -209,7 +209,7 @@ class RtcLinesTest {
         assertTrue(lines.removeTrack(sender))
         assertEquals(emptyList(), ran())
         assertEquals(listOf(sender), lines.all().map { it.sender })
-        val others = RtcLines(engine, page, 4, { null }) { _, _ -> }
+        val others = RtcLines(engine, page, 4, encrypts = false, { null }) { _, _ -> }
         assertFalse(others.removeTrack(sender))
     }
 
@@ -339,6 +339,24 @@ class RtcLinesTest {
         assertEquals("", sender.tones)
         lines.removeTrack(sender)
         assertFalse(lines.takesTones(sender))
+    }
+
+    @Test
+    fun aConnectionThatEncryptsSendsNoTonesAndSaysWhyOnce() {
+        val shut = RtcLines(engine, page, 5, encrypts = true, { null }) { _, _ -> }
+        val sender = shut.addTrack(track("mic"), emptyList())
+        // though a page said that it can
+        shut.onPosted("lines", 0, "1 audio a sendrecv 0 sendrecv true false false")
+        ran()
+        problems.clear()
+        repeat(2) {
+            assertFalse(shut.sendTones(sender, "1", 100, 50))
+            assertFalse(shut.takesTones(sender))
+        }
+        assertEquals("", sender.tones)
+        assertEquals(emptyList(), ran())
+        assertEquals(1, problems.size)
+        assertTrue("dial tones" in problems.single(), problems.single())
     }
 
     @Test

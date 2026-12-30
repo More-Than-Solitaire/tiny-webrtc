@@ -30,7 +30,7 @@ public class DtmfSender {
     this.its = its;
   }
 
-  /** Whether tones can be sent now: once both sides agreed that this one sends, if the other takes tones */
+  /** Whether tones can be sent now: once both sides agreed that this one sends, if the other takes tones. Never in a connection that was made while there was a {@link FrameCryptorKeyProvider}. */
   public boolean canInsertDtmf() {
     handle.check();
     return its.getTakesTones();
@@ -38,7 +38,8 @@ public class DtmfSender {
 
   /**
    * Sends {@code tones}, any of 0 to 9, A to D, # and *, and a comma for 2 s without one, each for {@code duration} ms (40 to 6000) with {@code interToneGap} ms (30 or more)
-   * after it; those that still wait are dropped. False if that can't be.
+   * after it; those that still wait are dropped. False if that can't be, such as in a connection that was made while there was a {@link FrameCryptorKeyProvider}, whether or not its
+   * {@link FrameCryptor}s are on: tones can't be encrypted, so they'd go out readable.
    */
   public boolean insertDtmf(String tones, int duration, int interToneGap) {
     handle.check();

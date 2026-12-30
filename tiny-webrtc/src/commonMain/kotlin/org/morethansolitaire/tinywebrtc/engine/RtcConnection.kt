@@ -16,6 +16,8 @@ public class RtcConnection internal constructor(
     /** Where everything is told */
     internal val thread: EngineThread,
     private val number: Int,
+    /** Whether it sends and plays only what goes through an [RtcCryptor] */
+    encrypts: Boolean,
 ) {
     /** Hears what happens; called on the engine's thread, and what it's told is already true. After [close], nothing comes but that. */
     public interface Events {
@@ -83,7 +85,8 @@ public class RtcConnection internal constructor(
     }
 
     /** Its lines for audio and video */
-    internal val lines = RtcLines(engine, page, number, { answered }) { added, removed -> events!!.onTransceivers(added, removed) }
+    internal val lines =
+        RtcLines(engine, page, number, encrypts, { answered }) { added, removed -> events!!.onTransceivers(added, removed) }
 
     /** Guards the collections, [made] and that states change one at a time */
     private val lock = Lock()

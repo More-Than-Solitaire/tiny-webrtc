@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security: dial tones went out readable in connections that encrypt,** with the engine's `connect(encrypts = true)` and with a `FrameCryptor` of `tiny-webrtc-compat`, in 0.11.0 to 0.12.2. If your app sent
+  tones in such a call, a call server in between could read which keys were pressed. Nobody else on the way could, as WebRTC encrypts everything up to that server. Sound, video and `TinyWebRtc` weren't affected: it never sent tones with encryption.
+  - Tones go past what encrypts, so now such a connection sends none, also while a cryptor is switched off. `takesTones`, `sendTones`, `canInsertDtmf` and `insertDtmf` return false, and the log says why once.
+  - If your app needs tones, send them in a connection without encryption, or tell the other side the digits in another way that the server can't read.
 - **With the engine and `tiny-webrtc-compat`, the first candidate could come before the state `gathering`** on a busy device, as the web view tells of them in that order now and then, also today's. Now `gathering` always comes
   first, also after an ICE restart.
 

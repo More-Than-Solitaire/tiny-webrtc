@@ -276,7 +276,8 @@ function followLines() {
     const receives = !!sent && (offered || /recv/.test(t.currentDirection || ''));
     playLine(it, receives);
     settleLine(it);
-    const dtmf = t.sender.dtmf, tones = !!dtmf && dtmf.canInsertDTMF;
+    // they'd go past what encrypts
+    const dtmf = isSealed ? null : t.sender.dtmf, tones = !!dtmf && dtmf.canInsertDTMF;
     if (dtmf && !tones && !over && /send/.test(t.currentDirection || '')) isQuiet = true;
     now.push([it.key, kindOf(t), t.receiver.track.id, t.direction, t.mid || '', t.currentDirection || '', tones, !!over, receives].concat(receives ? streamsIn(part) : []).join(' '));
   });
@@ -394,9 +395,9 @@ function preferCodecs(key, wants) {
     if (chosen.length === 0) leaveOut(it.t);
   }).catch((e) => post('preferences', e, key));
 }
-// Sends tones in a line for audio, and says which still wait after each.
+// Sends tones in a line for audio, and says which still wait after each. A connection in `sealed` sends none, as they'd go past what encrypts.
 function sendTones(key, tones, duration, gap) {
-  const it = senderLine(key), dtmf = it && it.t.sender.dtmf;
+  const it = senderLine(key), dtmf = it && !isSealed && it.t.sender.dtmf;
   if (!dtmf || !dtmf.canInsertDTMF) return;
   // Chrome 69 throws away the object with its listener in the middle of the tones if nobody holds it, and the app would never hear that they're over
   it.dtmf = dtmf;
