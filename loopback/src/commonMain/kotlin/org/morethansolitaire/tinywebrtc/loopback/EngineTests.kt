@@ -1851,13 +1851,18 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     fun feed() {
                         val new = sends.connection.transceivers().filter { it !in before }
                         new.forEachIndexed { i, it ->
+                            val streams = List(listOf(3, 0, 3, 1)[i]) { n -> "stream-$round-$i-$n" }
                             it.setDirection(RtcDirection.SEND_ONLY)
-                            it.sender.setStreams(List(listOf(3, 0, 3, 1)[i]) { n -> "stream-$round-$i-$n" })
+                            // in a line that the other side offered, the page only takes streams that come with a track, and one of these for each kind
+                            if (offers) it.sender.setStreams(streams)
+                            if (it.isAudio) {
+                                val tone = others.microphone("a-tone-$round-$i")
+                                if (offers || streams.isEmpty()) it.sender.setTrack(tone) else sends.connection.addTrack(tone, streams)
+                            }
                             Crypt(it.sender::encrypt).it.apply {
                                 setKey(0, key)
                                 turn(true)
                             }
-                            if (it.isAudio) it.sender.setTrack(others.microphone("a-tone-$round-$i"))
                         }
                         sends.connection.page.run(
                             "[1, 2, 3, 4, 5, 6, 7, 8, -1, -2, -3, -4, -5, -6, -7, -8].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
@@ -2012,7 +2017,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
                 }
                 sends.connection.page.run(
-                    "[-2, -3, -4, -5].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                    "[-2, -3, -4, -5, -6].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
                 )
                 val answer = sends.connection.createAnswer()
                 sends.connection.setLocalDescription(answer)

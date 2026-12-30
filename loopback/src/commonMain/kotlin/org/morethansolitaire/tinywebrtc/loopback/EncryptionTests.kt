@@ -65,6 +65,9 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /** What the web view counted of each source when [decoded] was last asked, to say where something came from */
+    private var eachSource = ""
+
     /**
      * What the last connection decoded so far: how many pictures, how much sound, which is 0 for silence and for what it plays with no volume, how many samples of sound came out of its buffer, whatever
      * they're like, and from how many sources; it can only be asked once
@@ -75,12 +78,16 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
             """
             pc.getStats().then((all) => {
               let pictures = 0, sound = 0, samples = 0, sources = 0;
-              all.forEach((it) => { if (it.type === 'inbound-rtp') { pictures += it.framesDecoded || 0; sound += it.totalAudioEnergy || 0; samples += it.jitterBufferEmittedCount || 0; if (it.jitterBufferEmittedCount) sources++; } });
-              post('looked', [pictures, sound, samples, sources].join(' '));
+              const each = [];
+              all.forEach((it) => { if (it.type === 'inbound-rtp') { pictures += it.framesDecoded || 0; sound += it.totalAudioEnergy || 0; samples += it.jitterBufferEmittedCount || 0; if (it.jitterBufferEmittedCount) sources++;
+                each.push(['ssrc', 'packetsReceived', 'totalSamplesReceived', 'jitterBufferEmittedCount', 'concealedSamples', 'totalAudioEnergy', 'audioLevel'].map((name) => name + ' ' + it[name]).join(', ')); } });
+              post('looked', [pictures, sound, samples, sources].join(' ') + '\n' + each.join('; '));
             })
             """.trimIndent(),
         )
-        return within("what was decoded") { looked.await() }.split(' ').map { it.toDouble() }
+        val (all, each) = within("what was decoded") { looked.await() }.split('\n')
+        eachSource = each
+        return all.split(' ').map { it.toDouble() }
     }
 
     /** A connection's settings that send the app's own sound and pictures */
@@ -477,9 +484,12 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                 within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
                 delay(3.seconds)
                 val (_, sound, _, sources) = decoded()
+                val encrypted = Regex("a=ssrc:(\\d+)").find(offer[1])?.groupValues?.get(1)
                 // the silence is one of them
                 check((sound > 0.001) == isHeard && sources == (if (isHeard) 2.0 else 1.0)) {
-                    "It played $sound of sound from ${sources.toInt()} sources, which should be ${if (isHeard) "the tone" else "nothing"}; the server: ${server.state()}"
+                    val wanted = if (isHeard) "the tone" else "nothing"
+                    "It played $sound of sound from ${sources.toInt()} sources, which should be $wanted; the server: ${server.state()}; " +
+                        "encrypted is $encrypted, and of all: $eachSource"
                 }
             } finally {
                 peer.close()
