@@ -117,12 +117,25 @@ class EngineTest {
         try {
             output.enabled = false
             output.measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
+            output.captureSize = Visualizer.getCaptureSizeRange()[1]
             output.enabled = true
             val now = Visualizer.MeasurementPeakRms()
+            val wave = ByteArray(output.captureSize)
             runBlocking {
                 tests.playsNothingPlainAloud {
-                    check(output.getMeasurementPeakRms(now) == Visualizer.SUCCESS) { "The output can't be measured" }
-                    now.mPeak / 100
+                    check(output.getMeasurementPeakRms(now) == Visualizer.SUCCESS && output.getWaveForm(wave) == Visualizer.SUCCESS) {
+                        "The output can't be measured"
+                    }
+                    // a tone rises above the middle once in each of its waves, also if it's only in a part of this; the rate is in a thousandth of a hertz
+                    val rises = (1 until wave.size).filter { wave[it - 1] >= 0 && wave[it] < 0 }
+                    val hertz = if (rises.size <
+                        5
+                    ) {
+                        0L
+                    } else {
+                        (rises.size - 1) * (output.samplingRate / 1_000L) / (rises.last() - rises.first())
+                    }
+                    now.mPeak / 100 to hertz.toInt()
                 }
             }
         } finally {

@@ -262,7 +262,8 @@ function awaitPackets(it, which, before) {
 // Follows the lines once a description is set, and tells the app what they are now if anything changed, one after another with a space between what's said of each. Not as soon as the signaling state changes: in Chrome 69, the lines
 // only know after that what goes through them.
 function followLines() {
-  if (isOver) return;
+  // while covers.js gives the web view a description in steps, its lines aren't yet what they will be, and this comes again after that
+  if (isOver || pc.toldBy) return;
   resting.forEach(renew);
   // one that rests is gone once both sides know, and WebKit still has one that ended, but without its mid
   const all = pc.getTransceivers().filter((t) => (resting.has(t) ? t.currentDirection !== 'inactive' : t.mid !== null || !isStopped(t))), offered = /^have-remote/.test(pc.signalingState);

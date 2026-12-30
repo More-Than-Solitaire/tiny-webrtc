@@ -338,11 +338,25 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
     /**
      * Sound and pictures from other sources than the server's [offer or answer][isOffered] names are treated like those it does: plain ones aren't decoded, and
      * encrypted ones are played. It can also name them only in a second offer, for lines that were [silent][isSilentFirst] in the first.
+     * By itself, the web view decodes some of the plain sound otherwise, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
-    suspend fun decodesNothingPlainFromSourcesNobodyNamed(isOffered: Boolean, isSilentFirst: Boolean) {
+    suspend fun decodesNothingPlainFromSourcesNobodyNamed(isOffered: Boolean, isSilentFirst: Boolean, isStrict: Boolean) {
+        ofSourcesNobodyNamed(library(), isOffered, isSilentFirst, isHeldBack = true)
+        // a later offer that names some has the web view hold back all by itself
+        if (!isSilentFirst) ofSourcesNobodyNamed(careless(), isOffered, isSilentFirst = false, isHeldBack = false, isStrict)
+    }
+
+    /** Does that with this [library], which plays plain sound unless it [holds back][isHeldBack] what isn't encrypted */
+    private suspend fun ofSourcesNobodyNamed(
+        library: TinyWebRtc,
+        isOffered: Boolean,
+        isSilentFirst: Boolean,
+        isHeldBack: Boolean,
+        isStrict: Boolean = true,
+    ) {
         val server = ListeningServer(newPage())
-        val peer = library().connect(sending(EncryptionConfig(key), channel = null))
+        val peer = library.connect(sending(EncryptionConfig(key), channel = null))
         try {
             server.sends("plain")
             if (isSilentFirst) {
@@ -358,6 +372,12 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
             check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
             delay(4.seconds)
             val (pictures, sound) = decoded()
+            if (!isHeldBack) {
+                println(
+                    "${if (isOffered) "First offer" else "First answer"}: by itself, the web view decodes $pictures plain pictures and $sound of sound",
+                )
+                return check(sound > 0.0001 || !isStrict) { "The web view decodes nothing that isn't encrypted by itself either" }
+            }
             check(pictures == 0.0 && sound < 0.000001) {
                 "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}"
             }

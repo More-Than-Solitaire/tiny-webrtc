@@ -173,7 +173,8 @@ export class FakeMedia extends FakeConnection {
 
 /**
  * One that knows what of its lines would be played as it is, as was measured with `encodedInsertableStreams` in Chrome 109, 124 and 159 and read in WebRTC's own source. Each line has a channel, with what holds back the sources that
- * nobody named: for sound and for pictures, as the two differ. It's new when a line starts, when an offer of this side is taken back, and when a line that was turned down is taken up again.
+ * nobody named: for sound and for pictures, as the two differ. It's new when a line starts, when an offer of this side is taken back, and when a line that was turned down is taken up again. One that the app stops keeps it, and is
+ * heard until both sides agreed on that, but nothing changes any more what holds back. All sources of a line for sound share the way back from what decrypts, which ends with any of them.
  */
 export class FakeSources extends FakeMedia {
   /** The descriptions of the other side that it was given */
@@ -193,14 +194,15 @@ export class FakeSources extends FakeMedia {
   }
   /** A line; the web view gives it what holds back at once if this side made it, and otherwise only a moment after the line is there */
   line(track, direction, stream, mid = null) {
-    const it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null });
+    const it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false });
+    it.stop = () => { if (it.direction === 'stopped') return; it.direction = 'stopped'; it.isLost = !!it.channel; };
     // turning its track off and on has WebRTC look at what holds back once more
-    Object.defineProperty(it.receiver.track, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (is !== (it.isOn ?? true) && it.channel && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
+    Object.defineProperty(it.receiver.track, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; } });
     return it;
   }
   connect(line) {
-    if (line.channel || (line.direction === 'stopped' && !line.isBack)) return;
-    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome >= 124, pictures: line.isHeld && line.source === null, isEarly: false };
+    if (line.channel || (line.direction === 'stopped' && !line.isBack && !/recv/.test(line.told ?? ''))) return;
+    line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome >= 145, pictures: line.isHeld && line.source === null, isEarly: false };
     line.channel.isEarly = this.isEarly && !line.channel.sound;
   }
   /** Has a line start with the source that its description names, or null */
@@ -210,9 +212,22 @@ export class FakeSources extends FakeMedia {
     if (source === null && line.isHeld) line.channel.pictures = true;
     Object.assign(line, { hasStarted: true, source });
   }
+  async createOffer(options) {
+    const it = await super.createOffer(options);
+    this.lines.forEach((line) => { line.offered = line.direction; });
+    return it;
+  }
+  /** A line that the app stopped after its offer stays until the next one */
+  agree() {
+    const all = this.lines.slice(), open = all.filter((it) => it.direction === 'stopped' && !it.stopped && it.channel && (it.told ?? 'stopped') !== 'stopped');
+    super.agree();
+    open.forEach((it) => { it.stopped = false; });
+    this.lines = all.filter((it) => !it.stopped);
+  }
   async setLocalDescription(it) {
     if (it.type === 'rollback') return this.goBack();
     this.start();
+    this.lines.forEach((line) => { line.told = it.type === 'offer' ? line.offered : line.direction; });
     await super.setLocalDescription(it);
     if (it.type === 'offer') this.lines.forEach((one) => this.connect(one));
   }
@@ -245,11 +260,18 @@ export class FakeSources extends FakeMedia {
     if (it.type === 'pranswer') this.lines.forEach((one) => { one.currentDirection = one.direction !== 'stopped' && /recv/.test(one.direction) && new RegExp(`a=mid:${one.mid}\\r\\n[^]*?a=(sendrecv|sendonly)`).test(it.sdp) ? 'recvonly' : 'inactive'; });
     this.lines.slice(had).forEach((one) => { one.isTheirs = true; });
     parts.forEach(([part, mid]) => {
-      const line = lineOf(mid), source = /^a=ssrc:(\d+)/m.exec(part)?.[1] ?? null;
-      if (!line || (line.direction === 'stopped' && !line.isBack) || line.isOver) return;
+      const line = lineOf(mid), source = /^a=ssrc:(\d+)/m.exec(part)?.[1] ?? null, hasTrack = /^a=msid:/m.test(part);
+      if (!line || line.isOver) return;
       this.connect(line);
-      // only this has WebRTC let go of what it began to play for a source that nobody named
-      if (source !== null && line.isBare) line.channel.isEarly = false;
+      // only this has WebRTC let go of what it began to play for a source that nobody named, also in a line that the app stopped
+      if ((source !== null || !hasTrack) && line.isBare && line.channel) line.channel.isEarly = false;
+      if (line.channel) line.channel.isDeaf = this.isEarly && (line.channel.isDeaf || (!!line.named && line.named !== source));
+      line.named = source;
+      if (line.direction === 'stopped' && !line.isBack) {
+        line.isBare = source === null && /^a=msid:/m.test(part);
+        // nothing keeps back what's named now, unless everything in the channel is
+        return;
+      }
       if (/^a=send/m.test(part)) this.begin(line, source);
       line.isBare = source === null && /^a=msid:/m.test(part);
       if (!line.isHeld) {
@@ -283,10 +305,12 @@ export class FakeSources extends FakeMedia {
   }
   addTrack(...all) { const sender = super.addTrack(...all); this.lines.find((it) => it.sender === sender).isAdded = true; return sender; }
   close() { super.close(); this.state = 'closed'; }
+  /** The lines in which nobody hears any more what the other side sent before this side knew of it, also once it's decrypted */
+  deaf() { return this.lines.filter((it) => it.channel?.isDeaf).map((it) => it.mid); }
   /** What would be played as it is now: the line, and whether it's sound or pictures */
   plain() {
     if (this.state === 'closed') return [];
-    return this.lines.filter((it) => it.channel && (it.isBack || (it.direction !== 'stopped' && /recv/.test(it.currentDirection ?? ''))))
+    return this.lines.filter((it) => it.channel && (it.isBack || (it.direction === 'stopped' ? this.state === 'stable' && !!this.remote && /recv/.test(it.told ?? '') : /recv/.test(it.currentDirection ?? ''))))
       .flatMap(({ mid, channel }) => ['sound', 'pictures'].filter((kind) => !channel[kind] || channel.isEarly).map((kind) => `${mid} ${kind}`));
   }
 }

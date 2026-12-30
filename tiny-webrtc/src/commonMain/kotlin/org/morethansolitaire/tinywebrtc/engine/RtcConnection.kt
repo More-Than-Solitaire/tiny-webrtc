@@ -244,7 +244,7 @@ public class RtcConnection internal constructor(
 
     /**
      * Sets the other side's description. A connection that encrypts refuses a provisional answer, to take back an offer, and an offer while its own has no answer, and goes on as it was; if it can't have all
-     * of what comes in decrypted, it fails.
+     * of what comes in decrypted, it fails. So if both sides offer at once and the other one ignores this side's offer, nothing can be agreed any more: have only one side make offers, or connect anew.
      */
     public fun setRemote(description: RtcDescription, done: Done) {
         if (description.type != "rollback") hasRemote = true

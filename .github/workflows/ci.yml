@@ -47,8 +47,8 @@ jobs:
   android:
     name: Android ${{ matrix.api-level }}
     runs-on: ubuntu-latest
-    # Android 9 takes 24 to 26 on most runners, and longer on slow ones
-    timeout-minutes: 45
+    # Android 15 takes about 42 on most runners, and longer on slow ones
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

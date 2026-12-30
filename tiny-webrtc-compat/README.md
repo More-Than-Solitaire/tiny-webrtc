@@ -150,8 +150,9 @@ What goes out in each case; the middle column is what we measured with `stream-w
 - **No dial tones:** they can't be encrypted, so a connection that was made while there was a key provider sends none, also with `setEnabled(false)`: `canInsertDtmf` and `insertDtmf` return false, and the log
   says why once. **From 0.11.0 to 0.12.2 they went out, readable for a call server in between.** What Stream's version does with them wasn't tried.
 - **No rollback and no provisional answers:** a connection that was made while there was a key provider refuses both, and an offer while its own has no answer yet, also with `enableImplicitRollback`. The
-  observer hears `onSetFailure` with the reason, and the connection goes on as it was. After one, it couldn't be sure in every web view that nothing is played without being decrypted. So if both
-  sides of a call can make offers, have one of them ask the other for it instead.
+  observer hears `onSetFailure` with the reason, and the connection goes on as it was. After one, it couldn't be sure in every web view that nothing is played without being decrypted. **If both
+  sides offer at the same time, that can leave them stuck:** this side can't take its offer back, and if the other side ignores that offer, neither gets an answer. What was agreed before goes on, but
+  nothing new can be agreed any more. So have only one side make offers, which the other can ask for one, or make a new connection once that happened.
 - **Fewer codecs:** VP8, VP9 and H.264, and for sound Opus. Anything else, such as AV1 and H.265, isn't sent, and the observer hears `ENCRYPTIONFAILED`.
 - **`uncryptedMagicBytes` and `setSifTrailer`** let whoever is in between play something of their own: what arrives with these bytes at its end is played as it is. They're for the silence of LiveKit's server.
   Give none if you don't need that.

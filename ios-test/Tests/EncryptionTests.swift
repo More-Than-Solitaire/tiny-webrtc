@@ -27,15 +27,15 @@ final class EncryptionWebRtcTests: XCTestCase {
     func testIsNotFooledByAnotherCodecsNumber() async throws { print(try await tests.isNotFooledByAnotherCodecsNumber()) }
 
     @MainActor
-    func testDecodesNothingPlainFromSourcesAnOfferDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true, isSilentFirst: false) }
+    func testDecodesNothingPlainFromSourcesAnOfferDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true, isSilentFirst: false, isStrict: false) }
 
     @MainActor
     func testDecodesNothingPlainFromSourcesOfASilentLine() async throws {
-        try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true, isSilentFirst: true)
+        try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: true, isSilentFirst: true, isStrict: false)
     }
 
     @MainActor
-    func testDecodesNothingPlainFromSourcesAnAnswerDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: false, isSilentFirst: false) }
+    func testDecodesNothingPlainFromSourcesAnAnswerDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: false, isSilentFirst: false, isStrict: false) }
 
     @MainActor
     func testDecodesNothingPlainOfLinesTakenUpAgain() async throws { try await tests.decodesNothingPlainOfLinesTakenUpAgain(isStrict: false) }

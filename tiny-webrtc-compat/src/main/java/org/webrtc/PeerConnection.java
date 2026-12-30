@@ -871,7 +871,10 @@ public class PeerConnection {
     if (!its.isReleased()) its.setLocal(of(sdp), set(observer));
   }
 
-  /** Sets the other side's description */
+  /**
+   * Sets the other side's description. While there's a key provider, a connection can't take back its offer: if both sides offer at once and the other one ignores this side's, nothing can be agreed any
+   * more. So have only one side make offers, or connect anew.
+   */
   public void setRemoteDescription(SdpObserver observer, SessionDescription sdp) {
     if (!its.isReleased()) its.setRemote(of(sdp), set(observer));
   }
