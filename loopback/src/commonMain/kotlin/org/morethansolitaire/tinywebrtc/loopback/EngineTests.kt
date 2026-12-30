@@ -1925,8 +1925,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that the web view would play them */
     private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
 
-    /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, how many [samples] of sound came out of its buffer, silent ones too, and how many [packets] of sound arrived */
-    private data class Taken(val pictures: Int, val sound: Double, val samples: Long, val packets: Int) {
+    /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, how many [samples] of sound came out of its buffer, silent ones too, how many [packets] of sound arrived, and how many [tracks] of its lines are still live */
+    private data class Taken(val pictures: Int, val sound: Double, val samples: Long, val packets: Int, val tracks: Int = 0) {
         /** Whether any of it got as far as a decoder. Newer web views also count the packets that they hold back, so these don't tell. */
         val isAny: Boolean get() = pictures > 0 || sound > 0.0 || samples > 0
     }
@@ -1934,17 +1934,26 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     /**
      * Nothing that isn't encrypted gets to a decoder of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call
      * and in one that goes on. A tone that's encrypted plays beside them, as the web view takes no sound at all out of its buffers otherwise. By itself, the web view would let it through, or this
-     * proves nothing, which is only sure if that's [strict][isStrict].
+     * proves nothing, which is only sure if that's [strict][isStrict]. If the web view [decodesStopped], samples may come out of the buffer between this side's offer and the answer, but silent, and
+     * none of the app's tracks is there any more.
      */
     @Throws(Exception::class)
-    suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean) {
+    suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean, decodesStopped: Boolean) {
         val played = ArrayList<String>()
         for (early in Early.entries) {
             val (held, plain) = listOf(true, false).map { stoppedEarly(early, it) }
             println(
                 "Of lines stopped early, $early: of what isn't encrypted, the web view takes $held with the library, and $plain by itself",
             )
-            if (held.any { it.isAny }) played += "$early: $held"
+            // WebRTC no longer looks at a line that ended, so nothing can have these web views hold back what comes in it then; they play it with the volume 0
+            val isLeftOver = decodesStopped && early == Early.BEFORE_THE_ANSWER
+            if (isLeftOver) println("With the volume 0, it decodes ${held.map { it.samples }} samples of lines stopped before the answer")
+            if (held.any { if (isLeftOver) it.pictures > 0 || it.sound > 0.0 else it.isAny }) played += "$early: $held"
+            check(
+                early == Early.NEVER || held.all {
+                    it.tracks == 0
+                },
+            ) { "Tracks of lines that the app stopped are still live, $early: $held" }
             check(
                 !isStrict || plain.all {
                     it.packets > 0
@@ -1997,6 +2006,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 } else {
                     gets.connection.page.run("plain.getTransceivers().slice(-2).forEach((it) => it.stop())")
                 }
+                gets.connection.page.run("window.early = [${2 * round + 1}, ${2 * round + 2}].map((key) => at(1).receiverOf(key).track)")
                 val offer = gets.connection.createOffer()
                 if (early == Early.BEFORE_THE_OFFER_IS_SET) stop()
                 gets.connection.setLocalDescription(offer)
@@ -2023,6 +2033,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 sends.connection.setLocalDescription(answer)
                 if (early == Early.BEFORE_THE_ANSWER) stop()
                 var most = Taken(0, 0.0, 0, 0)
+                val live = MutableStateFlow(-1)
+                val number = mine.hearSize { count, _ -> live.value = count }
                 // the session, the line for the network, the one that plays, and those that are stopped
                 val parts = answer.sdp.split("\r\nm=")
                 val source = Regex("a=ssrc:(\\d+)").find(parts[2])!!.groupValues[1]
@@ -2058,7 +2070,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     .map { it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit).toInt() }
                 check(sent.count { it > 20 } >= 3) { "Not every line sent something, $early: $sent" }
                 check(decoded(gets).samples > 0) { "Nothing plays beside the lines that are stopped, $early" }
-                most
+                gets.connection.page.run("bridge.post('0 shown $number\\n' + early.filter((it) => it.readyState === 'live').length + ' 0')")
+                val tracks = soon("tracks $early") { live.first { it >= 0 } }
+                most.copy(tracks = tracks + lines.count { early != Early.NEVER && isHeldBack && !it.remoteTrack.isEnded })
             }
         } finally {
             for (it in listOf(gets, sends)) it.connection.release()
