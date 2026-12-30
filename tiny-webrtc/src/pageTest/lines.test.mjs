@@ -526,7 +526,13 @@ test('a line or its connection only ends once nothing is being set about its sen
     it.js(what);
     if (!what.includes('step')) assert.deepEqual(said, ['set', ...does], what);
   }
-  // nor is anything set while a description is on its way, which can end the line
+  // what's received ends at once all the same
+  const stopping = await setting();
+  let isHeard = true;
+  stopping.pc.lines[0].receiver.track.stop = () => { isHeard = false; };
+  stopping.js('at(1).stopLine(1)');
+  assert.deepEqual([isHeard, stopping.said], [false, ['set']]);
+  // nor is anything set while a description is on its way, which can end the line, not even as a second try
   const it = await setting(), { said, pc } = it;
   it.done();
   await it.settled();
@@ -539,6 +545,19 @@ test('a line or its connection only ends once nothing is being set about its sen
   goOn();
   await it.settled();
   assert.deepEqual(said, ['set', 'begins', 'ends', 'set']);
+  it.done();
+  await it.settled();
+  let refusals = 1;
+  const real = it.sender.setParameters;
+  it.sender.setParameters = (all) => (refusals-- > 0 ? Promise.reject(new Error('InvalidStateError')) : real(all));
+  it.js(change);
+  await it.settled();
+  it.js("at(1).step(9, () => at(1).setRemote({ type: 'offer', sdp: 'v=0\\r\\n' }))");
+  await wait(300);
+  assert.deepEqual(said.slice(4), ['begins']);
+  goOn();
+  await it.settled();
+  assert.deepEqual(said.slice(4), ['begins', 'ends', 'set']);
 });
 
 test('tones are only sent while they can be, and the app hears after each which still wait', async () => {

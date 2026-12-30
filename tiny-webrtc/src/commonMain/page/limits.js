@@ -8,6 +8,8 @@ if (!window.hasLimits) {
 var audioBits = window.audioBits || $VOICE_KBITS * 1000;
 // what changes all encodings of a video that's sent in several sizes, as layers.js has it, or nothing
 var shape = window.shape;
+// calls [then] once no description is on its way
+var inTurn = (then) => steps.then(then);
 // Has the line that sends [kind] keep to the app's limit. Without one it's the usual rate, which has to be named on iOS, as that takes no notice of one that's
 // only left out.
 function keepLimit(kind) {
@@ -18,7 +20,7 @@ function keepLimit(kind) {
     // web views before Chrome 110 have none until there's an answer, after which this is done again
     if (shape && kind === 'video') shape(all.encodings || [], wanted);
     else (all.encodings || []).forEach((it) => { if (most) it.maxBitrate = most; else delete it.maxBitrate; });
-  }, 3);
+  }, 3, inTurn);
 }
 // has all lines keep to the limits there are, as another line may have taken the place of one
 function keepLimits() {
@@ -31,7 +33,7 @@ function limit(number, kind, most) {
   const before = wants[kind].limit;
   wants[kind].limit = most;
   // without a step it's from before the first description, and the answer has it done again
-  keepLimit(kind).then(() => number && post('accepted', '', number), (e) => {
+  inTurn(() => keepLimit(kind)).then(() => number && post('accepted', '', number), (e) => {
     if (!number) return;
     if (wants[kind].limit === most) wants[kind].limit = before;
     post('rejected', e, number);

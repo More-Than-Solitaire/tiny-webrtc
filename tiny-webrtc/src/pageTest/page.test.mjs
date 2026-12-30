@@ -3129,6 +3129,24 @@ test('a connection only ends, and only takes the next description, once a limit 
   }
 });
 
+test('a limit is only set once the description on its way is there, as that can end the line', async () => {
+  const page = new Page(), said = [];
+  page.js(`wants = ${JSON.stringify({ video: SENDS })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.context.said = said;
+  page.js(`const real = pc.setRemoteDescription.bind(pc); let goOn;
+    pc.setRemoteDescription = (it) => new Promise((done) => { goOn = () => { said.push('described'); done(real(it)); }; });
+    media.video.sender.setParameters = async () => { said.push('set'); };
+    accept(1, ${JSON.stringify(description({ setup: 'passive', media: ['video'] }))})`);
+  await page.run(20);
+  page.js("limit(2, 'video', 300000)");
+  await page.run(20);
+  assert.deepEqual([said, page.types(2)], [[], []]);
+  page.js('goOn()');
+  await page.run(20);
+  assert.deepEqual([said[0], page.types(1), page.types(2)], ['described', ['accepted'], ['accepted']]);
+});
+
 test('a limit the web view refuses for good leaves the one before, and one it refuses once counts', async () => {
   const page = new Page();
   page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);

@@ -110,7 +110,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     /** What a channel told: its messages, texts as they are and others as the list of their bytes */
-    private class Ear(channel: RtcChannel) : RtcChannel.Listener {
+    private class Ear(val channel: RtcChannel) : RtcChannel.Listener {
         /** The messages */
         val messages = Channel<String>(Channel.UNLIMITED)
 
@@ -291,6 +291,52 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(told == listOf("signaling have-local-offer", "signaling stable", "signaling closed")) { "It told $told" }
         // the other one hears that nothing comes any more
         soon("end at the other side") { two.state.first { it == "disconnected" || it == "failed" || it == "closed" } }
+    }
+
+    /**
+     * Connections and lines end right after something was set about their senders, on a device that's busy, and another connection in the same web view goes on. WebRTC in Chrome 110 to 144
+     * reads what's gone by then, which would crash the web view with all connections.
+     */
+    @Throws(Exception::class)
+    suspend fun linesEndRightAfterSomethingWasSet() = withTwo { engine, one, two ->
+        val page = one.connection.page
+        val ours = Ear(one.connection.openChannel(RtcChannelConfig("goes on"))!!)
+        agree(one, two)
+        soon("open channel") { ours.state.first { it == RtcChannelState.OPEN } }
+        val far = Ear(soon("channel") { two.channel.first { it != null }!! })
+        page.run(BUSY)
+        for (round in 1..ROUNDS) {
+            for (way in listOf("closed", "stopped", "turned down")) {
+                val (from, to) = listOf(Side(engine), Side(engine))
+                from.other = to
+                to.other = from
+                for (it in listOf(from, to)) it.connection.start(RtcConfig(), rollsBack = false, it)
+                val lines = List(LINES) {
+                    from.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+                }
+                agree(from, to)
+                val answer = if (way == "turned down") {
+                    val offer = from.connection.createOffer()
+                    from.connection.setLocalDescription(offer)
+                    to.connection.setRemoteDescription(offer)
+                    to.connection.createAnswer().let { RtcDescription(it.type, it.sdp.replace(Regex("m=audio \\d+"), "m=audio 0")) }
+                } else {
+                    null
+                }
+                for (it in lines) check(it.sender.setParameters(listOf(RtcEncoding(maxBitrate = 20_000 + round)), null))
+                when (way) {
+                    "closed" -> from.connection.release()
+                    "stopped" -> for (it in lines) it.stop(now = true)
+                    else -> from.connection.setRemoteDescription(answer!!)
+                }
+                // this comes back once the page is through with it, or fails if the page is gone
+                if (way != "closed") from.connection.createOffer()
+                for (it in listOf(from, to)) it.connection.release()
+                check(ours.channel.send("$round $way")) { "The other connection is gone in round $round, $way" }
+                check(soon("message in round $round, $way") { far.messages.receive() } == "$round $way")
+            }
+        }
+        page.run("busy.forEach((it) => it.terminate())")
     }
 
     /** One track is sent in both directions of a line, turned off, taken out and given back, and the microphone closes with the last sender */
@@ -1965,6 +2011,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         /** The part of a call before the app does anything */
         const val IDLE = "before the app does anything"
+
+        /** How often [linesEndRightAfterSomethingWasSet] does it in each way, and with how many lines */
+        const val ROUNDS = 5
+        const val LINES = 12
+
+        /** Keeps all of the device's cores busy, so that WebRTC's threads have to wait */
+        const val BUSY =
+            "window.busy = Array.from(Array(2 * navigator.hardwareConcurrency), () => new Worker(URL.createObjectURL(new Blob(['for (;;) {}']))))"
 
         /**
          * Has the page's microphone be a tone, so that nothing real is recorded, and the stats of a connection say how loud what arrives is, from 0 to 1: a web view's own don't count what it

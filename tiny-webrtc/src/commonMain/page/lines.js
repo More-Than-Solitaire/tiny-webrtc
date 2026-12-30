@@ -116,8 +116,12 @@ function stopLine(key) {
   if (!it) return;
   it.track = null;
   leave(it);
-  // the next step waits for the same, and later, so it knows that the line ended
-  if (it.t.stop && !carriesOthers(it.t)) return whenSet(() => it.t.stop());
+  if (it.t.stop && !carriesOthers(it.t)) {
+    // nothing is heard any more, though the line may only end in a moment
+    it.t.receiver.track.stop();
+    // the next step waits for the same, and later, so it knows that the line ended
+    return whenSet(() => it.t.stop());
+  }
   resting.set(it.t, sentIn(theirPart(it.t)));
   it.t.direction = 'inactive';
   it.give(null);
@@ -368,8 +372,8 @@ function endLines() {
 function setParameters(key, wants, tries) {
   const it = senderLine(key);
   if (!it || isOver || isStopped(it.t)) return;
-  // a description that's on its way can end the line
-  if (running) return void steps.then(() => setParameters(key, wants, tries));
+  const inTurn = (then) => steps.then(then);
+  if (running) return void inTurn(() => setParameters(key, wants, tries));
   tune(it.t.sender, (now) => {
     // Chrome 69 and 74 have none before there's an answer
     if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
@@ -379,7 +383,7 @@ function setParameters(key, wants, tries) {
       Object.keys(one).forEach((name) => { if (one[name] === null) delete to[name]; else to[name] = one[name]; });
     });
     if (wants.degradationPreference) now.degradationPreference = wants.degradationPreference;
-  }, tries).catch((e) => {
+  }, tries, inTurn).catch((e) => {
     // nothing is sent any more, so it doesn't matter how
     if (!isOver && !isStopped(it.t)) post('parameters', e, key);
   });

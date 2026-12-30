@@ -31,8 +31,13 @@ This adds 6.5 KB to apps that encrypt with the engine or a `FrameCryptor`, 4.2 K
 
 - **With the engine and `tiny-webrtc-compat`, the first candidate could come before the state `gathering`** on a busy device, as the web view tells of them in that order now and then, also today's. Now `gathering` always comes
   first, also after an ICE restart.
-- **The web view could crash, with every connection of the app in it,** if a connection or a line ended right after something about its sound or video was set, such as a limit or the engine's `setParameters`.
-  WebRTC has that fault in Chrome 110 to 144. Now the page waits until it's set, 0.4 s at most, before it closes the connection, stops a line or takes the next description.
+- **All connections of an app could fail at once with "The WebView crashed",** if one of them was closed, or one of its lines ended, right after something about its sound or video was set. That's a fault of
+  WebRTC, shown in Chrome 119, 124 and 144. By its source, it's in Chrome 110 to 144, and gone from 145 on. Older ones and iOS don't have it. The busier the device, the likelier it was.
+  - With the engine and `tiny-webrtc-compat`, it's since 0.11.0, after `setParameters`. With `TinyWebRtc`, it's since 0.11.0 after `limitAudio` and `limitVideo`, and since 0.6.0 in apps that send their own sound, as
+    that sets the rate by itself. Apps that only use data channels never had it.
+  - Now the page waits until it's set before it closes the connection, stops a line or takes the next description. That usually takes a moment, and 0.4 s at most: if WebRTC never says that it's set, it goes on all the same.
+  - Nothing is sent, heard or recorded any longer because of that: the microphone, the camera and what's played are off at once, as before.
+  - This adds 0.6 to 1 KB to apps that use the engine, `tiny-webrtc-compat` or limits, and 0.1 KB at most to others.
 
 ## 0.12.2 (2026-12-29)
 

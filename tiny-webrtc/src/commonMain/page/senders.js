@@ -7,8 +7,8 @@ whenSet = (then, end = performance.now() + 400) => {
   return setting.size && left > 0 ? Promise.race([Promise.all(setting), later(left)]).then(() => whenSet(then, end)) : then();
 };
 // Has [change] change how [sender] sends, given WebRTC's parameters. They only count until something else about the sender changed, and then this asks for them
-// again, up to [tries] times.
-function tune(sender, change, tries) {
+// again, up to [tries] times. [inTurn] calls what it's given once no description is on its way, as that can end the line.
+function tune(sender, change, tries, inTurn) {
   return new Promise((done) => {
     const all = sender.getParameters();
     change(all);
@@ -17,6 +17,6 @@ function tune(sender, change, tries) {
     done(it);
   }).catch((e) => {
     if (!tries) throw e;
-    return later(200).then(() => tune(sender, change, tries - 1));
+    return later(200).then(() => inTurn(() => tune(sender, change, tries - 1, inTurn)));
   });
 }
