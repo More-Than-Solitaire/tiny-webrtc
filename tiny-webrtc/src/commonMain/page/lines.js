@@ -53,8 +53,8 @@ function addTrack(key, number, id, streams) {
     t = pc.getTransceivers().find((it) => it.sender === sender);
     // the web view takes it for a free one, but for the app it's over
     if (isStopped(t)) {
-      pc.removeTrack(sender);
       t = null;
+      pc.removeTrack(sender);
     }
   } catch (e) {
     // newer ones refuse to take one that the app stopped, and look for no other
@@ -381,7 +381,10 @@ function endLines() {
 function setParameters(key, wants, tries) {
   // looked up only now, as the key can mean another line later
   const it = senderLine(key), inTurn = (then) => steps.then(then);
-  const set = () => it && !isOver && !isStopped(it.t) && tune(it.t.sender, (now) => {
+  if (!it) return;
+  // Of several at once, WebRTC refuses some, and those come again after newer ones. Each has its own values all the same, as a newer one may be refused for its own.
+  const turn = it.turn = (it.turn || 0) + 1, isOld = () => !!it.counts && it.counts.turn > turn;
+  const set = () => isOver || isStopped(it.t) || isOld() || tune(it.t.sender, (now) => {
     // Chrome 69 and 74 have none before there's an answer
     if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
     wants.encodings.forEach((one, i) => {
@@ -390,9 +393,11 @@ function setParameters(key, wants, tries) {
       Object.keys(one).forEach((name) => { if (one[name] === null) delete to[name]; else to[name] = one[name]; });
     });
     if (wants.degradationPreference) now.degradationPreference = wants.degradationPreference;
-  }, tries, inTurn).catch((e) => {
-    // nothing is sent any more, so it doesn't matter how
-    if (!isOver && !isStopped(it.t)) post('parameters', e, key);
+  }, tries, inTurn, isOld).then(() => {
+    if (isOld()) inTurn(it.counts.set); else it.counts = { turn: turn, set: set };
+  }, (e) => {
+    // nothing is sent any more, so it doesn't matter how, and nothing was wrong with one that only came too late
+    if (!isOver && !isStopped(it.t) && !(isOld() && e.name === 'InvalidStateError')) post('parameters', e, key);
   });
   if (running) inTurn(set); else set();
 }

@@ -13,10 +13,11 @@ var inTurn = (then) => steps.then(then);
 // Has the line that sends [kind] keep to the app's limit. Without one it's the usual rate, which has to be named on iOS, as that takes no notice of one that's
 // only left out.
 function keepLimit(kind) {
-  const line = media[kind], wanted = wants[kind].limit;
-  const most = kind === 'audio' ? Math.min(wanted || audioBits, audioBits) : wanted || (window.webkit ? $VIDEO_KBITS * 1000 : 0);
+  const line = media[kind];
   if (!line || line.stopped) return Promise.resolve();
   return tune(line.sender, (all) => {
+    // only now, as this can come after a newer one, and has to set the same then
+    const wanted = wants[kind].limit, most = kind === 'audio' ? Math.min(wanted || audioBits, audioBits) : wanted || (window.webkit ? $VIDEO_KBITS * 1000 : 0);
     // web views before Chrome 110 have none until there's an answer, after which this is done again
     if (shape && kind === 'video') shape(all.encodings || [], wanted);
     else (all.encodings || []).forEach((it) => { if (most) it.maxBitrate = most; else delete it.maxBitrate; });
@@ -35,7 +36,11 @@ function limit(number, kind, most) {
   // without a step it's from before the first description, and the answer has it done again
   inTurn(() => keepLimit(kind)).then(() => number && post('accepted', '', number), (e) => {
     if (!number) return;
-    if (wants[kind].limit === most) wants[kind].limit = before;
+    if (wants[kind].limit === most) {
+      wants[kind].limit = before;
+      // another one may have set it meanwhile
+      inTurn(() => keepLimit(kind)).catch(() => {});
+    }
     post('rejected', e, number);
   });
 }

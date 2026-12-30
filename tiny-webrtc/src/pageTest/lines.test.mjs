@@ -467,6 +467,106 @@ test('how a track is sent can be changed before Chrome 74 has any encodings', as
   assert.deepEqual(set, [{ encodings: [{ active: true, maxBitrate: 9 }] }]);
 });
 
+/**
+ * Has the sender of `it` take a moment for each, and refuse one that comes meanwhile but not the next after that, as was seen in Chrome 159; `refuses` says which it never takes. What counts is in the `rate`
+ * it gives back, and all that ever did in `rates`.
+ */
+function slowly(it, { refuses = () => false } = {}) {
+  const now = { rate: null, rates: [] };
+  let busy = 0, isOut = false;
+  it.sender.getParameters = () => ({ encodings: [{}] });
+  it.sender.setParameters = async (all) => {
+    const { maxBitrate } = all.encodings[0];
+    if (refuses(maxBitrate)) throw Object.assign(new Error(`${maxBitrate} is wrong`), { name: 'RangeError' });
+    isOut = busy > 0 && !isOut;
+    if (isOut) throw Object.assign(new Error('Not now'), { name: 'InvalidStateError' });
+    busy++;
+    await new Promise((done) => setTimeout(done, 5));
+    busy--;
+    now.rate = maxBitrate;
+    now.rates.push(maxBitrate);
+  };
+  return now;
+}
+const rate = (most, tries = 4) => `at(1).setParameters(1, { encodings: [{ active: true, maxBitrate: ${most} }], degradationPreference: null }, ${tries})`;
+const passed = (ms) => new Promise((done) => setTimeout(done, ms));
+
+test('the last of several quick parameters counts, though WebRTC refuses some for a moment', async () => {
+  for (const count of [2, 3, 5]) {
+    const it = sending(), now = slowly(it);
+    for (let i = 1; i <= count; i++) it.js(rate(i));
+    await passed(700);
+    assert.deepEqual([now.rate, now.rates.slice().sort(), it.last('parameters')], [count, now.rates, undefined], `${count}: ${now.rates}`);
+  }
+});
+
+test('parameters that waited for a description do not come after newer ones', async () => {
+  const it = sending(), now = slowly(it);
+  const real = it.pc.setLocalDescription.bind(it.pc);
+  let goOn;
+  it.pc.setLocalDescription = (all) => new Promise((done) => { goOn = () => done(real(all)); });
+  it.js(rate(1));
+  await passed(20);
+  it.js('at(1).step(9, () => at(1).setLocal(null))');
+  await it.settled();
+  // refused, and then it waits for the description
+  it.sender.setParameters = ((set) => async (all) => { it.sender.setParameters = set; throw Object.assign(new Error('Not now'), { name: 'InvalidStateError' }); })(it.sender.setParameters);
+  it.js(rate(2));
+  goOn();
+  await passed(20);
+  it.js(rate(3));
+  await passed(500);
+  assert.deepEqual([now.rate, now.rates, it.last('parameters')], [3, [1, 3], undefined]);
+});
+
+test('parameters that were put off behind a description are left out if newer ones were set meanwhile', async () => {
+  const it = sending(), set = [], ends = [];
+  it.sender.getParameters = () => ({ encodings: [{}] });
+  it.sender.setParameters = (all) => new Promise((done) => { set.push(all.encodings[0].maxBitrate); ends.push(done); });
+  const real = it.pc.setLocalDescription.bind(it.pc);
+  let goOn;
+  it.pc.setLocalDescription = (all) => new Promise((done) => { goOn = () => done(real(all)); });
+  it.js('at(1).step(9, () => at(1).setLocal(null))');
+  await it.settled();
+  it.js(rate(1));
+  it.js("at(1).step(10, () => at(1).setDirection(1, 'sendrecv'))");
+  it.js(rate(2));
+  goOn();
+  await it.settled();
+  // the next step waits for the first ones, so these aren't put off
+  it.js(rate(3));
+  assert.deepEqual(set, [1, 3]);
+  ends.forEach((done) => done());
+  await passed(50);
+  assert.deepEqual([set, it.last('parameters')], [[1, 3], undefined]);
+});
+
+test('if an older one lands after a newer one all the same, the newer one is set again', async () => {
+  const it = sending(), set = [], ends = [];
+  it.sender.getParameters = () => ({ encodings: [{}] });
+  it.sender.setParameters = (all) => new Promise((done) => { ends.push(() => { set.push(all.encodings[0].maxBitrate); done(); }); });
+  it.js(rate(1));
+  it.js(rate(2));
+  ends[1]();
+  await it.settled();
+  ends[0]();
+  await it.settled();
+  assert.equal(ends.length, 3);
+  ends[2]();
+  await it.settled();
+  assert.deepEqual([set, ends.length], [[2, 1, 2], 3]);
+});
+
+test('parameters that are wrong take no others with them, and the app hears of those alone', async () => {
+  for (const wrong of [2, 3]) {
+    const it = sending(), now = slowly(it, { refuses: (one) => one === wrong });
+    for (const one of [1, 2, 3]) it.js(rate(one, 2));
+    await passed(700);
+    assert.equal(now.rate, wrong === 3 ? 2 : 3, `${wrong}`);
+    assert.deepEqual(it.posts.filter((one) => one.startsWith('1 parameters ')).map((one) => /\d is wrong/.exec(one)?.[0]), [`${wrong} is wrong`]);
+  }
+});
+
 test('parameters that WebRTC refuses for a moment are tried again, and the app hears if it never takes them', async () => {
   const it = sending();
   let tries = 0, most = 1;
@@ -604,6 +704,15 @@ test('a new track gets another line than one that is about to end, or has, thoug
     await it.settled();
     assert.deepEqual([pc.lines.length, heard(it), it.open().length], [1, 'the microphone', 1], `${refuses}`);
   }
+});
+
+test('a new track is not lost if the web view would not take it out of a line that is about to end', async () => {
+  const it = await ending();
+  it.pc.removeTrack = () => { throw new Error('InvalidStateError'); };
+  it.pc.addTrack = () => { it.pc.lines[0].sender.track = null; return it.pc.lines[0].sender; };
+  it.js("at(1).addTrack(3, 8, 'mic-2', [])");
+  assert.deepEqual([it.pc.lines.length, it.pc.lines[1]?.direction], [2, 'sendrecv']);
+  it.done();
 });
 
 test('what is set while a description is on its way reaches the line that the app meant', async () => {

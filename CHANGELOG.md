@@ -11,6 +11,8 @@
   - Nothing is sent, heard or recorded any longer because of that: the microphone, the camera and what's played are off at once, as before.
   - This adds 0.7 to 1 KB to apps that use the engine, `tiny-webrtc-compat` or limits, and 0.1 KB at most to others.
 - **A new track could stay unsent without a word,** with the engine and `tiny-webrtc-compat`, if the app had just stopped a line that it only received in: Chrome 159 refuses to add one then. Now it gets another line.
+- **The last of several quick changes to how something is sent didn't always count.** After `setParameters` three times in a row, the second one stayed, such as an older bitrate. It's since 0.11.0, with the engine and
+  `tiny-webrtc-compat`, and with `limitAudio` and `limitVideo` of `TinyWebRtc`. We saw it in Chrome 159; by its source, it's from 110 on.
 
 ## 0.12.3 (2026-12-30)
 

@@ -3185,6 +3185,35 @@ test('a limit the web view refuses for good leaves the one before, and one it re
   assert.equal(page.js('wants.video.limit'), 100_000);
 });
 
+test('the last of several quick limits counts, though an older one is set after it', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js("let count = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++count === 2) throw 'Not now'; return real(it); }");
+  for (const [step, most] of [[2, 150_000], [3, 160_000], [4, 170_000]]) {
+    page.js(`limit(${step}, 'video', ${most})`);
+    await page.run(20);
+  }
+  await page.run(1000);
+  assert.deepEqual([page.types(2), page.types(3), page.types(4), page.js('count')], [['accepted'], ['accepted'], ['accepted'], 4]);
+  assert.equal(page.js('media.video.sender.rate'), 170_000);
+});
+
+test('a limit that is refused for good is not left there by another one that came meanwhile', async () => {
+  const page = new Page();
+  page.js(`wants = ${JSON.stringify({ video: { ...SENDS, limit: 300_000 } })}; players.video = { start() {}, end() {} }; offer({}, 'main', {})`);
+  await page.run(20);
+  page.js("let count = 0; const real = media.video.sender.setParameters; media.video.sender.setParameters = async (it) => { if (++count < 5) throw 'Not now'; return real(it); }");
+  page.js("limit(3, 'video', 100000)");
+  await page.run(500);
+  page.js("count = 9; keepLimit('video'); count = 0");
+  await page.run(20);
+  page.js('count = 3');
+  assert.equal(page.js('media.video.sender.rate'), 100_000);
+  await page.run(1000);
+  assert.deepEqual([page.types(3), page.js('wants.video.limit'), page.js('media.video.sender.rate')], [['rejected'], 300_000, 300_000]);
+});
+
 test('stats say what this side sends with', async () => {
   const page = await answers({ audio: SENDS }, 'audio');
   page.more = {
