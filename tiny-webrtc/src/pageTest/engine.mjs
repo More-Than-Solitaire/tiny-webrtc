@@ -252,10 +252,10 @@ export class FakeSources extends FakeMedia {
     const had = this.lines.length, change = this.change, before = this.state;
     // the same state again is no event, and what this one says about it isn't true of a provisional answer
     this.change = () => {};
-    // lines that this side added take the other side's
+    // lines that this side added take the other side's, but only those in which it also receives
     for (const [, mid] of it.sdp.matchAll(/a=mid:(\S+)/g)) {
       const free = this.lines.find((one) => one.mid === null && !one.stopped && one.isAdded);
-      if (free && !this.lines.some((one) => one.mid === mid)) free.mid = mid;
+      if (free && !this.lines.some((one) => one.mid === mid) && new RegExp(`a=mid:${mid}\\r\\n[^]*?a=(sendrecv|sendonly|recvonly|inactive)`).exec(it.sdp)?.[1].includes('recv')) free.mid = mid;
     }
     const lineOf = (mid) => this.lines.find((one) => one.mid === mid);
     const parts = it.sdp.split(/^m=/m).slice(1).map((part) => [part, /^a=mid:(\S+)/m.exec(part)?.[1]]);
@@ -280,8 +280,9 @@ export class FakeSources extends FakeMedia {
       line.named = source;
       if (line.direction === 'stopped' && !line.isBack) {
         line.isBare = source === null && /^a=msid:/m.test(part);
-        // what nobody names comes with the volume 0 in one that's stopped, as measured in 133
-        if (source === null && this.chrome >= 133 && line.channel) line.channel.sound = true;
+        // What nobody names comes with the volume 0 in one that had a channel when it was stopped. In one that got it later, WebRTC only looks if something was named before. Both measured in 133.
+        if (source === null && line.channel && (line.isLost ? this.chrome >= 133 : line.source !== null && line.isHeld)) line.channel.sound = true;
+        if (/^a=send/m.test(part) && !line.isLost) line.source = source;
         // nothing keeps back what's named now, unless everything in the channel is
         return;
       }

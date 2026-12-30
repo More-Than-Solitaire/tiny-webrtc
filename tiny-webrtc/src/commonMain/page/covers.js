@@ -90,7 +90,8 @@ window.RTCPeerConnection = class extends PlainConnection {
     if (!this.covered) return super.setLocalDescription(it);
     const refusal = this.refusal(it, false);
     if (refusal) return Promise.reject(new Error(refusal));
-    // A new line can be heard as soon as there's an answer, and in older versions WebRTC no longer looks once the app stopped it. So it looks now, and what the app stops until then is stopped right after.
+    // A new line can be heard as soon as there's an answer, and WebRTC no longer looks once the app stopped it. So where turning a track off reaches it, it looks now, and what the app stops until then is stopped right after.
+    // Elsewhere, in 133 and from 138 to 144, what comes in a line stopped between now and the answer is decoded, but with the volume 0, and the app gets none of it.
     const lines = this.getTransceivers().filter((t) => !this.covered.has(t)), stopped = [];
     lines.forEach((t) => { t.stop = () => { stopped.push(t); }; });
     const goOn = () => {
@@ -111,7 +112,11 @@ window.RTCPeerConnection = class extends PlainConnection {
     const real = () => eachLine(it.sdp, (part, mid) => (this.isStopped(mid) ? unnamed(quiet(part)) : isNew(mid) && !isStepwise ? unnamed(part) : part));
     const silent = eachLine(real(), (part, mid) => (isNew(mid) ? unnamed(quiet(part)) : part));
     // WebRTC only keeps back the sound of sources without a name once it's told that somebody sends without one. Turning the track off and on does that too, but not in every version.
-    const bare = eachLine(silent, (part, mid) => (!isNew(mid) || !goesOnFromProvisional || !/^audio/.test(part) ? part : (isOffer ? part : part.replace(/^a=msid:.*\r\n/gm, 'a=msid:- -\r\n')).replace(/^a=(recvonly|inactive)\r\n/gm, 'a=sendonly\r\n')));
+    // An offer only takes a line that the app added if it's one in which the other side also receives.
+    const isTold = (part, mid) => isNew(mid) && goesOnFromProvisional && /^audio/.test(part);
+    const bare = eachLine(silent, (part, mid) => (!isTold(part, mid) ? part : (isOffer ? part.replace(/^a=recvonly\r\n/gm, 'a=sendrecv\r\n') : part.replace(/^a=msid:.*\r\n/gm, 'a=msid:- -\r\n')).replace(/^a=(recvonly|inactive)\r\n/gm, 'a=sendonly\r\n')));
+    // WebRTC does nothing for a line that ended while no source was named, if none is named again. So there's one first in those that the app stopped before the answer.
+    const named = isOffer ? bare : eachLine(bare, (part, mid) => (isTold(part, mid) && this.isStopped(mid) ? part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n' : part));
     // Sound gets no source at all here: one that goes again would take the way back from what decrypts along, which all sources of a line share, and a server that already sends would never be heard.
     const made = eachLine(silent, (part, mid) => (!isNew(mid) ? part : /^audio/.test(part) ? part.replace(/^a=msid:.*\r\n/gm, '') : part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n'));
     // fails if anything could be played as it is in a line for which [isSafe] is false
@@ -122,19 +127,21 @@ window.RTCPeerConnection = class extends PlainConnection {
     const give = (type, sdp) => super.setRemoteDescription({ type: type, sdp: sdp }).then(() => { isIn = true; });
     const type = isOffer ? 'offer' : 'pranswer';
     // New lines come without sources first, so that all of them are kept back, and then as if nobody sent, or with one that nobody sends from. Only that has WebRTC let go of what it may have begun to play in the moment before.
-    // An answer has WebRTC play new lines from the first step on, and the page may be busy between the two, so it's given both at once. Nothing of the server's is only in the first, or WebRTC could refuse that and take the second.
+    // An answer has WebRTC play new lines from the first step on, and the page may be busy between them, so it's given all at once. Nothing of the server's is only in the first, or WebRTC could refuse that and take the next.
     const cover = () => {
-      const first = give(type, bare), second = isOffer ? null : give(type, made), noted = first.then(() => this.guardLines()).then(() => {
+      const given = (isOffer ? [bare] : named === bare ? [bare, made] : [named, bare, made]).map((sdp) => give(type, sdp));
+      const noted = given[isOffer ? 0 : given.length - 2].then(() => this.guardLines()).then(() => {
         const lines = read().filter((one) => !one.isOff && one.sends === (one.isSound && goesOnFromProvisional) && !one.isNamed && one.hasTrack).map((one) => this.lineOf(one.mid)).filter((t) => t && !this.covered.has(t));
         lookAgain(lines);
         return lines;
       });
       noted.catch(() => {});
-      return (second || noted.then(() => give(type, made))).then(() => noted).then((lines) => read().forEach((one) => {
+      // one can be refused before WebRTC has taken those before it, and only then it's known that it has a part
+      return Promise.all(given.map((one) => one.catch(() => {}))).then(() => Promise.all(given)).then(() => noted).then((lines) => (isOffer ? give(type, made) : Promise.resolve()).then(() => read().forEach((one) => {
         const t = this.lineOf(one.mid);
         // for one that was stopped meanwhile, none of this may have had an effect
         if ((one.isSound ? !one.isNamed && !one.hasTrack : one.isNamed) && !one.sends && lines.indexOf(t) >= 0 && t.direction !== 'stopped') this.covered.add(t);
-      })).then(() => check((one, t) => this.covered.has(t) || this.isStopped(one.mid)));
+      }))).then(() => check((one, t) => this.covered.has(t) || this.isStopped(one.mid)));
     };
     this.before = (super.remoteDescription || {}).sdp;
     this.toldBy = it;

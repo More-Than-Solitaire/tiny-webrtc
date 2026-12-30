@@ -553,17 +553,17 @@ test('has every source of a new line go through the worker, also those the other
   const first = 'v=0\r\n' + part('audio', 0, 11) + part('video', 1, 12);
   // silent and without them until the worker has the lines, then with one that nobody sends from, or none for sound, and then as it is
   const given = await answers(first);
-  assert.deepEqual(given.map(lines), [['0 sendonly', '1 recvonly'], ['0 recvonly -', '1 recvonly *'], ['0 sendrecv 11', '1 sendrecv 12']]);
+  assert.deepEqual(given.map(lines), [['0 sendrecv', '1 recvonly'], ['0 recvonly -', '1 recvonly *'], ['0 sendrecv 11', '1 sendrecv 12']]);
   assert.equal(given[2], first);
   // a line in use would be interrupted, so only the new one is without
   const second = first + part('audio', 2, 13);
-  assert.deepEqual((await answers(second)).map(lines), [['0 sendrecv 11', '1 sendrecv 12', '2 sendonly'], ['0 sendrecv 11', '1 sendrecv 12', '2 recvonly -'], ['0 sendrecv 11', '1 sendrecv 12', '2 sendrecv 13']]);
+  assert.deepEqual((await answers(second)).map(lines), [['0 sendrecv 11', '1 sendrecv 12', '2 sendrecv'], ['0 sendrecv 11', '1 sendrecv 12', '2 recvonly -'], ['0 sendrecv 11', '1 sendrecv 12', '2 sendrecv 13']]);
   assert.deepEqual(await answers(second), [second]);
   // one that was turned down and is taken up again is new, whatever it's called
   await answers(second.replace('audio 9', 'audio 0'));
   // the web view leaves it out once the answer is there
   page.pc.lines = page.pc.lines.filter((it) => !it.stopped);
-  assert.deepEqual((await answers(second)).map((it) => lines(it)[0]), ['0 sendonly', '0 recvonly -', '0 sendrecv 11']);
+  assert.deepEqual((await answers(second)).map((it) => lines(it)[0]), ['0 sendrecv', '0 recvonly -', '0 sendrecv 11']);
   // one that is silent is made safe as well, so that nothing has to be done once it isn't
   await answers(second + part('video', 5, 15, 'a=inactive\r\n'));
   assert.deepEqual(await answers(second + part('video', 5, 15)), [second + part('video', 5, 15)]);
@@ -576,7 +576,7 @@ test('no line gets its sources before the worker has it', async () => {
   page.context.sdp = 'v=0\r\n' + part('audio', 0, 11);
   page.run("take(pc, 'offer', sdp)");
   await soon();
-  assert.deepEqual([page.given.map(([, it]) => lines(it)), page.runs], [[['0 sendonly']], ['1 sends', '1 receives']]);
+  assert.deepEqual([page.given.map(([, it]) => lines(it)), page.runs], [[['0 sendrecv']], ['1 sends', '1 receives']]);
   page.takes();
   await soon();
   assert.equal(page.given.length, 3);
@@ -685,7 +685,7 @@ test('goes on after a line that ended, though it still names its sources', async
   for (let i = 0; i < 2; i++) assert.equal((await answers(ended)).at(-1), ended);
   // one that only goes along with another line isn't over
   const along = ended + part('audio', 3, 66, 'a=bundle-only\r\n').replace('audio 9', 'audio 0');
-  assert.deepEqual((await answers(along)).map((it) => lines(it)[2]), ['3 sendonly', '3 recvonly -', '3 sendrecv 66']);
+  assert.deepEqual((await answers(along)).map((it) => lines(it)[2]), ['3 sendrecv', '3 recvonly -', '3 sendrecv 66']);
 });
 
 test('sends a track that is started while a new line waits for the worker once it has it, and tells the truth about it', async () => {

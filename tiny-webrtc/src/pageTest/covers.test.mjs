@@ -175,6 +175,32 @@ test('a line of its own offer that the app stops plays nothing of the sources th
   }
 });
 
+test('a line that was stopped before it had a channel plays without the step that names a source in it, where turning its track off does not reach WebRTC', async () => {
+  for (const chrome of [133, 140, 144]) {
+    const it = sealed((text) => { const next = text.replace('named === bare ? [bare, made] : [named, bare, made]', '[bare, made]'); assert.notEqual(next, text); return next; }, chrome);
+    it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
+    await it.does('offer({})');
+    it.js('at(1).stopLine(2)');
+    await it.does(`setLocal(${JSON.stringify({ type: 'offer', sdp: it.last('done').split('\n').slice(1).join('\n') })})`);
+    await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6])));
+    assert.deepEqual(it.first.plain(), ['1 sound'], `Chrome ${chrome}`);
+  }
+});
+
+test('plays nothing of the lines of a later answer, whether it names the right sources, others or none', async () => {
+  for (const chrome of [109, 124, 133, 140, 144, 159]) for (const isEarly of [false, true]) for (const names of [[[5], [6]], [[], []], [[5], []], [[], [6]]]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${JSON.stringify(names)}`;
+    it.first.isEarly = isEarly;
+    for (const round of [1, 2]) {
+      it.js(`at(1).addTransceiver(${round}, 'audio', null, null, [], 'recvonly', [])`);
+      await it.does('setLocal(null)');
+      const parts = names.slice(0, round).map((all, i) => [String(i), 'sendonly', ...all]);
+      assert.equal(await it.does(remote('answer', theirs(round, ...parts))), 'done ', what);
+      assert.deepEqual([it.first.plain(), it.last('failed'), it.first.lines.every((one) => it.first.covered.has(one))], [[], undefined, true], what);
+    }
+  }
+});
+
 test('what the app stops while its offer takes effect is stopped right after, and its tracks stay on or off', async () => {
   const it = sealed();
   it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
@@ -259,7 +285,7 @@ const lines = ({ sdp }) => sdp.split(/^m=/m).slice(1).map((it) => [/^a=mid:(.*)\
 test('the web view gets a line silent and without its sources first, then as if nobody sent, then as it is, and the app only sees that', async () => {
   const it = sealed(), given = theirs(1, ['a', 'sendrecv', 5], ['b', 'sendonly', 6, 7]);
   assert.equal(await it.does(remote('offer', given)), 'done ');
-  assert.deepEqual(it.first.given.map(lines), [['a sendonly', 'b sendonly'], ['a recvonly -', 'b inactive -'], ['a sendrecv 5', 'b sendonly 6 7']]);
+  assert.deepEqual(it.first.given.map(lines), [['a sendrecv', 'b sendonly'], ['a recvonly -', 'b inactive -'], ['a sendrecv 5', 'b sendonly 6 7']]);
   assert.equal(it.first.given[2].sdp, given);
   assert.deepEqual(it.posts.filter((one) => /^1 (remote|signaling|lines|done)/.test(one)).map((one) => one.split('\n')[0].split(' ')[1]), ['remote', 'signaling', 'lines', 'done']);
   assert.equal(it.last('remote'), `offer\n${given}`);
@@ -304,10 +330,30 @@ test('an answer is given in both steps before the page does anything else, as ne
   const [first, second] = it.first.given.map((one) => one.sdp.split('\r\n').filter((text) => !/^a=(sendonly|sendrecv|recvonly|inactive|msid:- -)$/.test(text)));
   assert.deepEqual(first, second);
   // and if it does all the same, that's the end
-  const other = await offered((text) => { const next = text.replace('first = give(type, bare)', "first = Promise.reject(new Error('Not like this'))"); assert.notEqual(next, text); return next; });
+  const other = await offered((text) => { const next = text.replace('.map((sdp) => give(type, sdp));', ".map((sdp, i) => (i ? give(type, sdp) : Promise.reject(new Error('Not like this'))));"); assert.notEqual(next, text); return next; });
   assert.match(await other.does(remote('answer', theirs(1, ['0', 'sendrecv', 5]))), /^undone /);
   await other.settled();
   assert.deepEqual([other.first.signalingState, other.last('failed')], ['closed', 'Error: Not like this']);
+  // also if the second one is refused before it has taken the first
+  const third = await offered((text) => { const next = text.replace('.map((sdp) => give(type, sdp));', ".map((sdp, i) => (i ? Promise.reject(new Error('Not like this')) : give(type, sdp)));"); assert.notEqual(next, text); return next; });
+  assert.match(await third.does(remote('answer', theirs(1, ['0', 'sendrecv', 5]))), /^undone /);
+  await third.settled();
+  assert.deepEqual([third.first.signalingState, third.last('failed')], ['closed', 'Error: Not like this']);
+});
+
+test('an offer takes the lines that the app added just as without encryption, whatever each side does in them', async () => {
+  const ways = ['sendrecv', 'sendonly', 'recvonly', 'inactive'];
+  for (const offered of ways) for (const mine of ways) for (const count of [1, 2]) {
+    const [sealedOne, plainOne] = await Promise.all([1, 2].map(async (number) => {
+      const it = sealed(), mids = ['a', 'b'].slice(0, count);
+      it.js(`at(${number}).addTrack(1, 7, 'mic', ['me']); at(${number}).setDirection(1, '${mine}')`);
+      assert.equal(await it.does(remote('offer', theirs(1, ...mids.map((mid) => [mid, offered]))), number), 'done ');
+      const all = number === 1 ? it.first : it.second;
+      return all.lines.map((one) => [one.mid, one.direction, !!one.isAdded]);
+    }));
+    assert.deepEqual(sealedOne, plainOne, `${offered}, ${mine}, ${count}`);
+    assert.equal(plainOne.find((one) => one[2])[0], offered.includes('recv') ? 'a' : null);
+  }
 });
 
 test('nobody takes a description back or gives a provisional one, and the connection goes on as it was', async () => {
@@ -345,7 +391,7 @@ test('one that WebRTC refuses leaves the connection as it was, and one that it r
   assert.deepEqual([it.first.signalingState, it.posts.filter((one) => /^1 (failed|remote|signaling)/.test(one))], ['stable', []]);
   assert.equal(await it.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), 'done ');
   // in the second and the third step
-  for (const what of ['noted.then(() => give(type, made))', 'give(it.type, real())']) {
+  for (const what of ['(isOffer ? give(type, made) : Promise.resolve())', 'give(it.type, real())']) {
     const other = sealed((text) => { const next = text.replace(what, "Promise.reject(new Error('Not like this'))"); assert.notEqual(next, text); return next; });
     assert.match(await other.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), /^undone /);
     await other.settled();
@@ -374,7 +420,7 @@ test('a description that WebRTC reads in another way than the script ends the co
 test('a line with the port 0 that goes along with another is made safe like any, and its end need not have a line break', async () => {
   const it = sealed(), along = theirs(1, ['a', 'sendrecv', 5]).replace('audio 9', 'audio 0').replace('a=ssrc', 'a=bundle-only\r\na=ssrc');
   await it.does(remote('offer', along.trim()));
-  assert.deepEqual(it.first.given.map(lines).slice(0, 2), [['a sendonly'], ['a recvonly -']]);
+  assert.deepEqual(it.first.given.map(lines).slice(0, 2), [['a sendrecv'], ['a recvonly -']]);
 });
 
 test('a connection that would not have the guard fails before it begins, whether its script is missing or without effect', async () => {
