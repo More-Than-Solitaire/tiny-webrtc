@@ -3137,7 +3137,10 @@ test('a connection only ends, and only takes the next description, once a limit 
       await page.run(20);
       page.context.said = said;
       page.js(`const real = pc.${does}.bind(pc); pc.${does} = (...all) => { said.push('${does}'); return real(...all); };
-        let done; media.video.sender.setParameters = () => { said.push('set'); return new Promise((it) => { done = it; }); }; limit(2, 'video', 300000); ${what}`);
+        let done; media.video.sender.setParameters = () => { said.push('set'); return new Promise((it) => { done = it; }); }; limit(2, 'video', 300000)`);
+      // the app's calls come one by one
+      await page.run(1);
+      page.js(what);
       // the channel closes first, which takes its time
       if (what === 'shut()') page.js('channels.clear()');
       await page.run(100);
@@ -3209,7 +3212,6 @@ test('a limit that is refused for good is not left there by another one that cam
   page.js("count = 9; keepLimit('video'); count = 0");
   await page.run(20);
   page.js('count = 3');
-  assert.equal(page.js('media.video.sender.rate'), 100_000);
   await page.run(1000);
   assert.deepEqual([page.types(3), page.js('wants.video.limit'), page.js('media.video.sender.rate')], [['rejected'], 300_000, 300_000]);
 });

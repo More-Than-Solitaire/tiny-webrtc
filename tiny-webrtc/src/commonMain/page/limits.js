@@ -16,7 +16,8 @@ function keepLimit(kind) {
   const line = media[kind];
   if (!line || line.stopped) return Promise.resolve();
   return tune(line.sender, (all) => {
-    // only now, as this can come after a newer one, and has to set the same then
+    // it may have waited, and may not start while the connection ends
+    if (ending) throw new TypeError('It is closing');
     const wanted = wants[kind].limit, most = kind === 'audio' ? Math.min(wanted || audioBits, audioBits) : wanted || (window.webkit ? $VIDEO_KBITS * 1000 : 0);
     // web views before Chrome 110 have none until there's an answer, after which this is done again
     if (shape && kind === 'video') shape(all.encodings || [], wanted);
@@ -36,11 +37,7 @@ function limit(number, kind, most) {
   // without a step it's from before the first description, and the answer has it done again
   inTurn(() => keepLimit(kind)).then(() => number && post('accepted', '', number), (e) => {
     if (!number) return;
-    if (wants[kind].limit === most) {
-      wants[kind].limit = before;
-      // another one may have set it meanwhile
-      inTurn(() => keepLimit(kind)).catch(() => {});
-    }
+    if (wants[kind].limit === most) wants[kind].limit = before;
     post('rejected', e, number);
   });
 }

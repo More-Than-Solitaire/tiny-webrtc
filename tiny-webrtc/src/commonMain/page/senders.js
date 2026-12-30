@@ -6,20 +6,24 @@ whenSet = (then, end = performance.now() + 400) => {
   const left = end - performance.now();
   return setting.size && left > 0 ? Promise.race([Promise.all(setting), later(left)]).then(() => whenSet(then, end)) : then();
 };
-// Has [change] change how [sender] sends, given WebRTC's parameters. They only count until something else about the sender changed, and then this asks for them
-// again, up to [tries] times, unless [isOld] says by then that something newer counts. [inTurn] calls what it's given once no description is on its way, as that can end the line.
-function tune(sender, change, tries, inTurn, isOld = () => false) {
-  return new Promise((done) => {
+// for each sender the last of what was asked of it, which is through once that's done or has failed for good
+var queues = window.queues || new WeakMap();
+// Has [change] change how [sender] sends, given WebRTC's parameters, once all that was asked of it before is through: while one is being set, WebRTC refuses the next and takes the one after that. The parameters
+// only count until something else about the sender changed, and then this asks for them again, up to [tries] times, but not if something is wrong with the values themselves, which is a TypeError or a RangeError.
+// [inTurn] calls what it's given once no description is on its way, as that can end the line.
+function tune(sender, change, tries, inTurn) {
+  const run = () => new Promise((done) => {
     const all = sender.getParameters();
     change(all);
     const it = sender.setParameters(all), end = it.catch(() => {}).then(() => setting.delete(end));
     setting.add(end);
-    done(it);
+    // the next ones can't wait for good
+    done(Promise.race([it, later(5000).then(() => { throw new TypeError('No answer'); })]));
   }).catch((e) => {
-    if (!tries) throw e;
-    return later(200).then(() => inTurn(() => {
-      if (isOld()) throw e;
-      return tune(sender, change, tries - 1, inTurn, isOld);
-    }));
+    if (!tries-- || /^(Type|Range)Error$/.test(e.name)) throw e;
+    return later(200).then(() => inTurn(run));
   });
+  const it = Promise.resolve(queues.get(sender)).then(() => inTurn(run));
+  queues.set(sender, it.catch(() => {}));
+  return it;
 }

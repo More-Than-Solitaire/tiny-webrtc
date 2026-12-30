@@ -135,6 +135,8 @@ function stopLine(key) {
   it.t.direction = 'inactive';
   it.give(null);
 }
+// calls [then] once no description is on its way
+const inTurn = (then) => steps.then(then);
 // Makes a line that rests a new one if the other side sends another track in it now, as for that side it's a free one. The one from before may still be there, and doesn't count.
 function renew(before, t) {
   const now = sentIn(theirPart(t));
@@ -152,7 +154,7 @@ function renew(before, t) {
     delete one.maxBitrate;
     delete one.maxFramerate;
     delete one.scaleResolutionDownBy;
-  }), 0).catch(() => {});
+  }), 0, inTurn).catch(() => {});
 }
 // stops sending in a line what's sent there now
 function leave(it) {
@@ -380,11 +382,10 @@ function endLines() {
 // Sets how a line's track is sent, as the app wants it. WebRTC refuses it while there's a new description, so it's tried again then.
 function setParameters(key, wants, tries) {
   // looked up only now, as the key can mean another line later
-  const it = senderLine(key), inTurn = (then) => steps.then(then);
-  if (!it) return;
-  // Of several at once, WebRTC refuses some, and those come again after newer ones. Each has its own values all the same, as a newer one may be refused for its own.
-  const turn = it.turn = (it.turn || 0) + 1, isOld = () => !!it.counts && it.counts.turn > turn;
-  const set = () => isOver || isStopped(it.t) || isOld() || tune(it.t.sender, (now) => {
+  const it = senderLine(key);
+  if (it) tune(it.t.sender, (now) => {
+    // it may have waited, and may not start while the line or the connection ends
+    if (isOver || isStopped(it.t)) throw new TypeError();
     // Chrome 69 and 74 have none before there's an answer
     if (!now.encodings || now.encodings.length === 0) now.encodings = wants.encodings.map(() => ({}));
     wants.encodings.forEach((one, i) => {
@@ -393,13 +394,10 @@ function setParameters(key, wants, tries) {
       Object.keys(one).forEach((name) => { if (one[name] === null) delete to[name]; else to[name] = one[name]; });
     });
     if (wants.degradationPreference) now.degradationPreference = wants.degradationPreference;
-  }, tries, inTurn, isOld).then(() => {
-    if (isOld()) inTurn(it.counts.set); else it.counts = { turn: turn, set: set };
-  }, (e) => {
-    // nothing is sent any more, so it doesn't matter how, and nothing was wrong with one that only came too late
-    if (!isOver && !isStopped(it.t) && !(isOld() && e.name === 'InvalidStateError')) post('parameters', e, key);
+  }, tries, inTurn).catch((e) => {
+    // nothing is sent any more, so it doesn't matter how
+    if (!isOver && !isStopped(it.t)) post('parameters', e, key);
   });
-  if (running) inTurn(set); else set();
 }
 // Has the next description name only these codecs for a line, each by its type and its parameters, in this order, or all if there are none. The web view wants those that it said
 // itself. On iOS, H.265 is as if the app hadn't said it, so that no line is left with it alone, which the web view then can't use.
