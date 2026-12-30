@@ -106,6 +106,18 @@ class EngineTest {
     @Test
     fun playsNothingPlainOnceTheAppStoppedLines() = playsNothingPlain(EngineTests.Way.STOPPED)
 
+    @Test
+    fun playsWhatComesEarly() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsWhatComesEarly() }
+    }
+
+    @Test
+    fun playsNothingPlainOfLinesStoppedEarly() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsNothingPlainOfLinesStoppedEarly() }
+    }
+
     /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */
     @Test
     fun playsNothingPlainAloud() {

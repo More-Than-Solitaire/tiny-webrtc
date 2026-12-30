@@ -90,10 +90,10 @@ window.RTCPeerConnection = class extends PlainConnection {
     const refusal = this.refusal(it, false);
     if (refusal) return Promise.reject(new Error(refusal));
     // A new line can be heard as soon as there's an answer, and in older versions WebRTC no longer looks once the app stopped it. So it looks now, and what the app stops until then is stopped right after.
-    const lines = this.getTransceivers().filter((t) => !this.covered.has(t)), stops = lines.map((t) => t.stop), stopped = [];
+    const lines = this.getTransceivers().filter((t) => !this.covered.has(t)), stopped = [];
     lines.forEach((t) => { t.stop = () => { stopped.push(t); }; });
     const goOn = () => {
-      lines.forEach((t, i) => { t.stop = stops[i]; });
+      lines.forEach((t) => { delete t.stop; });
       if (this.signalingState === 'closed') return;
       lookAgain(lines);
       stopped.forEach((t) => t.stop());

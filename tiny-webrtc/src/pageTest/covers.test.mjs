@@ -185,6 +185,16 @@ test('what the app stops while its offer takes effect is stopped right after, an
   assert.equal(second.direction, 'stopped');
 });
 
+test('a line can be stopped after two of its offers took effect at once', async () => {
+  const it = sealed();
+  it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', [])");
+  const offer = await it.first.createOffer();
+  await Promise.all([it.first.setLocalDescription(offer), it.first.setLocalDescription(offer)]);
+  const [line] = it.first.lines;
+  it.js('at(1).stopLine(1)');
+  assert.equal(line.direction, 'stopped');
+});
+
 test('closing while a description takes effect is no failure', async () => {
   const it = sealed();
   let count = 0;
