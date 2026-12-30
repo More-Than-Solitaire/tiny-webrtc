@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The streams of a track weren't named in lines that the other side had offered,** with the engine and `tiny-webrtc-compat`, if the app gave them with `setStreams` and not with `addTrack`: the other side then
+  saw the track in no stream. It's since 0.9.0 in `tiny-webrtc-compat`, and since 0.11.0 in the engine. Now they're in the answer and in later offers.
+
 ## 0.12.4 (2026-12-30)
 
 - **All connections of an app could fail at once with "The WebView crashed",** if one of them was closed, or one of its lines ended, right after something about its sound or video was set. That's a fault of
