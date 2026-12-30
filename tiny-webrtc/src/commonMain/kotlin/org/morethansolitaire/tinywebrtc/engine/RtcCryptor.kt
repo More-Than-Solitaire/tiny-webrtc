@@ -93,7 +93,7 @@ internal class Cryptors(private val engine: RtcEngine) {
     /** Has [page], which is a new one or has no connection that encrypts yet, get what does it */
     fun start(page: FactoryPage) {
         // by itself, so that nothing is played as it is also if the other can't start its worker
-        page.run("${PageScripts.SOURCES}\n${PageScripts.COVERS}")
+        page.run(PageScripts.COVERS)
         page.run("${PageScripts.CRYPTOR}\n${PageScripts.CRYPTORS}")
     }
 

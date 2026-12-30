@@ -92,13 +92,19 @@ class EngineTest {
     fun playsNothingPlainInALaterOffer() = playsNothingPlain(EngineTests.Way.LATER)
 
     @Test
-    fun playsNothingPlainOnceAnOfferWasTakenBack() = playsNothingPlain(EngineTests.Way.TAKEN_BACK)
+    fun playsNothingPlainOnceAnOfferCouldNotBeTakenBack() = playsNothingPlain(EngineTests.Way.TAKEN_BACK)
 
     @Test
-    fun playsNothingPlainInAnOfferThatTakesBackThisSides() = playsNothingPlain(EngineTests.Way.TAKES_BACK)
+    fun playsNothingPlainOnceBothSidesOffered() = playsNothingPlain(EngineTests.Way.TAKES_BACK)
 
     @Test
     fun playsNothingPlainInALineThatIsUsedAgain() = playsNothingPlain(EngineTests.Way.AGAIN)
+
+    @Test
+    fun playsNothingPlainInALineThatIsTakenUpAgain() = playsNothingPlain(EngineTests.Way.BACK)
+
+    @Test
+    fun playsNothingPlainOnceTheAppStoppedLines() = playsNothingPlain(EngineTests.Way.STOPPED)
 
     /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */
     @Test

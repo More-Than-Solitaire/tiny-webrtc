@@ -86,6 +86,9 @@ class EncryptionTest {
     }
 
     @Test
+    fun decodesNothingPlainOfLinesTakenUpAgain() = encrypting { tests.decodesNothingPlainOfLinesTakenUpAgain(isStrict = true) }
+
+    @Test
     fun playsNothingPlainBesideWhatIsEncrypted() = encrypting { tests.playsNothingPlainBesideWhatIsEncrypted() }
 
     @Test

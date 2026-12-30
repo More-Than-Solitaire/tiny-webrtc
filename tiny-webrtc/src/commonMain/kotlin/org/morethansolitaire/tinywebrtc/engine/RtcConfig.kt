@@ -44,7 +44,7 @@ public class RtcConfig(
 /** An offer, an answer, a provisional one, or what takes an offer back */
 @EngineApi
 public class RtcDescription(
-    /** `offer`, `answer`, `pranswer` or `rollback` */
+    /** `offer`, `answer`, `pranswer` or `rollback`; a connection that encrypts only takes the first two */
     @JvmField public val type: String,
     /** What it says; empty for a `rollback` */
     @JvmField public val sdp: String,

@@ -324,3 +324,14 @@ internal fun onlyWith(name: String, sdp: String): String? {
         }
     return if (isThere) parts.joinToString("\r\nm=") else null
 }
+
+/** [sdp] with its last [count] lines turned down */
+internal fun withoutLast(count: Int, sdp: String): String {
+    val parts = sdp.split(Regex("(?m)^(?=m=)")).toMutableList()
+    for (i in parts.size - count until parts.size) {
+        val mid = Regex("a=mid:(\\S+)").find(parts[i])!!.groupValues[1]
+        parts[0] = parts[0].replace(Regex("(a=group:BUNDLE.*) $mid\\b"), "$1")
+        parts[i] = parts[i].replace(Regex("^(m=\\S+) \\d+"), "$1 0").replace(Regex("(?m)^a=(ssrc|ssrc-group|msid|candidate):.*\r?\n"), "")
+    }
+    return parts.joinToString("")
+}

@@ -375,20 +375,63 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /** The library if it only had all lines go through the worker, and left the rest to the web view */
+    private fun careless() = library { it.changed("if (!configuration.encodedInsertableStreams) return;" to "return;") }
+
+    /**
+     * Plain sound and pictures of lines that the server turns down and takes up again aren't decoded, though it goes on sending in them and the library's page has a lot to do, and encrypted ones are
+     * played after that. By itself, the web view decodes some of the plain ones, which is only sure if that's [strict][isStrict].
+     */
+    @Throws(Exception::class)
+    suspend fun decodesNothingPlainOfLinesTakenUpAgain(isStrict: Boolean) {
+        for ((library, isHeldBack) in listOf(library() to true, careless() to false)) {
+            offered(sends = "plain", library = library) { peer, server ->
+                server.offerInAddition("audio")
+                val offer = withOtherSources(server.offerInAddition("video"))
+                server.accept(within("the answer") { peer.acceptOffer(offer) })
+                last!!.first.run("setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)")
+                var version = 1_000
+                // the server isn't told of the answers, and so goes on as after the last one
+                repeat(4) {
+                    for (told in listOf(withoutLast(2, offer), offer)) {
+                        val next = Regex("(?m)^(o=\\S+ \\S+) \\d+").replace(told) { "${it.groupValues[1]} ${++version}" }
+                        within("the answer") { peer.acceptOffer(next) }
+                    }
+                }
+                delay(4.seconds)
+                val (pictures, sound) = decoded()
+                println(
+                    "Of lines taken up again, ${if (isHeldBack) "the library" else "the web view by itself"} decodes $pictures plain pictures and $sound of sound",
+                )
+                if (!isHeldBack) {
+                    check(!isStrict || pictures > 0 || sound > 0.000001) {
+                        "The web view decodes nothing plain by itself either; the server: ${server.state()}"
+                    }
+                    return@offered
+                }
+                check(pictures == 0.0 && sound < 0.000001) {
+                    "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}"
+                }
+                server.sends("encrypted")
+                within("all to be decrypted", limit = 40.seconds) {
+                    for (it in peer.remoteAudios.value.map {
+                        it.isDecrypted!!
+                    } + peer.remoteVideos.value.map { it.isDecrypted!! }) {
+                        it.first { isDecrypted -> isDecrypted }
+                    }
+                }
+                check(peer.state.value == PeerConnectionState.OPEN) { "It's closed: ${peer.failure}" }
+            }
+        }
+    }
+
     /**
      * A plain tone from another source isn't heard beside what's encrypted in the same line, of which the app is told that it's decrypted. If the library didn't
      * have every source go through the worker, it would be.
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlainBesideWhatIsEncrypted() {
-        val careless =
-            library {
-                it.changed(
-                    "return withoutSources(" to "return sdp; (",
-                    "if (bad) throw uncoveredLine(" to "if (false) throw uncoveredLine(",
-                )
-            }
-        for ((library, isHeard) in listOf(library() to false, careless to true)) {
+        for ((library, isHeard) in listOf(library() to false, careless() to true)) {
             val server = ListeningServer(newPage())
             val peer = library.connect(PeerConfig(channel = null, audio = AudioConfig(maxIncoming = 4), encryption = EncryptionConfig(key)))
             try {
@@ -420,14 +463,13 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
     }
 
     /**
-     * An offer with a line that WebRTC takes for another than its text seems to say is refused, also if only WebRTC's own text shows it, and the connection goes on
-     * as before, with the next good offer too
+     * An offer with a line that WebRTC takes for another than its text seems to say is refused, and the connection goes on as before, with the next good offer too. If only WebRTC's own text showed
+     * it, the connection would end.
      */
     @Throws(Exception::class)
     suspend fun refusesLinesThatSeemToBeOthers() {
-        val trusting =
-            library { it.changed("return 'It has odd line breaks'" to "0", "return 'One of its lines has several names'" to "0") }
-        for (library in listOf(library(), trusting)) {
+        val trusting = library { it.changed("return 'One of its lines has several names'" to "0") }
+        for ((library, isRefused) in listOf(library() to true, trusting to false)) {
             offered(library = library) { peer, server ->
                 val tracks = peer.remoteAudios.value + peer.remoteVideos.value
                 server.offerInAddition("audio")
@@ -439,7 +481,7 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                         { "${it}a=x-foo:\rm=audio\ra=mid:0\r\n" },
                         { "${it}a=x-foo:\u2028m=audio\u2028a=mid:0\r\n" },
                     )
-                for (trick in tricks) {
+                for (trick in tricks.take(if (isRefused) 3 else 1)) {
                     val parts = withOtherSources(server.offerAgain()).split("\r\nm=")
                     val last = own.replace(parts.last()) { trick(it.value) }
                     val refusal = runCatching {
@@ -447,6 +489,11 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                     }.exceptionOrNull()
                     check(refusal is PeerConnectionException) { "It ended with $refusal" }
                     println("Refused: ${refusal.message}")
+                    if (!isRefused) {
+                        within("the end") { peer.state.first { it != PeerConnectionState.OPEN } }
+                        check("could be played" in peer.failure.toString()) { "It ended with ${peer.failure}" }
+                        return@offered
+                    }
                     check(peer.state.value == PeerConnectionState.OPEN && peer.remoteAudios.value + peer.remoteVideos.value == tracks) {
                         "It's not as before: ${peer.failure}"
                     }

@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- **Security: a connection of the engine or `tiny-webrtc-compat` that encrypts now plays nothing that isn't encrypted, whatever the offers and answers it gets say.** Before, that
-  depended on them. Nothing that your app sends was affected, nor `TinyWebRtc`. If you use `connect(encrypts = true)` or a `FrameCryptor`, please update.
-  - A description that can't be made safe is refused. If the web view only finds that out once it has taken it, the connection fails, and nothing is played before that.
-  - This adds 4.3 KB to apps that encrypt with either, 0.2 KB to those that encrypt with `TinyWebRtc`, and 0.1 KB at most to others.
+- **Security: a connection that encrypts now plays nothing that isn't encrypted, whatever the offers and answers it gets say.** Before, that depended on them. That goes for `TinyWebRtc` with an
+  `EncryptionConfig`, the engine's `connect(encrypts = true)` and a `FrameCryptor` of `tiny-webrtc-compat`. Nothing that your app sends was affected. If your app encrypts, please update.
+  - If the web view can't be made to keep something back, the connection fails, and nothing is played before that.
+  - **With the engine and `tiny-webrtc-compat`, such a connection no longer takes back an offer,** neither with a `rollback` nor by an offer of the other side while its own is open, and takes no provisional
+    answers. Each is refused with the reason, in `onSetFailure` with the latter, and the connection goes on as it was. Connections that don't encrypt still take all of that.
+  - This adds 5.4 KB to apps that encrypt with either, 3.2 KB to those that encrypt with `TinyWebRtc`, and 0.1 KB at most to others.
 - **Security: dial tones went out readable in connections that encrypt,** with the engine's `connect(encrypts = true)` and with a `FrameCryptor` of `tiny-webrtc-compat`, in 0.11.0 to 0.12.2. If your app sent
   tones in such a call, a call server in between could read which keys were pressed. Nobody else on the way could, as WebRTC encrypts everything up to that server. Sound, video and `TinyWebRtc` weren't affected: it never sent tones with encryption.
   - Tones go past what encrypts, so now such a connection sends none, also while a cryptor is switched off. `takesTones`, `sendTones`, `canInsertDtmf` and `insertDtmf` return false, and the log says why once.

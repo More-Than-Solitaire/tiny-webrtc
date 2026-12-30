@@ -1,4 +1,4 @@
-// Goes after cryptor.js, sources.js and the scripts for media in the pages of connections that encrypt it. What this can't encrypt isn't sent, and what it can't
+// Goes after cryptor.js, covers.js and the scripts for media in the pages of connections that encrypt it. What this can't encrypt isn't sent, and what it can't
 // decrypt isn't played, whatever goes wrong.
 let worker = null;
 // The tracks that wait for the first key or for the worker to have their line, by what sends them, and whether there's a key. A phone whose first
@@ -32,48 +32,12 @@ extras.connecting.push((configuration) => {
   watch();
 });
 extras.offering.push(guardLines);
-// The lines of which every source goes through the worker (see sources.js). The web view doesn't get to see those of another line the first time. Later, that would interrupt it.
-const covered = new WeakSet();
-// whether it gets to see them all the same
-let showsSources = false;
-const uncovered = prepare;
-prepare = (text) => {
-  const sdp = uncovered(text);
-  if (showsSources) return sdp;
-  return withoutSources(sdp, (mid) => covered.has(lineOf(mid)));
-};
-// none for a line without a name, which others can have none of yet either
-const lineOf = (mid) => mid && pc.getTransceivers().find((line) => !line.stopped && line.mid === mid);
-// refuses what the connection [to] took if a line in it has only some of its sources go through the worker
-function examine(to) {
-  const bad = readBack(to).find((part) => part.isNamed && !covered.has(lineOf(part.mid)));
-  if (bad) throw uncoveredLine(bad.mid);
-}
-const cover = () => readBack(pc).forEach((part) => {
-  const line = lineOf(part.mid);
-  if (line && !part.isNamed && isGuarded(line.receiver)) covered.add(line);
-});
 extras.checking.push(oddityOf);
-// before the connection gets to see it, which goes on as it was then
-judge = (trial, offer) => trial.setRemoteDescription({ type: 'offer', sdp: prepare(offer) }).then(() => examine(trial));
-// An offer then goes to the web view again with its sources, as some servers only tell the voices of several people apart by their sources. An answer can't, but it's only
-// about this side's own lines, one for each kind.
-extras.answering.push(() => {
-  showsSources = true;
-  const all = prepare(theirs);
-  showsSources = false;
-  const isChanged = prepare(theirs) !== all;
-  examine(pc);
-  return guardLines().then(() => {
-    cover();
-    return isChanged ? pc.setRemoteDescription({ type: 'offer', sdp: all }).then(() => examine(pc)) : null;
-  });
-});
-extras.answered.push(() => {
-  // an answer can't be taken back any more
-  try { examine(pc); } catch (e) { return fail(e); }
-  cover();
-});
+// covers.js sees to it that the web view keeps everything back, and WebKit only does so once each line goes through the worker. Lines that its descriptions make get there while they have no sources yet.
+Object.assign(RTCPeerConnection.prototype, { end: fail, guardLines: guardLines });
+extras.answering.push(guardLines);
+// An offer that was taken in and can't be answered, or one of this side's that the other side's last answer doesn't fit. Without encryption it's taken back.
+extras.refused.push(() => { if (pc.signalingState !== 'stable' && !asked) fail("An offer failed, and a connection that encrypts can't take one back"); });
 // the numbers of the codecs that both sides agreed on, for web views whose frames don't say the name
 extras.answered.push(() => {
   const all = [];

@@ -38,6 +38,9 @@ final class EncryptionWebRtcTests: XCTestCase {
     func testDecodesNothingPlainFromSourcesAnAnswerDoesNotName() async throws { try await tests.decodesNothingPlainFromSourcesNobodyNamed(isOffered: false, isSilentFirst: false) }
 
     @MainActor
+    func testDecodesNothingPlainOfLinesTakenUpAgain() async throws { try await tests.decodesNothingPlainOfLinesTakenUpAgain(isStrict: false) }
+
+    @MainActor
     func testPlaysNothingPlainBesideWhatIsEncrypted() async throws { try await tests.playsNothingPlainBesideWhatIsEncrypted() }
 
     @MainActor

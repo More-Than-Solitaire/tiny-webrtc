@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
@@ -200,6 +201,26 @@ public class FrameCryptorTest {
     long decoded = viewer.decoded();
     System.out.println("By itself, the web view played " + decoded + " pictures that weren't encrypted, and the app got " + viewer.seen.get());
     assertTrue("The web view plays nothing that isn't encrypted by itself either", decoded > 0);
+  }
+
+  /** That would make its lines anew, and the web view may play what comes in them as it is then */
+  @Test
+  public void aConnectionThatEncryptsTakesNothingBack() throws Exception {
+    assumeTrue(WebViewVersion.get() >= 109);
+    film();
+    keys();
+    Side viewer = new Side(), sender = new Side();
+    sender.sendTo(viewer);
+    SessionDescription back = new SessionDescription(SessionDescription.Type.ROLLBACK, "");
+    for (Step step : new Step[] {it -> viewer.connection.setRemoteDescription(it, back), it -> sender.connection.setLocalDescription(it, back)}) {
+      Throwable refusal = assertThrows(ExecutionException.class, () -> made(step)).getCause();
+      assertTrue(refusal.getMessage(), refusal.getMessage().contains("takes no rollback"));
+    }
+    // and both go on
+    assertEquals(PeerConnection.SignalingState.HAVE_REMOTE_OFFER, viewer.connection.signalingState());
+    SessionDescription answer = made(it -> viewer.connection.createAnswer(it, new MediaConstraints()));
+    made(it -> viewer.connection.setLocalDescription(it, answer));
+    made(it -> sender.connection.setRemoteDescription(it, answer));
   }
 
   /** {@code it} with another source in place of each of its own */

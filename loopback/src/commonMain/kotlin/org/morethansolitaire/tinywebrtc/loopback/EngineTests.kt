@@ -1523,14 +1523,20 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** It offers more lines later, with other sources for the first ones too, and another way through the network */
         LATER,
 
-        /** Its first offer is taken back */
+        /** The app wants to take back its first offer, which is refused, and goes on with it */
         TAKEN_BACK,
 
-        /** Its offer takes back this side's */
+        /** It offers while this side's offer is open, which is refused, and then answers that; and it offers more lines later */
         TAKES_BACK,
 
         /** Its lines end, and it uses their places for others */
         AGAIN,
+
+        /** It turns down lines and takes them up again, while it goes on sending in them and this side's page has a lot to do */
+        BACK,
+
+        /** The app stops lines, one of its own offer as well, in which it sends all the same as it doesn't know yet */
+        STOPPED,
     }
 
     /** [sdp] with sources from [first] on in place of its own, and without what groups them */
@@ -1566,15 +1572,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     @Throws(Exception::class)
     suspend fun playsNothingPlain(way: Way) {
         played(way, isHeldBack = true)
-        if (way == Way.ANSWER) return
         val plain = played(way, isHeldBack = false)
         println("$way: by itself, the web view decodes $plain of what isn't encrypted")
-        check(plain.first > 0) { "The web view decodes nothing that isn't encrypted by itself either, $way" }
+        check(plain.first > 0 || plain.second > 0.001) { "The web view decodes nothing that isn't encrypted by itself either, $way" }
     }
 
     /**
-     * Nothing that isn't encrypted comes out of the device either, whose [output] is how loud it is right now, in dB, and below -90 for silence; by itself, the web view would play it. Only this tells
-     * for sound: the web view doesn't count what it plays with no volume, as while the page is muted.
+     * Nothing that isn't encrypted comes out of the device either, whose [output] is how loud it is right now, in dB, and below -90 for silence; by itself, the web view would play it.
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlainAloud(output: () -> Int) {
@@ -1590,15 +1594,16 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /**
      * What's decoded of the other side before the app decrypts anything; it goes on after that only if the page [isHeldBack] as always, and not as its web view would be by itself. If there's something to
-     * [listen] at the device's output with, it does so whenever nothing may be played, and only then it plays anything aloud: the tone that a page made up.
+     * [listen] at the device's output with, it does so whenever nothing may be played.
      */
     private suspend fun played(way: Way, isHeldBack: Boolean, listen: ((String) -> Unit)? = null): Pair<Int, Double> {
-        val (own, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
-        val gets = Side(own, true)
+        val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
+        val gets = Side(mine, true)
         val sends = Side(others, true)
         gets.other = sends
         sends.other = gets
-        own.mute(microphone = false, playing = listen == null)
+        // The web view doesn't count sound that it plays with no volume, so it plays aloud what gets through
+        mine.mute(microphone = false, playing = false)
         val key = "a secret nobody may see".encodeToByteArray()
         // what encrypts each line, and what the app gets of it
         val fed = LinkedHashMap<RtcTransceiver, Crypt>()
@@ -1626,6 +1631,23 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
         }
 
+        /** The other side takes this one's [offer], sends in all its lines, and answers with sources from 1000 on; [meanwhile] is before this side knows that */
+        suspend fun answered(offer: RtcDescription, meanwhile: () -> Unit = {}) {
+            sends.connection.setRemoteDescription(offer)
+            delay(500.milliseconds)
+            feed()
+            val answer = sends.connection.createAnswer()
+            sends.connection.setLocalDescription(answer)
+            meanwhile()
+            gets.connection.setRemoteDescription(RtcDescription("answer", named(answer.sdp, 1000)))
+        }
+
+        /** This side's offer, which it goes on with */
+        suspend fun own(): RtcDescription = gets.connection.createOffer().also { gets.connection.setLocalDescription(it) }
+
+        // the one that's open when the other side offers too
+        var open: RtcDescription? = null
+
         /** The other side offers, and names sources from [first] on, or its own if that's null */
         suspend fun offered(first: Int?) {
             feed()
@@ -1634,9 +1656,19 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             val told = if (first == null) offer else RtcDescription("offer", named(offer.sdp, first))
             if (way == Way.TAKEN_BACK) {
                 gets.connection.setRemoteDescription(told)
-                gets.connection.setRemoteDescription(RtcDescription("rollback", ""))
+                val refusal = runCatching { gets.connection.setRemoteDescription(RtcDescription("rollback", "")) }.exceptionOrNull()
+                check((refusal != null) == isHeldBack) { "Taking back an offer ends with $refusal" }
             }
-            gets.connection.setRemoteDescription(told)
+            if (way == Way.TAKES_BACK && first == 1000) {
+                val refusal = runCatching { gets.connection.setRemoteDescription(told) }.exceptionOrNull()
+                check((refusal != null) == isHeldBack) { "An offer while this side's is open ends with $refusal" }
+                if (refusal != null) {
+                    sends.connection.setLocalDescription(RtcDescription("rollback", ""))
+                    return answered(open!!)
+                }
+            } else {
+                gets.connection.setRemoteDescription(told)
+            }
             val answer = gets.connection.createAnswer()
             gets.connection.setLocalDescription(answer)
             sends.connection.setRemoteDescription(answer)
@@ -1663,25 +1695,30 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             ) { "The app got what isn't encrypted $what, $way" }
         }
         try {
-            if (!isHeldBack) gets.connection.page.run("window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }")
+            // the other side does whatever it likes
+            for (it in if (isHeldBack) {
+                listOf(
+                    sends,
+                )
+            } else {
+                listOf(
+                    gets,
+                    sends,
+                )
+            }) {
+                it.connection.page.run("window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }")
+            }
             for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
             sends.connection.page.run(MADE_UP)
             sends.connection.page.run(PICTURES)
             sends.connection.page.run("drawn.size(320, 240, 0)")
             if (way == Way.ANSWER) {
                 add(gets, RtcDirection.RECV_ONLY)
-                val offer = gets.connection.createOffer()
-                gets.connection.setLocalDescription(offer)
-                sends.connection.setRemoteDescription(offer)
-                soon("lines") { while (sends.connection.transceivers().size < 2) delay(50.milliseconds) }
-                feed()
-                val answer = sends.connection.createAnswer()
-                sends.connection.setLocalDescription(answer)
-                gets.connection.setRemoteDescription(RtcDescription("answer", named(answer.sdp, 1000)))
+                answered(own())
             } else {
                 if (way == Way.TAKES_BACK) {
                     add(gets, RtcDirection.SEND_RECV)
-                    gets.connection.setLocalDescription(gets.connection.createOffer())
+                    open = own()
                 }
                 add(sends, RtcDirection.SEND_ONLY)
                 offered(1000)
@@ -1689,10 +1726,35 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             gets.connection.askStats(RtcConnection.Report { gets.ready() })
             sends.connection.askStats(RtcConnection.Report { sends.ready() })
             soon("connection $way") { gets.state.first { it == "connected" } }
-            if (way == Way.LATER) {
+            if (way == Way.LATER || way == Way.TAKES_BACK) {
                 add(sends, RtcDirection.SEND_ONLY)
-                sends.connection.restartIce()
+                if (way == Way.LATER) sends.connection.restartIce()
                 offered(2000)
+            }
+            if (way == Way.BACK) {
+                add(sends, RtcDirection.SEND_ONLY)
+                offered(2000)
+                val offer = sends.connection.createOffer().sdp
+                gets.connection.page.run("setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)")
+                // the other side isn't told of the answers, and so goes on as after the last one
+                for (i in 1..4) {
+                    for (told in listOf(withoutLast(2, offer), named(offer, 2000 + 100 * i))) {
+                        gets.connection.setRemoteDescription(RtcDescription("offer", told))
+                        gets.connection.setLocalDescription(gets.connection.createAnswer())
+                    }
+                }
+            }
+            if (way == Way.STOPPED) {
+                add(sends, RtcDirection.SEND_ONLY)
+                offered(2000)
+                gets.connection.transceivers().last().stop(now = false)
+                add(gets, RtcDirection.RECV_ONLY)
+                answered(own()) { gets.connection.transceivers().last().stop(now = false) }
+                // not the first one, whose way through the network the others share
+                gets.connection.transceivers().filter { !it.isStopped }[2].stop(now = false)
+                offered(3000)
+                offered(4000)
+                fed.keys.removeAll { it.isStopped }
             }
             if (way == Way.AGAIN) {
                 // one line would leave the connection without a way through the network
@@ -1762,7 +1824,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             return plain
         } finally {
             for (it in listOf(gets, sends)) it.connection.release()
-            for (it in listOf(own, others)) it.close()
+            for (it in listOf(mine, others)) it.close()
         }
     }
 

@@ -405,22 +405,39 @@ class Page {
       },
       RTCPeerConnection: class {
         lines = [];
-        remoteDescription = { sdp: 'v=0\r\n' };
+        remote = { sdp: 'v=0\r\n' };
+        state = 'stable';
         constructor(configuration) { if (!page.pc) { page.configuration = configuration; page.pc = this; } }
+        // the class's own, as in a web view
+        get remoteDescription() { return this.remote; }
+        get signalingState() { return this.state; }
+        addEventListener() {}
         close() {}
-        async setRemoteDescription({ type, sdp }) { page.given.push([this === page.pc ? type : 'trial', sdp]); this.remoteDescription = { type, sdp: reads(sdp) }; }
+        async setLocalDescription() {}
+        async setRemoteDescription({ type, sdp }) {
+          page.given.push([this === page.pc ? type : 'trial', sdp]);
+          this.remote = { type, sdp: reads(sdp) };
+          this.remote.sdp.split('\r\nm=').slice(1).forEach((part) => {
+            const mid = /\r\na=mid:([^\r]*)/.exec(part)?.[1];
+            if (this !== page.pc || type !== 'offer') return;
+            const line = this.lines.find((it) => it.mid === mid && !it.stopped);
+            if (!/^\S+ 0 (?![^]*a=bundle-only)/.test(part)) (line || this.addTransceiver(part.split(' ')[0])).mid = mid;
+            // one that's turned down
+            else if (line) Object.assign(line, { stopped: true, direction: 'stopped' });
+          });
+        }
         getTransceivers() { return this.lines; }
         addTransceiver(kind, { direction } = {}) { const it = { mid: String(this.lines.length), direction, stopped: false, sender: new Sender(), receiver: new Receiver(kind) }; this.lines.push(it); return it; }
         createDataChannel() { return {}; }
       },
       MediaStream: class {}, Audio: class { play() { return Promise.resolve(); } pause() {} }, document: { addEventListener() {}, createElement: () => ({ play: () => Promise.resolve() }) }, addEventListener() {},
-      navigator: { userAgent: `Chrome/${has.chrome || 159}.0` }, atob, btoa, Uint8Array,
+      navigator: { userAgent: has.webkit ? 'iPhone' : `Chrome/${has.chrome || 159}.0` }, atob, btoa, Uint8Array,
     };
     if (has.transform !== false) context.RTCRtpScriptTransform = class { constructor(worker, options) { this.options = options; page.runs.push(options[2]); } };
     context.window = context;
     vm.createContext(context);
     this.context = context;
-    this.run([['channels', 'PeerPage'], ['peer', 'PeerPage'], ['media', 'PeerPage'], ['senders', 'PeerPage'], ['limits', 'PeerPage'], ['playing', 'PeerPage'], ['audio', 'PeerPage'], ['outputs', 'PeerPage'], ['sound', 'PeerPage'], ['video', 'VideoScript'], ['pictures', 'VideoScript'], ['cryptor', 'PeerPage'], ['sources', 'PeerPage'], ['encryption', 'PeerPage']].map((it) => change(script(...it), it[0])).join('\n'));
+    this.run([['channels', 'PeerPage'], ['peer', 'PeerPage'], ['media', 'PeerPage'], ['senders', 'PeerPage'], ['limits', 'PeerPage'], ['playing', 'PeerPage'], ['audio', 'PeerPage'], ['outputs', 'PeerPage'], ['sound', 'PeerPage'], ['video', 'VideoScript'], ['pictures', 'VideoScript'], ['cryptor', 'PeerPage'], ['covers', 'PeerPage'], ['encryption', 'PeerPage']].map((it) => change(script(...it), it[0])).join('\n'));
     this.run('wants = { audio: { most: 2, sends: true }, video: { most: 2, sends: true } }; setups.video = null');
   }
 
@@ -499,21 +516,21 @@ test('makes no offer or answer before the worker takes every line, which it only
 
 /** A part of an SDP for a line in which the other side sends from the source `source`, unless `rest` says something else */
 const part = (kind, mid, source, rest = '') => `m=${kind} 9 X 0\r\na=mid:${mid}\r\na=msid:anna t\r\na=ssrc-group:FID ${source} 9\r\na=ssrc:${source} cname:c\r\n${rest}`;
-const without = (sdp) => sdp.replace(/a=ssrc.*\r\n/g, '');
 
-/** Has a page answer offers as peer.js does: tried first, and then on the connection, which gets `lines` for new ones; gives what the connection was given, or why it refused */
+/** What the web view is told of each line in `sdp`: its mid, what the other side does in it, and the sources, with `*` for one that was made up */
+const lines = (sdp) => sdp.split(/^m=/m).slice(1).map((it) => [/^a=mid:(.*)\r$/m.exec(it)[1], (/^a=(sendrecv|sendonly|recvonly|inactive)\r$/m.exec(it) || [, 'sendrecv'])[1],
+  ...Array.from(it.matchAll(/^a=ssrc:(\d+) cname:(.*)\r$/gm), ([, source, name]) => (name === '-' ? '*' : source))].join(' '));
+
+/** Has a page answer offers as peer.js does: tried first, and then on the connection; gives what the connection was given, or why it refused */
 function answering() {
-  const page = new Page();
+  const page = new Page({ change: quiet });
   page.run('connect({}); steps = null');
-  return { page, answers: async (sdp, lines = []) => {
+  return { page, answers: async (sdp) => {
     page.context.sdp = sdp;
     page.given.length = 0;
-    const lined = () => lines.forEach(([kind, mid]) => { page.pc.addTransceiver(kind).mid = mid; });
-    page.context.lined = lined;
     let result = null;
     page.run(`(extras.checking.map((it) => it(sdp)).find((it) => it) ? Promise.reject(new Error(extras.checking.map((it) => it(sdp)).find((it) => it))) : attempt(sdp))
-      .then(() => { theirs = sdp; return take(pc, 'offer', sdp); }).then(lined)
-      .then(() => Promise.all(each('answering', pc.getTransceivers()))).then(() => { cover(); })`).then(() => { result = 'done'; }, (e) => { result = e.message; });
+      .then(() => { theirs = sdp; return take(pc, 'offer', sdp); }).then(() => Promise.all(each('answering', pc.getTransceivers())))`).then(() => { result = 'done'; }, (e) => { result = e.message; });
     for (let i = 0; i < 6 && !result; i++) { await soon(); page.takes(); }
     const given = page.given.filter(([type]) => type !== 'trial').map(([, it]) => it);
     return result === 'done' ? given : [result, given.length];
@@ -526,34 +543,52 @@ const quiet = (code, name) => (/audio|video/.test(name) ? `${code}\nplayers.${na
 test('has every source of a new line go through the worker, also those the other side does not name', async () => {
   const { page, answers } = answering();
   const first = 'v=0\r\n' + part('audio', 0, 11) + part('video', 1, 12);
-  // without them until the worker has the lines, and then as it is
-  assert.deepEqual(await answers(first, [['audio', '0'], ['video', '1']]), [without(first), first]);
+  // silent and without them until the worker has the lines, then with one that nobody sends from, and then as it is
+  const given = await answers(first);
+  assert.deepEqual(given.map(lines), [['0 recvonly', '1 recvonly'], ['0 recvonly *', '1 recvonly *'], ['0 sendrecv 11', '1 sendrecv 12']]);
+  assert.equal(given[2], first);
   // a line in use would be interrupted, so only the new one is without
   const second = first + part('audio', 2, 13);
-  assert.deepEqual(await answers(second, [['audio', '2']]), [first + without(part('audio', 2, 13)), second]);
+  assert.deepEqual((await answers(second)).map(lines), [['0 sendrecv 11', '1 sendrecv 12', '2 recvonly'], ['0 sendrecv 11', '1 sendrecv 12', '2 recvonly *'], ['0 sendrecv 11', '1 sendrecv 12', '2 sendrecv 13']]);
   assert.deepEqual(await answers(second), [second]);
-  // one that took the place of a line that ended is new, whatever it's called
-  page.pc.lines[0].stopped = true;
-  assert.equal((await answers(second, [['audio', '0']]))[0], second.replace(/a=ssrc(-group:FID 11 9|:11.*)\r\n/g, ''));
-  // a line that was silent so far is like a new one, as its sources are only named now
-  await answers(second + without(part('video', 5, 15, 'a=inactive\r\n')), [['video', '5']]);
-  const loud = second + part('video', 5, 15);
-  assert.deepEqual(await answers(loud), [second + without(part('video', 5, 15)), loud]);
-});
-
-test('does the same for the first answer that sends in a line of this side', async () => {
-  const page = new Page({ change: quiet }).offers();
-  page.pc.lines.forEach((line, i) => { line.mid = String(i); });
-  const answered = async (sdp) => { page.context.sdp = sdp; page.given.length = 0; await page.run("take(pc, 'answer', sdp)"); page.run("each('answered')"); return page.given[0][1]; };
-  const deaf = 'v=0\r\n' + ['audio', 'video'].map((kind, i) => part(kind, i, 20 + i, 'a=recvonly\r\n')).join('');
-  assert.equal(await answered(deaf), without(deaf));
-  const heard = deaf.replace(/recvonly/g, 'sendrecv');
-  assert.equal(await answered(heard), without(heard));
-  assert.equal(await answered(heard), heard);
+  // one that was turned down and is taken up again is new, whatever it's called
+  await answers(second.replace('audio 9', 'audio 0'));
+  // the web view leaves it out once the answer is there
+  page.pc.lines = page.pc.lines.filter((it) => !it.stopped);
+  assert.deepEqual((await answers(second)).map((it) => lines(it)[0]), ['0 recvonly', '0 recvonly *', '0 sendrecv 11']);
+  // one that is silent is made safe as well, so that nothing has to be done once it isn't
+  await answers(second + part('video', 5, 15, 'a=inactive\r\n'));
+  assert.deepEqual(await answers(second + part('video', 5, 15)), [second + part('video', 5, 15)]);
   assert.deepEqual(page.posts.filter((it) => it.startsWith('failed')), []);
 });
 
-test('refuses an offer whose lines WebRTC takes for others than they seem to be, and leaves the connection as it is', async () => {
+test('no line gets its sources before the worker has it', async () => {
+  const page = new Page({ change: quiet });
+  page.run("connect({}); theirs = 'v=0\\r\\n'");
+  page.context.sdp = 'v=0\r\n' + part('audio', 0, 11);
+  page.run("take(pc, 'offer', sdp)");
+  await soon();
+  assert.deepEqual([page.given.map(([, it]) => lines(it)), page.runs], [[['0 recvonly']], ['1 sends', '1 receives']]);
+  page.takes();
+  await soon();
+  assert.equal(page.given.length, 3);
+});
+
+test('does the same for the first answer that sends in a line of this side, but that WebKit never gets its sources', async () => {
+  for (const webkit of [false, true]) {
+    const page = new Page({ has: { webkit }, change: quiet }).offers();
+    page.pc.lines.forEach((line, i) => { line.mid = String(i); });
+    const answered = async (sdp) => { page.context.sdp = sdp; page.given.length = 0; await page.run("take(pc, 'answer', sdp)"); page.run("each('answered')"); return page.given.map(([type, it]) => [type, ...lines(it)]); };
+    const heard = 'v=0\r\n' + part('audio', 0, 20) + part('video', 1, 21);
+    assert.deepEqual(await answered(heard), webkit ? [['answer', '0 sendrecv', '1 sendrecv']]
+      : [['pranswer', '0 recvonly', '1 recvonly'], ['pranswer', '0 recvonly *', '1 recvonly *'], ['answer', '0 sendrecv 20', '1 sendrecv 21']]);
+    // from then on nothing is played as it is, whatever is named
+    assert.deepEqual(await answered(heard), [['answer', '0 sendrecv 20', '1 sendrecv 21']]);
+    assert.deepEqual(page.posts.filter((it) => it.startsWith('failed')), []);
+  }
+});
+
+test('refuses an offer whose lines WebRTC takes for others than they seem to be, or ends if that only shows then', async () => {
   const known = 'v=0\r\n' + part('audio', 0, 11), named = 'a=ssrc:66 cname:c\r\n';
   const tricks = [
     `m=audio 9 X 0\r\na=mid:0\r\na=mid:3\r\n${named}`,
@@ -562,34 +597,49 @@ test('refuses an offer whose lines WebRTC takes for others than they seem to be,
     ...['\r', '\u2028'].map((end) => `m=audio 9 X 0\r\na=mid:3\r\na=fmtp:111 x=1${end}m=audio${end}a=mid:0\r\n${named}`),
   ];
   for (const trick of tricks) {
-    for (const isLate of [false, true]) {
-      const { page, answers } = answering();
-      await answers(known, [['audio', '0']]);
-      // also without the first look at the text
-      if (isLate) page.run('extras.checking.length = 0');
-      const [reason, given] = await answers(known + trick, [['audio', '3']]);
-      assert.match(reason, isLate ? /names the sources of the line 3/ : /odd line breaks|several names/, trick);
-      assert.equal(given, 0, 'The connection got to see it');
-      // and goes on
-      const next = known + part('audio', 4, 14);
-      assert.deepEqual(await answers(next, [['audio', '4']]), [known + without(part('audio', 4, 14)), next]);
-    }
+    const { page, answers } = answering();
+    await answers(known);
+    const [reason, given] = await answers(known + trick);
+    assert.match(reason, /odd line breaks|several names/, trick);
+    assert.equal(given, 0, 'The connection got to see it');
+    // and goes on
+    const next = known + part('audio', 4, 14);
+    assert.equal((await answers(next)).at(-1), next);
+  }
+  // if nobody looked at the text
+  const { page, answers } = answering();
+  await answers(known);
+  page.run('oddityOf = () => undefined; extras.checking.length = 0');
+  assert.match((await answers(known + tricks[0]))[0], /What comes in the line 3 could be played/);
+  assert.match(page.posts.at(-1), /^failed Error: What comes in the line 3 could be played/);
+});
+
+test('ends if an offer can not be answered or taken back, as WebRTC would make its lines anew', async () => {
+  const { page } = answering();
+  await page.run("pc.setRemoteDescription({ type: 'rollback' }).then(() => { said = ''; }, (e) => { said = e.message; })");
+  assert.match(page.run('said'), /takes no rollback/);
+  await page.run("pc.setLocalDescription({ type: 'rollback' }).then(() => { said = ''; }, (e) => { said = e.message; })");
+  assert.match(page.run('said'), /takes no rollback/);
+  for (const [state, isAsked, ends] of [['stable', false, false], ['have-local-offer', true, false], ['have-local-offer', false, true], ['have-remote-offer', false, true]]) {
+    page.posts.length = 0;
+    page.pc.state = state;
+    page.run(`asked = ${isAsked ? '{}' : 'null'}; each('refused')`);
+    assert.equal(page.posts.some((it) => /^failed An offer failed/.test(it)), ends, state);
   }
 });
 
 test('takes the next offer only once the first one is answered, though the app gave up on that', async () => {
   const page = new Page({ change: quiet });
   const first = 'v=0\r\n' + part('audio', 0, 11), second = first + part('audio', 1, 12);
-  const Connection = page.context.RTCPeerConnection.prototype, take = Connection.setRemoteDescription;
-  // a web view has a new line for each in the offer, and takes one description after another; the second offer takes a while
+  const Connection = Object.getPrototypeOf(page.context.RTCPeerConnection.prototype), take = Connection.setRemoteDescription;
+  // a web view takes one description after another; the second offer takes a while
   let go = null, last = Promise.resolve();
   Object.assign(Connection, {
     setRemoteDescription(it) {
       if (this !== page.pc) return take.call(this, it);
       return last = last.then(async () => {
-        if (it.sdp === without(second) && !go) await new Promise((done) => { go = done; });
+        if (lines(it.sdp).length === 2 && !go) await new Promise((done) => { go = done; });
         await take.call(this, it);
-        it.sdp.split(/^m=/m).slice(1 + this.lines.length).forEach(() => this.addTransceiver('audio'));
       });
     },
     async createAnswer() { return { type: 'answer', sdp: 'v=0\r\n' }; },
@@ -606,7 +656,7 @@ test('takes the next offer only once the first one is answered, though the app g
     if (i > 2 && go) go();
   }
   assert.deepEqual(page.posts.filter((it) => /^(failed|rejected)/.test(it)), []);
-  assert.deepEqual(page.given.filter(([type]) => type !== 'trial').map(([, sdp]) => sdp), [without(first), first, first + without(part('audio', 1, 12)), second]);
+  assert.deepEqual(page.given.filter(([type]) => type !== 'trial').map(([, sdp]) => lines(sdp).length), [1, 1, 1, 2, 2, 2]);
 });
 
 test("sends no codec that can't be encrypted, also once the web view gets to see the sources", async () => {
@@ -615,36 +665,19 @@ test("sends no codec that can't be encrypted, also once the web view gets to see
   page.run("const before = prepare; prepare = (sdp) => before(sdp).replace('level-1', 'level-2')");
   const codecs = (av1, level) => `m=video 9 X ${av1 ? '45 46 ' : ''}96\r\na=mid:0\r\n${av1 ? 'a=rtpmap:45 AV1/90000\r\na=rtpmap:46 rtx/90000\r\na=fmtp:46 apt=45\r\n' : ''}a=rtpmap:96 VP8/90000\r\na=fmtp:96 ${level}\r\n`;
   const sources = 'a=ssrc:12 cname:c\r\n';
-  assert.deepEqual(await answers('v=0\r\n' + codecs(true, 'level-1') + sources, [['video', '0']]), ['v=0\r\n' + codecs(false, 'level-2'), 'v=0\r\n' + codecs(false, 'level-2') + sources]);
+  const given = await answers('v=0\r\n' + codecs(true, 'level-1') + sources);
+  assert.ok(given.every((it) => it.startsWith('v=0\r\n' + codecs(false, 'level-2'))));
+  assert.equal(given.at(-1), 'v=0\r\n' + codecs(false, 'level-2') + sources);
 });
 
 test('goes on after a line that ended, though it still names its sources', async () => {
   const { page, answers } = answering();
   const ended = 'v=0\r\n' + part('audio', 0, 11) + part('audio', 1, 12).replace('audio 9', 'audio 0');
-  await answers('v=0\r\n' + part('audio', 0, 11) + part('audio', 1, 12), [['audio', '0'], ['audio', '1']]);
-  // WebRTC has stopped it by the time it took the offer, and there may be others like that
-  page.pc.lines[1].stopped = true;
+  await answers('v=0\r\n' + part('audio', 0, 11) + part('audio', 1, 12));
   for (let i = 0; i < 2; i++) assert.equal((await answers(ended)).at(-1), ended);
   // one that only goes along with another line isn't over
-  page.run('extras.checking.length = 0');
-  const along = ended + `m=audio 0 X 0\r\na=mid:0\r\na=mid:3\r\na=bundle-only\r\na=ssrc:66 cname:c\r\n`;
-  assert.match((await answers(along, [['audio', '3']]))[0], /names the sources of the line 3/);
-});
-
-test('refuses it on the connection itself too, if there is no other to try it on', async () => {
-  const { page, answers } = answering();
-  await answers('v=0\r\n' + part('audio', 0, 11), [['audio', '0']]);
-  page.run('extras.checking.length = 0; attempt = () => Promise.resolve()');
-  const [reason] = await answers(`v=0\r\n${part('audio', 0, 11)}m=audio 9 X 0\r\na=mid:0\r\na=mid:3\r\na=ssrc:66 cname:c\r\n`, [['audio', '3']]);
-  assert.match(reason, /names the sources of the line 3/);
-  // an answer can't be taken back, so that's the end
-  const own = new Page({ change: quiet }).offers();
-  own.pc.lines.forEach((line, i) => { line.mid = String(i); });
-  own.run("covered.add(pc.getTransceivers()[0]); extras.checking.length = 0");
-  own.context.sdp = `v=0\r\n${part('audio', 0, 11)}m=video 9 X 0\r\na=mid:0\r\na=mid:1\r\na=ssrc:66 cname:c\r\n`;
-  await own.run("take(pc, 'answer', sdp)");
-  own.run("each('answered')");
-  assert.match(own.posts.at(-1), /^failed Error: It names the sources of the line 1/);
+  const along = ended + part('audio', 3, 66, 'a=bundle-only\r\n').replace('audio 9', 'audio 0');
+  assert.deepEqual((await answers(along)).map((it) => lines(it)[2]), ['3 recvonly', '3 recvonly *', '3 sendrecv 66']);
 });
 
 test('sends a track that is started while a new line waits for the worker once it has it, and tells the truth about it', async () => {
@@ -861,7 +894,7 @@ test('hands keys on to the worker and keeps nothing of them', () => {
 
 test('takes the numbers of the codecs that WebRTC agreed on, not those in the text', () => {
   const page = new Page().offers();
-  page.pc.remoteDescription = { sdp: 'v=0\r\na=rtpmap:96 H264/90000\r\n' };
+  page.pc.remote = { sdp: 'v=0\r\na=rtpmap:96 H264/90000\r\n' };
   page.pc.lines[0].sender.getParameters = () => ({ codecs: [{ payloadType: 111, mimeType: 'audio/opus' }] });
   page.pc.lines[1].receiver.getParameters = () => ({ codecs: [{ payloadType: 96, mimeType: 'video/VP8' }] });
   page.run('extras.answered.slice(-1)[0]()');

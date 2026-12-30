@@ -239,10 +239,13 @@ public class RtcConnection internal constructor(
     /** Makes an answer to the other side's offer */
     public fun answer(done: Done): Unit = step("answer()", done)
 
-    /** Sets this side's description, and starts looking for candidates; null makes and sets whichever is due */
+    /** Sets this side's description, and starts looking for candidates; null makes and sets whichever is due. A connection that encrypts refuses to take back its offer, and goes on as it was. */
     public fun setLocal(description: RtcDescription?, done: Done): Unit = step("setLocal(${description?.script()})", done)
 
-    /** Sets the other side's description */
+    /**
+     * Sets the other side's description. A connection that encrypts refuses a provisional answer, to take back an offer, and an offer while its own has no answer, and goes on as it was; if it can't have all
+     * of what comes in decrypted, it fails.
+     */
     public fun setRemote(description: RtcDescription, done: Done) {
         if (description.type != "rollback") hasRemote = true
         step("setRemote(${description.script()})", done)
