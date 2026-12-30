@@ -85,11 +85,8 @@ internal fun webViewVersion(): Int {
     return name?.substringBefore('.')?.toIntOrNull() ?: 0
 }
 
-/**
- * Whether the device's web view is known to play plain sound that a first answer doesn't name, if nothing keeps it from that. 109 and 124 do, and 159 doesn't; nobody measured those in between, and WebRTC's source doesn't tell
- * them apart.
- */
-internal fun playsAnswers(): Boolean = webViewVersion() <= 124
+/** Whether the device's web view plays plain sound that a first answer doesn't name, if nothing keeps it from that: measured in Chrome 109, 124, 133 and 144, and not in 159 */
+internal fun playsAnswers(): Boolean = webViewVersion() <= 144
 
 /** Whether the device's web view may decode what comes in a line that the app stopped before the answer, with the volume 0: measured in Chrome 133, 139, 142 and 144, and not in 128, 131, 136 and 159 */
 internal fun decodesStoppedLines(): Boolean = webViewVersion() in 133..144
