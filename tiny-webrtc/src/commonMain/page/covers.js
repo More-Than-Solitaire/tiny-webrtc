@@ -10,21 +10,26 @@ const eachLine = (sdp, change) => sdp.split(/^m=/m).map((part, i) => (
   i && /^(audio|video) /.test(part) && (!/^\S+ 0 /.test(part) || /^a=bundle-only/m.test(part)) ? change(part.replace(/[\r\n]*$/, '\r\n'), midIn(part)) : part)).join('m=');
 // a line in which the other side sends nothing, but for that as in [part]
 const quiet = (part) => part.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/gm, '') + (/^a=(sendonly|inactive)/m.test(part) ? 'a=inactive\r\n' : 'a=recvonly\r\n');
+// one with a track that nobody has; WebRTC refuses a description in which two lines have the same
+const tracked = (part) => part + 'a=msid:- ' + crypto.randomUUID() + '\r\n';
+// one without its tracks and streams
+const nameless = (part) => part.replace(/^a=msid:.*\r\n/gm, '');
 // One without its sources. Some servers only say there what stream and track it is, and a track keeps the id that it starts with. Without any, WebRTC wouldn't let go of what it began to play before.
 const unnamed = (part) => {
   const text = (/^a=msid:/m.test(part) ? part : part.replace(/^a=ssrc:\d+ msid:/m, 'a=msid:')).replace(/^a=ssrc(-group)?:.*\r?\n/gm, '');
-  return /^a=msid:/m.test(text) ? text : text + 'a=msid:- ' + crypto.randomUUID() + '\r\n';
+  return /^a=msid:/m.test(text) ? text : tracked(text);
 };
-// What a connection made of the other side's description, whose text [sdp] is WebRTC's own: for each line for sound or pictures its mid, whether it's sound, whether it's turned down, whether the other side sends in it, and whether a source and a track are
+// What a connection made of a side's description, whose text [sdp] is WebRTC's own: for each line for sound or pictures its mid, whether it's sound, whether it's turned down, whether that side sends and receives in it, and whether a source and a track are
 // named. A server can write a text that WebRTC reads in another way than a script. What the server chose is in there as it was, also what a script takes for the end of a line, so it's only taken apart where WebRTC does.
 function readBack(sdp) {
   const parts = [];
   sdp.split('\r\n').forEach((text) => {
-    if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), isSound: /^m=audio /.test(text), mid: null, sends: true, isNamed: false, hasTrack: false, isOff: /^m=\S+ 0 /.test(text) });
+    if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), isSound: /^m=audio /.test(text), mid: null, sends: true, receives: true, isNamed: false, hasTrack: false, isOff: /^m=\S+ 0 /.test(text) });
     const part = parts[parts.length - 1];
     if (!part) return;
     if (text.indexOf('a=mid:') === 0) part.mid = text.slice(6);
     if (text === 'a=recvonly' || text === 'a=inactive') part.sends = false;
+    if (text === 'a=sendonly' || text === 'a=inactive') part.receives = false;
     if (text.indexOf('a=ssrc') === 0) part.isNamed = true;
     if (text.indexOf('a=msid:') === 0) part.hasTrack = true;
     if (text === 'a=bundle-only') part.isOff = false;
@@ -106,19 +111,24 @@ window.RTCPeerConnection = class extends PlainConnection {
     if (!this.covered) return super.setRemoteDescription(it);
     const refusal = this.refusal(it, true);
     if (refusal) return Promise.reject(new Error(refusal));
-    const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional, isNew = (mid) => !this.covered.has(this.lineOf(mid));
+    const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional;
+    // Lines of this side's offer in which it only sends, or nothing. WebRTC refuses an answer that sends in one, and wouldn't keep it back, so it stays new until this side receives in it. Until then nothing is named in it, as that would be
+    // played as soon as it does, before the next answer.
+    const deaf = isOffer || !isStepwise ? [] : readBack((this.localDescription || { sdp: '' }).sdp).filter((one) => !one.receives).map((one) => one.mid);
+    const isDeaf = (mid) => deaf.indexOf(mid) >= 0, isNew = (mid) => !this.covered.has(this.lineOf(mid)) && !isDeaf(mid);
+    const isSilent = (one) => isDeaf(one.mid) && !one.sends && !one.isNamed && !one.hasTrack;
     const read = () => readBack(super.remoteDescription.sdp);
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
-    const real = () => eachLine(it.sdp, (part, mid) => (this.isStopped(mid) ? unnamed(quiet(part)) : isNew(mid) && !isStepwise ? unnamed(part) : part));
+    const real = () => eachLine(it.sdp, (part, mid) => (this.isStopped(mid) ? unnamed(quiet(part)) : isDeaf(mid) && (/^a=(ssrc|msid)/m.test(part) || !/^a=(recvonly|inactive)/m.test(part)) ? nameless(unnamed(quiet(part))) : isNew(mid) && !isStepwise ? unnamed(part) : part));
     const silent = eachLine(real(), (part, mid) => (isNew(mid) ? unnamed(quiet(part)) : part));
     // WebRTC only keeps back the sound of sources without a name once it's told that somebody sends without one. Turning the track off and on does that too, but not in every version.
     // An offer only takes a line that the app added if it's one in which the other side also receives.
     const isTold = (part, mid) => isNew(mid) && goesOnFromProvisional && /^audio/.test(part);
-    const bare = eachLine(silent, (part, mid) => (!isTold(part, mid) ? part : (isOffer ? part.replace(/^a=recvonly\r\n/gm, 'a=sendrecv\r\n') : part.replace(/^a=msid:.*\r\n/gm, 'a=msid:- -\r\n')).replace(/^a=(recvonly|inactive)\r\n/gm, 'a=sendonly\r\n')));
+    const bare = eachLine(silent, (part, mid) => (!isTold(part, mid) ? part : (isOffer ? part.replace(/^a=recvonly\r\n/gm, 'a=sendrecv\r\n') : tracked(nameless(part))).replace(/^a=(recvonly|inactive)\r\n/gm, 'a=sendonly\r\n')));
     // WebRTC does nothing for a line that ended while no source was named, if none is named again. So there's one first in those that the app stopped before the answer.
     const named = isOffer ? bare : eachLine(bare, (part, mid) => (isTold(part, mid) && this.isStopped(mid) ? part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n' : part));
     // Sound gets no source at all here: one that goes again would take the way back from what decrypts along, which all sources of a line share, and a server that already sends would never be heard.
-    const made = eachLine(silent, (part, mid) => (!isNew(mid) ? part : /^audio/.test(part) ? part.replace(/^a=msid:.*\r\n/gm, '') : part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n'));
+    const made = eachLine(silent, (part, mid) => (!isNew(mid) ? part : /^audio/.test(part) ? nameless(part) : part + 'a=ssrc:' + crypto.getRandomValues(new Uint32Array(1))[0] + ' cname:-\r\n'));
     // fails if anything could be played as it is in a line for which [isSafe] is false
     const check = (isSafe) => read().forEach((one) => {
       if (!one.isOff && !isSafe(one, this.lineOf(one.mid))) throw new Error('What comes in the line ' + one.mid + ' could be played without being decrypted');
@@ -141,7 +151,7 @@ window.RTCPeerConnection = class extends PlainConnection {
         const t = this.lineOf(one.mid);
         // for one that was stopped meanwhile, none of this may have had an effect
         if ((one.isSound ? !one.isNamed && !one.hasTrack : one.isNamed) && !one.sends && lines.indexOf(t) >= 0 && t.direction !== 'stopped') this.covered.add(t);
-      }))).then(() => check((one, t) => this.covered.has(t) || this.isStopped(one.mid)));
+      }))).then(() => check((one, t) => this.covered.has(t) || this.isStopped(one.mid) || isSilent(one)));
     };
     this.before = (super.remoteDescription || {}).sdp;
     this.toldBy = it;
@@ -151,7 +161,7 @@ window.RTCPeerConnection = class extends PlainConnection {
       return give(it.type, real());
     }).then(() => {
       if (!isStepwise) read().forEach((one) => { if (!one.isOff && !one.isNamed && this.lineOf(one.mid)) this.covered.add(this.lineOf(one.mid)); });
-      check((one, t) => (stopped.indexOf(t) >= 0 ? !one.isNamed : !one.sends || this.covered.has(t)));
+      check((one, t) => (stopped.indexOf(t) >= 0 ? !one.isNamed : !one.sends || this.covered.has(t) || isSilent(one)));
     }).then(() => { this.toldBy = null; }, (e) => {
       this.toldBy = null;
       if (isIn) this.end(e);

@@ -51,6 +51,27 @@ export class FakeConnection {
   close() { this.connectionState = 'closed'; }
 }
 
+/**
+ * Why WebRTC's parser refuses such a text, as its own source has it, or undefined: a line has one track, which can be in several streams, and no two lines have the same track in the same first stream. What names no track gets
+ * one that nobody else has.
+ */
+export function refusalOf(sdp) {
+  const seen = new Set();
+  for (const part of sdp.split(/^m=/m).slice(1)) {
+    const told = Array.from(part.matchAll(/^a=msid:([^\r\n]*)/gm), ([, it]) => it.split(' ')), sources = Array.from(part.matchAll(/^a=ssrc:([^\r\n]*)/gm), ([, it]) => it);
+    if (told.some((it) => it.length > 2 || (it.length === 2 && !it[1]))) return 'Expected a stream ID and optionally a track ID';
+    if (told.some((it) => !it[0])) return 'Missing stream ID in msid attribute';
+    if (new Set(told.map((it) => it[1] ?? told[0][1] ?? '')).size > 1) return 'Two different track IDs in msid attribute in one m= section';
+    if (sources.some((it) => !/^\d+ [\w-]+(:|$)/.test(it) || Number(it.split(' ')[0]) > 0xffffffff)) return 'Invalid SSRC';
+    for (const [, all] of part.matchAll(/^a=ssrc-group:\S+ ([^\r\n]*)/gm)) if (new Set(all.split(' ')).size < all.split(' ').length) return 'Duplicate SSRC in ssrc-group';
+    const old = sources.map((it) => /^\d+ msid:(\S+) (\S+)/.exec(it)).find((it) => it), track = told.length ? told[0][1] : old?.[2];
+    if (!track) continue;
+    const name = `${told.length ? told.map((it) => it[0]).find((it) => it !== '-') ?? '' : old[1]} ${track}`;
+    if (seen.has(name)) return 'Duplicate a=msid lines detected';
+    seen.add(name);
+  }
+}
+
 let made = 0;
 /** A track, of the microphone or without a sound */
 export class FakeTrack {
@@ -243,10 +264,13 @@ export class FakeSources extends FakeMedia {
     end.then(() => { if (this.taking === end) this.taking = null; });
     return mine;
   }
-  async take(it) {
-    if (it.type === 'rollback') return this.goBack();
+  async take({ type, sdp }) {
+    if (type === 'rollback') return this.goBack();
     this.meanwhile();
-    if (it.sdp.includes('refused')) throw new Error('Not an SDP');
+    if (sdp.includes('refused')) throw new Error('Not an SDP');
+    // it also takes lines that end like this, and writes its own ones
+    const it = { type, sdp: sdp.replace(/\r?\n/g, '\r\n') }, refusal = refusalOf(it.sdp) ?? (type === 'offer' ? undefined : this.wrongWay(it.sdp));
+    if (refusal) throw new Error(refusal);
     if (it.type === 'offer' && this.state === 'have-local-offer') this.goBack();
     this.start();
     const had = this.lines.length, change = this.change, before = this.state;
@@ -298,6 +322,12 @@ export class FakeSources extends FakeMedia {
     this.state = before;
     if (state !== before) this.change(state);
     this.meanwhile();
+  }
+  /** Why WebRTC refuses such an answer to this side's offer, or undefined: nobody sends in a line in which this side receives nothing. Measured in 126 and later. */
+  wrongWay(sdp) {
+    const ways = (text) => new Map(text.split(/^m=/m).slice(1).filter((part) => !/^\S+ 0 /.test(part)).map((part) => [/^a=mid:(\S+)/m.exec(part)?.[1], /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(part)?.[1]]));
+    const own = ways(this.localDescription?.sdp ?? '');
+    for (const [mid, way] of ways(sdp)) if (/^send/.test(way) && /^(sendonly|inactive)$/.test(own.get(mid) ?? '')) return 'Incompatible receive direction';
   }
   /** Remembers what a rollback goes back to */
   start() {
