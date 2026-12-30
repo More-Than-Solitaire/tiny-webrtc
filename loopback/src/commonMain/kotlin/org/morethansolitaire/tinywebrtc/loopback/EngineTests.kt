@@ -1658,12 +1658,18 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
-    /** How many pictures [side] decoded so far, and how much sound, which is 0 for silence */
-    private suspend fun decoded(side: Side): Pair<Int, Double> {
+    /**
+     * What a web view decoded so far: how many [pictures], how much [sound], which is 0 for silence and for what it plays with no volume, and how many [samples] of sound came out of its buffer, whatever
+     * they're like. These only count what arrived and was let through, and nothing that the web view makes up for what's missing.
+     */
+    private data class Decoded(val pictures: Int, val sound: Double, val samples: Long)
+
+    /** What [side] decoded so far, in the lines there are now */
+    private suspend fun decoded(side: Side): Decoded {
         val all = side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it }
 
         fun sum(name: String) = all.sumOf { it.substringAfter("\"$name\":", "0").takeWhile { c -> c !in ",}]" }.toDoubleOrNull() ?: 0.0 }
-        return sum("framesDecoded").toInt() to sum("totalAudioEnergy")
+        return Decoded(sum("framesDecoded").toInt(), sum("totalAudioEnergy"), sum("jitterBufferEmittedCount").toLong())
     }
 
     /** What [side]'s stats say of what goes through each line: its kind, its source, how many packets and how many frames were coded */
@@ -1678,16 +1684,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /**
      * Nothing that isn't encrypted is decoded, and so neither played nor given to the app, before it decrypts and after that, though the other side names other sources than it sends in, and comes to
-     * send in this [way]. What's encrypted arrives, and gets to the app once the sources are the right ones. The web view by itself would decode some of the rest, or this proves nothing, which is only sure if that's [strict][isStrict].
+     * send in this [way]. What's encrypted arrives, and gets to the app once the sources are the right ones. The web view by itself would decode some of the rest, sound too, or this proves nothing, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlain(way: Way, isStrict: Boolean) {
         played(way, isHeldBack = true)
-        val plain = played(way, isHeldBack = false)
+        val plain = played(way, isHeldBack = false, isStrict = isStrict)
         println("$way: by itself, the web view decodes $plain of what isn't encrypted")
-        check(plain.first > 0 || plain.second > 0.001 || !isStrict) {
-            "The web view decodes nothing that isn't encrypted by itself either, $way"
-        }
+        check(plain.samples > 0 || !isStrict) { "The web view decodes no sound that isn't encrypted by itself either, $way: $plain" }
     }
 
     /**
@@ -1818,7 +1822,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
 
     /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, how many [samples] of sound came out of its buffer, silent ones too, and how many [packets] of sound arrived */
-    private data class Taken(val pictures: Int, val sound: Double, val samples: Int, val packets: Int) {
+    private data class Taken(val pictures: Int, val sound: Double, val samples: Long, val packets: Int) {
         /** Whether any of it got as far as a decoder. Newer web views also count the packets that they hold back, so these don't tell. */
         val isAny: Boolean get() = pictures > 0 || sound > 0.0 || samples > 0
     }
@@ -1903,16 +1907,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 val follows = launch {
                     while (true) {
                         val now = decoded(gets)
-                        val sounds = gets.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
-
-                        fun sum(name: String) = sounds.sumOf {
-                            it.substringAfter("\"$name\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt()
-                        }
+                        val packets = gets.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
+                            .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
                         most = Taken(
-                            maxOf(most.pictures, now.first),
-                            maxOf(most.sound, now.second),
-                            maxOf(most.samples, sum("jitterBufferEmittedCount")),
-                            maxOf(most.packets, sum("packetsReceived")),
+                            maxOf(most.pictures, now.pictures),
+                            maxOf(most.sound, now.sound),
+                            maxOf(most.samples, now.samples),
+                            maxOf(most.packets, packets),
                         )
                         delay(50.milliseconds)
                     }
@@ -1944,7 +1945,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
      * What's decoded of the other side before the app decrypts anything; it goes on after that only if the page [isHeldBack] as always, and not as its web view would be by itself. The other
      * side's tone has a pitch of [hertz]. [tells] what is going on now, and null from when something may be played.
      */
-    private suspend fun played(way: Way, isHeldBack: Boolean, hertz: Int = 440, tells: (String?) -> Unit = {}): Pair<Int, Double> {
+    private suspend fun played(
+        way: Way,
+        isHeldBack: Boolean,
+        hertz: Int = 440,
+        isStrict: Boolean = false,
+        tells: (String?) -> Unit = {},
+    ): Decoded {
         val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
         val gets = Side(mine, true)
         val sends = Side(others, true)
@@ -2032,7 +2039,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             tells(what)
             delay(1_500.milliseconds)
             val after = decoded(gets)
-            check(after.first == before.first && after.second - before.second < 0.001) {
+            check(after.pictures == before.pictures && after.sound - before.sound < 0.001 && after.samples == before.samples) {
                 "It played what isn't encrypted $what, $way: $before and then $after"
             }
             check(
@@ -2103,7 +2110,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 answered(own()) {
                     delay(3.seconds)
                     val now = decoded(gets)
-                    check(now.first == before.first && now.second - before.second < 0.001) {
+                    check(!isHeldBack || (now.pictures == before.pictures && now.samples == before.samples)) {
                         "It played before the answer: $before and then $now"
                     }
                     gets.connection.page.run(
@@ -2111,8 +2118,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     )
                 }
                 delay(500.milliseconds)
-                check(!isHeldBack || ear.loud.value == 0) {
-                    "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came"
+                // and by itself, the web view lets the app hear it, up to the versions that hold back such lines from the start
+                check(if (isHeldBack) ear.loud.value == 0 else ear.loud.value > 0 || !isStrict) {
+                    "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came, held back: $isHeldBack"
                 }
             }
             if (way == Way.STOPPED) {
@@ -2167,7 +2175,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 .map { it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit).toInt() }
             check(sent.count { it > 20 } >= fed.size) { "Not every line sent something, $way: $sent" }
             if (!isHeldBack) return plain
-            check(plain == 0 to 0.0) { "It played what isn't encrypted, $way: $plain" }
+            check(plain == Decoded(0, 0.0, 0)) { "It played what isn't encrypted, $way: $plain" }
             staysSilent("before there's a cryptor")
             val reads = lines.map { Crypt(it::decrypt) }
             staysSilent("with a new cryptor")
@@ -2180,7 +2188,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 it.it.setKey(0, key)
                 it.it.turn(true)
             }
-            soon("pictures with the key, $way") { while (decoded(gets).first < 10) delay(200.milliseconds) }
+            soon("pictures with the key, $way") { while (decoded(gets).pictures < 10) delay(200.milliseconds) }
             // a track has only what comes from the sources that its line names
             offered(null)
             for ((line, it) in eyes) {

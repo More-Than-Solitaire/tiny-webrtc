@@ -65,15 +65,18 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** How many pictures the last connection decoded so far, and how much sound, which is 0 for silence; it can only be asked once */
+    /**
+     * What the last connection decoded so far: how many pictures, how much sound, which is 0 for silence and for what it plays with no volume, how many samples of sound came out of its buffer, whatever
+     * they're like, and from how many sources; it can only be asked once
+     */
     private suspend fun decoded(): List<Double> {
         val (page, looked) = last!!
         page.run(
             """
             pc.getStats().then((all) => {
-              let pictures = 0, sound = 0;
-              all.forEach((it) => { if (it.type === 'inbound-rtp') { pictures += it.framesDecoded || 0; sound += it.totalAudioEnergy || 0; } });
-              post('looked', pictures + ' ' + sound);
+              let pictures = 0, sound = 0, samples = 0, sources = 0;
+              all.forEach((it) => { if (it.type === 'inbound-rtp') { pictures += it.framesDecoded || 0; sound += it.totalAudioEnergy || 0; samples += it.jitterBufferEmittedCount || 0; if (it.jitterBufferEmittedCount) sources++; } });
+              post('looked', [pictures, sound, samples, sources].join(' '));
             })
             """.trimIndent(),
         )
@@ -327,8 +330,10 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
             val states = peer.remoteAudios.value.map { it.isDecrypted!!.value } to peer.remoteVideos.value.map { it.isDecrypted!!.value }
             check(states == listOf(false) to listOf(false)) { "Its tracks are $states after $what" }
         }
-        val (pictures, sound) = decoded()
-        check(pictures == 0.0 && sound < 0.000001) { "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}" }
+        val (pictures, sound, samples) = decoded()
+        check(pictures == 0.0 && sound < 0.000001 && samples == 0.0) {
+            "It decoded $pictures pictures and $sound of sound, $samples samples; the server: ${server.state()}"
+        }
         // and nothing is broken for good
         server.sends("encrypted")
         within("the pictures", limit = 40.seconds) { peer.remoteVideo.filterNotNull().first().size.first { it != null } }
@@ -371,15 +376,15 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
             within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
             check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
             delay(4.seconds)
-            val (pictures, sound) = decoded()
+            val (pictures, sound, samples) = decoded()
             if (!isHeldBack) {
                 println(
-                    "${if (isOffered) "First offer" else "First answer"}: by itself, the web view decodes $pictures plain pictures and $sound of sound",
+                    "${if (isOffered) "First offer" else "First answer"}: by itself, the web view decodes $pictures plain pictures and $sound of sound, $samples samples",
                 )
-                return check(sound > 0.0001 || !isStrict) { "The web view decodes nothing that isn't encrypted by itself either" }
+                return check(samples > 0 || !isStrict) { "The web view decodes nothing that isn't encrypted by itself either" }
             }
-            check(pictures == 0.0 && sound < 0.000001) {
-                "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}"
+            check(pictures == 0.0 && sound < 0.000001 && samples == 0.0) {
+                "It decoded $pictures pictures and $sound of sound, $samples samples; the server: ${server.state()}"
             }
             server.sends("encrypted")
             within("the sound to be decrypted", limit = 40.seconds) {
@@ -419,18 +424,18 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                     }
                 }
                 delay(4.seconds)
-                val (pictures, sound) = decoded()
+                val (pictures, sound, samples) = decoded()
                 println(
-                    "Of lines taken up again, ${if (isHeldBack) "the library" else "the web view by itself"} decodes $pictures plain pictures and $sound of sound",
+                    "Of lines taken up again, ${if (isHeldBack) "the library" else "the web view by itself"} decodes $pictures plain pictures and $sound of sound, $samples samples",
                 )
                 if (!isHeldBack) {
-                    check(!isStrict || pictures > 0 || sound > 0.000001) {
+                    check(!isStrict || samples > 0) {
                         "The web view decodes nothing plain by itself either; the server: ${server.state()}"
                     }
                     return@offered
                 }
-                check(pictures == 0.0 && sound < 0.000001) {
-                    "It decoded $pictures pictures and $sound of sound; the server: ${server.state()}"
+                check(pictures == 0.0 && sound < 0.000001 && samples == 0.0) {
+                    "It decoded $pictures pictures and $sound of sound, $samples samples; the server: ${server.state()}"
                 }
                 server.sends("encrypted")
                 within("all to be decrypted", limit = 40.seconds) {
@@ -471,9 +476,10 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                 val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
                 within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
                 delay(3.seconds)
-                val (_, sound) = decoded()
-                check((sound > 0.001) == isHeard) {
-                    "It played $sound of sound, which should be ${if (isHeard) "the tone" else "nothing"}; the server: ${server.state()}"
+                val (_, sound, _, sources) = decoded()
+                // the silence is one of them
+                check((sound > 0.001) == isHeard && sources == (if (isHeard) 2.0 else 1.0)) {
+                    "It played $sound of sound from ${sources.toInt()} sources, which should be ${if (isHeard) "the tone" else "nothing"}; the server: ${server.state()}"
                 }
             } finally {
                 peer.close()
