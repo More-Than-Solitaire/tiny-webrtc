@@ -33,6 +33,10 @@ function follow() {
 }
 // whether an offer of the other side takes back this side's, as web views do from Chrome 80 on; Google's library only does if it's told to
 let yields = false;
+// the gathering state that the app was told last, and what ICE called itself in the candidates so far, which a restart changes
+let phase;
+const ufrags = new Set();
+function gather(state) { if (state !== phase) post('gathering', phase = state); }
 function start(configuration, rollsBack) {
   yields = rollsBack;
   // Web views from around 2019 lose messages with nothing in them. Chrome 100 is the oldest that's known not to.
@@ -51,12 +55,14 @@ function start(configuration, rollsBack) {
   pc.onsignalingstatechange = () => { isNeeded = false; describe(); post('signaling', pc.signalingState, running); };
   pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));
   onLink(follow);
-  pc.onicegatheringstatechange = () => { describe(); post('gathering', pc.iceGatheringState); };
+  pc.onicegatheringstatechange = () => { describe(); gather(pc.iceGatheringState); };
   pc.onicecandidate = (e) => {
     const it = e.candidate;
     // an empty one says that there are no more, which the gathering state does too
     if (!it || !it.candidate) return;
     describe();
+    // Busy web views tell of the first candidate before that, today's too. One that comes late has nothing after it that would say `complete` again.
+    if (ufrags.size < ufrags.add(it.usernameFragment).size) gather('gathering');
     post('candidate', [it.sdpMLineIndex, it.sdpMid, it.url || e.url || '', it.candidate].join('\n'));
   };
   pc.onicecandidateerror = (e) => post('unreachable', [e.address || '', e.port || 0, e.errorCode, e.url, e.errorText].join('\n'));

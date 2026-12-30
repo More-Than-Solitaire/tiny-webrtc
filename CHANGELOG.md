@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **With the engine and `tiny-webrtc-compat`, the first candidate could come before the state `gathering`** on a busy device, as the web view tells of them in that order now and then, also today's. Now `gathering` always comes
+  first, also after an ICE restart.
+
 ## 0.12.2 (2026-12-29)
 
 Most of this is about old web views, such as the Chrome 91 that Android 12 has if it was never updated.
