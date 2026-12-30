@@ -8,6 +8,7 @@ internal class RtcLines(
     private val engine: RtcEngine,
     private val page: FactoryPage,
     private val number: Int,
+    private val encrypts: Boolean,
     private val answered: () -> RtcDescription?,
     private val events: Events,
 ) {
@@ -28,6 +29,9 @@ internal class RtcLines(
 
     /** Whether the connection is closed or has failed */
     private var isOver = false
+
+    /** Whether the app's developer knows that a connection that encrypts sends no tones */
+    private var toldOfTones = false
 
     /** All lines there are, in their order, also those that have ended but are still in the last description */
     fun all(): List<RtcTransceiver> = lock.hold { ArrayList(all) }
@@ -156,23 +160,33 @@ internal class RtcLines(
         unseal(line)
     }
 
-    /** Whether [sender] can send tones now: once both sides agreed that it sends, if the other takes tones */
-    fun takesTones(sender: RtcSender): Boolean = lock.hold {
-        !isOver && !sender.transceiver.isStopped && sender.transceiver.takesTones &&
-            sender.track != null
+    /** Whether [sender] can send tones now: once both sides agreed that it sends, if the other takes tones. Never if the connection encrypts, which the log says once. */
+    fun takesTones(sender: RtcSender): Boolean {
+        if (!encrypts) {
+            return lock.hold {
+                !isOver && !sender.transceiver.isStopped && sender.transceiver.takesTones && sender.track != null
+            }
+        }
+        val isNews = lock.hold { !toldOfTones.also { toldOfTones = true } }
+        if (isNews) engine.tellProblem(NO_TONES, isError = false)
+        return false
     }
 
     /**
      * Has [sender] send [tones] beside its track, any of 0 to 9, A to D, # and *, and a comma for 2 s without one, each for [toneMs] (40 to 6000) with [gapMs] (30 or
      * more) after it; those that still wait are dropped. False if that can't be.
      */
-    fun sendTones(sender: RtcSender, tones: String, toneMs: Int, gapMs: Int): Boolean = lock.hold {
-        if (!takesTones(sender) || !tones.all(::isTone) || toneMs < 40 || toneMs > 6000 || gapMs < 30) return false
-        sender.tones = tones
-        sender.toneMs = toneMs
-        sender.gapMs = gapMs
-        run("sendTones(${sender.transceiver.key}, ${FactoryPage.quote(tones)}, $toneMs, $gapMs)")
-        true
+    fun sendTones(sender: RtcSender, tones: String, toneMs: Int, gapMs: Int): Boolean {
+        // it calls the app if the connection encrypts, so nothing may be locked
+        if (encrypts) return takesTones(sender)
+        return lock.hold {
+            if (!takesTones(sender) || !tones.all(::isTone) || toneMs < 40 || toneMs > 6000 || gapMs < 30) return false
+            sender.tones = tones
+            sender.toneMs = toneMs
+            sender.gapMs = gapMs
+            run("sendTones(${sender.transceiver.key}, ${FactoryPage.quote(tones)}, $toneMs, $gapMs)")
+            true
+        }
     }
 
     /** Has the next description name only [codecs] for [line], in this order, or all if there are none; false if it's over. If there's no such codec, it's in the log. */
@@ -350,6 +364,10 @@ internal class RtcLines(
     }
 
     private companion object {
+        /** Why a connection that encrypts sends no tones, for the log */
+        const val NO_TONES =
+            "This connection encrypts, so it sends no dial tones: they can't be encrypted, and a call server in between could read them"
+
         /** Whether [it] is a tone, or the pause */
         fun isTone(it: Char): Boolean = it in '0'..'9' || it in 'A'..'D' || it in 'a'..'d' || it == '*' || it == '#' || it == ','
 

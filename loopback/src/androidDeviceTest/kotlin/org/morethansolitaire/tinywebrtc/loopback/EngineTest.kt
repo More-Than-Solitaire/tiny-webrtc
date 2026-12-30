@@ -59,6 +59,12 @@ class EngineTest {
     }
 
     @Test
+    fun sendsNoTonesPastWhatEncrypts() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.sendsNoTonesPastWhatEncrypts() }
+    }
+
+    @Test
     fun sendsNothingWhereItCantEncrypt() {
         assumeTrue("Chrome ${webViewVersion()} can encrypt", webViewVersion() < 109)
         runBlocking { tests.sendsNothingWhereItCantEncrypt() }

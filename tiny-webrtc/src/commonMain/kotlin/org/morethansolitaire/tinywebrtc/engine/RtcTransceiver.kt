@@ -124,7 +124,7 @@ public class RtcSender internal constructor(
     /** What encrypts, or null; guarded by the [RtcLines] */
     internal var cryptor: RtcCryptor? = null
 
-    /** Whether it can send tones now: once both sides agreed that it sends, if the other takes tones */
+    /** Whether it can send tones now: once both sides agreed that it sends, if the other takes tones. Never in a connection that encrypts, as tones can't be encrypted. */
     public val takesTones: Boolean get() = lines.takesTones(this)
 
     /** Sends [track] from now on without a new offer, or nothing if it's null; false if the transceiver has ended or is for something else, or the track is over or the other side's */
@@ -141,7 +141,7 @@ public class RtcSender internal constructor(
 
     /**
      * Sends [tones] beside the track, any of 0 to 9, A to D, # and *, and a comma for 2 s without one, each for [toneMs] (40 to 6000) with [gapMs] (30 or more) after it; those that still
-     * wait are dropped. False if that can't be.
+     * wait are dropped. False if that can't be, such as in a connection that encrypts, whatever its cryptors do, as tones would go out readable.
      */
     public fun sendTones(tones: String, toneMs: Int, gapMs: Int): Boolean = lines.sendTones(this, tones, toneMs, gapMs)
 

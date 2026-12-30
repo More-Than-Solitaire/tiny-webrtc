@@ -337,6 +337,29 @@ test('a dropped cryptor is forgotten, and its sender sends nothing', async () =>
   assert.deepEqual([it.sends(), it.told()], [null, []]);
 });
 
+test('it sends no dial tones, which would go past what encrypts, whatever its cryptor does, and never says that it could', async () => {
+  const it = sealed(), sent = [], dtmf = { canInsertDTMF: true, toneBuffer: '', insertDTMF: (...all) => sent.push(all) };
+  // the same line in the connection without encryption, which can
+  for (const number of [1, 2]) {
+    it.js(`at(${number}).addTrack(1, 7, 'mic', ['me'])`);
+    it.js(`at(${number}).senderOf(1)`).dtmf = dtmf;
+  }
+  const says = (number) => it.posts.filter((one) => one.startsWith(`${number} lines`)).pop().split('\n')[1].split(' ')[6];
+  it.js("at(1).step(3, () => {}); at(2).step(4, () => {})");
+  await it.settled();
+  assert.deepEqual([says(1), says(2)], ['true', 'false']);
+  it.js("at(1).sendTones(1, '1', 100, 50)");
+  assert.equal(sent.splice(0).length, 1);
+  it.js("at(2).sendTones(1, '1', 100, 50)");
+  cryptor(it);
+  for (const is of [true, false]) {
+    it.js(`turnCryptor(5, ${is}); at(2).sendTones(1, '1', 100, 50)`);
+    await it.says('turned', 5, is);
+    it.js("at(2).sendTones(1, '1', 100, 50)");
+  }
+  assert.deepEqual(sent, []);
+});
+
 test('a cryptor whose sender has another one is dropped without a gap', async () => {
   const it = sealed();
   it.js("at(2).addTrack(1, 7, 'mic', ['me'])");

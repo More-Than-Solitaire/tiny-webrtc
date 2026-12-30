@@ -883,6 +883,137 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
+    /** Writes down the dial tones that [side] hears in its line [key], by digits of up to seven of 0 to 9 and A to D */
+    private class Digits(private val engine: RtcEngine, private val side: Side, private val key: Int) {
+        /** What it heard so far, as a hexadecimal number */
+        private val heard = MutableStateFlow(0)
+
+        /** What the page tells it by */
+        private val number = engine.hearSize { digits, _ -> heard.value = digits }
+
+        /** Begins, once the other side sends in the line */
+        fun begin() = side.connection.page.run(
+            """
+            (() => {
+              const context = new AudioContext(), ear = context.createAnalyser(), now = new Float32Array(2048);
+              context.createMediaStreamSource(new MediaStream([at(1).receiverOf($key).track])).connect(ear);
+              const level = (hertz) => {
+                let a = 0, b = 0;
+                now.forEach((it, i) => { a += it * Math.cos(2 * Math.PI * hertz * i / context.sampleRate); b += it * Math.sin(2 * Math.PI * hertz * i / context.sampleRate); });
+                return 2 * (a * a + b * b) / now.length / now.length;
+              };
+              window.digits = '';
+              let last = '', before = '';
+              setInterval(() => {
+                ear.getFloatTimeDomainData(now);
+                const power = now.reduce((sum, it) => sum + it * it, 0) / now.length;
+                const [low, high] = [[697, 770, 852, 941], [1209, 1336, 1477, 1633]].map((all) => { const levels = all.map(level), most = Math.max(...levels); return { most: most, at: levels.indexOf(most) }; });
+                // two pitches and hardly anything else, which neither a voice nor the noise of an encrypted one is
+                const is = power > 0.0005 && low.most + high.most > 0.7 * power && Math.min(low.most, high.most) > 0.1 * power;
+                const digit = is ? '123A456B789C*0#D'[low.at * 4 + high.at] : '';
+                if (digit === before && digit !== last) { last = digit; digits += digit; }
+                before = digit;
+                bridge.post('0 shown $number\n' + (parseInt(digits.slice(-7), 16) || 0) + ' 0');
+              }, 50);
+            })()
+            """.trimIndent(),
+        )
+
+        /** Those it heard since the last call, once [block] is done and what it sent had time to arrive */
+        suspend fun during(block: suspend () -> Unit): String {
+            side.connection.page.run("digits = ''")
+            delay(300.milliseconds)
+            block()
+            delay(5.seconds)
+            return heard.value.takeIf { it > 0 }?.toString(16)?.uppercase() ?: ""
+        }
+    }
+
+    /**
+     * Dial tones go past what encrypts, so a connection that does sends none, whatever its cryptors do: neither if the app asks for it nor if only the page is told to. Somebody without the key listens,
+     * who hears those of a connection without encryption. What encrypts one's own side plays none either that come in as they are.
+     */
+    @Throws(Exception::class)
+    suspend fun sendsNoTonesPastWhatEncrypts() {
+        val problems = MutableStateFlow(emptyList<String>())
+        val events =
+            object : RtcEngine.Events {
+                override fun onProblem(text: String, isError: Boolean) {
+                    problems.value += text
+                }
+            }
+
+        /** What [listening] hears of the tones that [sending] is to send, asked by the app and then right in its page */
+        suspend fun heard(sending: Side, listening: Digits): List<String> {
+            val sender = sending.connection.transceivers().first().sender
+            val can = sender.takesTones
+            var isSent = false
+            val asked = listening.during { isSent = sender.sendTones("159D", 600, 200) }
+            val forced = listening.during { sending.connection.page.run("at(1).sendTones(1, '159D', 600, 200)") }
+            return listOf("$can", "$isSent", asked, forced)
+        }
+
+        /** Two sides that agreed, of which the first sends a tone that isn't one of a telephone, and which encrypt or not */
+        suspend fun call(encrypts: Boolean, decrypts: Boolean, block: suspend (Side, Side, Digits) -> Unit) {
+            val (first, second) = List(2) { newEngine(events) }
+            // nobody needs to hear it aloud
+            second.mute(microphone = false, playing = true)
+            val sends = Side(first, encrypts)
+            val hears = Side(second, decrypts)
+            sends.other = hears
+            hears.other = sends
+            try {
+                for (it in listOf(sends, hears)) it.connection.start(RtcConfig(), rollsBack = false, it)
+                sends.connection.page.run("if (!window.made) { $MADE_UP }")
+                sends.connection.addTrack(first.microphone("a-tone"), emptyList())
+                agree(sends, hears)
+                soon("line") { hears.received.first { it.isNotEmpty() } }
+                soon("connection") { hears.state.first { it == "connected" } }
+                val digits = Digits(second, hears, -1)
+                digits.begin()
+                // the web view takes tones a moment later
+                delay(3.seconds)
+                block(sends, hears, digits)
+            } finally {
+                for (it in listOf(sends, hears)) it.connection.release()
+                // not after the last call, as what listens in one could keep the next ones from hearing anything
+                for (it in listOf(first, second)) it.close()
+            }
+        }
+        val key = "a secret nobody may see".encodeToByteArray()
+        val all = LinkedHashMap<String, List<String>>()
+        // each in a call of its own, as tones that a web view couldn't send in one could keep the next ones back
+        for (isOn in listOf(null, true, false)) {
+            call(encrypts = true, decrypts = false) { sends, _, digits ->
+                if (isOn != null) {
+                    val crypt = Crypt(sends.connection.transceivers().first().sender::encrypt)
+                    crypt.it.setKey(0, key)
+                    crypt.it.turn(isOn)
+                    if (isOn) while (soon("OK") { crypt.states.receive() } != "OK") continue
+                    delay(1.seconds)
+                }
+                all[if (isOn == null) "without a cryptor" else "with a cryptor that's ${if (isOn) "on" else "off"}"] =
+                    heard(sends, digits)
+            }
+        }
+        println(
+            "Tones of a connection that encrypts, by whether it can send them, whether it says that it does, and what's heard of the app's and the page's: $all; it told ${problems.value}",
+        )
+        call(encrypts = false, decrypts = true) { sends, hears, digits ->
+            val crypt = Crypt(hears.received.value.single()::decrypt)
+            crypt.it.setKey(0, key)
+            crypt.it.turn(true)
+            val played = heard(sends, digits)
+            println("Tones that come in as they are are played as $played")
+            check(played.drop(2) == listOf("", "")) { "A connection that decrypts plays tones that come in as they are: $played" }
+        }
+        call(encrypts = false, decrypts = false) { sends, _, digits ->
+            val usual = heard(sends, digits)
+            check(usual == listOf("true", "true", "159D", "159D")) { "Without encryption, these are the tones: $usual" }
+        }
+        for ((what, it) in all) check(it == listOf("false", "false", "", "")) { "Tones went out as they are $what: $all" }
+    }
+
     /**
      * Sends nothing that isn't encrypted unless the app said so: to somebody whose own engine encrypts nothing, where each frame is looked at, and to somebody with the key, who sees it all. The
      * picture is made all the while, so that a gap between two steps would show.

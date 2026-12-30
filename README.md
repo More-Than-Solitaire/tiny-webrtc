@@ -714,7 +714,8 @@ track and connection, an app changes what the microphone sends, such as to take 
 log says so once if it's too slow for all of it. The sound is some 0.1 seconds later then: 110 ms on the one phone where that was measured.
 
 On Android, a connection of `engine.connect(encrypts = true)` encrypts audio and video from device to device: it sends and plays only what goes through `RtcSender.encrypt` and
-`RtcTransceiver.decrypt`. That takes a web view with Chrome 109. **Nobody independent has reviewed it**; [what such encryption doesn't do](#encrypted-from-device-to-device) goes for this one too.
+`RtcTransceiver.decrypt`. That takes a web view with Chrome 109. Dial tones can't be encrypted, so such a connection sends none, also while a cryptor is switched off: `takesTones` is
+false, and so is what `sendTones` returns. **From 0.11.0 to 0.12.2 it sent them, readable for a call server in between.** **Nobody independent has reviewed it**; [what such encryption doesn't do](#encrypted-from-device-to-device) goes for this one too.
 
 **It's marked with `@EngineApi`, as any version can change it,** and there's far more to get wrong. What happens is told on the main thread, or on an `EngineThread` of your own.
 
