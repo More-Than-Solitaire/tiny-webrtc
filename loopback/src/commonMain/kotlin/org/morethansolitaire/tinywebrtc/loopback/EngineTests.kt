@@ -2344,8 +2344,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     )
                 }
                 delay(500.milliseconds)
-                // and by itself, the web view lets the app hear it, up to the versions that hold back such lines from the start
-                check(if (isHeldBack) ear.loud.value == 0 else ear.loud.value > 0 || !isStrict) {
+                // By itself, the web view decodes it and still gives the app none, as the answer names other sources than those that come. So that it lets it through
+                // shows in what's decoded, at the end.
+                check(!isHeldBack || ear.loud.value == 0) {
                     "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came, held back: $isHeldBack"
                 }
             }
