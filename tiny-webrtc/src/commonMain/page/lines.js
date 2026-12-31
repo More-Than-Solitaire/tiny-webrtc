@@ -211,7 +211,7 @@ function seeLine(it, receives) {
 }
 const resumeLine = (it) => {
   if (!it.audio) return;
-  if (it.audio.paused) it.audio.play().catch(() => {});
+  if (it.audio.paused && (!window.isMyTurn || isMyTurn(it.audio))) it.audio.play().catch(() => {});
   // see audio.js
   sounding.begin();
 };

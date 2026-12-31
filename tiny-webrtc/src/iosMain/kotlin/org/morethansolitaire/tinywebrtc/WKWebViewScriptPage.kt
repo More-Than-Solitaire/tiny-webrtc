@@ -60,6 +60,15 @@ internal val CANNOT_ENCRYPT: String? =
 /** What the page posts copies of pictures to, see copies.js */
 private const val COPIES = "copies"
 
+/** How long another page has to say that it was paused, or to begin, before one goes on, in ms */
+private const val TURN_MS = 500L
+
+/** Whose turn it is to be heard; only used on the main queue */
+private val turns =
+    SoundTurns<WKWebViewScriptPage>(later = { block ->
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, TURN_MS * NSEC_PER_MSEC.toLong()), dispatch_get_main_queue(), block)
+    }) { it.run("goOn()") }
+
 /** A [ScriptPage] in a web view nobody sees. Everything happens on the main queue, which a web view needs and which keeps calls in order. */
 @OptIn(ExperimentalForeignApi::class)
 private class WKWebViewScriptPage :
@@ -99,7 +108,7 @@ private class WKWebViewScriptPage :
         val delegate =
             Delegate(listener, setup, ::openWindow, { copy ->
                 copies[copy.substringBefore(' ').toInt()]?.invoke(copy.substringAfter(' '))
-            }) { remove() }
+            }, { turns.tell(this, it) }) { remove() }
         val configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore()
         configuration.userContentController.addScriptMessageHandler(delegate, name = PeerPage.BRIDGE_NAME)
@@ -111,7 +120,17 @@ private class WKWebViewScriptPage :
                 forMainFrameOnly = true,
             )
         configuration.userContentController.addUserScript(tellsWhole)
-        if (setup.plays) configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone
+        if (setup.plays) {
+            configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone
+            configuration.userContentController.addScriptMessageHandler(delegate, name = SoundTurns.SHARES_NAME)
+            val shares =
+                WKUserScript(
+                    PageScripts.SHARES,
+                    WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart,
+                    forMainFrameOnly = true,
+                )
+            configuration.userContentController.addUserScript(shares)
+        }
         // without the second, an iPhone shows a video on the whole screen; the pages this one opens have the same settings
         if (setup.opens) {
             configuration.userContentController.addScriptMessageHandler(delegate, name = COPIES)
@@ -223,6 +242,7 @@ private class WKWebViewScriptPage :
         web?.removeFromSuperview()
         web = null
         delegate = null
+        turns.tell(this, SoundTurns.PLAYS_NOTHING)
         // they show nothing without this one
         windows.forEach { it.close() }
         windows.clear()
@@ -245,21 +265,28 @@ private class WKWebViewScriptPage :
     }
 
     /**
-     * Hands what the page posts to [listener], and its copies of pictures to [onCopy], keeps it where it is, gives those it opens a web view with [open], and calls
-     * [onEnded] when the system ends its process
+     * Hands what the page posts to [listener], and its copies of pictures to [onCopy], and what it does with the sound to [onShare], keeps it where it is, gives those it opens a
+     * web view with [open], and calls [onEnded] when the system ends its process
      */
     private class Delegate(
         private val listener: ScriptPageListener,
         private val setup: PageSetup,
         private val open: (WKWebViewConfiguration) -> WKWebView?,
         private val onCopy: (String) -> Unit,
+        private val onShare: (String) -> Unit,
         private val onEnded: () -> Unit,
     ) : NSObject(),
         WKScriptMessageHandlerProtocol,
         WKNavigationDelegateProtocol,
         WKUIDelegateProtocol {
         override fun userContentController(userContentController: WKUserContentController, didReceiveScriptMessage: WKScriptMessage) {
-            (didReceiveScriptMessage.body as? String)?.let(if (didReceiveScriptMessage.name == COPIES) onCopy else listener::onPosted)
+            val post =
+                when (didReceiveScriptMessage.name) {
+                    COPIES -> onCopy
+                    SoundTurns.SHARES_NAME -> onShare
+                    else -> listener::onPosted
+                }
+            (didReceiveScriptMessage.body as? String)?.let(post)
         }
 
         /** Only the page itself loads */

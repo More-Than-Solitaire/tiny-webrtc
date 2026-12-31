@@ -68,6 +68,10 @@ final class TwoPagesTests: XCTestCase {
                             try await tell("4 s later")
                             _ = try await ask(second, "again(); return ''")
                             try await tell("the other goes on")
+                            if collects {
+                                _ = try await ask(first, "contexts.forEach((it) => it.resume().catch(() => {})); return ''")
+                                try await tell("only the samples asked to go on")
+                            }
                             second.removeFromSuperview()
                             _ = try? await ask(second, "location.href = 'about:blank'; return ''")
                             try await Task.sleep(nanoseconds: 1_000_000_000)

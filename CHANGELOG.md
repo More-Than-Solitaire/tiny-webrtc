@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **On iOS, a call stayed silent after another one had ended.** iOS lets one web page of an app be heard at a time, so a second connection pauses the first, and that one only went on when the app came back on the
+  screen. Now it goes on by itself as soon as the other one closes or has nothing more to play, and so do its samples. It's since 0.3.0 with `TinyWebRtc`, and also with the engine and `tiny-webrtc-compat` in apps
+  that have several factories.
+- **On iOS, a paused call took the sound from the one that was heard** when the app came back on the screen, or when somebody joined it. Now it waits until that one is through.
+- On iOS, the log says when samples stop because another connection is heard.
+
 - **The streams of a track weren't named in lines that the other side had offered,** with the engine and `tiny-webrtc-compat`, if the app gave them with `setStreams` and not with `addTrack`: the other side then
   saw the track in no stream. It's since 0.9.0 in `tiny-webrtc-compat`, and since 0.11.0 in the engine. Now they're in the answer and in later offers.
 
