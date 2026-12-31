@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.7
+## 0.12.7 (2026-12-31)
 
 - **Encrypted sound could stay silent for good once the other side sent it from another source in the same line,** as some call servers do for another person: mostly if the old one still sent for a moment after the offer or answer
   that named the new one. On Android, with `TinyWebRtc`, the engine and `tiny-webrtc-compat`. Pictures and connections that don't encrypt weren't affected.
