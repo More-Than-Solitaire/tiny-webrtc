@@ -23,8 +23,8 @@ const unnamed = (part) => {
 const receiving = (part) => part.replace(/^a=sendonly\r\n/gm, 'a=sendrecv\r\n').replace(/^a=inactive\r\n/gm, 'a=recvonly\r\n');
 // the same without it receiving
 const unreceiving = (part) => part.replace(/^a=sendrecv\r\n/gm, 'a=sendonly\r\n').replace(/^a=recvonly\r\n/gm, 'a=inactive\r\n');
-// what a description's text says it is: WebRTC gives each offer and answer another number, and what it adds later, as candidates, changes nothing of that
-const originIn = (sdp) => (/^o=.*/m.exec(sdp) || [])[0];
+// what a description's text says it is: WebRTC gives each offer and answer another number, and what it adds later, as candidates, changes nothing of that; the name and the address beside it are always WebRTC's own in what it gives back
+const originIn = (sdp) => (/^o=\S+ (\S+ \S+)/m.exec(sdp) || [])[1];
 // the mid of each line of a description, or undefined for one without
 const midsIn = (it) => ((it || {}).sdp || '').split(/^m=/m).slice(1).map(midIn);
 // What a connection made of a side's description, whose text [sdp] is WebRTC's own: for each line for sound or pictures its mid, whether it's sound, whether it's turned down, whether that side sends in it, and whether a source and a track are
@@ -78,8 +78,8 @@ window.RTCPeerConnection = class extends PlainConnection {
     if (!configuration.encodedInsertableStreams) return;
     // the lines, as transceivers, in which nothing is played as it is, whatever is named from then on; there's no such thing in a connection that doesn't encrypt
     this.covered = new Set();
-    // the mids of the new lines in which this side doesn't receive, whatever WebRTC is told, by the offer that has them, as the one before is shown until WebRTC has the next
-    this.opened = new Map();
+    // the mids of the lines in which this side doesn't receive, whatever WebRTC is told, by the offer that has them, as the one before is shown until WebRTC has the next
+    this.shut = new Map();
     // nobody but this class gives it provisional answers, and nobody else has to know
     this.addEventListener('signalingstatechange', (e) => { if (super.signalingState === 'have-remote-pranswer') e.stopImmediatePropagation(); });
   }
@@ -100,11 +100,11 @@ window.RTCPeerConnection = class extends PlainConnection {
     return it === 'have-remote-pranswer' ? 'have-local-offer' : it;
   }
   // the ones in this side's description [it], if it has any
-  openedIn(it) { return (it && this.opened && this.opened.get(originIn(it.sdp))) || []; }
+  shutIn(it) { return (it && this.shut && this.shut.get(originIn(it.sdp))) || []; }
   // as the app gave it
   get localDescription() {
-    const it = super.localDescription, opened = this.openedIn(it);
-    return opened.length ? { type: it.type, sdp: eachLine(it.sdp, (part, mid) => (opened.indexOf(mid) >= 0 ? unreceiving(part) : part)) } : it;
+    const it = super.localDescription, shut = this.shutIn(it);
+    return shut.length ? { type: it.type, sdp: eachLine(it.sdp, (part, mid) => (shut.indexOf(mid) >= 0 ? unreceiving(part) : part)) } : it;
   }
   // What the app gave, from when WebRTC has a part of it until it has all, as the app can ask or be told at any time: candidates come meanwhile. Until WebRTC has any, it's the one before.
   get remoteDescription() {
@@ -137,16 +137,18 @@ window.RTCPeerConnection = class extends PlainConnection {
       lookAgain(lines);
       stopped.forEach((t) => t.stop());
     };
-    const opened = [];
-    this.opened.set(originIn(it.sdp), opened);
+    // an offer can be set again, and refused then
+    const name = originIn(it.sdp), before = this.shut.get(name), shut = [];
+    this.shut.set(name, shut);
     // WebRTC is told that this side receives in every new line for sound, which neither the app nor the other side hears of. Otherwise, Chrome 144 and later refuse the first step of an answer, and up to 144, a line without that step plays what comes
     // from when the app has it receive until there's an answer. Not in those for pictures, which need none of it: WebRTC refuses an offer to receive a codec that the device can only encode, and only checks that where this side receives.
     const given = !goesOnFromProvisional || it.type !== 'offer' ? it.sdp : eachLine(it.sdp, (part, mid) => {
-      if (this.covered.has(this.lineOf(mid)) || !/^a=(sendonly|inactive)\r\n/m.test(part)) return part;
-      opened.push(mid);
-      return /^audio/.test(part) ? receiving(part) : part;
+      if (!/^a=(sendonly|inactive)\r\n/m.test(part)) return part;
+      shut.push(mid);
+      return /^audio/.test(part) && !this.covered.has(this.lineOf(mid)) ? receiving(part) : part;
     });
     return super.setLocalDescription({ type: it.type, sdp: given }).then(goOn, (e) => {
+      this.shut.set(name, before);
       goOn();
       throw e;
     });
@@ -162,8 +164,9 @@ window.RTCPeerConnection = class extends PlainConnection {
       return mid ? part.replace(/[\r\n]*$/, '\r\n') + 'a=mid:' + mid + '\r\n' : part;
     }).join('m=');
     const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional;
-    const opened = isOffer ? [] : this.openedIn(super.localDescription);
-    const isShut = (mid) => opened.indexOf(mid) >= 0, isNew = (mid) => !this.covered.has(this.lineOf(mid));
+    const isNew = (mid) => !this.covered.has(this.lineOf(mid));
+    // the new ones in which this side doesn't receive
+    const shut = isOffer ? [] : this.shutIn(super.localDescription).filter(isNew), isShut = (mid) => shut.indexOf(mid) >= 0;
     const read = () => readBack(super.remoteDescription.sdp);
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
     const real = () => eachLine(sdp, (part, mid) => (this.isStopped(mid) ? unnamed(quiet(part)) : isShut(mid) && (/^a=(ssrc|msid)/m.test(part) || !/^a=(recvonly|inactive)/m.test(part)) ? nameless(unnamed(quiet(part))) : isNew(mid) && !isStepwise ? unnamed(part) : part));

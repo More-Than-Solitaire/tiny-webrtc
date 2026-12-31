@@ -237,7 +237,7 @@ test('the fake connection refuses what WebRTC does: the same track in two lines,
   };
   assert.match(await told((it) => it.replace("'a=msid:- ' + crypto.randomUUID()", "'a=msid:- -'"), 'recvonly', 'recvonly')(), /Duplicate a=msid/);
   assert.match(await told((it) => it.replace('tracked(nameless(part))', "part + 'a=msid:- other\\r\\n'"), 'recvonly')(), /Two different track IDs/);
-  assert.match(await told((it) => it.replace('? receiving(part) : part', '? part : part'), 'sendonly')(), /Incompatible receive direction/);
+  assert.match(await told((it) => it.replace('? receiving(part) : part;', '? part : part;'), 'sendonly')(), /Incompatible receive direction/);
 });
 
 test('a line in which this side only sends, or nothing, is made safe like any, which neither side hears of', async () => {
@@ -334,6 +334,38 @@ test('whoever asks for the own description never sees what only WebRTC is told, 
   assert.deepEqual(seen, ['sendonly inactive', 'have-local-offer: sendrecv inactive', 'sendrecv inactive']);
   const told = it.posts.filter((one) => /^1 local/.test(one)).map((one) => one.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm).join(' ').replace(/a=/g, ''));
   assert.deepEqual(told.filter((one, i) => one !== told[i - 1]), ['sendonly', 'sendonly inactive', 'sendrecv inactive']);
+});
+
+test('an own offer is shown as the app has it also if that names itself in another way, or is set again', async () => {
+  for (const chrome of [124, 133, 144, 159]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}`, way = ({ sdp }) => sdp.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm).join(' '), given = () => way(it.first.local), shown = () => way(it.first.localDescription);
+    // WebRTC keeps only the numbers
+    const set = async (sdp) => { await it.first.setLocalDescription({ type: 'offer', sdp }); it.first.local = { type: 'offer', sdp: it.first.local.sdp.replace(/^o=.*(?=\r$)/m, (text) => `o=- ${text.split(' ').slice(1, 3).join(' ')} IN IP4 127.0.0.1`) }; };
+    const answer = (...line) => it.first.setRemoteDescription({ type: 'answer', sdp: theirs(1, line) });
+    it.js("at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], 'sendonly', [])");
+    const offer = (await it.first.createOffer()).sdp.replace(/^o=- (\S+ \S+) .*(?=\r$)/m, 'o=me $1 IN IP6 ::1');
+    await set(offer);
+    assert.deepEqual([given(), shown()], ['a=sendrecv', 'a=sendonly'], what);
+    await answer('0', 'recvonly');
+    // refused, while WebRTC still has the first
+    await assert.rejects(it.first.setLocalDescription({ type: 'offer', sdp: `${offer}a=refused\r\n` }));
+    assert.deepEqual([given(), shown()], ['a=sendrecv', 'a=sendonly'], what);
+    // one that says something else than what it was, and is refused too
+    await assert.rejects(it.first.setLocalDescription({ type: 'offer', sdp: `${offer.replace('a=sendonly', 'a=sendrecv')}a=refused\r\n` }));
+    assert.equal(shown(), 'a=sendonly', what);
+    let seen;
+    it.first.meanwhileOwn = () => { seen ??= shown(); };
+    for (let i = 0; i < 3; i++) await set(offer);
+    assert.deepEqual([seen, given(), shown(), Array.from(it.first.shut.values(), (all) => all.length)], ['a=sendonly', 'a=sendonly', 'a=sendonly', [1]], what);
+    // what the other side names in a line that was made safe goes to WebRTC as it is
+    await answer('0', 'recvonly', 5);
+    assert.match(it.first.given.at(-1).sdp, /^a=ssrc:5 /m, what);
+    // the same one again, but with it receiving by now
+    await set(offer.replace('a=sendonly', 'a=sendrecv'));
+    assert.deepEqual([given(), shown()], ['a=sendrecv', 'a=sendrecv'], what);
+    await answer('0', 'sendrecv', 5);
+    assert.deepEqual([shown(), it.first.plain()], ['a=sendrecv', []], what);
+  }
 });
 
 test('nobody hears a new line before the whole answer is there, and what the app chose for it meanwhile counts then', async () => {
