@@ -49,7 +49,7 @@ class ClosingTests(private val webRtc: TinyWebRtc, private val newNetwork: () ->
                 change(network.line)
                 all.forEach { check(offering.peer.send(it)) { "Not sent" } }
                 offering.peer.close()
-                // closing may take 10 minutes on a line that lets only small packets through, as WebRTC's own signs of life go on there
+                // Closing may take 10 minutes where only small packets get through: old web views' own ones are answered (338 s seen in Chrome 69).
                 val got = within("the end", 11.minutes) { answering.peer.incoming.toList() }.map { (it as Message.Text).text }
                 check(got == all.take(got.size)) { "Not what was sent" }
                 within("the other side closing") { answering.peer.state.first { it == PeerConnectionState.CLOSED } }
