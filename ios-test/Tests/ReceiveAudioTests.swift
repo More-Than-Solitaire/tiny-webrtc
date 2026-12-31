@@ -26,5 +26,16 @@ final class ReceiveAudioWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testGoesOnOnceTheLastIsThrough() async throws {
+        try await inWebPage { one in
+            try await inWebPage { two in
+                try await inWebPage { three in
+                    try await inWebPage { try await tests.goesOnOnceTheLastIsThrough(pages: [one, two, three, $0]) }
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testBothSidesCanListen() async throws { try await tests.bothSidesCanListen() }
 }

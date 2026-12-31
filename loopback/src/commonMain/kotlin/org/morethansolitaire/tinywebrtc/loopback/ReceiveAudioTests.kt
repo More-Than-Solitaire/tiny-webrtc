@@ -1,7 +1,10 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.morethansolitaire.tinywebrtc.AudioConfig
 import org.morethansolitaire.tinywebrtc.AudioStats
 import org.morethansolitaire.tinywebrtc.ChannelConfig
@@ -82,6 +85,52 @@ class ReceiveAudioTests(private val webRtc: TinyWebRtc) {
         // the page of the first goes a moment after its connection
         delay(2.seconds)
         second.follows(two)
+    }
+
+    /**
+     * Plays the last of three calls with [pages], where the system lets one be heard at a time. Once that's closed, the one before it goes on, also with its samples, but none does when one is closed that
+     * was silent. Only on iOS.
+     */
+    @Throws(Exception::class)
+    suspend fun goesOnOnceTheLastIsThrough(pages: List<WebPage>) = coroutineScope {
+        val config = AudioConfig(samples = true)
+        listening(config) { first ->
+            first.answers(pages[0])
+            first.follows(pages[0])
+            val blocks = MutableStateFlow(0)
+            val collects =
+                launch {
+                    val track = first.remoteAudios.first { it.isNotEmpty() }.first()
+                    track.samples.collect { block -> if (block.samples.any { it > 100 }) blocks.value++ }
+                }
+            within("samples of the first one") { blocks.first { it > 20 } }
+            listening(config) { second ->
+                second.answers(pages[1])
+                second.follows(pages[1])
+                first.audio("that the first one is paused") { !it.isPlaying }
+                listening(config) { silent ->
+                    silent.answers(pages[2])
+                    silent.follows(pages[2])
+                    second.audio("that the second one is paused") { !it.isPlaying }
+                    // it was silent, so it leaves the sound to the others
+                    listening(config) { last ->
+                        last.answers(pages[3])
+                        last.follows(pages[3])
+                        silent.audio("that the third one is paused") { !it.isPlaying }
+                        silent.close()
+                        delay(3.seconds)
+                        last.audio("the last one") { it.isPlaying }
+                        for (it in listOf(first, second)) it.audio("that the others are still paused") { !it.isPlaying }
+                    }
+                }
+                second.follows(pages[1])
+                first.audio("that the first one waits") { !it.isPlaying }
+            }
+            first.follows(pages[0])
+            val before = blocks.value
+            within("more samples of the first one") { blocks.first { it > before + 20 } }
+            collects.cancel()
+        }
     }
 
     /** Plays each of several calls with pages, the next one as soon as the one before is closed */
