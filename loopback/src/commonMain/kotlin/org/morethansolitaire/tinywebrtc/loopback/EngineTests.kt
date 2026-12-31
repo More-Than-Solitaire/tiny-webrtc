@@ -54,7 +54,8 @@ class EngineTests(
     private val newEngine: (RtcEngine.Events) -> RtcEngine,
 ) {
     /** Has a page hold back nothing but what the web view itself does, whatever it's told */
-    private val alone = if (unguarded == null) ALONE else "$unguarded; window.RTCPeerConnection = class extends RTCPeerConnection { guardAs() {} }"
+    private val alone =
+        unguarded?.let { "$it; window.RTCPeerConnection = class extends RTCPeerConnection { guardAs() {} }" } ?: ALONE
 
     /** One side: a connection, and what it told */
     private class Side(engine: RtcEngine, encrypts: Boolean = false) : RtcConnection.Events {
@@ -3087,7 +3088,8 @@ class EngineTests(
                     }
                     println("$way, round $round: the answer took $steps steps in $ms ms")
                     // 2 or 3 for a new line, which WebKit needs none for, and the answer itself
-                    check(steps > if (unguarded == null) 4 else 1) { "The answer took $steps steps, so nothing kept the new line back for longer, round $round" }
+                    val usual = if (unguarded == null) 4 else 1
+                    check(steps > usual) { "The answer took $steps steps, so nothing kept the new line back for longer, round $round" }
                 }
                 for (it in quiet) it.sender.setTrack(others.microphone("a-tone"))
             }

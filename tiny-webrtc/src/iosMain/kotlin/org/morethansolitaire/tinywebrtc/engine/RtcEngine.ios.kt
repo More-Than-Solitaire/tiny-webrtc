@@ -23,7 +23,8 @@ internal fun newEngine(events: RtcEngine.Events, thread: EngineThread, cannotEnc
     thread,
     events,
     cannotEncrypt,
-    "${PageScripts.SHADES}\n${PageScripts.SHARP}\n${PageScripts.TALLER}" + if (cannotEncrypt == null) "\n${PageScripts.PULSE}\n$besides" else "",
+    "${PageScripts.SHADES}\n${PageScripts.SHARP}\n${PageScripts.TALLER}" +
+        if (cannotEncrypt == null) "\n${PageScripts.PULSE}\n$besides" else "",
     // WebKit before that mixes the sizes of a picture up on their way through a script (bug 257803); no simulator in CI is that old
     "const mixesSizes = ${!isIosAtLeast(17, 2)};\n${PageScripts.RULE}",
 )
