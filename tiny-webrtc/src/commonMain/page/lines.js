@@ -228,10 +228,10 @@ function startAgain() {
 }
 document.addEventListener('visibilitychange', resumeAll);
 function hearLine(it) {
-  it.t.receiver.track.enabled = it.isOn;
+  // one that ends is already off, and would be heard again until the other side knows
+  it.t.receiver.track.enabled = it.isOn && !isStopped(it.t);
   if (!it.audio) return;
-  it.audio.volume = Math.min(1, it.volume);
-  it.audio.muted = noOutput || !mayPlay || it.volume === 0;
+  playAt(it.audio, it.t.receiver.track, Math.min(1, it.volume), noOutput || !mayPlay || it.volume === 0);
 }
 const hearLines = () => lines.forEach(hearLine);
 function setPlayout(is) {

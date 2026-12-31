@@ -42,6 +42,7 @@ function sealed(change = (it) => it, chrome = 124) {
   it.posts.length = 0;
   it.js('begin(1, {}, true); begin(2, {}, true)');
   let steps = 0;
+  Object.assign(all[0], { told: () => it.last('lines'), run: (what) => it.js(what) });
   return Object.assign(it, {
     first: all[0], second: all[1],
     /** Does a step of a connection, and returns how it went */
@@ -59,7 +60,7 @@ function sealed(change = (it) => it, chrome = 124) {
 
 /**
  * A call in which both sides offer, with lines that come, pause, go on, end and are taken up again, and descriptions that nobody can take back; returns what would have been played as it is, and `<mid> silently` for what's only
- * decoded, but not in lines that were stopped before their answer was given: nothing can hold that back from 133 on
+ * decoded, but not in lines that were stopped before their answer was given: nothing can hold that back from 133 on. And `<mid> too loud`, `strays too loud` or `too quiet` for what's heard once it's decrypted, unlike the app has it
  */
 async function call(it, random, isWhole = true) {
   const some = (...all) => all[Math.floor(random() * all.length)], leaked = [], mids = [];
@@ -70,22 +71,32 @@ async function call(it, random, isWhole = true) {
   it.first.saysLine = some(true, false, 'at first');
   const refused = async (what) => { const how = await does(what); if (isWhole) assert.match(how, /^undone /); };
   const known = new Set();
+  // the app plays a line, or changes how it does
+  const turn = (line, place) => {
+    if (line.direction === 'stopped') return;
+    it.first.turn(line, place < 0.5 ? { volume: line.wants.volume ? 0 : 1 } : { isOn: !line.wants.isOn });
+  };
   const does = async (what) => {
     const how = await it.does(what);
-    leaked.push(...it.first.plain(), ...it.first.silent().filter((line) => !known.has(line)).map((line) => `${line.mid} silently`));
+    if (it.first.lines.length && random() < 0.5) turn(some(...it.first.lines), random());
+    leaked.push(...it.first.wrong(), ...it.first.plain(), ...it.first.silent().filter((line) => !known.has(line)).map((line) => `${line.mid} silently`));
     return how;
   };
   // the same with a description of the other side, but the app may stop a line a moment after WebRTC's function for it was called
   const takes = async (what) => {
-    const stops = random() < 0.4, place = random(), moments = 1 + Math.floor(random() * 6);
+    const stops = random() < 0.4, turns = random() < 0.3, place = random(), way = random(), moments = 1 + Math.floor(random() * 6);
     let isOver = false;
     it.first.setRemoteDescription = function (...all) {
       delete this.setRemoteDescription;
       this.lines.filter((line) => line.direction === 'stopped').forEach((line) => known.add(line));
       const taken = this.setRemoteDescription(...all);
+      // before the page does anything for its lines
+      taken.then(() => leaked.push(...this.wrong()), () => {});
       (async () => {
         for (let i = 0; i < moments; i++) await new Promise(setImmediate);
-        if (stops && !isOver && this.lines.length) this.lines[Math.floor(place * this.lines.length)].stop();
+        const line = this.lines[Math.floor(place * this.lines.length)];
+        if (isOver || !line) return;
+        if (stops) line.stop(); else if (turns) turn(line, way);
       })();
       return taken;
     };
@@ -531,6 +542,65 @@ test('sound goes on when the other side changes its source, whichever of the old
   }
 });
 
+test('what the app makes silent stays so whatever comes in that line, whenever it does that and however the sources change', async () => {
+  const how = {
+    muted: [(it, line) => it.first.turn(line, { volume: 0 }), (it, line) => it.first.turn(line, { volume: 1 })],
+    'turned off': [(it, line) => it.first.turn(line, { isOn: false }), (it, line) => it.first.turn(line, { isOn: true })],
+    'turned off and muted': [(it, line) => it.first.turn(line, { isOn: false }) && it.first.turn(line, { volume: 0 }), (it, line) => it.first.turn(line, { volume: 1 }) && it.first.turn(line, { isOn: true })],
+    'turned off, muted and turned on': [(it, line) => it.first.turn(line, { isOn: false }) && it.first.turn(line, { volume: 0 }) && it.first.turn(line, { isOn: true }), (it, line) => it.first.turn(line, { volume: 1 })],
+    stopped: [(it, line) => line.stop()],
+  };
+  // the sources that the other side names one after another, and those that it sends from then
+  const calls = { 'changes early': [[10, 10], [20, 20]], 'changes late': [[10, 10], [20, 10], [20, 20]], 'is named later': [[null, 10], [10, 10]], 'is named again after a pause': [[10, 10], [20, 10], [null, null], [20, 20]] };
+  for (const [what, all] of Object.entries(calls)) {
+    for (const [way, [off, on]] of Object.entries(how)) {
+      for (const isAnswer of [false, true]) {
+        // so many moments into the last description, or after it
+        for (const moments of [0, 1, 2, 3, 5, 8, 12, null]) {
+          const it = sealed(undefined, 159), name = `${what}, ${way} at ${moments}, ${isAnswer ? 'answer' : 'offer'}`;
+          let line = null;
+          const last = all.at(-1)[0], type = isAnswer ? 'answer' : 'offer';
+          for (const [i, [named, sent]] of all.entries()) {
+            const isLast = i === all.length - 1;
+            if (isAnswer && i) await it.does('setLocal(null)');
+            if (sent) it.first.sending.set('0', sent); else it.first.sending.delete('0');
+            const sdp = theirs(i + 1, ['0', sent ? 'sendonly' : 'inactive', ...(named ? [named] : [])]), taken = it.does(remote(i ? type : 'offer', sdp));
+            if (isLast && moments !== null) {
+              for (let one = 0; one < moments; one++) await new Promise(setImmediate);
+              off(it, line);
+            }
+            assert.equal(await taken, 'done ', name);
+            if (!i || !isAnswer) await it.does('setLocal(null)');
+            line = line ?? it.first.lines[0];
+            it.first.packets();
+            // up to then it's as loud as ever, but for what comes besides the source that's named
+            if (!isLast || moments === null) assert.deepEqual(it.first.wrong(), [], name);
+          }
+          if (moments === null) off(it, line);
+          const { named, others } = line.levels;
+          assert.ok((line.source === null || named <= 1e-6) && others <= 1e-6, `${name}: ${named} ${others}`);
+          if (!on) continue;
+          on(it, line);
+          assert.deepEqual([it.first.wrong(), Number(line.source), line.levels.named, it.first.isHeard('0')], [[], last, 1, true], name);
+        }
+      }
+    }
+  }
+});
+
+test('a line is as loud as before if WebRTC refuses a description that changes its source', async () => {
+  for (const volume of [1, 0]) {
+    const it = sealed(undefined, 159);
+    it.first.sending.set('0', 10);
+    await it.does(remote('offer', theirs(1, ['0', 'sendonly', 10])));
+    await it.does('setLocal(null)');
+    const [line] = it.first.lines;
+    it.first.turn(line, { volume });
+    assert.match(await it.does(remote('offer', `${theirs(2, ['0', 'sendonly', 20])}a=refused\r\n`)), /^undone /);
+    assert.deepEqual([line.receiver.track.enabled, line.levels.named, line.levels.others], [true, volume, 0]);
+  }
+});
+
 test('sound goes on in all lines that change their sources at once, whenever the old ones send again after a pause', async () => {
   const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n', mids = ['0', '1', '2'];
   // At which look at the stats each old source sends again: the first is before anything is told, and the others come after that, one after another.
@@ -721,6 +791,10 @@ test('the same calls play something if any part of it is missing', async () => {
     'nor does an offer of the other side': ["if (isTheirs && it.type === 'offer' && this.signalingState === 'have-local-offer') return", 'if (false) return'],
     // which only has what's stopped meanwhile decoded, not heard
     'an answer does not wait for the stats': ["it.type === 'offer' ? strays.then(take) : take()", 'true ? strays.then(take) : take()', 'silently'],
+    // these only have the app's own volume not count for all that's decrypted
+    'a line is off while its names change': ['unheard.indexOf(t) < 0));', 'false));', 'heard'],
+    'and as it gets its first one': ['!this.covered.has(t) || late.has(t.mid)', '!this.covered.has(t)', 'heard'],
+    'one that was stopped meanwhile stays off': ["if (track.readyState !== 'ended' && lines[i].direction !== 'stopped') track.enabled = is;", 'track.enabled = is;', 'heard'],
   };
   for (const [what, [from, to, how = 'aloud']] of Object.entries(without)) {
     let leaked = 0;
@@ -731,7 +805,7 @@ test('the same calls play something if any part of it is missing', async () => {
         assert.notEqual(next, now, `${what} isn't written like that any more`);
         return next;
       }, text), [109, 124, 133, 140, 159][seed % 5]);
-      leaked = (await call(it, chance(seed * 7919), false)).filter((one) => one.endsWith(' silently') === (how === 'silently')).length;
+      leaked = (await call(it, chance(seed * 7919), false)).filter((one) => (/ silently$/.test(one) ? 'silently' : / too (loud|quiet)$/.test(one) ? 'heard' : 'aloud') === how).length;
     }
     assert.ok(leaked > 0, what);
   }

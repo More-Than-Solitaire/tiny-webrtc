@@ -58,10 +58,8 @@ function startAgain() {
     resume();
   });
 }
-// iOS leaves the volume to the user and forgets what it's set to, but can mute
 function adjust(it) {
-  it.audio.volume = volume * it.volume;
-  it.audio.muted = volume * it.volume === 0;
+  playAt(it.audio, it.line.receiver.track, volume * it.volume, volume * it.volume === 0);
 }
 // plays all of the other side's audio at [level], from 0 to 1
 function setVolume(level) {
