@@ -170,14 +170,16 @@ window.RTCPeerConnection = class extends PlainConnection {
   }
   setRemoteDescription(it) {
     if (!this.covered) return super.setRemoteDescription(it);
-    // whether it's refused is only judged once nothing waits any more
-    const take = (strays) => {
+    // it's asked before WebRTC knows of any of this
+    const strays = this.sources.size ? this.strays(this.sources) : Promise.resolve(new Set());
+    const take = () => {
       const refusal = this.refusal(it, true);
       return refusal ? Promise.reject(new Error(refusal)) : this.takeSafely(it, strays);
     };
-    return this.sources.size ? this.strays(this.sources).then(take) : take(new Set());
+    // Whether an offer is refused is only judged once nothing waits any more. An answer doesn't wait: the app could stop a new line meanwhile, and 133 and 138 to 144 decode what comes in it then, see setLocalDescription.
+    return this.sources.size && it.type === 'offer' ? strays.then(take) : take();
   }
-  // does what setRemoteDescription is for, with one that isn't refused, while there's sound that nobody named in the lines [strays]
+  // does what setRemoteDescription is for, with one that isn't refused; [strays] is a promise of the lines in which there was sound that nobody named
   takeSafely(it, strays) {
     // the lines without a mid get the one that WebRTC gives them
     const mids = [midsIn(super.localDescription), midsIn(super.remoteDescription)];
@@ -191,12 +193,13 @@ window.RTCPeerConnection = class extends PlainConnection {
     const shut = isOffer ? [] : this.shutIn(super.localDescription).filter(isNew), isShut = (mid) => shut.indexOf(mid) >= 0;
     const read = () => readBack(super.remoteDescription.sdp);
     // For lines for sound, by their mids: all numbers, the names of the sources of those that may stay silent if nothing else is done, and of those of which WebRTC isn't told them.
-    const sources = new Map(), unsure = new Map(), untold = new Map();
+    const sources = new Map(), unsure = new Map(), untold = new Map(), changed = new Set();
     eachLine(sdp, (part, mid) => {
       if (!goesOnFromProvisional || !/^audio/.test(part)) return;
       const had = (!isNew(mid) && this.sources.get(mid)) || [], now = sourcesIn(part);
       sources.set(mid, now.length ? now : had);
-      if (had.length && now.length && (strays.has(mid) || this.untold.has(mid) || now.some((one) => had.indexOf(one) < 0))) unsure.set(mid, part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join(''));
+      if (this.untold.has(mid) || now.some((one) => had.indexOf(one) < 0)) changed.add(mid);
+      if (had.length && now.length) unsure.set(mid, part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join(''));
     });
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
     const real = () => eachLine(sdp, (part, mid) => {
@@ -270,7 +273,10 @@ window.RTCPeerConnection = class extends PlainConnection {
     this.toldBy = it;
     // Up to 144, what comes between the first steps of an answer is played in new lines: the busier the device is, the longer.
     const unhush = hush(isOffer || !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t)));
-    return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => unsure.size && settle()).then(() => goOn(it.type, real())).then(() => {
+    return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => strays).then((all) => {
+      unsure.forEach((names, mid) => { if (!all.has(mid) && !changed.has(mid)) unsure.delete(mid); });
+      return unsure.size && settle();
+    }).then(() => goOn(it.type, real())).then(() => {
       this.toldBy = null;
       this.sources = sources;
       this.untold = untold;

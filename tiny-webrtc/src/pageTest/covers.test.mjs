@@ -757,6 +757,20 @@ test('an answer is given in both steps before the page does anything else, as ne
   it.first.meanwhile = () => has.push(it.first.given.length);
   await it.does(remote('answer', answer));
   assert.deepEqual(has, [1, 2, 2, 2, 3, 3]);
+  // also one that comes later in the call, though it asks for the stats, as the app could stop the new line meanwhile
+  const later = await offered(), look = later.first.getStats;
+  await later.does(remote('answer', answer));
+  later.js("at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
+  await later.does('setLocal(null)');
+  let go;
+  later.first.getStats = function () { const all = look.call(this); return new Promise((done) => { go = () => done(all); }); };
+  later.first.given.length = 0;
+  const taken = later.first.setRemoteDescription({ type: 'answer', sdp: theirs(2, ['0', 'sendrecv', 5], ['1', 'sendonly', 6]) });
+  assert.deepEqual(later.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 sendrecv 5', '1 sendonly'], ['pranswer', '0 sendrecv 5', '1 inactive -']]);
+  later.first.getStats = look;
+  go();
+  await taken;
+  assert.deepEqual([lines(later.first.given.at(-1)), later.first.plain()], [['0 sendrecv 5', '1 sendonly 6'], []]);
   // nothing of the server's is only in the first, so that WebRTC can't refuse that one alone
   const [first, second] = it.first.given.map((one) => one.sdp.split('\r\n').filter((text) => !/^a=(sendonly|sendrecv|recvonly|inactive|msid:- made-up-\d+)$/.test(text)));
   assert.deepEqual(first, second);
