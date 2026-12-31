@@ -134,9 +134,30 @@ class EngineTest {
     fun playsNothingPlainBeforeAnAnswer() = playsNothingPlain(EngineTests.Way.EARLY)
 
     @Test
+    fun playsNothingPlainWhileItsSourcesChange() = playsNothingPlain(EngineTests.Way.CHANGES)
+
+    @Test
     fun playsWhatComesEarly() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.playsWhatComesEarly() }
+    }
+
+    @Test
+    fun soundWithoutMidsIsHeard() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.soundWithoutMidsIsHeard() }
+    }
+
+    @Test
+    fun soundOutlivesPictures() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.soundOutlivesPictures() }
+    }
+
+    @Test
+    fun anotherSourceIsHeard() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.anotherSourceIsHeard() }
     }
 
     @Test

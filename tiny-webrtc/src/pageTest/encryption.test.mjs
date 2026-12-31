@@ -436,6 +436,7 @@ class Page {
           });
         }
         getTransceivers() { return this.lines; }
+        async getStats() { return new Map(); }
         addTransceiver(kind, { direction } = {}) { const it = { mid: String(this.lines.length), direction, stopped: false, sender: new Sender(), receiver: new Receiver(kind) }; this.lines.push(it); return it; }
         createDataChannel() { return {}; }
       },
@@ -927,7 +928,7 @@ test('has a worker whose code runs by itself', async () => {
 test('no script sends a track in another way', () => {
   const folder = new URL('../commonMain/page/', import.meta.url);
   // The engine doesn't encrypt, and lets an app send its tracks as it likes. So none of its scripts may get into a page that encrypts.
-  const engine = ['factory', 'tracks', 'cameras', 'lines', 'connection'], pages = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
+  const engine = ['factory', 'tracks', 'cameras', 'lines', 'connection', 'rule'], pages = readFileSync(new URL('../commonMain/kotlin/org/morethansolitaire/tinywebrtc/PeerPage.kt', import.meta.url), 'utf8');
   assert.match(pages, /PageScripts\.ENCRYPTION/);
   engine.forEach((name) => assert.ok(!pages.includes(`PageScripts.${name.toUpperCase()}`), name));
   for (const name of readdirSync(folder).filter((it) => !engine.includes(it.slice(0, -3)))) {

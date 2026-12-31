@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Encrypted sound could stay silent for good once the other side sent it from another source in the same line,** as some call servers do for another person: mostly if the old one still sent for a moment after the offer or answer
+  that named the new one. On Android, with `TinyWebRtc`, the engine and `tiny-webrtc-compat`. Pictures and connections that don't encrypt weren't affected.
+  - Now it goes on. `remoteDescription` still says the sources as the other side named them.
+  - `setRemoteDescription` can take 0.2 s longer when a source changes, while the sound goes on. If the old source only sends again after that, the line can still be silent until the next offer or answer.
+  - This adds some 2 KB to apps that encrypt, and nothing to others.
+
 ## 0.12.5 (2026-12-31)
 
 ### Security: please update if your app encrypts

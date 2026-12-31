@@ -19,6 +19,8 @@ const unnamed = (part) => {
   const text = (/^a=msid:/m.test(part) ? part : part.replace(/^a=ssrc:\d+ msid:/m, 'a=msid:')).replace(/^a=ssrc(-group)?:.*\r?\n/gm, '');
   return /^a=msid:/m.test(text) ? text : tracked(text);
 };
+// the numbers of the sources that a text names
+const sourcesIn = (sdp) => (sdp.match(/^a=ssrc:\d+/gm) || []).map((it) => Number(it.slice(7)));
 // the part of an offer of this side, but with it receiving too
 const receiving = (part) => part.replace(/^a=sendonly\r\n/gm, 'a=sendrecv\r\n').replace(/^a=inactive\r\n/gm, 'a=recvonly\r\n');
 // the same without it receiving
@@ -80,6 +82,9 @@ window.RTCPeerConnection = class extends PlainConnection {
     this.covered = new Set();
     // the mids of the lines in which this side doesn't receive, whatever WebRTC is told, by the offer that has them, as the one before is shown until WebRTC has the next
     this.shut = new Map();
+    // for lines for sound, by their mids, the numbers of the sources that the other side named last, and the names of sources, tracks and streams that WebRTC isn't told for now, see settle
+    this.sources = new Map();
+    this.untold = new Map();
     // nobody but this class gives it provisional answers, and nobody else has to know
     this.addEventListener('signalingstatechange', (e) => { if (super.signalingState === 'have-remote-pranswer') e.stopImmediatePropagation(); });
   }
@@ -109,7 +114,9 @@ window.RTCPeerConnection = class extends PlainConnection {
   // What the app gave, from when WebRTC has a part of it until it has all, as the app can ask or be told at any time: candidates come meanwhile. Until WebRTC has any, it's the one before.
   get remoteDescription() {
     const it = super.remoteDescription;
-    return this.toldBy && (it || {}).sdp !== this.before ? this.toldBy : it;
+    if (this.toldBy && (it || {}).sdp !== this.before) return this.toldBy;
+    if (!it || !this.covered || !this.untold.size) return it;
+    return { type: it.type, sdp: eachLine(it.sdp, (part, mid) => (this.untold.has(mid) ? nameless(part) + this.untold.get(mid) : part)) };
   }
   // none for a line without a name, which others can have none of yet either; one that the app stopped has its name until both sides know
   lineOf(mid) {
@@ -153,10 +160,25 @@ window.RTCPeerConnection = class extends PlainConnection {
       throw e;
     });
   }
+  // gives the mids of those of these lines in which WebRTC has sound from another source than the ones [named] there
+  strays(named) {
+    return this.getStats().catch(() => []).then((all) => {
+      const mids = new Set();
+      all.forEach((s) => { if (s.type === 'inbound-rtp' && (named.get(s.mid) || []).length && named.get(s.mid).indexOf(s.ssrc) < 0) mids.add(s.mid); });
+      return mids;
+    });
+  }
   setRemoteDescription(it) {
     if (!this.covered) return super.setRemoteDescription(it);
-    const refusal = this.refusal(it, true);
-    if (refusal) return Promise.reject(new Error(refusal));
+    // whether it's refused is only judged once nothing waits any more
+    const take = (strays) => {
+      const refusal = this.refusal(it, true);
+      return refusal ? Promise.reject(new Error(refusal)) : this.takeSafely(it, strays);
+    };
+    return this.sources.size ? this.strays(this.sources).then(take) : take(new Set());
+  }
+  // does what setRemoteDescription is for, with one that isn't refused, while there's sound that nobody named in the lines [strays]
+  takeSafely(it, strays) {
     // the lines without a mid get the one that WebRTC gives them
     const mids = [midsIn(super.localDescription), midsIn(super.remoteDescription)];
     const sdp = it.sdp.split(/^m=/m).map((part, i) => {
@@ -168,8 +190,20 @@ window.RTCPeerConnection = class extends PlainConnection {
     // the new ones in which this side doesn't receive
     const shut = isOffer ? [] : this.shutIn(super.localDescription).filter(isNew), isShut = (mid) => shut.indexOf(mid) >= 0;
     const read = () => readBack(super.remoteDescription.sdp);
+    // For lines for sound, by their mids: all numbers, the names of the sources of those that may stay silent if nothing else is done, and of those of which WebRTC isn't told them.
+    const sources = new Map(), unsure = new Map(), untold = new Map();
+    eachLine(sdp, (part, mid) => {
+      if (!goesOnFromProvisional || !/^audio/.test(part)) return;
+      const had = (!isNew(mid) && this.sources.get(mid)) || [], now = sourcesIn(part);
+      sources.set(mid, now.length ? now : had);
+      if (had.length && now.length && (strays.has(mid) || this.untold.has(mid) || now.some((one) => had.indexOf(one) < 0))) unsure.set(mid, part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join(''));
+    });
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
-    const real = () => eachLine(sdp, (part, mid) => (this.isStopped(mid) ? unnamed(quiet(part)) : isShut(mid) && (/^a=(ssrc|msid)/m.test(part) || !/^a=(recvonly|inactive)/m.test(part)) ? nameless(unnamed(quiet(part))) : isNew(mid) && !isStepwise ? unnamed(part) : part));
+    const real = () => eachLine(sdp, (part, mid) => {
+      if (this.isStopped(mid)) return unnamed(quiet(part));
+      if (isShut(mid) && (/^a=(ssrc|msid)/m.test(part) || !/^a=(recvonly|inactive)/m.test(part))) return nameless(unnamed(quiet(part)));
+      return untold.has(mid) || (isNew(mid) && !isStepwise) ? unnamed(part) : part;
+    });
     const silent = eachLine(real(), (part, mid) => (isNew(mid) ? unnamed(quiet(part)) : part));
     // WebRTC only keeps back the sound of sources without a name once it's told that somebody sends without one. Turning the track off and on does that too, but not in every version.
     // An offer only takes a line that the app added if it's one in which the other side also receives, and an answer in which it does although this side doesn't send is refused with the first step.
@@ -203,19 +237,40 @@ window.RTCPeerConnection = class extends PlainConnection {
         if ((one.isSound ? !one.isNamed && !one.hasTrack : one.isNamed) && !one.sends && lines.indexOf(t) >= 0 && t.direction !== 'stopped') this.covered.add(t);
       }))).then(() => check((one, t) => this.covered.has(t) || this.isStopped(one.mid)));
     };
+    // Gives it a text in which all lines are safe by now, and looks at once whether they are.
+    const goOn = (kind, text) => {
+      const stopped = this.getTransceivers().filter((t) => t.direction === 'stopped');
+      return give(kind, text).then(() => {
+        if (!isStepwise) read().forEach((one) => { if (!one.isOff && !one.isNamed && this.lineOf(one.mid)) this.covered.add(this.lineOf(one.mid)); });
+        check((one, t) => (stopped.indexOf(t) >= 0 ? !one.isNamed : !one.sends || this.covered.has(t)));
+      });
+    };
+    // All sources of a line for sound share one way back from what decrypts. The newest has it, and any that ends takes it along. So once a new one came before WebRTC was told, or the old one still sends after that, the line would stay
+    // silent. Without the names, WebRTC plays whatever is the newest, but it can only tell by the packets which line they're for, and not everybody's say so. So it's told the names, unless one that isn't among them is seen to come in.
+    // WebRTC forgets those without a name as soon as it's told one, and the others when it no longer is. A pause would do that too, but then it takes no packet for the line any more that doesn't say so.
+    const settle = () => {
+      const unname = (mids) => {
+        unsure.forEach((names, mid) => { if (mids.has(mid)) untold.set(mid, names); });
+        return goOn(type, real());
+      };
+      const name = () => {
+        untold.clear();
+        return goOn(type, real());
+      };
+      const look = (times) => (!times ? undefined : new Promise((done) => setTimeout(done, 50)).then(() => this.strays(sources)).then((found) => (
+        Array.from(found).some((mid) => unsure.has(mid)) ? unname(found).then(name).then(() => unname(found)) : look(times - 1))));
+      // once another line carries them all, packets have to say anew which line they're for
+      const carrier = (text) => (/^a=group:BUNDLE (\S+)/m.exec(text) || [])[1];
+      return unname(unsure).then(name).then(() => look(carrier(sdp) === carrier(this.before) ? 3 : 0));
+    };
     this.before = (super.remoteDescription || {}).sdp;
     this.toldBy = it;
     // Up to 144, what comes between the first steps of an answer is played in new lines: the busier the device is, the longer.
     const unhush = hush(isOffer || !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t)));
-    let stopped;
-    return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => {
-      stopped = this.getTransceivers().filter((t) => t.direction === 'stopped');
-      return give(it.type, real());
-    }).then(() => {
-      if (!isStepwise) read().forEach((one) => { if (!one.isOff && !one.isNamed && this.lineOf(one.mid)) this.covered.add(this.lineOf(one.mid)); });
-      check((one, t) => (stopped.indexOf(t) >= 0 ? !one.isNamed : !one.sends || this.covered.has(t)));
-    }).then(() => {
+    return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => unsure.size && settle()).then(() => goOn(it.type, real())).then(() => {
       this.toldBy = null;
+      this.sources = sources;
+      this.untold = untold;
       unhush();
     }, (e) => {
       this.toldBy = null;
