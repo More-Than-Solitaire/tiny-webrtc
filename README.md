@@ -266,7 +266,12 @@ peer.stopMicrophone()
   but the other side may hear itself.
 - **On iOS, an open microphone gives away the device's address**: offers made meanwhile, such as for an ICE restart, have its real one, which is hidden
   otherwise. [Only TURN servers](#only-turn-servers) keeps it from the other side.
-- **On iOS, only one connection plays at a time**: iOS pauses the others.
+- **On iOS, only one connection is heard at a time**: iOS pauses the others for as long as another one plays, and `peer.stats().audio.isPlaying` is false meanwhile. Once that one closes or has nothing
+  more to play, the one that was heard before it goes on by itself. [Samples](#sound-as-samples) stop too meanwhile, and so does what you send
+  with `sendSound`, except in a connection that plays nothing and has its microphone off. The app's own web pages count as well if they play
+  a clip with its sound on, but not with a muted one or only an `AudioContext`. The library doesn't hear when such a page is through, so the connection stays silent until your app comes back on the screen,
+  somebody joins the call or another connection ends. A page of yours that sets `navigator.audioSession.type = 'ambient'` before it plays pauses nothing; iOS then mutes it with the silent switch.
+  To hear several at once, use [the engine](#webrtc-as-the-web-has-it), which plays all of its connections in one page.
 - **On Android, about ten connections can be heard at once**, as all web views of an app have some ten sound outputs together. A connection that plays takes one, for all the voices in it, and
   [sending sound](#the-apps-own-sound), dial tones and [samples](#sound-as-samples) take others. The one that finds none is silent until one is free, and then goes on by itself within some seconds;
   `peer.stats().audio.isPlaying` is false meanwhile, and the log says why. So use a call server for more people, or [the engine](#webrtc-as-the-web-has-it), which takes one output for all of its connections. Before
@@ -340,6 +345,8 @@ launch { peer.microphoneSamples.collect { … } } // while the microphone is on,
   a thread of its own, so a busy page loses none.
 - **It costs little**: on a phone with Android 16, a tenth of one processor core for one voice and a third to a half for nine, and nothing while nobody collects.
 - `volume` changes nothing about them, so an app can mute a voice and still record it. While nothing arrives, there's silence, and the blocks go on.
+- **On iOS, none may come while another connection is heard**, as iOS stops the sound of all others. The log says so, and they go on once that one is through. What was said meanwhile is missing, and `number`
+  doesn't tell.
 - **It takes Chrome 66 or iOS 14.5.** In an older web view, collecting throws a `PeerConnectionException` that says so, and the call goes on. The oldest it was tried in is
   Chrome 69, which Android 9 came with.
 - **It takes one of the app's ten or so sound outputs** while anybody collects, however many voices the connection has; [sending sound](#the-apps-own-sound) and dial tones take others. With twelve pairs

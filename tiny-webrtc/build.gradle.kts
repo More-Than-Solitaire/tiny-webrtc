@@ -32,7 +32,8 @@ val pageScripts by tasks.registering(PageScriptsTask::class) {
             "servers.js",
             "layers.js",
         ).associateWith { "PeerPage" } +
-        listOf("video.js", "pictures.js").associateWith { "VideoScript" }
+        listOf("video.js", "pictures.js").associateWith { "VideoScript" } +
+        mapOf("shares.js" to "SoundTurns")
     output.set(layout.buildDirectory.dir("generated/pageScripts"))
 }
 

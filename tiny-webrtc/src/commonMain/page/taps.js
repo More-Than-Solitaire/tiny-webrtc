@@ -33,6 +33,11 @@ function openEars() {
       + 'together, and the system may also keep sound for itself. They go on by themselves once there is one'), (context) => context.audioWorklet.addModule(URL.createObjectURL(new Blob(['(' + tapper + ')()'], { type: 'text/javascript' }))));
   }).then((context) => {
     it.context = context;
+    // on iOS, by another page, see shares.js; nothing else would say that no more samples come
+    context.onstatechange = () => {
+      if (context.state === 'interrupted') post('warn', 'interrupted\nThe system stopped the sound of this page, so no samples come until it goes on. On iOS, only one page of an app is heard at a time, '
+        + 'and each connection of TinyWebRtc has its own, while an RtcEngine has one for all');
+    };
     return context;
   });
 }

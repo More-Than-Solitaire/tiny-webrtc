@@ -122,6 +122,33 @@ class SendSoundTests(
         }
     }
 
+    /**
+     * Goes on once another connection that plays what [other] sends is closed, where the system lets one page be heard at a time, and also while it's heard, unless there's the [microphone] too.
+     * Only on iOS.
+     */
+    @Throws(Exception::class)
+    suspend fun goesOnAfterAnotherIsHeard(page: WebPage, other: WebPage, microphone: Boolean) =
+        listening(page, AudioConfig(microphone = microphone, sound = true)) { peer ->
+            if (microphone) within("the microphone") { peer.startMicrophone() }
+            sending(peer, 48_000, tone(48_000, 4_800, 1000)) {
+                page.hears(1000)
+                val heard = webRtc.connect(PeerConfig(audio = AudioConfig()))
+                try {
+                    other.runSoon(TALKING_PAGE)
+                    other.runSoon("make(); ''")
+                    other.runSoon("accept(${inPage(within("the answer") { heard.acceptOffer(other.next("sdp")) })}); ''")
+                    heard.audio("the other one") { it.isPlaying && it.level > 0.005 }
+                    delay(2.seconds)
+                    if (!microphone) page.hears(1000)
+                    heard.audio("that the other one is still heard") { it.isPlaying }
+                } finally {
+                    heard.close()
+                }
+                delay(2.seconds)
+                page.hears(1000)
+            }
+        }
+
     /** Goes together with the app's own pictures, and in one stream with them if [isOneStream], which the other side's WebRTC keeps together */
     @Throws(Exception::class)
     suspend fun goesWithPictures(page: WebPage, isOneStream: Boolean, picture: suspend () -> ByteArray) =

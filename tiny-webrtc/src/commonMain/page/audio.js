@@ -31,10 +31,10 @@ function mute(it) {
   it.audio.pause();
   it.audio.srcObject = null;
 }
-// plays what arrives, again if the system paused it; if it can't now, there's another try when the app is back on screen
+// plays what arrives, again if the system paused it; if it can't now, there's another try when the app is back on screen. On iOS, shares.js may have it wait.
 function resume() {
   if (ending) return;
-  voices.forEach((it) => { if (it.audio.paused) it.audio.play().catch(() => {}); });
+  voices.forEach((it) => { if (it.audio.paused && (!window.isMyTurn || isMyTurn(it.audio))) it.audio.play().catch(() => {}); });
   // a look finds nobody while they're paused, such as in the moment without a stream, and is the last one then
   sounding.begin();
 }

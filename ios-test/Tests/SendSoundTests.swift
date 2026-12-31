@@ -54,6 +54,23 @@ final class SendSoundWebRtcTests: XCTestCase {
     }
 
     @MainActor
+    func testGoesOnAfterAnotherIsHeard() async throws {
+        try await inWebPage { one in
+            try await inWebPage { try await tests.goesOnAfterAnotherIsHeard(page: one, other: $0, microphone: false) }
+        }
+    }
+
+    @MainActor
+    func testGoesOnAfterAnotherIsHeardBesideTheMicrophone() async throws {
+        #if !targetEnvironment(simulator)
+            throw XCTSkip("It's a real device")
+        #endif
+        try await inWebPage { one in
+            try await inWebPage { try await tests.goesOnAfterAnotherIsHeard(page: one, other: $0, microphone: true) }
+        }
+    }
+
+    @MainActor
     func testHasBitsForMusic() async throws {
         try await inWebPage { try await tests.hasBitsForMusic(page: $0) }
     }
