@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.6 (2026-12-31)
 
 - **On iOS, a call stayed silent after another one had ended.** iOS lets one web page of an app be heard at a time, so a second connection pauses the first, and that one only went on when the app came back on the
   screen. Now it goes on by itself as soon as the other one closes or has nothing more to play, and so do its samples and what you send with `sendSound`. That's also so in a connection that plays nothing: iOS
