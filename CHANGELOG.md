@@ -8,8 +8,9 @@
   - `setRemoteDescription` can take 0.2 s longer when a source changes, or 0.3 s on a busy device, while the sound goes on. If the old source only sends again after that, the line can still be silent until the next offer or answer.
   - An offer or answer that changes a source and that the web view refuses for its sources, such as the same one in two lines, now ends the connection, and your app is told why. Before, it was only refused, and the call mostly went on.
   - This adds some 3.5 KB to apps that encrypt, and with what follows 0.3 KB to those with audio.
-- **Sound that your app had muted could be heard again.** On Android, in two cases; either way, everything that was heard had been decrypted if the connection encrypts.
+- **Sound that your app had muted could be heard again.** On Android, in three cases; in all of them, everything that was heard had been decrypted if the connection encrypts.
   - With the engine and `tiny-webrtc-compat`, if your app turned a track off, set its volume to 0 and turned it on again: it was as loud as before.
+  - Also with these two, in web views of Chrome 133 and 134 before its last fixes: turning a track of the other side's sound off did nothing there, so it was still heard.
   - With all three APIs, in connections that encrypt: if the other side first offered a line without a source and only named it later, and then sent from another one that it didn't name. That one was heard, although the line had
     the volume 0.
 

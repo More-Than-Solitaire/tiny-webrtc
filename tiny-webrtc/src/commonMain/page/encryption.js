@@ -34,7 +34,7 @@ extras.connecting.push((configuration) => {
 extras.offering.push(guardLines);
 extras.checking.push(oddityOf);
 // covers.js sees to it that the web view keeps everything back, and WebKit only does so once each line goes through the worker. Lines that its descriptions make get there while they have no sources yet.
-Object.assign(RTCPeerConnection.prototype, { end: fail, guardLines: guardLines });
+Object.assign(RTCPeerConnection.prototype, { end: fail, guardLines: guardLines, hushLine: (line, isSilent) => { if (players.audio) hushLine(line, isSilent); } });
 extras.answering.push(guardLines);
 // An offer that was taken in and can't be answered, or one of this side's that the other side's last answer doesn't fit. Without encryption it's taken back.
 extras.refused.push(() => { if (pc.signalingState !== 'stable' && !asked) fail("An offer failed, and a connection that encrypts can't take one back"); });

@@ -71,8 +71,8 @@ function watchOutput(heard, silent, ask) {
   };
   return it;
 }
-// Has [audio] play [track] at [volume], from 0 to 1, or not be heard. While a track is off, Chrome 159 doesn't pass on that something is silent, and it would be as loud as before once the track is on again, which it also is for
-// a moment while covers.js takes a description, and doesn't say. So the volume is too small for any sample then. iOS leaves the volume to the user and forgets what it's set to, but can mute.
+// Has [audio] play [track] at [volume], from 0 to 1, or not be heard. A track that's off isn't silent by itself in Chrome 133, so that has to be said here too. But while it's off, Chrome 159 doesn't pass on that something is
+// silent, and it would be as loud as before once the track is on again. So the volume is too small for any sample then. covers.js also turns tracks off for a moment, and hides that. iOS leaves the volume to the user, but can mute.
 function playAt(audio, track, volume, isSilent) {
   const isLost = isSilent && /Chrome\//.test(navigator.userAgent) && Reflect.get(Object.getPrototypeOf(track), 'enabled', track) === false;
   audio.volume = isLost ? 1e-6 : volume;
