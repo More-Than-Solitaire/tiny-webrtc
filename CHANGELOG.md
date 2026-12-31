@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **On iOS, a call stayed silent after another one had ended.** iOS lets one web page of an app be heard at a time, so a second connection pauses the first, and that one only went on when the app came back on the
-  screen. Now it goes on by itself as soon as the other one closes or has nothing more to play, and so do its samples. It's since 0.3.0 with `TinyWebRtc`, and also with the engine and `tiny-webrtc-compat` in apps
+  screen. Now it goes on by itself as soon as the other one closes or has nothing more to play, and so do its samples and what you send with `sendSound`. That's also so in a connection that plays nothing: iOS
+  stops what it sends if its microphone is open. It's since 0.3.0 with `TinyWebRtc`, and also with the engine and `tiny-webrtc-compat` in apps
   that have several factories.
 - **On iOS, a paused call took the sound from the one that was heard** when the app came back on the screen, or when somebody joined it. Now it waits until that one is through.
 - On iOS, the log says when samples stop because another connection is heard.

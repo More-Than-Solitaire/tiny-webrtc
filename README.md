@@ -267,7 +267,8 @@ peer.stopMicrophone()
 - **On iOS, an open microphone gives away the device's address**: offers made meanwhile, such as for an ICE restart, have its real one, which is hidden
   otherwise. [Only TURN servers](#only-turn-servers) keeps it from the other side.
 - **On iOS, only one connection is heard at a time**: iOS pauses the others for as long as another one plays, and `peer.stats().audio.isPlaying` is false meanwhile. Once that one closes or has nothing
-  more to play, the one that was heard before it goes on by itself. [Samples](#sound-as-samples) stop too meanwhile. The app's own web pages count as well if they play
+  more to play, the one that was heard before it goes on by itself. [Samples](#sound-as-samples) stop too meanwhile, and so does what you send
+  with `sendSound`, except in a connection that plays nothing and has its microphone off. The app's own web pages count as well if they play
   a clip with its sound on, but not with a muted one or only an `AudioContext`. The library doesn't hear when such a page is through, so the connection stays silent until your app comes back on the screen,
   somebody joins the call or another connection ends. A page of yours that sets `navigator.audioSession.type = 'ambient'` before it plays pauses nothing; iOS then mutes it with the silent switch.
   To hear several at once, use [the engine](#webrtc-as-the-web-has-it), which plays all of its connections in one page.

@@ -34,15 +34,16 @@ class Page {
   said = [];
   constructor() {
     const page = this;
+    this.navigator = { mediaDevices: { getUserMedia: async () => { const track = Object.assign(new Source(), { stop() { this.isStopped = true; } }); return { getAudioTracks: () => [track] }; } } };
     this.window = {
       webkit: { messageHandlers: { shares: { postMessage: (it) => page.said.push(it) } } },
       AudioContext: class extends Source {
-        state = 'running'; resumed = 0;
+        state = 'suspended'; resumed = 0;
         async resume() { this.resumed++; this.turn('running'); }
         turn(state) { this.state = state; this.tell('statechange'); }
       },
     };
-    vm.runInNewContext(script('shares', 'SoundTurns'), { window: this.window });
+    vm.runInNewContext(script("shares", "SoundTurns"), { window: this.window, navigator: this.navigator });
   }
   /** Plays [it] as the page does, if it may */
   begin(it) { if (it.paused && this.window.isMyTurn(it)) it.play().catch(() => {}); }
@@ -127,19 +128,60 @@ test('one that may not play in the background tries again', async () => {
   assert.equal(one.paused, false);
 });
 
-test('the outputs that the system stopped go on after the elements, and no others', async () => {
-  const page = new Page(), one = new Element(), [stopped, quiet, closed] = [0, 1, 2].map(() => new page.window.AudioContext());
-  quiet.turn('suspended');
+test('the outputs that the system stopped go on at once beside another page, and no others', async () => {
+  const page = new Page(), [stopped, quiet, closed] = [0, 1, 2].map(() => new page.window.AudioContext());
+  [stopped, closed].forEach((it) => it.turn('running'));
+  stopped.turn('interrupted');
+  closed.turn('closed');
+  await soon();
+  assert.deepEqual([stopped.resumed, quiet.resumed, closed.resumed], [1, 0, 0]);
+  // nobody has to wait for a page that nobody hears
+  assert.deepEqual(await page.told(), []);
+});
+
+test('beside a call that the system paused, the outputs wait for the turn of this page, or until there is no call any more', async () => {
+  for (const ends of [false, true]) {
+    const page = new Page(), one = new Element(), output = new page.window.AudioContext();
+    page.begin(one);
+    output.turn('running');
+    await soon();
+    // in either order
+    if (ends) one.pause();
+    output.turn('interrupted');
+    one.pause();
+    await soon();
+    assert.deepEqual([output.resumed, await page.told()], [0, ['plays', 'waits']]);
+    if (ends) one.end(); else page.window.goOn();
+    await soon();
+    assert.deepEqual([output.resumed > 0, output.state, await page.told()], [true, 'running', [ends ? 'nothing' : 'plays']]);
+  }
+});
+
+test('with a microphone, the outputs would take the sound from another page, so they go on after the elements once it is the turn of this one', async () => {
+  const page = new Page(), one = new Element(), output = new page.window.AudioContext();
+  output.turn('running');
+  await page.navigator.mediaDevices.getUserMedia({ audio: true });
+  assert.deepEqual(await page.told(), ['plays']);
   page.begin(one);
   await soon();
   one.pause();
-  await soon();
-  stopped.turn('interrupted');
-  closed.turn('interrupted');
-  closed.turn('closed');
-  // the system lets go of them as the page plays, but doesn't have them run
-  one.play = async () => { one.paused = false; stopped.turn('suspended'); };
+  output.turn('interrupted');
+  assert.deepEqual([output.resumed, await page.told()], [0, ['waits']]);
+  // the system lets go of it as the page plays, but doesn't have it run
+  one.play = async () => { one.paused = false; output.turn('suspended'); };
   page.window.goOn();
   await soon();
-  assert.deepEqual([stopped.resumed, quiet.resumed, closed.resumed], [1, 0, 0]);
+  assert.equal(output.resumed, 1);
+});
+
+test('a page that only sends its microphone and samples waits, and no longer once it closed the microphone', async () => {
+  for (const ends of [(track) => track.stop(), (track) => track.tell('ended')]) {
+    const page = new Page(), output = new page.window.AudioContext(), stream = await page.navigator.mediaDevices.getUserMedia({ audio: true }), [track] = stream.getAudioTracks();
+    output.turn('running');
+    output.turn('interrupted');
+    assert.deepEqual([output.resumed, await page.told()], [0, ['plays', 'muted']]);
+    ends(track);
+    assert.equal(output.resumed, 1);
+    assert.deepEqual(await page.told(), ['nothing']);
+  }
 });
