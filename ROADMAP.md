@@ -75,7 +75,7 @@ with Android 16), and on iOS **only in the simulator** (iOS 26.2).
 - **An open microphone puts an Android phone in call mode**, which can change the volume and the speaker in use, unless echo cancellation is off.
 - **On iOS, a page can send the microphone and play the other side at once.** In the background, iOS ended the microphone's track within seconds in one
   run, even with the `audio` background mode, and left it `live` in two others. Then it has to be opened again.
-- **On iOS, one page plays at a time**, unless both set `navigator.audioSession.type` to `ambient` or `transient`: otherwise iOS pauses one. It matters
+- **On iOS, one page plays at a time**, unless one of them sets `navigator.audioSession.type` to `ambient`, or both `transient`: otherwise iOS pauses one. It matters
   to an app with two connections: the one that played first is silent from then on, not only for a moment, so `shares.js` has it go on once the other one is through. With `ambient`, both played. A page of the app's own
   does the same with a clip whose sound is on, and nothing with a muted clip or an `AudioContext` alone (iOS 26's simulator, 4 of 4 each). The app's own
   audio session made no difference, and its own sound wasn't interrupted.

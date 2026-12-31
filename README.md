@@ -269,7 +269,7 @@ peer.stopMicrophone()
 - **On iOS, only one connection is heard at a time**: iOS pauses the others for as long as another one plays, and `peer.stats().audio.isPlaying` is false meanwhile. Once that one closes or has nothing
   more to play, the one that was heard before it goes on by itself. [Samples](#sound-as-samples) stop too meanwhile. The app's own web pages count as well if they play
   a clip with its sound on, but not with a muted one or only an `AudioContext`. The library doesn't hear when such a page is through, so the connection stays silent until your app comes back on the screen,
-  somebody joins the call or another connection ends.
+  somebody joins the call or another connection ends. A page of yours that sets `navigator.audioSession.type = 'ambient'` before it plays pauses nothing; iOS then mutes it with the silent switch.
   To hear several at once, use [the engine](#webrtc-as-the-web-has-it), which plays all of its connections in one page.
 - **On Android, about ten connections can be heard at once**, as all web views of an app have some ten sound outputs together. A connection that plays takes one, for all the voices in it, and
   [sending sound](#the-apps-own-sound), dial tones and [samples](#sound-as-samples) take others. The one that finds none is silent until one is free, and then goes on by itself within some seconds;
