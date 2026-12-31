@@ -1738,7 +1738,7 @@ class EngineTests(
     @Throws(Exception::class)
     suspend fun sendsNothingPlainAsACallGoesOn() {
         val events = object : RtcEngine.Events {}
-        for (careless in listOfNotNull("", unguarded)) {
+        for (careless in listOfNotNull("", alone.takeIf { unguarded != null })) {
             val (engine, strangers) = List(2) { newEngine(events) }
             val sender = Side(engine, true)
             val stranger = Side(strangers)
@@ -2643,6 +2643,68 @@ class EngineTests(
         answering.connection.askStats(RtcConnection.Report { answering.ready() })
     }
 
+    /** Says whether a tone that comes to a call later is sent, by whether the connections encrypt and what kind of sound the pages have, and what gets one going that isn't */
+    @Throws(Exception::class)
+    suspend fun laterTones() {
+        for (encrypts in listOf(true, false)) {
+            for (kind in listOf("ambient", "auto")) {
+                val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
+                val gets = Side(mine, encrypts)
+                val sends = Side(others, encrypts)
+                gets.other = sends
+                sends.other = gets
+                try {
+                    for (it in listOf(
+                        gets,
+                        sends,
+                    )) {
+                        it.connection.page.run("if (navigator.audioSession) navigator.audioSession.type = '$kind'")
+                    }
+                    for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+                    sends.connection.page.run(MADE_UP)
+                    sends.connection.page.run(LOOKS)
+
+                    fun line() {
+                        val line = sends.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+                        if (encrypts) {
+                            Crypt(line.sender::encrypt).it.apply {
+                                setKey(0, SECRET)
+                                turn(true)
+                            }
+                        }
+                        line.sender.setTrack(others.microphone("a-tone"))
+                    }
+
+                    suspend fun say(what: String) {
+                        delay(2.seconds)
+                        val text = sends.connection.stats().substringAfter("LOOK<", "nothing").substringBefore(">LOOK")
+                        println("LATER encrypts $encrypts, $kind, $what: $text")
+                    }
+                    line()
+                    agree(sends, gets)
+                    soon("connection") { gets.state.first { it == "connected" } }
+                    say("the first")
+                    line()
+                    agree(sends, gets)
+                    say("one more, at once")
+                    line()
+                    delay(1.seconds)
+                    agree(sends, gets)
+                    say("one more, whose track is there before the offer")
+                    for (way in listOf("again", "clone", "parameters")) {
+                        sends.connection.page.run("wake('$way')")
+                        say("after $way")
+                    }
+                    agree(sends, gets)
+                    say("after another offer")
+                } finally {
+                    for (it in listOf(gets, sends)) it.connection.release()
+                    for (it in listOf(mine, others)) it.close()
+                }
+            }
+        }
+    }
+
     /** Has [side] send a tone of [engine], encrypted, in this [line], or its only one for sound */
     private fun tone(side: Side, engine: RtcEngine, line: RtcTransceiver = side.connection.transceivers().single { it.isAudio }) {
         line.setDirection(RtcDirection.SEND_ONLY)
@@ -3381,6 +3443,39 @@ class EngineTests(
         /** Keeps all of the device's cores busy, so that WebRTC's threads have to wait */
         const val BUSY =
             "window.busy = Array.from(Array(2 * navigator.hardwareConcurrency), () => new Worker(URL.createObjectURL(new Blob(['for (;;) {}']))))"
+
+        /** Has the page's stats say what each line for sound sends, and lets [wake] try to get those going that send nothing */
+        val LOOKS =
+            """
+            (() => {
+              const before = RTCPeerConnection.prototype.getStats;
+              const end = (it) => (it ? it.id.slice(-4) + ' ' + it.readyState + (it.enabled ? ' on' : ' off') + (it.muted ? ' muted' : '') : 'none');
+              RTCPeerConnection.prototype.getStats = function () {
+                window.seen = this;
+                return before.call(this).then((all) => {
+                  const list = Array.from(all.values()), silent = window.silent = [];
+                  const lines = this.getTransceivers().map((t) => {
+                    const out = list.filter((it) => it.type === 'outbound-rtp' && it.mid === t.mid)[0] || {};
+                    const source = list.filter((it) => it.type === 'media-source' && it.id === out.mediaSourceId)[0] || {};
+                    const crypt = Array.from(cryptors.values()).filter((it) => it.end === t.sender).pop(), wants = wanted.get(t.sender);
+                    if (!out.packetsSent) silent.push(t.sender);
+                    return [t.mid, t.direction, t.currentDirection, 'sent ' + out.packetsSent, 'active ' + out.active, 'energy ' + (source.totalAudioEnergy || 0).toFixed(2), 'of ' + source.totalSamplesDuration,
+                      'has ' + end(t.sender.track), 'wants ' + end(wants), crypt ? 'turned ' + crypt.isTurned + ' on ' + crypt.isOn + ' keys ' + crypt.keys.size + ' sure ' + isSure(t.sender) : 'plain',
+                      t.sender.transform ? 'through' : 'direct'].join(' / ');
+                  });
+                  const session = navigator.audioSession || {};
+                  all.set('look', { id: 'look', type: 'look', text: 'LOOK<' + lines.join(' | ') + ' | tones ' + made.context.state + ' ' + made.context.currentTime.toFixed(1) + ', session ' + session.type + ' ' + session.state + '>LOOK' });
+                  return all;
+                });
+              };
+              window.wake = (way) => silent.forEach(async (sender) => {
+                const track = wanted.get(sender) || sender.track;
+                if (way === 'again') { await sender.replaceTrack(null); await sender.replaceTrack(track); }
+                if (way === 'clone') await sender.replaceTrack(track.clone());
+                if (way === 'parameters') await sender.setParameters(sender.getParameters());
+              });
+            })()
+            """.trimIndent()
 
         /**
          * Has the page's microphone be a tone, so that nothing real is recorded, and the stats of a connection say how loud what arrives is, from 0 to 1: a web view's own don't count what it

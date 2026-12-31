@@ -98,3 +98,44 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
     @MainActor
     func testIsRefusedToApps() async throws { try IosLoopbackKt.iosEngineRefusesToEncrypt() }
 }
+
+/// What keeps a later tone from being sent
+final class LaterTonesTests: XCTestCase {
+    private let both = IosLoopbackKt.iosSealingEngineTests()
+
+    @MainActor
+    func testLaterTones() async throws { try await both.laterTones() }
+
+    @MainActor
+    func testSendsNothingPlainAsACallGoesOn() async throws { try await both.sendsNothingPlainAsACallGoesOn() }
+
+    @MainActor
+    func testOfferBesideOne() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: true).playsNothingPlain(way: .offer, isStrict: true) }
+
+    @MainActor
+    func testLaterBesideOne() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: true).playsNothingPlain(way: .later, isStrict: true) }
+
+    @MainActor
+    func testAgainBesideOne() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: true).playsNothingPlain(way: .again, isStrict: true) }
+
+    @MainActor
+    func testStoppedBesideOne() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: true).playsNothingPlain(way: .stopped, isStrict: true) }
+
+    @MainActor
+    func testEarlyBesideOne() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: true).playsNothingPlainInThisOrder(way: .early) }
+
+    @MainActor
+    func testOfferBesideNone() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: false).playsNothingPlain(way: .offer, isStrict: true) }
+
+    @MainActor
+    func testLaterBesideNone() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: false).playsNothingPlain(way: .later, isStrict: true) }
+
+    @MainActor
+    func testAgainBesideNone() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: false).playsNothingPlain(way: .again, isStrict: true) }
+
+    @MainActor
+    func testStoppedBesideNone() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: false).playsNothingPlain(way: .stopped, isStrict: true) }
+
+    @MainActor
+    func testEarlyBesideNone() async throws { try await IosLoopbackKt.iosBesideTests(isFirst: false).playsNothingPlainInThisOrder(way: .early) }
+}
