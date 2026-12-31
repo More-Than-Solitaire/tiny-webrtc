@@ -241,6 +241,12 @@ class EngineTest {
     }
 
     @Test
+    fun sendsNothingPlainAsACallGoesOn() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.sendsNothingPlainAsACallGoesOn() }
+    }
+
+    @Test
     fun encryptsEverySize() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.encryptsEverySize() }

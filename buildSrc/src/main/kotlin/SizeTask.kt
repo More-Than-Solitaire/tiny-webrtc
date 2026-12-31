@@ -166,7 +166,7 @@ abstract class SizeTask : DefaultTask() {
             "sealed" to "the same, encrypted with a FrameCryptor",
         )
 
-        /** The page's scripts that each of them has; copies.js, shades.js and sharp.js are only for iOS */
+        /** The page's scripts that each of them has; copies.js, shades.js, sharp.js, pulse.js and rule.js are only for iOS */
         val SCRIPTS = run {
             val data = setOf("channels.js", "peer.js")
             val media = data + setOf("media.js", "playing.js", "audio.js", "video.js")

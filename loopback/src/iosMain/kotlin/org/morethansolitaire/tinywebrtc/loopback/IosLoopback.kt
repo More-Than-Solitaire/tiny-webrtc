@@ -16,6 +16,8 @@ import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
+import org.morethansolitaire.tinywebrtc.engine.mainThread
+import org.morethansolitaire.tinywebrtc.engine.newEngine
 import platform.UIKit.UIApplication
 import platform.UIKit.UIView
 import platform.UIKit.UIWindow
@@ -31,6 +33,39 @@ fun iosLoopback(): Loopback = Loopback(TinyWebRtc())
 /** [EngineTests] in iOS's web view, for Swift */
 @OptIn(EngineApi::class)
 fun iosEngineTests(): EngineTests = EngineTests { RtcEngine(it) }
+
+/** The same with an engine that encrypts, which doesn't let apps do that on iOS yet, and with WebKit alone, which holds nothing back */
+@OptIn(EngineApi::class)
+fun iosSealingEngineTests(): EngineTests =
+    EngineTests("window.RTCPeerConnection = UnguardedConnection", MISORDERED) { newEngine(it, mainThread(), null, BESIDE_OTHERS) }
+
+/** Has a page play while others of the app do, as both sides are in it here; otherwise iOS stops the sound of the first */
+private const val BESIDE_OTHERS = "if (navigator.audioSession) navigator.audioSession.type = 'ambient';"
+
+/** Has lines go through what decrypts before WebRTC has them, and has new ones of this side's offer receive at once */
+private const val MISORDERED = """
+    PlainConnection.prototype.guardAll = function () {
+      return Promise.all([].concat(...this.getTransceivers().filter((t) => !isEnded(t)).map((t) => {
+        if (!this.guarded.has(t.sender)) limitCodecs(t);
+        return [this.through(t.sender, true), this.through(t.receiver, false)];
+      })));
+    };
+    PlainConnection.prototype.setLocalDescription = function (it) {
+      const set = () => UnguardedConnection.prototype.setLocalDescription.call(this, it);
+      return this.guarded ? this.between(set) : set();
+    };
+"""
+
+/** Checks that apps get told that */
+@OptIn(EngineApi::class)
+fun iosEngineRefusesToEncrypt() {
+    val engine = RtcEngine(object : RtcEngine.Events {})
+    try {
+        check(runCatching { engine.connect(encrypts = true) }.exceptionOrNull() is UnsupportedOperationException) { "It doesn't refuse" }
+    } finally {
+        engine.close()
+    }
+}
 
 /** [UpstreamTests] in iOS's web view, for Swift */
 fun iosUpstreamTests(): UpstreamTests = UpstreamTests(TinyWebRtc())

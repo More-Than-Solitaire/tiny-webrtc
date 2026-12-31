@@ -3,6 +3,7 @@ package org.morethansolitaire.tinywebrtc.engine
 import kotlinx.coroutines.Runnable
 import org.morethansolitaire.tinywebrtc.CANNOT_ENCRYPT
 import org.morethansolitaire.tinywebrtc.PageScripts
+import org.morethansolitaire.tinywebrtc.isIosAtLeast
 import org.morethansolitaire.tinywebrtc.newScriptPage
 import platform.Foundation.NSThread
 import platform.darwin.DISPATCH_TIME_NOW
@@ -14,12 +15,17 @@ import platform.darwin.dispatch_time
 
 /** An engine with iOS's WKWebView, which tells [events] what happens on [thread] */
 @EngineApi
-public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine = RtcEngine(
+public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine = newEngine(events, thread, CANNOT_ENCRYPT)
+
+/** The same, which refuses to encrypt because of [cannotEncrypt], or does if that's null, as in the tests, whose pages run [besides] too */
+internal fun newEngine(events: RtcEngine.Events, thread: EngineThread, cannotEncrypt: String?, besides: String = ""): RtcEngine = RtcEngine(
     { newScriptPage() },
     thread,
     events,
-    CANNOT_ENCRYPT,
-    "${PageScripts.SHADES}\n${PageScripts.SHARP}\n${PageScripts.TALLER}",
+    cannotEncrypt,
+    "${PageScripts.SHADES}\n${PageScripts.SHARP}\n${PageScripts.TALLER}" + if (cannotEncrypt == null) "\n${PageScripts.PULSE}\n$besides" else "",
+    // WebKit before that mixes the sizes of a picture up on their way through a script (bug 257803); no simulator in CI is that old
+    "const mixesSizes = ${!isIosAtLeast(17, 2)};\n${PageScripts.RULE}",
 )
 
 @EngineApi

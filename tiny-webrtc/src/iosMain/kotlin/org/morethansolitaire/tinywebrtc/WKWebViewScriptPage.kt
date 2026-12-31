@@ -46,9 +46,13 @@ import platform.darwin.dispatch_time
 public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true, CANNOT_ENCRYPT) { WKWebViewScriptPage() }
 
 /** Whether this iOS hands over messages of more than 64 KB whole, which it does since it has another SCTP */
+private val getsWhole: Boolean get() = isIosAtLeast(16, 4)
+
+/** Whether this iOS is [major].[minor] or later */
 @OptIn(ExperimentalForeignApi::class)
-private val getsWhole: Boolean
-    get() = NSProcessInfo.processInfo.operatingSystemVersion.useContents { majorVersion > 16 || (majorVersion == 16L && minorVersion >= 4) }
+internal fun isIosAtLeast(major: Long, minor: Long): Boolean = NSProcessInfo.processInfo.operatingSystemVersion.useContents {
+    majorVersion > major || (majorVersion == major && minorVersion >= minor)
+}
 
 /** A page of this library's for the engine, which has its own scripts */
 internal fun newScriptPage(): ScriptPage = WKWebViewScriptPage()

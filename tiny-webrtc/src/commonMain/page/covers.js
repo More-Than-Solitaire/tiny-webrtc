@@ -76,7 +76,7 @@ function hush(pc, lines) {
     pc.hushLine(lines[i], false);
   });
 }
-// WebKit can't go on from a provisional answer. It has none of its own that keeps anything back either, so all lines this side offers go through what decrypts before that, see encryption.js.
+// WebKit can't go on from a provisional answer, so there a new line is safe before its answer, see rule.js, which also has a step of a later one be an answer with the same offer after it.
 const goesOnFromProvisional = /Chrome\//.test(navigator.userAgent);
 window.RTCPeerConnection = class extends PlainConnection {
   constructor(configuration) {
@@ -89,6 +89,8 @@ window.RTCPeerConnection = class extends PlainConnection {
     // for lines for sound, by their mids, the numbers of the sources that the other side named last, and the names of sources, tracks and streams that WebRTC isn't told for now, see settle
     this.sources = new Map();
     this.untold = new Map();
+    // the mids of those of which the last answer named nothing only because they were new, which can be named at once
+    this.fresh = new Set();
     // the mids of those of which it was told a name last
     this.named = new Set();
     // nobody but this class gives it provisional answers, and nobody else has to know
@@ -204,16 +206,20 @@ window.RTCPeerConnection = class extends PlainConnection {
     const shut = isOffer ? [] : this.shutIn(super.localDescription).filter(isNew), isShut = (mid) => shut.indexOf(mid) >= 0;
     const read = () => readBack(super.remoteDescription.sdp);
     // For lines for sound, by their mids: all numbers, the names of the sources of those that may stay silent if nothing else is done, and of those of which WebRTC isn't told them.
-    const sources = new Map(), unsure = new Map(), untold = new Map(), changed = new Set(), late = new Set();
+    const sources = new Map(), unsure = new Map(), untold = new Map(), changed = new Set(), late = new Set(), fresh = new Set();
     eachLine(sdp, (part, mid) => {
-      if (!goesOnFromProvisional || !/^audio/.test(part)) return;
+      if (!/^audio/.test(part)) return;
       const had = (!isNew(mid) && this.sources.get(mid)) || [], now = sourcesIn(part);
       sources.set(mid, now.length ? now : had);
-      if (this.untold.has(mid) || now.some((one) => had.indexOf(one) < 0)) changed.add(mid);
+      const wasUntold = this.untold.has(mid) && !this.fresh.has(mid);
+      if (wasUntold || now.some((one) => had.indexOf(one) < 0)) changed.add(mid);
       if (now.length && !isNew(mid) && !this.named.has(mid) && !this.untold.has(mid)) late.add(mid);
-      if (had.length && now.length) unsure.set(mid, part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join(''));
+      const names = () => part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join('');
+      if (had.length && now.length) unsure.set(mid, names());
+      // WebKit's first answer names none, which the app needn't know
+      if (!isStepwise && isNew(mid) && now.length) { fresh.add(mid); untold.set(mid, names()); }
       // they stay out until nobody hears the line, see settle
-      if (this.untold.has(mid) && unsure.has(mid)) untold.set(mid, unsure.get(mid));
+      if (wasUntold && unsure.has(mid)) untold.set(mid, unsure.get(mid));
     });
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
     const real = () => eachLine(sdp, (part, mid) => {
@@ -313,6 +319,7 @@ window.RTCPeerConnection = class extends PlainConnection {
       this.toldBy = null;
       this.sources = sources;
       this.untold = untold;
+      this.fresh = fresh;
       unhush();
     }, (e) => {
       this.toldBy = null;

@@ -20,6 +20,8 @@ public class RtcEngine internal constructor(
     private val cannotEncrypt: String? = null,
     /** What pages run first on this platform, or null for nothing */
     private val platformScript: String? = null,
+    /** What this platform's pages run besides, after what encrypts, to hold back what isn't encrypted, or nothing */
+    private val sealScript: String = "",
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
     // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
@@ -215,7 +217,7 @@ public class RtcEngine internal constructor(
 
     /** The same, and there is one from now on */
     private fun cryptorsOrNew(): Cryptors = lock.hold {
-        cryptors ?: Cryptors(this).also { made ->
+        cryptors ?: Cryptors(this, sealScript).also { made ->
             cryptors = made
             val now = page
             if (now != null && now.isAlive) made.start(now)
