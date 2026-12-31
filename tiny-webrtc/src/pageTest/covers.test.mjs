@@ -501,6 +501,42 @@ test('sound goes on when the other side changes its source, whichever of the old
   }
 });
 
+test('sound goes on in all lines that change their sources at once, whenever the old ones send again after a pause', async () => {
+  const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n', mids = ['0', '1', '2'];
+  // At which look at the stats each old source sends again: the first is before anything is told, and the others come after that, one after another.
+  const all = [1, 2, 3, 4], pauses = all.flatMap((a) => all.flatMap((b) => all.map((c) => [a, b, c])));
+  // as if it was over with the first find
+  const onlyFirst = (text) => { const next = text.replace('.then(() => look(times - 1));', '.then(() => (found.size ? undefined : look(times - 1)));'); assert.notEqual(next, text); return next; };
+  let silent = 0;
+  for (const change of [undefined, onlyFirst]) for (const isAnswer of [false, true]) for (const pause of pauses) {
+    const it = sealed(change), tells = async (version, type, first) => {
+      assert.equal(await it.does(remote(type, theirs(version, ...mids.map((mid, i) => [mid, 'sendonly', first + i])).replace(/a=rtpmap/g, `${MID}a=rtpmap`))), 'done ');
+      if (type === 'offer') await it.does('setLocal(null)');
+    };
+    mids.forEach((mid, i) => it.first.sending.set(mid, 10 + i));
+    await tells(1, 'offer', 10);
+    if (isAnswer) await it.does('setLocal(null)');
+    const real = it.first.getStats;
+    let looks = 0;
+    it.first.getStats = function () {
+      looks++;
+      mids.forEach((mid, i) => { if (looks >= pause[i]) this.sending.set(mid, 10 + i); });
+      return real.call(this);
+    };
+    it.first.sending.clear();
+    await tells(2, isAnswer ? 'answer' : 'offer', 100);
+    it.first.getStats = real;
+    // whether or not anybody looked for that long
+    mids.forEach((mid, i) => it.first.sending.set(mid, 10 + i));
+    it.first.packets();
+    mids.forEach((mid, i) => it.first.sending.set(mid, 100 + i));
+    const heard = mids.map((mid) => it.first.isHeard(mid));
+    assert.deepEqual([it.first.plain(), it.last('failed')], [[], undefined], `${pause}`);
+    if (change) silent += heard.filter((is) => !is).length; else assert.deepEqual(heard, [true, true, true], `${isAnswer ? 'answer' : 'offer'}, they send again at look ${pause}`);
+  }
+  assert.ok(silent > 0);
+});
+
 test('an offer is refused if one of this side comes while it waits for the stats, as it would take that back', async () => {
   const it = sealed(), offer = (version) => theirs(version, ['0', 'sendonly', 5]);
   assert.equal(await it.does(remote('offer', offer(1))), 'done ');

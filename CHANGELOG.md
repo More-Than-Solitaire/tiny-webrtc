@@ -5,7 +5,8 @@
 - **Encrypted sound could stay silent for good once the other side sent it from another source in the same line,** as some call servers do for another person: mostly if the old one still sent for a moment after the offer or answer
   that named the new one. On Android, with `TinyWebRtc`, the engine and `tiny-webrtc-compat`. Pictures and connections that don't encrypt weren't affected.
   - Now it goes on. `remoteDescription` still says the sources as the other side named them.
-  - `setRemoteDescription` can take 0.2 s longer when a source changes, while the sound goes on. If the old source only sends again after that, the line can still be silent until the next offer or answer.
+  - `setRemoteDescription` can take 0.2 s longer when a source changes, or 0.3 s on a busy device, while the sound goes on. If the old source only sends again after that, the line can still be silent until the next offer or answer.
+  - An offer or answer that changes a source and that the web view refuses for its sources, such as the same one in two lines, now ends the connection, and your app is told why. Before, it was only refused, and the call mostly went on.
   - This adds some 2 KB to apps that encrypt, and nothing to others.
 
 ## 0.12.5 (2026-12-31)

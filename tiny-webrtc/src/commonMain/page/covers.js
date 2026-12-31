@@ -253,15 +253,18 @@ window.RTCPeerConnection = class extends PlainConnection {
         unsure.forEach((names, mid) => { if (mids.has(mid)) untold.set(mid, names); });
         return goOn(type, real());
       };
-      const name = () => {
-        untold.clear();
+      const name = (mids) => {
+        mids.forEach((it, mid) => untold.delete(mid));
         return goOn(type, real());
       };
-      const look = (times) => (!times ? undefined : new Promise((done) => setTimeout(done, 50)).then(() => this.strays(sources)).then((found) => (
-        Array.from(found).some((mid) => unsure.has(mid)) ? unname(found).then(name).then(() => unname(found)) : look(times - 1))));
+      // those found stay without their names while it looks after the others, whose old sources may only send again later
+      const look = (times) => (!times || untold.size === unsure.size ? undefined : new Promise((done) => setTimeout(done, 50)).then(() => this.strays(sources)).then((all) => {
+        const found = new Set(Array.from(all).filter((mid) => unsure.has(mid) && !untold.has(mid)));
+        return (found.size ? unname(found).then(() => name(found)).then(() => unname(found)) : Promise.resolve()).then(() => look(times - 1));
+      }));
       // once another line carries them all, packets have to say anew which line they're for
       const carrier = (text) => (/^a=group:BUNDLE (\S+)/m.exec(text) || [])[1];
-      return unname(unsure).then(name).then(() => look(carrier(sdp) === carrier(this.before) ? 3 : 0));
+      return unname(unsure).then(() => name(unsure)).then(() => look(carrier(sdp) === carrier(this.before) ? 3 : 0));
     };
     this.before = (super.remoteDescription || {}).sdp;
     this.toldBy = it;

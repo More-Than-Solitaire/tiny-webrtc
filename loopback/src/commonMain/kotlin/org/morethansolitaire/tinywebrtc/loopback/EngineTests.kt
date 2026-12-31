@@ -2022,22 +2022,32 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /**
      * What's encrypted is heard again each time the other side sends it from another source in the same line, as call servers do for another person, whether it already does so before its description says that, or its old one still
-     * sends after that; and the app doesn't notice how that's done.
+     * sends after that; also if several lines change at once, or the packets of the only one don't say which it's for; and the app doesn't notice how that's done.
      */
     @Throws(Exception::class)
     suspend fun anotherSourceIsHeard() {
         val problems = ArrayList<String>()
-        for (answers in listOf(false, true)) problems += changes(answers)
+        for (answers in listOf(false, true)) {
+            problems += changes(answers)
+            problems += changes(answers, count = 3)
+            problems += changes(answers, mids = Mids.MISSING)
+        }
         check(problems.isEmpty()) { problems.joinToString("\n") }
     }
 
-    /** What's wrong in a call in which the other side's source changes, which it tells in its offers, or in its [answers] to this side's */
-    private suspend fun changes(answers: Boolean): List<String> {
+    /** What's wrong in a call in which the other side's sources change in all its [count] lines at once, which it tells in its offers, or in its [answers] to this side's; its packets deal with [mids] like that */
+    private suspend fun changes(answers: Boolean, count: Int = 1, mids: Mids = Mids.SENT): List<String> {
         val problems = ArrayList<String>()
         withSealed { gets, sends, others ->
-            sends.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
-            tone(sends, others)
-            val first = RtcDescription("offer", named(sends.connection.createOffer().sdp, 1000))
+            repeat(count) { sends.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList()) }
+            for (it in sends.connection.transceivers()) tone(sends, others, it)
+
+            /** The other side's offer, with sources from [source] on */
+            suspend fun offer(source: Int): RtcDescription {
+                val sdp = named(sends.connection.createOffer().sdp, source)
+                return RtcDescription("offer", if (mids == Mids.SENT) sdp else sdp.replace(SAYS_MIDS, ""))
+            }
+            val first = offer(1000)
             sends.connection.setLocalDescription(first)
             gets.connection.setRemoteDescription(first)
             val answer = gets.connection.createAnswer()
@@ -2046,13 +2056,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             gets.connection.askStats(RtcConnection.Report { gets.ready() })
             sends.connection.askStats(RtcConnection.Report { sends.ready() })
             soon("connection") { gets.state.first { it == "connected" } }
-            val ears = listened(gets.connection.transceivers().single())
-            soon("sound") { ears.loud.first { it > 50 } }
-            // more than WebRTC keeps at once
-            for (round in 1..6) {
+            val all = gets.connection.transceivers().map { listened(it) }
+            check(all.size == count) { "It gets ${all.size} lines of $count" }
+            soon("sound") { for (ears in all) ears.loud.first { it > 50 } }
+            // more than WebRTC keeps at once, which one call has to show
+            for (round in 1..(if (count > 1 || mids != Mids.SENT) 2 else 6)) {
                 val source = 1000 + 1000 * round
                 val isEarly = round % 2 == 0
-                val offer = RtcDescription("offer", named(sends.connection.createOffer().sdp, source))
+                val offer = offer(source)
 
                 suspend fun send() {
                     sends.connection.setLocalDescription(offer)
@@ -2070,28 +2081,29 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                         gets.connection.setLocalDescription(gets.connection.createAnswer())
                     }
                 }
-                val what = "source ${round + 1}, ${if (answers) "answers" else "offers"}, ${if (isEarly) "sent early" else "told early"}"
+                val what =
+                    "source ${round + 1}, lines $count, mids $mids, ${if (answers) "answers" else "offers"}, ${if (isEarly) "sent early" else "told early"}"
                 while (gets.told.tryReceive().isSuccess) Unit
                 val known = gets.connection.transceivers()
-                ears.longest = 0
+                for (ears in all) ears.longest = 0
                 if (isEarly) send() else tell()
                 delay(300.milliseconds)
                 if (isEarly) tell() else send()
                 // what was on its way
                 delay(500.milliseconds)
-                val isHeard = isHeard(ears)
-                println("$what: heard $isHeard, silent for ${ears.longest * 20} ms at most, ${arrived(gets)}")
-                if (!isHeard) problems += "$what isn't heard, ${arrived(gets)}"
+                val isHeard = all.map { isHeard(it) }
+                println("$what: heard $isHeard, silent for ${all.map { it.longest * 20 }} ms at most, ${arrived(gets)}")
+                if (false in isHeard) problems += "$what isn't heard, $isHeard, ${arrived(gets)}"
                 val told = generateSequence { gets.told.tryReceive().getOrNull() }.toList()
                 val expected = listOf(if (answers) "signaling have-local-offer" else "signaling have-remote-offer", "signaling stable")
                 if (told != expected) problems += "$what: the app was told $told"
                 if (gets.connection.transceivers() != known) problems += "$what: the app has other lines"
-                if (known.single().let { it.isStopped || it.currentDirection != RtcDirection.RECV_ONLY }) {
-                    problems +=
-                        "$what: the line is ${known.single().currentDirection}"
+                if (known.any { it.isStopped || it.currentDirection != RtcDirection.RECV_ONLY }) {
+                    problems += "$what: the lines are ${known.map { it.currentDirection }}"
                 }
-                if (ears.problem != null) problems += "$what: ${ears.problem}"
-                if ("a=ssrc:$source " !in gets.connection.remote?.sdp.orEmpty()) problems += "$what: the description doesn't say its source"
+                for (ears in all) if (ears.problem != null) problems += "$what: ${ears.problem}"
+                val shown = gets.connection.remote?.sdp.orEmpty()
+                if ((0 until count).any { "a=ssrc:${source + it} " !in shown }) problems += "$what: the description doesn't say its sources"
             }
         }
         return problems
@@ -2099,6 +2111,31 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /** How the packets of the other side say which line they're for: with its mid, not at all, or not though the descriptions say so, as with some servers */
     private enum class Mids { SENT, MISSING, ONLY_SAID }
+
+    /** The page's timers are as fast as ever once the app [leaves][leave] the screen, though nobody ever sees the page and it plays nothing, or what waits in it would take many times as long */
+    @Throws(Exception::class)
+    suspend fun waitsNoLongerInTheBackground(leave: () -> Unit) = withSealed { gets, _, _ ->
+        /** Whether the page counts as hidden, and how many ms it waits for 20 times 50 ms */
+        suspend fun waits(): Pair<Boolean, Int> {
+            gets.connection.page.run(WAITS)
+            return soon("20 waits", 40.seconds) {
+                var it: String
+                do {
+                    delay(200.milliseconds)
+                    it = gets.connection.stats().substringAfter("\"waits\":\"", "").substringBefore('"')
+                } while (it.isEmpty())
+                it.split(' ').let { (isHidden, ms) -> (isHidden == "true") to ms.toInt() }
+            }
+        }
+        val before = waits()
+        leave()
+        // web views slow down some seconds later, if at all
+        delay(12.seconds)
+        val after = waits()
+        println("20 waits of 50 ms, and whether the page counts as hidden: $before on the screen, $after in the background")
+        // once a second would be 20 s
+        for ((isHidden, ms) in listOf(before, after)) check(!isHidden && ms < 5_000) { "The page is slowed down: $before and then $after" }
+    }
 
     /** What's encrypted is heard whether or not its packets and the other side's descriptions say which line it's for, whoever offers, and also after a second offer */
     @Throws(Exception::class)
@@ -2189,13 +2226,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     /** Has [offering] and [answering] agree, of which [sends] deals with [mids] like that; [prepare] is before the answer */
     private suspend fun agree(offering: Side, answering: Side, sends: Side, mids: Mids = Mids.SENT, prepare: () -> Unit = {}) {
         val offer = offering.connection.createOffer()
-        val said = Regex("(?m)^a=extmap:\\S+ urn:ietf:params:rtp-hdrext:sdes:mid\r?\n")
-        val line = said.find(offer.sdp)?.value.orEmpty()
+        val line = SAYS_MIDS.find(offer.sdp)?.value.orEmpty()
 
         /** What this [side] is told of [it] */
         fun told(side: Side, it: RtcDescription): RtcDescription {
             if (mids == Mids.SENT) return it
-            val bare = it.sdp.replace(said, "")
+            val bare = it.sdp.replace(SAYS_MIDS, "")
             return RtcDescription(
                 it.type,
                 if (side === sends ||
@@ -2217,9 +2253,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         answering.connection.askStats(RtcConnection.Report { answering.ready() })
     }
 
-    /** Has [side] send a tone of [engine], encrypted, in its line for sound */
-    private fun tone(side: Side, engine: RtcEngine) {
-        val line = side.connection.transceivers().single { it.isAudio }
+    /** Has [side] send a tone of [engine], encrypted, in this [line], or its only one for sound */
+    private fun tone(side: Side, engine: RtcEngine, line: RtcTransceiver = side.connection.transceivers().single { it.isAudio }) {
         line.setDirection(RtcDirection.SEND_ONLY)
         Crypt(line.sender::encrypt).it.apply {
             setKey(0, SECRET)
@@ -2854,6 +2889,30 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 set.call(this, all.filter(isIt).concat(all.filter((it) => !isIt(it))));
               };
             })()
+            """.trimIndent()
+
+        /** What says in a description that packets say which line they're for */
+        val SAYS_MIDS = Regex("(?m)^a=extmap:\\S+ urn:ietf:params:rtp-hdrext:sdes:mid\r?\n")
+
+        /** Has the stats of a page say whether it counts as hidden and how many ms it takes to wait for 50 ms 20 times, once it has */
+        val WAITS =
+            """
+            (() => {
+              const page = PlainConnection.prototype, from = performance.now();
+              let waits = '';
+              window.plainStats = window.plainStats || page.getStats;
+              page.getStats = function () {
+                return window.plainStats.call(this).then((all) => {
+                  const list = new Map();
+                  all.forEach((it, id) => list.set(id, it));
+                  return waits ? list.set('waits', { id: 'waits', type: 'waits', waits: waits }) : list;
+                });
+              };
+              const wait = (times) => {
+                if (times) setTimeout(() => wait(times - 1), 50); else waits = document.hidden + ' ' + Math.round(performance.now() - from);
+              };
+              wait(20);
+            })();
             """.trimIndent()
 
         /** Has the stats of a page say how many descriptions its web view got for the last one that the app gave it, and in how many ms */
