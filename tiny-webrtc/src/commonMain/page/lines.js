@@ -107,8 +107,9 @@ function removeTrack(key) {
 }
 function setStreams(key, streams) {
   const it = senderLine(key);
-  if (!it || !it.ids) return;
-  it.ids.streams = streams;
+  if (!it) return;
+  // a line that the other side offered has none yet, and its track keeps the id that the web view gave it
+  it.ids = { track: it.ids && it.ids.track, streams: streams };
   // the web view knows nothing of it
   if (pc.signalingState === 'stable') post('needed');
 }
@@ -342,7 +343,7 @@ function toApp(sdp) {
     written.set(mid, found);
     const it = Array.from(lines.values()).find((one) => one.t.mid === mid || (one.stream && found.some((line) => line.indexOf('msid:' + one.stream.id + ' ') >= 0)));
     if (!it || !it.ids) return part;
-    const id = it.ids.track, streams = it.ids.streams.length > 0 ? it.ids.streams : ['-'];
+    const id = it.ids.track || (/msid:\S+ (\S+)/.exec(found.join('')) || [])[1], streams = it.ids.streams.length > 0 ? it.ids.streams : ['-'];
     it.ids.streams.forEach((stream) => { if (all.indexOf(stream) < 0) all.push(stream); });
     let isFirst = true;
     return part.replace(ID_LINES, (line) => {
