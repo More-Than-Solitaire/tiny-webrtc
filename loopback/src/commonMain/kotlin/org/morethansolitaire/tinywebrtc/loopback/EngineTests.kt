@@ -1892,8 +1892,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 sends.connection.page.run(MADE_UP)
                 sends.connection.page.run(PICTURES)
                 sends.connection.page.run("drawn.size(320, 240, 0)")
-                // what each line sends, by its mid
-                val told = HashMap<String?, List<String>>()
+                // the streams that the app gave each line that sends
+                val given = HashMap<RtcTransceiver, List<String>>()
                 val first = if (offers) sends else gets
                 val second = first.other
                 for (round in 1..2) {
@@ -1906,12 +1906,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                         new.forEachIndexed { i, it ->
                             val streams = List(listOf(3, 0, 3, 1)[i]) { n -> "stream-$round-$i-$n" }
                             it.setDirection(RtcDirection.SEND_ONLY)
-                            // in a line that the other side offered, the page only takes streams that come with a track, and one of these for each kind
-                            if (offers) it.sender.setStreams(streams)
-                            if (it.isAudio) {
-                                val tone = others.microphone("a-tone-$round-$i")
-                                if (offers || streams.isEmpty()) it.sender.setTrack(tone) else sends.connection.addTrack(tone, streams)
-                            }
+                            it.sender.setStreams(streams)
+                            given[it] = streams
+                            if (it.isAudio) it.sender.setTrack(others.microphone("a-tone-$round-$i"))
                             Crypt(it.sender::encrypt).it.apply {
                                 setKey(0, key)
                                 turn(true)
@@ -1945,7 +1942,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                         for (side in listOf(gets, sends)) side.connection.askStats(RtcConnection.Report { side.ready() })
                         soon("connection, offers: $offers") { gets.state.first { it == "connected" } }
                     }
-                    for (it in sends.connection.transceivers()) told[it.mid] = it.sender.streams
+                    val told = given.entries.associate { (line, streams) -> line.mid to streams }
                     soon("the new lines") {
                         while (gets.connection.transceivers().count { it.remoteStreams != null } <
                             4 * round
