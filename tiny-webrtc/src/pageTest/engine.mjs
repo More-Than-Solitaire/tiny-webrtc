@@ -208,6 +208,10 @@ export class FakeSources extends FakeMedia {
   isEarly = false;
   /** What happens before and after it takes each of them, as candidates come at any time */
   meanwhile = () => {};
+  /** The same for one of this side's own */
+  meanwhileOwn = () => {};
+  /** The number of the last description it made, as each has its own */
+  version = 0;
   listeners = [];
   addEventListener(type, it) { if (type === 'signalingstatechange') this.listeners.push(it); }
   change(state) {
@@ -242,6 +246,7 @@ export class FakeSources extends FakeMedia {
     if (source === null && line.isHeld) line.channel.pictures = true;
     Object.assign(line, { hasStarted: true, source });
   }
+  describe() { return super.describe().replace('v=0\r\n', `v=0\r\no=- 7 ${++this.version} IN IP4 127.0.0.1\r\n`); }
   async createOffer(options) {
     const it = await super.createOffer(options);
     this.lines.forEach((line) => { line.offered = line.direction; });
@@ -257,11 +262,14 @@ export class FakeSources extends FakeMedia {
   }
   async setLocalDescription(it) {
     if (it.type === 'rollback') return this.goBack();
+    this.meanwhileOwn();
+    if (it.sdp.includes('refused')) throw new Error('Not an SDP');
     this.start();
     const ways = new Map(it.sdp.split(/^m=/m).slice(1).map((part) => [/^a=mid:(\S+)/m.exec(part)?.[1], /^\S+ 0 /.test(part) ? 'stopped' : /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(part)?.[1]]));
     this.lines.forEach((line) => { line.told = it.type === 'offer' ? ways.get(line.mid ?? line.next) : line.direction; });
     await super.setLocalDescription(it);
     if (it.type === 'offer') this.lines.forEach((one) => this.connect(one));
+    this.meanwhileOwn();
   }
   /** One after another, as WebRTC does with those that it's given at once; the page hears of each before the next one counts for it */
   setRemoteDescription(it) {

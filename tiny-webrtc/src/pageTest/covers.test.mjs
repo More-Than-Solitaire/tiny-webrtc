@@ -237,7 +237,7 @@ test('the fake connection refuses what WebRTC does: the same track in two lines,
   };
   assert.match(await told((it) => it.replace("'a=msid:- ' + crypto.randomUUID()", "'a=msid:- -'"), 'recvonly', 'recvonly')(), /Duplicate a=msid/);
   assert.match(await told((it) => it.replace('tracked(nameless(part))', "part + 'a=msid:- other\\r\\n'"), 'recvonly')(), /Two different track IDs/);
-  assert.match(await told((it) => it.replace('return receiving(part);', 'return part;'), 'sendonly')(), /Incompatible receive direction/);
+  assert.match(await told((it) => it.replace('? receiving(part) : part', '? part : part'), 'sendonly')(), /Incompatible receive direction/);
 });
 
 test('a line in which this side only sends, or nothing, is made safe like any, which neither side hears of', async () => {
@@ -294,6 +294,42 @@ test('an answer whose lines have no mids is taken as WebRTC takes it, by their p
     assert.equal(await it.does(remote('answer', answer)), 'done ', what);
     assert.deepEqual([it.first.lines.map((line) => it.first.covered.has(line)), it.first.plain(), it.last('remote').replace(/^a=mid:.*\r\n/gm, ''), it.last('failed')], [[true, true], [], `answer\n${answer}`, undefined], what);
   }
+});
+
+test('WebRTC gets a line for pictures as the app has it, as it may not be able to decode what the device encodes, and takes the same answers', async () => {
+  for (const chrome of [109, 124, 133, 140, 144, 159]) for (const way of ['sendonly', 'inactive']) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${way}`, ways = ({ sdp }) => sdp.match(/^(m=\w+|a=(sendrecv|sendonly|recvonly|inactive)(?=\r$))/gm).map((text) => text.slice(2)).join(' ');
+    [1, 2].forEach((key) => it.js(`at(1).addTransceiver(${key}, 'audio', null, null, [], '${way}', [])`));
+    const asVideo = ({ type, sdp }) => ({ type, sdp: sdp.replace('m=audio', 'm=video') });
+    await it.first.setLocalDescription(asVideo(await it.first.createOffer()));
+    assert.deepEqual([it.first.local, it.first.localDescription].map(ways), [`video ${way} audio ${way === 'sendonly' ? 'sendrecv' : 'recvonly'}`, `video ${way} audio ${way}`], what);
+    // from a server that says that it sends all the same, and does
+    await it.first.setRemoteDescription(asVideo({ type: 'answer', sdp: theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6]) }));
+    assert.deepEqual([ways(it.first.given.at(-1)), /^a=(ssrc|msid)/m.test(it.first.given.at(-1).sdp), it.first.plain(), it.first.covered.size], ['video inactive audio inactive', false, [], 2], what);
+  }
+});
+
+test('whoever asks for the own description never sees what only WebRTC is told, while the next one is set or refused either', async () => {
+  const it = sealed(), seen = [], ways = () => it.first.localDescription?.sdp.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm).map((way) => way.slice(2)).join(' ');
+  it.js("at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], 'sendonly', [])");
+  await it.does('setLocal(null)');
+  await it.does(remote('answer', theirs(1, ['0', 'recvonly'])));
+  it.first.meanwhileOwn = () => {
+    // candidates come at any time, and WebRTC puts them into the text
+    if (it.first.local) it.first.local = { type: it.first.local.type, sdp: `${it.first.local.sdp}a=candidate:1\r\n` };
+    seen.push(ways());
+  };
+  it.js("at(1).addTransceiver(2, 'audio', null, null, [], 'inactive', [])");
+  await it.does('setLocal(null)');
+  assert.deepEqual([seen, it.first.local.sdp.includes('a=recvonly')], [['sendonly', 'sendonly inactive'], true]);
+  await assert.rejects(it.first.setLocalDescription({ type: 'offer', sdp: 'v=0\r\no=- 7 99 refused\r\n' }));
+  assert.equal(ways(), 'sendonly inactive');
+  await it.does(remote('answer', theirs(2, ['0', 'recvonly'], ['1', 'inactive'])));
+  // the line that was opened before is one that this side really receives in now
+  it.js("at(1).setDirection(1, 'sendrecv')");
+  seen.length = 0;
+  await it.does('setLocal(null)');
+  assert.deepEqual(seen, ['sendonly inactive', 'sendrecv inactive']);
 });
 
 test('nobody hears a new line before the whole answer is there, and what the app chose for it meanwhile counts then', async () => {
