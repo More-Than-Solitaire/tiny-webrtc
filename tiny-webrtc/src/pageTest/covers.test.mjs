@@ -319,9 +319,11 @@ test('whoever asks for the own description never sees what only WebRTC is told, 
     if (it.first.local) it.first.local = { type: it.first.local.type, sdp: `${it.first.local.sdp}a=candidate:1\r\n` };
     seen.push(ways());
   };
+  // which comes before the step is done, and has the page tell the app
+  it.first.addEventListener('signalingstatechange', () => seen.push(`${it.first.signalingState}: ${ways()}`));
   it.js("at(1).addTransceiver(2, 'audio', null, null, [], 'inactive', [])");
   await it.does('setLocal(null)');
-  assert.deepEqual([seen, it.first.local.sdp.includes('a=recvonly')], [['sendonly', 'sendonly inactive'], true]);
+  assert.deepEqual([seen, it.first.local.sdp.includes('a=recvonly')], [['sendonly', 'have-local-offer: sendonly inactive', 'sendonly inactive'], true]);
   await assert.rejects(it.first.setLocalDescription({ type: 'offer', sdp: 'v=0\r\no=- 7 99 refused\r\n' }));
   assert.equal(ways(), 'sendonly inactive');
   await it.does(remote('answer', theirs(2, ['0', 'recvonly'], ['1', 'inactive'])));
@@ -329,7 +331,9 @@ test('whoever asks for the own description never sees what only WebRTC is told, 
   it.js("at(1).setDirection(1, 'sendrecv')");
   seen.length = 0;
   await it.does('setLocal(null)');
-  assert.deepEqual(seen, ['sendonly inactive', 'sendrecv inactive']);
+  assert.deepEqual(seen, ['sendonly inactive', 'have-local-offer: sendrecv inactive', 'sendrecv inactive']);
+  const told = it.posts.filter((one) => /^1 local/.test(one)).map((one) => one.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm).join(' ').replace(/a=/g, ''));
+  assert.deepEqual(told.filter((one, i) => one !== told[i - 1]), ['sendonly', 'sendonly inactive', 'sendrecv inactive']);
 });
 
 test('nobody hears a new line before the whole answer is there, and what the app chose for it meanwhile counts then', async () => {
