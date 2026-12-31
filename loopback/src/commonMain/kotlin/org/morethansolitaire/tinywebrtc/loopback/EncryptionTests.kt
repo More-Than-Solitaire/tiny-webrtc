@@ -1,7 +1,7 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -45,12 +45,12 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
     private val nextKey get() = EncryptionKey(ListeningServer.NEXT_SECRET.encodeToByteArray(), index = 1)
 
     /** The page of the last connection, and what waits for what [decoded] asked it */
-    private var last: Pair<ScriptPage, CompletableDeferred<String>>? = null
+    private var last: Pair<ScriptPage, Channel<String>>? = null
 
     /** The library, also where it doesn't let apps encrypt yet, with what [change] makes of its page */
     private fun library(change: (String) -> String = { it }) = PageWebRtc(isSupported = true) {
         val page = newPage()
-        val looked = CompletableDeferred<String>()
+        val looked = Channel<String>(Channel.UNLIMITED)
         last = page to looked
         object : ScriptPage by page {
             override fun load(html: String, setup: PageSetup, listener: ScriptPageListener) = page.load(
@@ -58,7 +58,7 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                 setup,
                 object : ScriptPageListener by listener {
                     override fun onPosted(text: String) {
-                        if (text.startsWith("looked")) looked.complete(text.substringAfter('\n')) else listener.onPosted(text)
+                        if (text.startsWith("looked")) looked.trySend(text.substringAfter('\n')) else listener.onPosted(text)
                     }
                 },
             )
@@ -70,12 +70,13 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
 
     /**
      * What the last connection decoded so far: how many pictures, how much sound, which is 0 for silence and for what it plays with no volume, how many samples of sound came out of its buffer, whatever
-     * they're like, and from how many sources; it can only be asked once. With [frames], the library's worker has to be [counting].
+     * they're like, and from how many sources. With [frames], the library's worker has to be [counting].
      */
     private suspend fun decoded(frames: Boolean = false): List<Double> {
         val (page, looked) = last!!
         page.run(
             """
+            {
             const counted = new Promise((done) => {
               if (!$frames) return done('');
               const asked = new BroadcastChannel('counted');
@@ -90,9 +91,10 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                 each.push(['ssrc', 'packetsReceived', 'totalSamplesReceived', 'jitterBufferEmittedCount', 'concealedSamples', 'totalAudioEnergy', 'audioLevel'].map((name) => name + ' ' + it[name]).join(', ')); } });
               post('looked', [pictures, sound, samples, sources].join(' ') + '\n' + each.join('; ') + frames);
             })
+            }
             """.trimIndent(),
         )
-        val (all, each) = within("what was decoded") { looked.await() }.split('\n')
+        val (all, each) = within("what was decoded") { looked.receive() }.split('\n')
         eachSource = each
         return all.split(' ').map { it.toDouble() }
     }
@@ -372,17 +374,19 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun decodesNothingPlainFromSourcesNobodyNamed(isOffered: Boolean, isSilentFirst: Boolean, isStrict: Boolean) {
-        ofSourcesNobodyNamed(library(), isOffered, isSilentFirst, isHeldBack = true)
+        val patience = Patience()
         // a later offer that names some has the web view hold back all by itself
-        if (!isSilentFirst) ofSourcesNobodyNamed(careless(), isOffered, isSilentFirst = false, isHeldBack = false, isStrict)
+        if (!isSilentFirst) ofSourcesNobodyNamed(careless(), isOffered, isSilentFirst = false, isHeldBack = false, patience, isStrict)
+        ofSourcesNobodyNamed(library(), isOffered, isSilentFirst, isHeldBack = true, patience)
     }
 
-    /** Does that with this [library], which plays plain sound unless it [holds back][isHeldBack] what isn't encrypted */
+    /** Does that with this [library], which plays plain sound unless it [holds back][isHeldBack] what isn't encrypted, for which the [patience] is measured first */
     private suspend fun ofSourcesNobodyNamed(
         library: TinyWebRtc,
         isOffered: Boolean,
         isSilentFirst: Boolean,
         isHeldBack: Boolean,
+        patience: Patience,
         isStrict: Boolean = true,
     ) {
         val server = ListeningServer(newPage())
@@ -400,7 +404,7 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
             }
             within("the connection") { peer.state.first { it != PeerConnectionState.CONNECTING } }
             check(peer.state.value == PeerConnectionState.OPEN) { "It didn't open: ${peer.failure}" }
-            delay(4.seconds)
+            if (isHeldBack) patience.sitOut(PLAIN, atLeast = 4.seconds) else patience.measurePlain(isStrict)
             val (pictures, sound, samples) = decoded()
             if (!isHeldBack) {
                 println(
@@ -425,6 +429,10 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         }
     }
 
+    /** Waits until the last connection decoded some sound, which it does by itself if that's [strict][isStrict], and keeps how long that took */
+    private suspend fun Patience.measurePlain(isStrict: Boolean) =
+        measure(PLAIN, limit = if (isStrict) 15.seconds else 4.seconds) { decoded()[2] > 0 }
+
     /** The library if it only had all lines go through the worker, and left the rest to the web view, with what [change] makes of its page besides */
     private fun careless(change: (String) -> String = { it }) =
         library { change(it).changed("if (!configuration.encodedInsertableStreams) return;" to "return;") }
@@ -435,7 +443,9 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun decodesNothingPlainOfLinesTakenUpAgain(isStrict: Boolean) {
-        for ((library, isHeldBack) in listOf(library() to true, careless() to false)) {
+        val patience = Patience()
+        for (isHeldBack in listOf(false, true)) {
+            val library = if (isHeldBack) library() else careless()
             offered(sends = "plain", library = library) { peer, server ->
                 server.offerInAddition("audio")
                 val offer = withOtherSources(server.offerInAddition("video"))
@@ -449,7 +459,7 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                         within("the answer") { peer.acceptOffer(next) }
                     }
                 }
-                delay(4.seconds)
+                if (isHeldBack) patience.sitOut(PLAIN, atLeast = 4.seconds) else patience.measurePlain(isStrict)
                 val (pictures, sound, samples) = decoded()
                 println(
                     "Of lines taken up again, ${if (isHeldBack) "the library" else "the web view by itself"} decodes $pictures plain pictures and $sound of sound, $samples samples",
@@ -482,7 +492,9 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlainBesideWhatIsEncrypted() {
-        for ((library, isHeard) in listOf(library { it.counting() } to false, careless { it.counting() } to true)) {
+        val patience = Patience()
+        for (isHeard in listOf(true, false)) {
+            val library = if (isHeard) careless { it.counting() } else library { it.counting() }
             val server = ListeningServer(newPage())
             val peer = library.connect(PeerConfig(channel = null, audio = AudioConfig(maxIncoming = 4), encryption = EncryptionConfig(key)))
             try {
@@ -501,7 +513,9 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
                 server.accept(both.joinToString("\r\nm=") + "\r\n")
                 val audio = within("the audio") { peer.remoteAudios.first { it.isNotEmpty() }.first() }
                 within("the silence to be decrypted") { audio.isDecrypted!!.first { it } }
-                delay(3.seconds)
+                if (isHeard) patience.measure(PLAIN) { decoded()[1] > 0.001 } else patience.sitOut(PLAIN, atLeast = 2.seconds)
+                // the tone also has to be more than what's encrypted
+                delay(1.seconds)
                 val (_, sound, samples) = decoded(frames = true)
                 val encrypted = Regex("a=ssrc:(\\d+)").find(offer[1])!!.groupValues[1]
                 val counted = Regex("\"(\\d+)\":\\[\\d+,\\d+,(\\d+)]").findAll(eachSource)
@@ -819,6 +833,9 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
     }
 
     private companion object {
+        /** What [Patience] measures of plain sound */
+        const val PLAIN = "Plain sound"
+
         /** How often a codec gets a chance to work */
         const val TRIES = 3
     }
