@@ -35,6 +35,9 @@ class EngineTest {
     fun soundGoesBothWays() = runBlocking { tests.soundGoesBothWays() }
 
     @Test
+    fun offeredLinesHaveStreams() = runBlocking { tests.offeredLinesHaveStreams() }
+
+    @Test
     fun countsTheFramesOfTheOtherSide() = runBlocking { tests.countsTheFramesOfTheOtherSide() }
 
     @Test

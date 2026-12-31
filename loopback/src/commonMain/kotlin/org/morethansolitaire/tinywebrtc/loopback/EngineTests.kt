@@ -448,6 +448,25 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(problems.value.isEmpty()) { "It told ${problems.value}" }
     }
 
+    /** The other side hears of the streams that the app gives a line which it didn't make itself, with the answer and with a later offer */
+    @Throws(Exception::class)
+    suspend fun offeredLinesHaveStreams() = withTwo { _, one, two ->
+        val mine = one.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+        val offer = one.connection.createOffer()
+        one.connection.setLocalDescription(offer)
+        two.connection.setRemoteDescription(offer)
+        val theirs = two.connection.transceivers().single()
+        check(theirs.setDirection(RtcDirection.SEND_ONLY))
+        theirs.sender.setStreams(listOf("first", "second"))
+        val answer = two.connection.createAnswer()
+        two.connection.setLocalDescription(answer)
+        one.connection.setRemoteDescription(answer)
+        check(mine.remoteStreams == listOf("first", "second")) { "It's in ${mine.remoteStreams} after the answer" }
+        theirs.sender.setStreams(listOf("third"))
+        agree(two, one)
+        check(mine.remoteStreams == listOf("third")) { "It's in ${mine.remoteStreams} after another offer" }
+    }
+
     /**
      * Sound that arrives and can't be decrypted isn't heard, which mustn't be taken for a want of sound outputs: the page would start everything that plays again and again, and the log would name
      * the wrong reason. The page looks every 2 seconds.

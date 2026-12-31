@@ -838,6 +838,28 @@ test('a track is in other streams for the other side with the next offer, which 
   assert.match(it.last('done'), /a=msid:one x\r\na=msid:two x\r\n/);
 });
 
+test("a line that the other side offered names the app's streams too, and its track as the web view did", async () => {
+  const it = speaking();
+  await it.steps(set('offer', theirs(['0', 'sendrecv', 'them t'])));
+  const [line] = it.pc.lines;
+  line.stream = { id: '-' };
+  it.js("at(1).setStreams(-1, ['one', 'two'])");
+  assert.ok(!it.posts.includes('1 needed 0\n'), it.posts.join());
+  await it.steps('answer()');
+  const answer = it.last('done');
+  assert.ok(answer.includes(`a=msid:one ${line.first}\r\na=msid:two ${line.first}\r\n`) && answer.includes(`a=ssrc:7 msid:one ${line.first}\r\n`), answer);
+  // the web view gets back what it wrote
+  let given;
+  const before = it.pc.setLocalDescription.bind(it.pc);
+  it.pc.setLocalDescription = (one) => { given = one.sdp; return before(one); };
+  await it.steps(set('answer', answer.slice(answer.indexOf('answer\n') + 7), 'Local'));
+  assert.ok(given.includes(`a=msid:- ${line.first}\r\n`) && !given.includes('msid:one'), given);
+  it.js('at(1).setStreams(-1, [])');
+  assert.ok(it.posts.includes('1 needed 0\n'), it.posts.join());
+  await it.steps('offer({})');
+  assert.ok(it.last('done').includes(`a=msid:- ${line.first}\r\n`), it.last('done'));
+});
+
 test('a line goes the way the app wants with the next description', () => {
   const it = sending();
   it.js("at(1).setDirection(1, 'recvonly')");
