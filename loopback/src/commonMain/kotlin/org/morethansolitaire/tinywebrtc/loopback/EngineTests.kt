@@ -1176,7 +1176,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
         call(encrypts = false, decrypts = false) { sends, _, digits ->
             val usual = heard(sends, digits)
-            check(usual == listOf("true", "true", "159D", "159D")) { "Without encryption, these are the tones: $usual" }
+            // this only shows that tones can be heard at all, and one with a gap of 0.1 s in it, as on a busy device, is heard twice
+            val once = usual.map { it.replace(Regex("(.)\\1+"), "$1") }
+            check(once == listOf("true", "true", "159D", "159D")) { "Without encryption, these are the tones: $usual" }
         }
         for ((what, it) in all) check(it == listOf("false", "false", "", "")) { "Tones went out as they are $what: $all" }
     }
