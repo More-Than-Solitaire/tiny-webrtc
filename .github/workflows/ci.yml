@@ -50,7 +50,7 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
           xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
           xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/LaterTonesTests -test-iterations 2 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 -resultBundlePath result.xcresult
+          xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/EngineEncryptionWebRtcTests -only-testing:LoopbackTests/LaterTonesTests -test-iterations 2 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 -resultBundlePath result.xcresult
       - name: Say how many tests ran
         if: always()
         run: xcrun xcresulttool get test-results summary --path ios-test/result.xcresult

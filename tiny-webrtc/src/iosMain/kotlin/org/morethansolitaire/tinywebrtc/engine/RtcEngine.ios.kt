@@ -17,14 +17,14 @@ import platform.darwin.dispatch_time
 @EngineApi
 public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine = newEngine(events, thread, CANNOT_ENCRYPT)
 
-/** The same, which refuses to encrypt because of [cannotEncrypt], or does if that's null, as in the tests, whose pages run [besides] too */
-internal fun newEngine(events: RtcEngine.Events, thread: EngineThread, cannotEncrypt: String?, besides: String = ""): RtcEngine = RtcEngine(
+/** The same, which refuses to encrypt because of [cannotEncrypt], or does if that's null, as in the tests */
+internal fun newEngine(events: RtcEngine.Events, thread: EngineThread, cannotEncrypt: String?): RtcEngine = RtcEngine(
     { newScriptPage() },
     thread,
     events,
     cannotEncrypt,
     "${PageScripts.SHADES}\n${PageScripts.SHARP}\n${PageScripts.TALLER}" +
-        if (cannotEncrypt == null) "\n${PageScripts.PULSE}\n$besides" else "",
+        if (cannotEncrypt == null) "\n${PageScripts.PULSE}" else "",
     // WebKit before that mixes the sizes of a picture up on their way through a script (bug 257803); no simulator in CI is that old
     "const mixesSizes = ${!isIosAtLeast(17, 2)};\n${PageScripts.RULE}",
 )

@@ -1991,7 +1991,7 @@ class EngineTests(
     }
 
     /**
-     * The same where it depends on the order of the steps, for [Way.TAKEN] and [Way.EARLY]. The web view alone would decode some of the rest, and so would one that takes the steps in another
+     * The same where it depends on the order of the steps, for [Way.TAKEN]. The web view alone would decode some of the rest, and so would one that takes the steps in another
      * order, or this order isn't needed.
      */
     @Throws(Exception::class)
@@ -2150,6 +2150,7 @@ class EngineTests(
         val key = "a secret nobody may see".encodeToByteArray()
         try {
             for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+            gets.connection.page.run(BESIDE_OTHERS)
             sends.connection.page.run(MADE_UP)
             sends.connection.page.run(PICTURES)
             sends.connection.page.run("drawn.size(320, 240, 0)")
@@ -2235,6 +2236,7 @@ class EngineTests(
             sends.other = gets
             try {
                 for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+                gets.connection.page.run(BESIDE_OTHERS)
                 sends.connection.page.run(MADE_UP)
                 sends.connection.page.run(PICTURES)
                 sends.connection.page.run("drawn.size(320, 240, 0)")
@@ -2603,6 +2605,7 @@ class EngineTests(
         if (isAloud) mine.mute(microphone = false, playing = false)
         try {
             for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+            gets.connection.page.run(BESIDE_OTHERS)
             sends.connection.page.run(MADE_UP)
             sends.connection.page.run(PICTURES)
             sends.connection.page.run("drawn.size(320, 240, 0)")
@@ -2796,6 +2799,7 @@ class EngineTests(
                     )
                 }
                 for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+                gets.connection.page.run(BESIDE_OTHERS)
                 sends.connection.page.run(MADE_UP)
                 sends.connection.page.run(PICTURES)
                 sends.connection.page.run("drawn.size(320, 240, 0)")
@@ -3026,6 +3030,7 @@ class EngineTests(
                 it.connection.page.run(if (it == gets) byItself else ALONE)
             }
             for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+            gets.connection.page.run(BESIDE_OTHERS)
             sends.connection.page.run(MADE_UP)
             sends.connection.page.run("made.hertz = $hertz")
             sends.connection.page.run(PICTURES)
@@ -3309,6 +3314,43 @@ class EngineTests(
         /** Has a page hold back nothing but what's below covers.js, whatever it's told */
         const val ALONE = "window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }"
 
+        /** Has the page's stats say what each line for sound sends, and lets [wake] try to get those going that send nothing */
+        val LOOKS =
+            """
+            (() => {
+              const before = RTCPeerConnection.prototype.getStats;
+              const end = (it) => (it ? it.id.slice(-4) + ' ' + it.readyState + (it.enabled ? ' on' : ' off') + (it.muted ? ' muted' : '') : 'none');
+              RTCPeerConnection.prototype.getStats = function () {
+                window.seen = this;
+                return before.call(this).then((all) => {
+                  const list = Array.from(all.values()), silent = window.silent = [];
+                  const lines = this.getTransceivers().map((t) => {
+                    const out = list.filter((it) => it.type === 'outbound-rtp' && it.mid === t.mid)[0] || {};
+                    const source = list.filter((it) => it.type === 'media-source' && it.id === out.mediaSourceId)[0] || {};
+                    const isSealed = typeof cryptors !== 'undefined', wants = isSealed ? wanted.get(t.sender) : t.sender.track;
+                    const crypt = isSealed && Array.from(cryptors.values()).filter((it) => it.end === t.sender).pop();
+                    if (!out.packetsSent) silent.push(t.sender);
+                    return [t.mid, t.direction, t.currentDirection, 'sent ' + out.packetsSent, 'active ' + out.active, 'energy ' + (source.totalAudioEnergy || 0).toFixed(2), 'of ' + source.totalSamplesDuration,
+                      'has ' + end(t.sender.track), 'wants ' + end(wants), crypt ? 'turned ' + crypt.isTurned + ' on ' + crypt.isOn + ' keys ' + crypt.keys.size + ' sure ' + isSure(t.sender) : 'plain',
+                      t.sender.transform ? 'through' : 'direct'].join(' / ');
+                  });
+                  const session = navigator.audioSession || {};
+                  all.set('look', { id: 'look', type: 'look', text: 'LOOK<' + lines.join(' | ') + ' | tones ' + made.context.state + ' ' + made.context.currentTime.toFixed(1) + ', session ' + session.type + ' ' + session.state + '>LOOK' });
+                  return all;
+                });
+              };
+              window.wake = (way) => silent.forEach(async (sender) => {
+                const track = (typeof wanted !== 'undefined' && wanted.get(sender)) || sender.track;
+                if (way === 'again') { await sender.replaceTrack(null); await sender.replaceTrack(track); }
+                if (way === 'clone') await sender.replaceTrack(track.clone());
+                if (way === 'parameters') await sender.setParameters(sender.getParameters());
+              });
+            })()
+            """.trimIndent()
+
+        /** Has a page play while another one of the app does, which iOS stops otherwise. Not for one that sends: WebKit takes no sound of a tone that comes later there. */
+        const val BESIDE_OTHERS = "if (navigator.audioSession) navigator.audioSession.type = 'ambient'"
+
         /** Takes covers.js away from a page's connections */
         const val PLAIN_BELOW = "window.RTCPeerConnection = PlainConnection"
 
@@ -3444,39 +3486,6 @@ class EngineTests(
         const val BUSY =
             "window.busy = Array.from(Array(2 * navigator.hardwareConcurrency), () => new Worker(URL.createObjectURL(new Blob(['for (;;) {}']))))"
 
-        /** Has the page's stats say what each line for sound sends, and lets [wake] try to get those going that send nothing */
-        val LOOKS =
-            """
-            (() => {
-              const before = RTCPeerConnection.prototype.getStats;
-              const end = (it) => (it ? it.id.slice(-4) + ' ' + it.readyState + (it.enabled ? ' on' : ' off') + (it.muted ? ' muted' : '') : 'none');
-              RTCPeerConnection.prototype.getStats = function () {
-                window.seen = this;
-                return before.call(this).then((all) => {
-                  const list = Array.from(all.values()), silent = window.silent = [];
-                  const lines = this.getTransceivers().map((t) => {
-                    const out = list.filter((it) => it.type === 'outbound-rtp' && it.mid === t.mid)[0] || {};
-                    const source = list.filter((it) => it.type === 'media-source' && it.id === out.mediaSourceId)[0] || {};
-                    const crypt = Array.from(cryptors.values()).filter((it) => it.end === t.sender).pop(), wants = wanted.get(t.sender);
-                    if (!out.packetsSent) silent.push(t.sender);
-                    return [t.mid, t.direction, t.currentDirection, 'sent ' + out.packetsSent, 'active ' + out.active, 'energy ' + (source.totalAudioEnergy || 0).toFixed(2), 'of ' + source.totalSamplesDuration,
-                      'has ' + end(t.sender.track), 'wants ' + end(wants), crypt ? 'turned ' + crypt.isTurned + ' on ' + crypt.isOn + ' keys ' + crypt.keys.size + ' sure ' + isSure(t.sender) : 'plain',
-                      t.sender.transform ? 'through' : 'direct'].join(' / ');
-                  });
-                  const session = navigator.audioSession || {};
-                  all.set('look', { id: 'look', type: 'look', text: 'LOOK<' + lines.join(' | ') + ' | tones ' + made.context.state + ' ' + made.context.currentTime.toFixed(1) + ', session ' + session.type + ' ' + session.state + '>LOOK' });
-                  return all;
-                });
-              };
-              window.wake = (way) => silent.forEach(async (sender) => {
-                const track = wanted.get(sender) || sender.track;
-                if (way === 'again') { await sender.replaceTrack(null); await sender.replaceTrack(track); }
-                if (way === 'clone') await sender.replaceTrack(track.clone());
-                if (way === 'parameters') await sender.setParameters(sender.getParameters());
-              });
-            })()
-            """.trimIndent()
-
         /**
          * Has the page's microphone be a tone, so that nothing real is recorded, and the stats of a connection say how loud what arrives is, from 0 to 1: a web view's own don't count what it
          * mutes
@@ -3485,18 +3494,12 @@ class EngineTests(
             """
             window.made = { ears: new Map(), context: new (window.AudioContext || window.webkitAudioContext)() };
             made.context.resume().catch(() => {});
-            made.tone = () => {
+            navigator.mediaDevices.getUserMedia = async () => {
               const tone = made.context.createOscillator(), out = made.context.createMediaStreamDestination();
+              tone.frequency.value = made.hertz || 440;
               tone.connect(out);
               tone.start();
-              return { pitch: tone.frequency, stream: out.stream };
-            };
-            // some from the start, as in iOS one that's made later in a call may not be sent
-            made.tones = Array.from({ length: 8 }, made.tone);
-            navigator.mediaDevices.getUserMedia = async () => {
-              const tone = made.tones.shift() || made.tone();
-              tone.pitch.value = made.hertz || 440;
-              return tone.stream;
+              return out.stream;
             };
             const loudness = (track) => {
               if (!made.ears.has(track)) {

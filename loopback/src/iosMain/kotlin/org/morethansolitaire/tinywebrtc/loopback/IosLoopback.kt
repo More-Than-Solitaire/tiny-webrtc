@@ -37,19 +37,7 @@ fun iosEngineTests(): EngineTests = EngineTests { RtcEngine(it) }
 /** The same with an engine that encrypts, which doesn't let apps do that on iOS yet, and with WebKit alone, which holds nothing back */
 @OptIn(EngineApi::class)
 fun iosSealingEngineTests(): EngineTests =
-    EngineTests("window.RTCPeerConnection = UnguardedConnection", MISORDERED) { newEngine(it, mainThread(), null, BESIDE_OTHERS) }
-
-/** The same, where only the first page of each two, which plays, goes on beside others, or none does if not [isFirst] */
-@OptIn(EngineApi::class)
-fun iosBesideTests(isFirst: Boolean): EngineTests {
-    var count = 0
-    return EngineTests("window.RTCPeerConnection = UnguardedConnection", MISORDERED) {
-        newEngine(it, mainThread(), null, if (isFirst && count++ % 2 == 0) BESIDE_OTHERS else "")
-    }
-}
-
-/** Has a page play while others of the app do, as both sides are in it here; otherwise iOS stops the sound of the first */
-private const val BESIDE_OTHERS = "if (navigator.audioSession) navigator.audioSession.type = 'ambient';"
+    EngineTests("window.RTCPeerConnection = UnguardedConnection", MISORDERED) { newEngine(it, mainThread(), null) }
 
 /** Has lines go through what decrypts before WebRTC has them, and has new ones of this side's offer receive at once */
 private const val MISORDERED = """
