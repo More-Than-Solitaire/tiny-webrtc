@@ -51,13 +51,16 @@ function sealed(change = (it) => it, chrome = 124) {
       const mine = () => it.posts.find((post) => new RegExp(`^${number} (un)?done ${step}\n`).test(post));
       for (let i = 0; i < 300 && !mine(); i++) await null;
       // it may wait a few times for what comes
-      for (let i = 0; i < 20 && (!i || !mine()); i++) await new Promise(setImmediate);
+      for (let i = 0; i < 60 && (!i || !mine()); i++) await new Promise(setImmediate);
       return mine()?.replace(` ${step}\n`, ' ').slice(2).split('\n')[0];
     },
   });
 }
 
-/** A call in which both sides offer, with lines that come, pause, go on, end and are taken up again, and descriptions that nobody can take back; returns what would have been played as it is */
+/**
+ * A call in which both sides offer, with lines that come, pause, go on, end and are taken up again, and descriptions that nobody can take back; returns what would have been played as it is, and `<mid> silently` for what's only
+ * decoded, but not in lines that were stopped before their answer was given: nothing can hold that back from 133 on
+ */
 async function call(it, random, isWhole = true) {
   const some = (...all) => all[Math.floor(random() * all.length)], leaked = [], mids = [];
   let version = 0, source = 10;
@@ -66,7 +69,31 @@ async function call(it, random, isWhole = true) {
   it.first.isEarly = random() < 0.5;
   it.first.saysLine = some(true, false, 'at first');
   const refused = async (what) => { const how = await does(what); if (isWhole) assert.match(how, /^undone /); };
-  const does = async (what) => { const how = await it.does(what); leaked.push(...it.first.plain()); return how; };
+  const known = new Set();
+  const does = async (what) => {
+    const how = await it.does(what);
+    leaked.push(...it.first.plain(), ...it.first.silent().filter((line) => !known.has(line)).map((line) => `${line.mid} silently`));
+    return how;
+  };
+  // the same with a description of the other side, but the app may stop a line a moment after WebRTC's function for it was called
+  const takes = async (what) => {
+    const stops = random() < 0.4, place = random(), moments = 1 + Math.floor(random() * 6);
+    let isOver = false;
+    it.first.setRemoteDescription = function (...all) {
+      delete this.setRemoteDescription;
+      this.lines.filter((line) => line.direction === 'stopped').forEach((line) => known.add(line));
+      const taken = this.setRemoteDescription(...all);
+      (async () => {
+        for (let i = 0; i < moments; i++) await new Promise(setImmediate);
+        if (stops && !isOver && this.lines.length) this.lines[Math.floor(place * this.lines.length)].stop();
+      })();
+      return taken;
+    };
+    const how = await does(what);
+    isOver = true;
+    delete it.first.setRemoteDescription;
+    return how;
+  };
   // the first line's sound comes from any source, which is named or not
   const send = () => { if (mids.length && random() < 0.5) it.first.sending.set(mids[0], random() < 0.5 ? source : source + 1); };
   const parts = () => (send(), mids).map((mid) => [mid, some('sendrecv', 'sendonly', 'sendonly', 'recvonly', 'inactive', 'gone'), ...(random() < 0.7 ? [++source] : [])]).map(([mid, way, ...ids]) => [mid, way, ...(way.startsWith('send') ? ids : [])]);
@@ -81,8 +108,8 @@ async function call(it, random, isWhole = true) {
     await does('setLocal(null)');
   }
   for (let round = 0; round < 6; round++) {
-    const known = it.first.lines.filter((line) => line.mid !== null).map((line) => line.mid);
-    mids.splice(0, mids.length, ...known);
+    mids.splice(0, mids.length, ...it.first.lines.filter((line) => line.mid !== null).map((line) => line.mid));
+    if (random() < 0.3) it.js(`at(1).addTransceiver(${10 + round}, 'audio', null, null, [], 'recvonly', [])`);
     if (random() < 0.3 && it.first.lines.length) it.js(`at(1).setDirection(${some(1, -1, -2)}, '${some('sendrecv', 'recvonly', 'sendonly', 'inactive')}')`);
     if (random() < 0.4 && it.first.lines.length) {
       await does('setLocal(null)');
@@ -93,15 +120,15 @@ async function call(it, random, isWhole = true) {
       if (random() < 0.2) await refused(remote('pranswer', told(++version, ...parts())));
       mids.splice(0, mids.length, ...names);
       if (random() < 0.2) it.first.lines[Math.floor(random() * it.first.lines.length)].stop();
-      await does(remote('answer', fitting(told(++version, ...parts()), it.first.localDescription?.sdp ?? '')));
+      await takes(remote('answer', fitting(told(++version, ...parts()), it.first.localDescription?.sdp ?? '')));
       continue;
     }
     if (random() < 0.1 && it.first.lines.length) it.first.lines[Math.floor(random() * it.first.lines.length)].stop();
     if (random() < 0.7) mids.push(`m${++source}`);
     if (!mids.length) continue;
-    await does(remote('offer', told(++version, ...parts())));
+    await takes(remote('offer', told(++version, ...parts())));
     if (random() < 0.3) await refused(back);
-    if (random() < 0.2) await does(remote('offer', told(++version, ...parts())));
+    if (random() < 0.2) await takes(remote('offer', told(++version, ...parts())));
     await does('setLocal(null)');
   }
   return leaked;
@@ -187,6 +214,9 @@ test('a line of its own offer that the app stops plays nothing of the sources th
     assert.equal(await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6]))), 'done ', what);
     assert.deepEqual([it.first.lines[1].direction, it.first.plain(), it.last('failed')], ['stopped', [], undefined], what);
     assert.deepEqual(it.first.lines.map((one) => it.first.covered.has(one)), [true, false], what);
+    // The web view still decodes what comes in one that's stopped before the answer is given, but in none that's stopped later. Measured right before the answer and in it.
+    const isDecoded = [133, 140].includes(chrome) && ['while the offer is set', 'before the answer'].includes(when);
+    assert.deepEqual(it.first.silent().map((line) => line.mid), isDecoded ? ['1'] : [], what);
     // WebRTC isn't told of the sources, and the other line is as ever
     assert.deepEqual(lines(it.first.given.at(-1)), ['0 sendonly 5', '1 inactive'], what);
   }
@@ -689,8 +719,10 @@ test('the same calls play something if any part of it is missing', async () => {
     'a new line is kept back before the answer': ['      lookAgain(lines);\n      stopped.forEach', '      stopped.forEach'],
     'nobody takes back an offer of this side': ["if (it.type !== 'offer' && it.type !== 'answer') return 'A connection that encrypts takes no ' + it.type;", ''],
     'nor does an offer of the other side': ["if (isTheirs && it.type === 'offer' && this.signalingState === 'have-local-offer') return", 'if (false) return'],
+    // which only has what's stopped meanwhile decoded, not heard
+    'an answer does not wait for the stats': ["it.type === 'offer' ? strays.then(take) : take()", 'true ? strays.then(take) : take()', 'silently'],
   };
-  for (const [what, [from, to]] of Object.entries(without)) {
+  for (const [what, [from, to, how = 'aloud']] of Object.entries(without)) {
     let leaked = 0;
     for (let seed = 1; seed <= 300 && !leaked; seed++) {
       // the look at what WebRTC made of it would notice some of that
@@ -699,7 +731,7 @@ test('the same calls play something if any part of it is missing', async () => {
         assert.notEqual(next, now, `${what} isn't written like that any more`);
         return next;
       }, text), [109, 124, 133, 140, 159][seed % 5]);
-      leaked = (await call(it, chance(seed * 7919), false)).length;
+      leaked = (await call(it, chance(seed * 7919), false)).filter((one) => one.endsWith(' silently') === (how === 'silently')).length;
     }
     assert.ok(leaked > 0, what);
   }
