@@ -911,6 +911,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
               };
               let plain = 0, sealed = 0;
               window.came = [];
+              // by the time in the frames themselves, which goes round after 32 bits, as packets can overtake each other
+              window.isLater = (it, other) => ((it.time - other.time) >>> 0) > 0 && ((it.time - other.time) >>> 0) < 0x80000000;
               streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
                 if (frame.data.byteLength > 0) {
                   const about = frame.getMetadata(), time = about.rtpTimestamp === undefined ? frame.timestamp : about.rtpTimestamp;
@@ -926,6 +928,35 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             })()
             """.trimIndent(),
         )
+
+        /**
+         * Waits until the newest frame that came is one as it is, and forgets all of them. From then on, an encrypted one counts for [late] only if it's newer, as one from before it was switched off
+         * can still be on its way.
+         */
+        suspend fun mark(engine: RtcEngine) {
+            val marked = MutableStateFlow(false)
+            val number = engine.hearSize { _, _ -> marked.value = true }
+            side.connection.page.run(
+                """
+                (async () => {
+                  for (;;) {
+                    const all = came.slice();
+                    await Promise.all(all.map((it) => it.isKnown));
+                    const last = all.reduce((one, it) => (one && !isLater(it, one) ? one : it), null);
+                    if (last && !last.isSealed) {
+                      window.marked = last;
+                      came.splice(0, all.length);
+                      bridge.post('0 shown $number\n1 0');
+                      return;
+                    }
+                    await new Promise((go) => setTimeout(go, 20));
+                  }
+                })()
+                """.trimIndent(),
+            )
+            withTimeoutOrNull(20.seconds) { marked.first { it } } ?: error("No frame came as it is while it's switched off")
+            engine.stopHearing(number)
+        }
 
         /** What came as it was in a round: [between] switching on and `OK`, [after] that, for how many [ms], and how many were taken [behind] an encrypted one of the same source */
         class Late(val between: Int, val after: Int, val ms: Int, val behind: Int)
@@ -947,9 +978,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   // the last ones may still be tried
                   await Promise.all(all.map((it) => it.isKnown));
                   const since = all.filter((it) => it.at > $on), plain = since.filter((it) => !it.isSealed), after = plain.filter((it) => it.at > $ok);
-                  // by the time in the frames themselves, which goes round after 32 bits, as packets can overtake each other
-                  const isLater = (it, other) => ((it.time - other.time) >>> 0) > 0 && ((it.time - other.time) >>> 0) < 0x80000000;
-                  const behind = plain.filter((it) => since.some((other) => other.isSealed && other.source === it.source && isLater(it, other)));
+                  const isNew = (it) => !window.marked || it.source !== marked.source || isLater(it, marked);
+                  const sealed = all.filter((it) => it.isSealed && isNew(it));
+                  const behind = all.filter((it) => !it.isSealed && sealed.some((other) => other.source === it.source && isLater(it, other)));
                   bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after.map((it) => it.at - $ok)) + ' ' + behind.length);
                   bridge.post('0 shown ${numbers[0]}\n' + (plain.length - after.length) + ' ' + after.length);
                 })()
@@ -1201,9 +1232,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 crypts[0].it.turn(false)
                 // not in step with the pictures
                 delay((400 + i * 17).milliseconds)
-                val before = ok.value
+                tap.mark(strangers)
+                val before = on.value
+                val said = ok.value
                 crypts[0].it.turn(true)
-                soon("OK in round $i") { ok.first { it != before } }
+                soon("switching on in round $i") { on.first { it != before } }
+                soon("OK in round $i") { ok.first { it != said } }
                 delay(600.milliseconds)
                 late += tap.late(strangers, on.value, ok.value)
             }
