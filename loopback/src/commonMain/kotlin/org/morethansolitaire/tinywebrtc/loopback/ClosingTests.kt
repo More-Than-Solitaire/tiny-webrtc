@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.toList
 import org.morethansolitaire.tinywebrtc.Message
 import org.morethansolitaire.tinywebrtc.PeerConnectionState
 import org.morethansolitaire.tinywebrtc.TinyWebRtc
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** Closing right after sending, on networks that are slow, lose packets or let none through: either all of it arrives, or the other side is told */
@@ -48,7 +49,8 @@ class ClosingTests(private val webRtc: TinyWebRtc, private val newNetwork: () ->
                 change(network.line)
                 all.forEach { check(offering.peer.send(it)) { "Not sent" } }
                 offering.peer.close()
-                val got = within("the end", 240.seconds) { answering.peer.incoming.toList() }.map { (it as Message.Text).text }
+                // closing may take 10 minutes on a line that lets only small packets through, as WebRTC's own signs of life go on there
+                val got = within("the end", 11.minutes) { answering.peer.incoming.toList() }.map { (it as Message.Text).text }
                 check(got == all.take(got.size)) { "Not what was sent" }
                 within("the other side closing") { answering.peer.state.first { it == PeerConnectionState.CLOSED } }
                 check(answering.peer.failure?.message == answering.peer.channel.failure?.message) { "The channel has another failure" }
