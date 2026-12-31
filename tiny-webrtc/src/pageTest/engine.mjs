@@ -14,8 +14,9 @@ export const sdp = (id, data = 9) => ['v=0', `o=- ${id} 2 IN IP4 127.0.0.1`, `m=
 
 /** What WebRTC does with offers and answers */
 export class FakeConnection {
-  /** What `localDescription` and `remoteDescription` are, which are the class's own as in a web view */
+  /** What `localDescription` is, which is the class's own as in a web view */
   local = null;
+  /** What `remoteDescription` is, which is the class's own as in a web view */
   remote = null;
   /** The same of `signalingState` */
   state = 'stable';
@@ -36,6 +37,7 @@ export class FakeConnection {
   createDataChannel(label) { return { label, id: null, readyState: 'connecting', bufferedAmount: 0, addEventListener() {}, close() { this.readyState = 'closed'; } }; }
   async createOffer(options) { this.asked.push(options); return { type: 'offer', sdp: sdp('us') }; }
   async createAnswer() { return { type: 'answer', sdp: sdp('us') }; }
+  get localDescription() { return this.local; }
   change(state) { this.state = state; this.onsignalingstatechange?.(); }
   async setLocalDescription(it) {
     if (!it) throw new Error('Old web views want one');
@@ -164,13 +166,22 @@ export class FakeMedia extends FakeConnection {
     sender.track = null;
     it.direction = it.direction === 'sendrecv' ? 'recvonly' : 'inactive';
   }
-  describe() {
-    this.lines.forEach((it, i) => { it.next = it.mid ?? String(i); });
-    return ['v=0', `a=group:BUNDLE ${this.lines.filter((it) => it.direction !== 'stopped').map((it) => it.next).join(' ')}`, 'a=msid-semantic: WMS', ''].join('\r\n') + this.lines.map((it) => [`m=audio ${it.direction === 'stopped' ? 0 : 9} UDP 111`, `a=mid:${it.next}`,
+  /** The text for these lines. Each new one gets a mid that no other line has. */
+  describe(all = this.lines) {
+    const taken = new Set(this.lines.map((it) => it.mid));
+    this.lines.forEach((it) => { it.next = it.mid; });
+    all.forEach((it, i) => {
+      if (it.mid !== null) return;
+      let next = i;
+      while (taken.has(String(next))) next++;
+      taken.add(it.next = String(next));
+    });
+    return ['v=0', `a=group:BUNDLE ${all.filter((it) => it.direction !== 'stopped').map((it) => it.next).join(' ')}`, 'a=msid-semantic: WMS', ''].join('\r\n') + all.map((it) => [`m=audio ${it.direction === 'stopped' ? 0 : 9} UDP 111`, `a=mid:${it.next}`,
       `a=${it.direction === 'stopped' ? 'inactive' : it.direction}`, ...(it.stream ? [`a=msid:${it.stream.id} ${it.first}`, `a=ssrc:7 msid:${it.stream.id} ${it.first}`] : []), ''].join('\r\n')).join('');
   }
   async createOffer(options) { this.asked.push(options); return { type: 'offer', sdp: this.describe() }; }
-  async createAnswer() { return { type: 'answer', sdp: this.describe() }; }
+  /** Only about the lines of the other side's offer, as a new one of this side waits for its own */
+  async createAnswer() { return { type: 'answer', sdp: this.describe(this.lines.filter((it) => it.mid !== null)) }; }
   agree() {
     const about = (it) => new RegExp(`a=mid:${it.mid}\\r\\n[^]*?a=(sendrecv|sendonly|recvonly|inactive)`).exec(this.remote.sdp)?.[1] ?? 'inactive';
     this.lines.forEach((it) => {
@@ -198,7 +209,7 @@ export class FakeMedia extends FakeConnection {
 /**
  * One that knows what of its lines would be played as it is, as was measured with `encodedInsertableStreams` in Chrome 109, 124 and 159 and read in WebRTC's own source. Each line has a channel, with what holds back the sources that
  * nobody named: for sound and for pictures, as the two differ. It's new when a line starts, when an offer of this side is taken back, and when a line that was turned down is taken up again. One that the app stops keeps it, and is
- * heard until both sides agreed on that, but nothing changes any more what holds back. All sources of a line for sound share the way back from what decrypts, which ends with any of them.
+ * heard until both sides agreed on that, but nothing changes any more what holds back. All sources of a line for sound share the way back from what decrypts, which the newest has and which ends with any of them.
  */
 export class FakeSources extends FakeMedia {
   /** The descriptions of the other side that it was given */
@@ -206,6 +217,15 @@ export class FakeSources extends FakeMedia {
   chrome = 124;
   /** Whether the other side sends in a line before this side knows of it, or keeps on in one that it turned down */
   isEarly = false;
+  /** The source that the other side sends sound from in each line, by its mid; and whether its packets say which line they're for: true, false, or 'at first', which is until this side reports that they arrive, as WebRTC does */
+  sending = new Map();
+  saysLine = true;
+  /** The line that WebRTC remembers for each source whose packets said one, as long as the same line carries all; and whether it ever told lines apart by the payload types */
+  remembered = new Map();
+  carrier = undefined;
+  usesTypes = false;
+  /** Those that this side reported on */
+  reported = new Set();
   /** What happens before and after it takes each of them, as candidates come at any time */
   meanwhile = () => {};
   /** The same for one of this side's own */
@@ -246,7 +266,7 @@ export class FakeSources extends FakeMedia {
     if (source === null && line.isHeld) line.channel.pictures = true;
     Object.assign(line, { hasStarted: true, source });
   }
-  describe() { return super.describe().replace('v=0\r\n', `v=0\r\no=- 7 ${++this.version} IN IP4 127.0.0.1\r\n`); }
+  describe(...all) { return super.describe(...all).replace('v=0\r\n', `v=0\r\no=- 7 ${++this.version} IN IP4 127.0.0.1\r\n`); }
   async createOffer(options) {
     const it = await super.createOffer(options);
     this.lines.forEach((line) => { line.offered = line.direction; });
@@ -269,6 +289,7 @@ export class FakeSources extends FakeMedia {
     this.lines.forEach((line) => { line.told = it.type === 'offer' ? ways.get(line.mid ?? line.next) : line.direction; });
     await super.setLocalDescription(it);
     if (it.type === 'offer') this.lines.forEach((one) => this.connect(one));
+    this.route(it, true);
     this.meanwhileOwn();
   }
   /** One after another, as WebRTC does with those that it's given at once; the page hears of each before the next one counts for it */
@@ -320,7 +341,11 @@ export class FakeSources extends FakeMedia {
       if (line.direction === 'stopped' && !line.isBack) {
         line.isBare = source === null && /^a=msid:/m.test(part);
         // What nobody names comes with the volume 0 in one that had a channel when it was stopped. In one that got it later, WebRTC only looks if something was named before. Both measured in 133.
-        if (source === null && line.channel && (line.isLost ? this.chrome >= 133 : line.source !== null && line.isHeld)) line.channel.sound = true;
+        if (source === null && line.channel && (line.isLost ? this.chrome >= 133 : line.source !== null && line.isHeld)) {
+          // but with that it's still decoded, unless it was held back before the line was stopped. Measured in 133, 142 and 144.
+          line.channel.isSilent = line.channel.isSilent || (line.isLost && !line.channel.sound);
+          line.channel.sound = true;
+        }
         if (/^a=send/m.test(part) && !line.isLost) line.source = source;
         // nothing keeps back what's named now, unless everything in the channel is
         return;
@@ -333,6 +358,11 @@ export class FakeSources extends FakeMedia {
         if (line.source === null) Object.assign(line.channel, { sound: true, pictures: true });
       }
     });
+    parts.forEach(([part, mid]) => {
+      if (lineOf(mid) && !lineOf(mid).isOver) this.hear(lineOf(mid), Array.from(part.matchAll(/^a=ssrc:(\d+)/gm), ([, one]) => Number(one)), /^a=msid:/m.test(part));
+    });
+    this.route(it, false);
+    this.packets();
     const state = { offer: 'have-remote-offer', pranswer: 'have-remote-pranswer', answer: 'stable' }[it.type];
     this.state = before;
     if (state !== before) this.change(state);
@@ -346,6 +376,83 @@ export class FakeSources extends FakeMedia {
       if (/^send/.test(way) && /^(sendonly|inactive)$/.test(own.get(mid) ?? '')) return 'Incompatible receive direction';
       if (/recv/.test(way) && /^(recvonly|inactive)$/.test(own.get(mid) ?? '')) return 'Incompatible send direction';
     }
+  }
+  /** Has a line for sound have these sources, as its description names them, or none of its own. Once a line had none with a track, WebRTC forgets all that nobody named with the next one that isn't like that. */
+  hear(line, named, hasTrack) {
+    const had = line.streams ?? [], isUnnamed = !named.length && hasTrack;
+    line.streams = had.filter((it) => (it.isNamed ? named.includes(it.source) : !line.wasUnnamed || isUnnamed));
+    line.wasUnnamed = isUnnamed;
+    line.names = named;
+    if (line.streams.length < had.length) line.newest = null;
+    for (const source of named) {
+      const known = line.streams.find((it) => it.source === source);
+      if (known) { known.isNamed = true; continue; }
+      line.streams.push({ source, isNamed: true });
+      line.newest = source;
+    }
+  }
+  /**
+   * What a description changes of how a packet finds its line if neither it nor its source says one, as WebRTC's own source has it: by the payload type. A line only has any from a description of this side in which it receives, until
+   * the other side says that it sends nothing. They aren't used while two lines have the same, or if all lines are to have mids, unless they ever were.
+   */
+  route(it, isOwn) {
+    const all = it.sdp.split(/^m=/m).slice(1).filter((part) => /^audio /.test(part) && !/^\S+ 0 /.test(part)).map((part) => {
+      const mid = /^a=mid:(\S+)/m.exec(part)?.[1];
+      return { line: this.lines.find((one) => one.mid === mid), isUsed: (isOwn ? /^a=(sendrecv|recvonly)/m : /^a=(sendrecv|sendonly)/m).test(part), hasMid: isOwn ? it.type === 'offer' || !this.lacksMid : part.includes('sdes:mid') };
+    });
+    const used = all.filter((one) => one.isUsed);
+    if (!isOwn) this.lacksMid = used.some((one) => !one.hasMid);
+    all.filter((one) => one.line).forEach(({ line, isUsed }) => {
+      if (isOwn && isUsed) line.hasTypes = true;
+      if (!isOwn && !isUsed) line.hasTypes = false;
+      line.goesByType = isUsed && used.length < 2 && (this.usesTypes || used.some((one) => !one.hasMid));
+      this.usesTypes = this.usesTypes || line.goesByType;
+    });
+    // both sides have it from the answer on
+    const carrier = /^a=group:BUNDLE (\S+)/m.exec(isOwn ? this.remote?.sdp : it.sdp)?.[1];
+    if (it.type === 'answer' && carrier !== this.carrier) {
+      // nothing came before the first one
+      if (this.carrier !== undefined) this.remembered.clear();
+      this.carrier = carrier;
+    }
+  }
+  /** The line that a packet from this source gets to, which is meant for the line `mid`, or undefined if it's dropped */
+  lineFor(mid, source) {
+    if (this.saysLine === true || (this.saysLine && !this.reported.has(source))) this.remembered.set(source, mid);
+    const says = this.remembered.get(source);
+    if (says !== undefined) return this.lines.find((it) => it.mid === says && it.streams);
+    return this.lines.find((it) => it.names?.includes(source)) ?? this.lines.find((it) => it.streams && it.hasTypes && it.goesByType);
+  }
+  /** What's being sent arrives */
+  packets() {
+    for (const [mid, source] of this.sending) {
+      const line = this.lineFor(mid, source);
+      if (!line) continue;
+      this.reported.add(source);
+      const known = line.streams.find((it) => it.source === source);
+      if (known) continue;
+      line.streams.push({ source, isNamed: false });
+      line.newest = source;
+      // the 5th takes the place of the first, as measured
+      const others = line.streams.filter((it) => !it.isNamed);
+      if (others.length > 4) {
+        line.streams = line.streams.filter((it) => it !== others[0]);
+        line.newest = null;
+      }
+    }
+  }
+  /** Whether what's being sent in this line is heard, once it's decrypted. The newest source gets all of it, and only what a line plays by its description, or the newest if that names none, is heard. */
+  isHeard(mid) {
+    this.packets();
+    const source = this.sending.get(mid), line = this.lineFor(mid, source);
+    return line?.mid === mid && line.streams.some((it) => it.source === source) && line.newest !== null && line.newest === (line.names.length ? source : line.streams.at(-1).source);
+  }
+  /** They say what's there when they're asked for, but come later, as web views get them from other threads */
+  async getStats() {
+    this.packets();
+    const all = new Map(this.lines.flatMap((line) => (line.streams ?? []).map(({ source }) => [`in ${source}`, { type: 'inbound-rtp', kind: 'audio', ssrc: source, mid: line.mid }])));
+    for (let i = 0; i < 2; i++) await new Promise(setImmediate);
+    return all;
   }
   /** Remembers what a rollback goes back to */
   start() {
@@ -369,11 +476,16 @@ export class FakeSources extends FakeMedia {
   close() { super.close(); this.state = 'closed'; }
   /** The lines in which nobody hears any more what the other side sent before this side knew of it, also once it's decrypted */
   deaf() { return this.lines.filter((it) => it.channel?.isDeaf).map((it) => it.mid); }
-  /** What would be played as it is now: the line, and whether it's sound or pictures. In a line that was agreed on before, this side's offer to receive is enough, as measured in 133 to 144. */
-  plain() {
+  /** The lines that would be played now if nothing held them back. In a line that was agreed on before, this side's offer to receive is enough, as measured in 133 to 144. */
+  playing() {
     if (this.state === 'closed') return [];
-    return this.lines.filter((it) => it.channel && (it.isBack || (it.direction === 'stopped' ? this.state === 'stable' && !!this.remote && /recv/.test(it.told ?? '') : /recv/.test((this.state === 'have-local-offer' && it.isAgreed && it.told) || it.currentDirection || ''))))
-      .flatMap(({ mid, channel }) => ['sound', 'pictures'].filter((kind) => !channel[kind] || channel.isEarly).map((kind) => `${mid} ${kind}`));
+    return this.lines.filter((it) => it.channel && (it.isBack || (it.direction === 'stopped' ? this.state === 'stable' && !!this.remote && /recv/.test(it.told ?? '') : /recv/.test((this.state === 'have-local-offer' && it.isAgreed && it.told) || it.currentDirection || ''))));
+  }
+  /** Those of the lines that the app stopped whose sound would be decoded as it is now, though with the volume 0 */
+  silent() { return this.playing().filter((it) => it.direction === 'stopped' && it.channel.isSilent); }
+  /** What would be played as it is now: the line, and whether it's sound or pictures */
+  plain() {
+    return this.playing().flatMap(({ mid, channel }) => ['sound', 'pictures'].filter((kind) => !channel[kind] || channel.isEarly).map((kind) => `${mid} ${kind}`));
   }
 }
 
