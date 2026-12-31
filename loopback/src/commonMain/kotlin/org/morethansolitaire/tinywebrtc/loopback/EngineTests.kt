@@ -949,8 +949,18 @@ class EngineTests(
             )
         }
 
-        /** Begins, once the other side sends in a line here, the one with this [key] */
-        fun begin(key: Int = -1) = side.connection.page.run(
+        /** Whether it began, as WebKit tells of a line again once a pause is over */
+        private var isBegun = false
+
+        /** Begins, once the other side sends in a line here, the one with this [key]; does nothing the second time */
+        fun begin(key: Int = -1) {
+            if (isBegun) return
+            isBegun = true
+            look(key)
+        }
+
+        /** Has the page look at each frame of the line with this [key] */
+        private fun look(key: Int) = side.connection.page.run(
             """
             (() => {
               const it = at(1).receiverOf($key), text = new TextEncoder();
@@ -2346,7 +2356,8 @@ class EngineTests(
             soon("connection") { gets.state.first { it == "connected" } }
             val all = gets.connection.transceivers().map { listened(it) }
             check(all.size == count) { "It gets ${all.size} lines of $count" }
-            soon("sound") { for (ears in all) ears.loud.first { it > 50 } }
+            withTimeoutOrNull(60.seconds) { for (ears in all) ears.loud.first { it > 50 } }
+                ?: error("No sound at first: ${arrived(gets)}, and what's sent: ${arrived(sends)}")
             // more than WebRTC keeps at once, which one call has to show
             for (round in 1..(if (count > 1 || mids != Mids.SENT) 2 else 6)) {
                 val source = 1000 + 1000 * round
@@ -3379,12 +3390,18 @@ class EngineTests(
             """
             window.made = { ears: new Map(), context: new (window.AudioContext || window.webkitAudioContext)() };
             made.context.resume().catch(() => {});
-            navigator.mediaDevices.getUserMedia = async () => {
+            made.tone = () => {
               const tone = made.context.createOscillator(), out = made.context.createMediaStreamDestination();
-              tone.frequency.value = made.hertz || 440;
               tone.connect(out);
               tone.start();
-              return out.stream;
+              return { pitch: tone.frequency, stream: out.stream };
+            };
+            // some from the start, as in iOS one that's made later in a call may not be sent
+            made.tones = Array.from({ length: 8 }, made.tone);
+            navigator.mediaDevices.getUserMedia = async () => {
+              const tone = made.tones.shift() || made.tone();
+              tone.pitch.value = made.hertz || 440;
+              return tone.stream;
             };
             const loudness = (track) => {
               if (!made.ears.has(track)) {

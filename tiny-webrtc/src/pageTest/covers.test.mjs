@@ -780,10 +780,10 @@ test('sound is heard once its line gets the right names, also if that is the fir
   assert.deepEqual([it.first.isHeard('0'), it.first.isHeard('1'), it.first.plain()], [true, true, []]);
 });
 
-test('sound goes on in WebKit too, whose first answer names nothing, each time the other side changes its source', async () => {
+test('sound goes on in WebKit too, with the steps of rule.js, each time the other side changes its source', async () => {
   const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n';
   for (const count of [1, 3]) for (const isAnswer of [true, false]) for (const isEarly of [true, false, null]) {
-    const it = sealed((text) => { const next = text.replace('/Chrome\\//.test(navigator.userAgent)', 'false'); assert.notEqual(next, text); return next; }, 159);
+    const it = sealed((text) => { const next = text.replace('/Chrome\\//.test(navigator.userAgent)', 'false').replace('!!window.holdsBack', 'true'); assert.equal(next.length, text.length - '/Chrome\\//.test(navigator.userAgent)!!window.holdsBack'.length + 'falsetrue'.length); return next; }, 159);
     const mids = ['0', '1', '2'].slice(0, count), of = {}, what = `${count} lines, ${isAnswer ? 'answers' : 'offers'}, early: ${isEarly}`;
     const tells = async (version, type) => {
       if (type === 'answer') await it.does('setLocal(null)');
@@ -808,10 +808,9 @@ test('sound goes on in WebKit too, whose first answer names nothing, each time t
   }
 });
 
-
 test('the same calls play something if any part of it is missing', async () => {
   const without = {
-    'new lines are made safe first': ['(isStepwise && made !== bare ? cover() : Promise.resolve())', 'Promise.resolve()'],
+    'new lines are made safe first': ['(made !== bare ? cover() : Promise.resolve())', 'Promise.resolve()'],
     'a source that nobody sends from': ['made = eachLine(silent, ', 'made = eachLine(bare, (part) => part + "a=x\\r\\n"), unused = eachLine(silent, '],
     'a track for every line': ['return /^a=msid:/m.test(text) ? text : tracked(text);', 'return text;'],
     'a line that is stopped stays silent': ['      if (this.isStopped(mid)) return unnamed(quiet(part));\n', ''],

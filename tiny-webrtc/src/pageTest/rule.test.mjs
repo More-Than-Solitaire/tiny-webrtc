@@ -244,7 +244,7 @@ test('the same calls let something through if any part of the rule is missing', 
     'answers name nothing in new lines, and receivers wait for WebRTC': [/isNew\(mid\) && !isStepwise \? unnamed\(part\) : part|if \(t\.mid === null\) placeOf\(t\.receiver\);\s+else (?=all\.push)/g, (all) => (all.startsWith('is') ? 'part' : '')],
     'receivers wait for WebRTC': [/if \(t\.mid === null\) placeOf\(t\.receiver\);\s+else (?=all\.push)/, ''],
     'new lines of this side receive nothing at first': ['const deaf = it.type', 'const deaf = true ? it.sdp : it.type'],
-    'offers name nothing at first': ['(isStepwise && made !== bare ? cover()', '(false ? cover()'],
+    'offers name nothing at first': ['(isStepwise ? (made !== bare ? cover()', '(isStepwise ? (false ? cover()'],
     'a line has one transform for good': ['if (line) sealedLines.set(end, line);', ''],
   };
   for (const [what, [from, to]] of Object.entries(without)) {
@@ -311,12 +311,13 @@ test('the app sees its offer as it made it from the start, though a new line rec
   // a later one without new lines takes one step, and so does an answer
   await it.does(remote('answer', theirs(1, ['0', 'sendrecv', 5], ['1', 'sendonly', 6], ['2', 'recvonly'])));
   await it.does('setLocal(null)');
-  assert.equal(it.first.own.length, 3);
+  // WebKit has the same offer again after the first step of an answer with new lines
+  assert.deepEqual([it.first.own.length, it.first.own[2].sdp], [4, it.first.own[1].sdp]);
   // one with a new line changes nothing in those that are there
   await it.does(remote('answer', theirs(2, ['0', 'sendrecv', 5], ['1', 'sendonly', 6], ['2', 'recvonly'])));
   it.js("at(1).addTransceiver(4, 'audio', 0, '', [], 'recvonly', [])");
   await it.does('setLocal(null)');
-  assert.deepEqual(it.first.own.slice(3).map(({ sdp }) => directions(sdp)), [[...wanted, 'a=inactive'], [...wanted, 'a=recvonly']]);
+  assert.deepEqual(it.first.own.slice(4).map(({ sdp }) => directions(sdp)), [[...wanted, 'a=inactive'], [...wanted, 'a=recvonly']]);
   // and another way through the network has another candidate, though it looks like the one before
   const candidates = () => it.posts.filter((one) => one.startsWith('1 candidate ')).length, before = candidates();
   await it.does(remote('answer', theirs(3, ['0', 'sendrecv', 5], ['1', 'sendonly', 6], ['2', 'recvonly'], ['3', 'sendonly', 7])));
@@ -331,8 +332,8 @@ test('sound goes on in the same call when an answer names another source, of whi
   await it.does('setLocal(null)');
   const answer = (version, ...sources) => theirs(version, ...MIDS.map((mid, i) => [mid, i ? 'sendonly' : 'sendrecv', sources[i]]));
   assert.equal(await it.does(remote('answer', answer(1, 5, 6))), 'done ');
-  // the first names none, and that's final at once
-  assert.deepEqual(it.first.set.map(({ type, sdp }) => [type, sdp.includes('a=ssrc')]), [['answer', false]]);
+  // the first names none until all of them are kept back
+  assert.deepEqual(it.first.set.map(({ type, sdp }) => [type, sdp.includes('a=ssrc')]), [['answer', false], ['answer', true]]);
   assert.equal(it.last('remote'), `answer\n${answer(1, 5, 6)}`);
   for (let version = 2; version < 5; version++) {
     await it.does('setLocal(null)');

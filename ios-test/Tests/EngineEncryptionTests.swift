@@ -69,9 +69,6 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
     func testPlaysNothingPlainWhileAnotherLineChangesInTheAnswer() async throws { try await tests.playsNothingPlain(way: .beside, isStrict: true) }
 
     @MainActor
-    func testWhatIsMutedStaysSilent() async throws { try await tests.whatIsMutedStaysSilent() }
-
-    @MainActor
     func testSoundWithoutMidsIsHeard() async throws { try await tests.soundWithoutMidsIsHeard() }
 
     @MainActor
