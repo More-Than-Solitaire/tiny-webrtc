@@ -163,6 +163,12 @@ class EngineTest {
     }
 
     @Test
+    fun whatIsMutedStaysSilent() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.whatIsMutedStaysSilent() }
+    }
+
+    @Test
     fun anotherSourceIsHeard() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.anotherSourceIsHeard() }

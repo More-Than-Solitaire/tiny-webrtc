@@ -66,10 +66,11 @@ function hush(lines) {
     Object.defineProperty(track, 'enabled', { configurable: true, get: () => is, set: (it) => { is = it; } });
     return track;
   });
-  return () => all.forEach((track) => {
+  return () => all.forEach((track, i) => {
     const is = track.enabled;
     delete track.enabled;
-    track.enabled = is;
+    // one that the app stopped meanwhile would be heard again
+    if (track.readyState !== 'ended' && lines[i].direction !== 'stopped') track.enabled = is;
   });
 }
 // WebKit can't go on from a provisional answer. It has none of its own that keeps anything back either, so all lines this side offers go through what decrypts before that, see encryption.js.
@@ -85,6 +86,8 @@ window.RTCPeerConnection = class extends PlainConnection {
     // for lines for sound, by their mids, the numbers of the sources that the other side named last, and the names of sources, tracks and streams that WebRTC isn't told for now, see settle
     this.sources = new Map();
     this.untold = new Map();
+    // the mids of those of which it was told a name last
+    this.named = new Set();
     // nobody but this class gives it provisional answers, and nobody else has to know
     this.addEventListener('signalingstatechange', (e) => { if (super.signalingState === 'have-remote-pranswer') e.stopImmediatePropagation(); });
   }
@@ -193,13 +196,16 @@ window.RTCPeerConnection = class extends PlainConnection {
     const shut = isOffer ? [] : this.shutIn(super.localDescription).filter(isNew), isShut = (mid) => shut.indexOf(mid) >= 0;
     const read = () => readBack(super.remoteDescription.sdp);
     // For lines for sound, by their mids: all numbers, the names of the sources of those that may stay silent if nothing else is done, and of those of which WebRTC isn't told them.
-    const sources = new Map(), unsure = new Map(), untold = new Map(), changed = new Set();
+    const sources = new Map(), unsure = new Map(), untold = new Map(), changed = new Set(), late = new Set();
     eachLine(sdp, (part, mid) => {
       if (!goesOnFromProvisional || !/^audio/.test(part)) return;
       const had = (!isNew(mid) && this.sources.get(mid)) || [], now = sourcesIn(part);
       sources.set(mid, now.length ? now : had);
       if (this.untold.has(mid) || now.some((one) => had.indexOf(one) < 0)) changed.add(mid);
+      if (now.length && !isNew(mid) && !this.named.has(mid) && !this.untold.has(mid)) late.add(mid);
       if (had.length && now.length) unsure.set(mid, part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join(''));
+      // they stay out until nobody hears the line, see settle
+      if (this.untold.has(mid) && unsure.has(mid)) untold.set(mid, unsure.get(mid));
     });
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
     const real = () => eachLine(sdp, (part, mid) => {
@@ -260,23 +266,36 @@ window.RTCPeerConnection = class extends PlainConnection {
         mids.forEach((it, mid) => untold.delete(mid));
         return goOn(type, real());
       };
+      // takes the names of these lines out, puts them in again, and does what [then] does, while nobody hears them
+      const rename = (mids, then) => {
+        const unhush = hush(Array.from(mids.keys(), (mid) => this.lineOf(mid)).filter((t) => t && t.direction !== 'stopped' && unheard.indexOf(t) < 0));
+        return unname(mids).then(() => name(mids)).then(() => then && then(mids)).then(unhush, (e) => {
+          // otherwise the connection ends
+          if (!isIn) unhush();
+          throw e;
+        });
+      };
       // those found stay without their names while it looks after the others, whose old sources may only send again later
       const look = (times) => (!times || untold.size === unsure.size ? undefined : new Promise((done) => setTimeout(done, 50)).then(() => this.strays(sources)).then((all) => {
         const found = new Set(Array.from(all).filter((mid) => unsure.has(mid) && !untold.has(mid)));
-        return (found.size ? unname(found).then(() => name(found)).then(() => unname(found)) : Promise.resolve()).then(() => look(times - 1));
+        return (found.size ? rename(found, unname) : Promise.resolve()).then(() => look(times - 1));
       }));
       // once another line carries them all, packets have to say anew which line they're for
       const carrier = (text) => (/^a=group:BUNDLE (\S+)/m.exec(text) || [])[1];
-      return unname(unsure).then(() => name(unsure)).then(() => look(carrier(sdp) === carrier(this.before) ? 3 : 0));
+      return rename(unsure).then(() => look(carrier(sdp) === carrier(this.before) ? 3 : 0));
     };
     this.before = (super.remoteDescription || {}).sdp;
     this.toldBy = it;
-    // Up to 144, what comes between the first steps of an answer is played in new lines: the busier the device is, the longer.
-    const unhush = hush(isOffer || !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t)));
+    // Nobody hears these until all is there. Up to 144, what comes between the first steps of an answer is played in new lines: the busier the device is, the longer. And WebRTC has one volume for the source that's named and one
+    // for all others. It sets the second as long as there's no name, and then leaves it as it is, whatever the app does to the track. So it has to be 0 by the time a name comes, or sound that nobody named would be heard in
+    // a line that the app muted or stopped.
+    const unheard = !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t) || late.has(t.mid)), unhush = hush(unheard);
     return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => strays).then((all) => {
       unsure.forEach((names, mid) => { if (!all.has(mid) && !changed.has(mid)) unsure.delete(mid); });
       return unsure.size && settle();
     }).then(() => goOn(it.type, real())).then(() => {
+      // one in which nobody sends keeps what it had
+      read().forEach((one) => { if (one.isSound && one.isNamed) this.named.add(one.mid); else if (one.hasTrack) this.named.delete(one.mid); });
       this.toldBy = null;
       this.sources = sources;
       this.untold = untold;

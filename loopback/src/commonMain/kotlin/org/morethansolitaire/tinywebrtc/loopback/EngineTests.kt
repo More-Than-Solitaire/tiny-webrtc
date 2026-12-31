@@ -2109,6 +2109,95 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         return problems
     }
 
+    /** What the app mutes or turns off isn't heard, whatever comes in that line, also after its source changed; before and after that, it is */
+    @Throws(Exception::class)
+    suspend fun whatIsMutedStaysSilent() {
+        val problems = ArrayList<String>()
+        for (answers in listOf(false, true)) problems += silenced(answers)
+        check(problems.isEmpty()) { problems.joinToString("\n") }
+    }
+
+    /** What's heard that shouldn't be, or the other way round, in a call in which the other side's source changes, which it tells in its offers, or in its [answers] to this side's */
+    private suspend fun silenced(answers: Boolean): List<String> {
+        val problems = ArrayList<String>()
+        withSealed(isAloud = true) { gets, sends, others ->
+            sends.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            tone(sends, others, sends.connection.transceivers().single())
+
+            suspend fun offer(source: Int) = RtcDescription("offer", named(sends.connection.createOffer().sdp, source))
+            val first = offer(1000)
+            sends.connection.setLocalDescription(first)
+            gets.connection.setRemoteDescription(first)
+            val answer = gets.connection.createAnswer()
+            gets.connection.setLocalDescription(answer)
+            sends.connection.setRemoteDescription(answer)
+            gets.connection.askStats(RtcConnection.Report { gets.ready() })
+            sends.connection.askStats(RtcConnection.Report { sends.ready() })
+            soon("connection") { gets.state.first { it == "connected" } }
+            val line = gets.connection.transceivers().single()
+            val ears = listened(line)
+            soon("sound") { ears.loud.first { it > 50 } }
+
+            /** Has the other side send as in this [offer], which it doesn't say */
+            suspend fun send(offer: RtcDescription) {
+                sends.connection.setLocalDescription(offer)
+                sends.connection.setRemoteDescription(answer)
+                delay(300.milliseconds)
+            }
+
+            /** Has the other side say what's in this [offer] */
+            suspend fun tell(offer: RtcDescription) {
+                if (answers) {
+                    gets.connection.setLocalDescription(gets.connection.createOffer())
+                    gets.connection.setRemoteDescription(
+                        RtcDescription("answer", offer.sdp.replace("a=setup:actpass", "a=setup:passive")),
+                    )
+                } else {
+                    gets.connection.setRemoteDescription(offer)
+                    gets.connection.setLocalDescription(gets.connection.createAnswer())
+                }
+            }
+
+            /** Finds out how loud a second is, in which something has to come, and be heard only if it's [heard] */
+            suspend fun second(what: String, heard: Boolean) {
+                // what was on its way, and until the web view's own measure is at 0, which falls to a quarter every 100 ms
+                delay(1.seconds)
+                val before = decoded(gets)
+                delay(1.seconds)
+                val after = decoded(gets)
+                val sound = after.sound - before.sound
+                val samples = after.samples - before.samples
+                val text = "${if (answers) "answers" else "offers"}, $what: $sound in $samples samples"
+                println(text)
+                if (samples < 24_000 || heard != sound > 0.0) problems += text
+            }
+
+            for ((round, how) in listOf("muted", "turned off", "muted while it was off").withIndex()) {
+                fun set(isOn: Boolean) {
+                    if (round == 1) return run { line.remoteTrack.enable(isOn) }
+                    // a web view could lose that
+                    if (round == 2 && !isOn) line.remoteTrack.enable(false)
+                    line.remoteTrack.setVolume(if (isOn) 1.0 else 0.0)
+                    if (round == 2 && !isOn) line.remoteTrack.enable(true)
+                }
+                // sent before it's told, so that WebRTC knows its name in the end, and all others go by another volume
+                val now = offer(2000 + 2000 * round)
+                send(now)
+                tell(now)
+                second("before it's $how", heard = true)
+                set(false)
+                second(how, heard = false)
+                val next = offer(3000 + 2000 * round)
+                send(next)
+                second("$how, from a source without a name", heard = false)
+                set(true)
+                tell(next)
+                second("no longer $how", heard = true)
+            }
+        }
+        return problems
+    }
+
     /** How the packets of the other side say which line they're for: with its mid, not at all, or not though the descriptions say so, as with some servers */
     private enum class Mids { SENT, MISSING, ONLY_SAID }
 
@@ -2204,13 +2293,15 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         check(problems.isEmpty()) { problems.joinToString("\n") }
     }
 
-    /** Does [block] with two connections that encrypt and roll back, the second of which has tones and pictures to send, and with its engine */
-    private suspend fun withSealed(block: suspend (gets: Side, sends: Side, others: RtcEngine) -> Unit) {
+    /** Does [block] with two connections that encrypt and roll back, the second of which has tones and pictures to send, and with its engine; the first one plays if it [isAloud] */
+    private suspend fun withSealed(isAloud: Boolean = false, block: suspend (gets: Side, sends: Side, others: RtcEngine) -> Unit) {
         val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
         val gets = Side(mine, true)
         val sends = Side(others, true)
         gets.other = sends
         sends.other = gets
+        // the web view doesn't count sound that it plays with no volume
+        if (isAloud) mine.mute(microphone = false, playing = false)
         try {
             for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
             sends.connection.page.run(MADE_UP)
