@@ -134,6 +134,9 @@ class EngineTest {
     fun playsNothingPlainBeforeAnAnswer() = playsNothingPlain(EngineTests.Way.EARLY)
 
     @Test
+    fun playsNothingPlainWhileAnotherLineChangesInTheAnswer() = playsNothingPlain(EngineTests.Way.BESIDE)
+
+    @Test
     fun playsNothingPlainWhileItsSourcesChange() = playsNothingPlain(EngineTests.Way.CHANGES)
 
     @Test
@@ -208,7 +211,14 @@ class EngineTest {
         // where the web view doesn't play the sound of this side's lines by itself, there's nothing to compare with
         val isOwn =
             way in
-                setOf(EngineTests.Way.ANSWER, EngineTests.Way.TAKEN, EngineTests.Way.EARLY, EngineTests.Way.NAMELESS, EngineTests.Way.LATE)
+                setOf(
+                    EngineTests.Way.ANSWER,
+                    EngineTests.Way.TAKEN,
+                    EngineTests.Way.EARLY,
+                    EngineTests.Way.BESIDE,
+                    EngineTests.Way.NAMELESS,
+                    EngineTests.Way.LATE,
+                )
         runBlocking { tests.playsNothingPlain(way, isStrict = !isOwn || playsAnswers()) }
     }
 

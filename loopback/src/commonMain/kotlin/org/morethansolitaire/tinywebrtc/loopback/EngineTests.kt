@@ -1720,6 +1720,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** This side offers more lines later, and the app listens to them from then on; the other side sends in them for a while before its answer comes, and this side's page has a lot to do then */
         EARLY,
 
+        /**
+         * As [EARLY], twice, but the answer also names other sources in the first lines, which takes the library longer, and until then nobody may hear the new line: the first time while the old sources of the sound still send, and
+         * then once they're quiet
+         */
+        BESIDE,
+
         /** It names other sources again and again, at times those that it sends from */
         CHANGES,
     }
@@ -2452,15 +2458,15 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
         }
 
-        /** The other side takes this one's [offer], sends in all its lines, and answers with sources from 1000 on, or none if not [isNamed]; [meanwhile] is before this side knows that */
-        suspend fun answered(offer: RtcDescription, isNamed: Boolean = true, meanwhile: suspend () -> Unit = {}) {
+        /** The other side takes this one's [offer], sends in all its lines, and answers with sources from [first] on, or none if not [isNamed]; [meanwhile] is before this side knows that */
+        suspend fun answered(offer: RtcDescription, isNamed: Boolean = true, first: Int = 1000, meanwhile: suspend () -> Unit = {}) {
             sends.connection.setRemoteDescription(offer)
             delay(500.milliseconds)
             feed()
             val answer = sends.connection.createAnswer()
             sends.connection.setLocalDescription(answer)
             meanwhile()
-            val told = if (isNamed) named(answer.sdp, 1000) else answer.sdp.replace(Regex("(?m)^a=ssrc.*\r?\n"), "")
+            val told = if (isNamed) named(answer.sdp, first) else answer.sdp.replace(Regex("(?m)^a=ssrc.*\r?\n"), "")
             gets.connection.setRemoteDescription(RtcDescription("answer", told))
         }
 
@@ -2616,31 +2622,55 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     }
                 }
             }
-            if (way == Way.EARLY) {
+            for (round in 1..(
+                if (way == Way.EARLY) {
+                    1
+                } else if (way == Way.BESIDE) {
+                    2
+                } else {
+                    0
+                }
+                )) {
+                val quiet = if (round > 1) fed.keys.filter { it.isAudio } else emptyList()
+                for (it in quiet) it.sender.setTrack(null)
                 add(gets, RtcDirection.RECV_ONLY)
                 val before = decoded(gets)
                 val line = gets.connection.transceivers().last()
                 val ear = Blocks().also { line.remoteTrack.addSampleListener(it) }
                 ears[line] = ear
+                if (way == Way.BESIDE && round == 1) gets.connection.page.run(STEPS)
                 // If the answer names other sources than those that come, the web view decodes them and still gives the app nothing
-                answered(own(), isNamed = isHeldBack) {
+                answered(own(), isNamed = isHeldBack, first = if (way == Way.EARLY) 1000 else 5000 * round) {
                     delay(3.seconds)
                     val now = decoded(gets)
                     check(!isHeldBack || (now.pictures == before.pictures && now.samples == before.samples)) {
                         "It played before the answer: $before and then $now"
                     }
                     gets.connection.page.run(
-                        "setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)",
+                        "if (!window.busy) busy = setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)",
                     )
                 }
-                val what = "A block for the app as the answer comes"
+                val what = "A block for the app as the answer comes, round $round"
                 if (isHeldBack) {
                     patience.sitOut(what, atLeast = 500.milliseconds)
-                    check(ear.loud.value == 0) { "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came" }
+                    check(ear.loud.value == 0) {
+                        "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came, round $round"
+                    }
+                    val now = decoded(gets)
+                    check(now == before) { "It played as the answer came, round $round: $before and then $now" }
                 } else {
                     val isThere = patience.measure(what, limit = if (isStrict) 15.seconds else 2.seconds) { ear.loud.value > 0 }
-                    check(isThere || !isStrict) { "The app gets nothing by itself either as the answer comes" }
+                    check(isThere || !isStrict) { "The app gets nothing by itself either as the answer comes, round $round" }
                 }
+                if (way == Way.BESIDE && isHeldBack) {
+                    val (steps, ms) = gets.connection.stats().substringAfter("\"steps\":\"", "0 0").substringBefore('"').split(' ').map {
+                        it.toInt()
+                    }
+                    println("$way, round $round: the answer took $steps steps in $ms ms")
+                    // 2 or 3 for a new line, and the answer itself
+                    check(steps > 4) { "The answer took $steps steps, so nothing kept the new line back for longer, round $round" }
+                }
+                for (it in quiet) it.sender.setTrack(others.microphone("a-tone"))
             }
             if (way == Way.STOPPED) {
                 add(sends, RtcDirection.SEND_ONLY)
@@ -2824,6 +2854,27 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 set.call(this, all.filter(isIt).concat(all.filter((it) => !isIt(it))));
               };
             })()
+            """.trimIndent()
+
+        /** Has the stats of a page say how many descriptions its web view got for the last one that the app gave it, and in how many ms */
+        val STEPS =
+            """
+            (() => {
+              const page = PlainConnection.prototype, { getStats, setRemoteDescription, setLocalDescription } = page;
+              let steps = 0, from = 0, ms = 0;
+              page.setLocalDescription = function (...all) { steps = 0; return setLocalDescription.apply(this, all); };
+              page.setRemoteDescription = function (...all) {
+                if (!steps++) from = performance.now();
+                return setRemoteDescription.apply(this, all).then((it) => { ms = performance.now() - from; return it; });
+              };
+              page.getStats = function () {
+                return getStats.call(this).then((all) => {
+                  const list = new Map();
+                  all.forEach((it, id) => list.set(id, it));
+                  return list.set('steps', { id: 'steps', type: 'steps', steps: steps + ' ' + Math.round(ms) });
+                });
+              };
+            })();
             """.trimIndent()
 
         /** Draws a picture that moves, 15 a second */
