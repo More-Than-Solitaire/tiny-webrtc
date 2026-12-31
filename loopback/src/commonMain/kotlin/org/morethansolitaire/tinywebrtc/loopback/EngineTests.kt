@@ -2162,8 +2162,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
             /** Finds out how loud a second is, in which something has to come, and be heard only if it's [heard] */
             suspend fun second(what: String, heard: Boolean) {
-                // what was on its way, and until the web view's own measure is at 0, which falls to a quarter every 100 ms
-                delay(1.seconds)
+                // what was on its way, and until the web view's own measure is at 0: that falls to a quarter every 110 ms, which takes a second after a loud tone
+                delay(if (heard) 1.seconds else 2.seconds)
                 val before = decoded(gets)
                 delay(1.seconds)
                 val after = decoded(gets)

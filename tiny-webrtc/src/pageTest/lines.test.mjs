@@ -239,7 +239,7 @@ test('what arrives is played, as loud as the app wants, until it ends', async ()
   it.js('mutePlaying(true)');
   assert.equal(audio.muted, true);
   it.js('mutePlaying(false); at(1).hear(-1, false, 1)');
-  assert.deepEqual([audio.muted, it.pc.lines[0].receiver.track.enabled], [false, false]);
+  assert.deepEqual([audio.muted, it.pc.lines[0].receiver.track.enabled], [true, false]);
   await it.steps(set('offer', theirs(['0', 'inactive'])));
   assert.equal(audio.paused, true);
   assert.equal(told(it)[0].receives, false);

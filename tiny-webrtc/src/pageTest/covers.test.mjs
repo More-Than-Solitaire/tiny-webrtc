@@ -792,9 +792,9 @@ test('the same calls play something if any part of it is missing', async () => {
     // which only has what's stopped meanwhile decoded, not heard
     'an answer does not wait for the stats': ["it.type === 'offer' ? strays.then(take) : take()", 'true ? strays.then(take) : take()', 'silently'],
     // these only have the app's own volume not count for all that's decrypted
-    'a line is off while its names change': ['unheard.indexOf(t) < 0));', 'false));', 'heard'],
+    'a line is silent while its names change': ['unheard.indexOf(t) < 0));', 'false));', 'heard'],
+    'also where turning its track off does nothing': ['pc.hushLine(t, true);', '', 'heard'],
     'and as it gets its first one': ['!this.covered.has(t) || late.has(t.mid)', '!this.covered.has(t)', 'heard'],
-    'one that was stopped meanwhile stays off': ["if (track.readyState !== 'ended' && lines[i].direction !== 'stopped') track.enabled = is;", 'track.enabled = is;', 'heard'],
   };
   for (const [what, [from, to, how = 'aloud']] of Object.entries(without)) {
     let leaked = 0;

@@ -56,11 +56,13 @@ const lookAgain = (lines) => lines.forEach((t) => {
   Reflect.set(kind, 'enabled', !is, track);
   Reflect.set(kind, 'enabled', is, track);
 });
-// Has nobody hear the tracks of these lines, until what this gives is called. What the page chooses for them meanwhile counts from then on. A clone of a track goes on as it was, so nothing may clone one of the other side's before its
-// line is covered. Only copies.js clones any, on iOS, where nothing is hushed.
-function hush(lines) {
+// Has nobody hear the tracks of these lines, until what this gives is called. What the page chooses for them meanwhile counts from then on. A clone of a track goes on as it was, so nobody may clone one of these before the description
+// is done.
+function hush(pc, lines) {
   const all = lines.map((t) => {
     const track = t.receiver.track;
+    // In some versions, WebRTC doesn't hear of the track, only of how loud the page plays it. A line that nothing plays yet is silent, as Chrome gives each track the volume 0 until then.
+    pc.hushLine(t, true);
     let is = track.enabled;
     track.enabled = false;
     Object.defineProperty(track, 'enabled', { configurable: true, get: () => is, set: (it) => { is = it; } });
@@ -71,6 +73,7 @@ function hush(lines) {
     delete track.enabled;
     // one that the app stopped meanwhile would be heard again
     if (track.readyState !== 'ended' && lines[i].direction !== 'stopped') track.enabled = is;
+    pc.hushLine(lines[i], false);
   });
 }
 // WebKit can't go on from a provisional answer. It has none of its own that keeps anything back either, so all lines this side offers go through what decrypts before that, see encryption.js.
@@ -91,7 +94,7 @@ window.RTCPeerConnection = class extends PlainConnection {
     // nobody but this class gives it provisional answers, and nobody else has to know
     this.addEventListener('signalingstatechange', (e) => { if (super.signalingState === 'have-remote-pranswer') e.stopImmediatePropagation(); });
   }
-  // What the page calls it, which begins none that can't do this. A page that knows better replaces the next two.
+  // What the page calls it, which begins none that can't do this. A page that knows better replaces the next three.
   guardAs(number) { this.number = number; }
   // ends the connection, as half of a description is there, which the app can't know
   end(e) {
@@ -103,6 +106,11 @@ window.RTCPeerConnection = class extends PlainConnection {
   }
   // has the lines there are go through what decrypts, where the web view doesn't keep them back by itself
   guardLines() {}
+  // has the page play this line with no volume, or as the app wants again
+  hushLine(t, isSilent) {
+    const it = at(this.number);
+    if (it) it.hushLine(t, isSilent);
+  }
   get signalingState() {
     const it = super.signalingState;
     return it === 'have-remote-pranswer' ? 'have-local-offer' : it;
@@ -227,7 +235,11 @@ window.RTCPeerConnection = class extends PlainConnection {
       if (!one.isOff && !isSafe(one, this.lineOf(one.mid))) throw new Error('What comes in the line ' + one.mid + ' could be played without being decrypted');
     });
     let isIn = false;
-    const give = (type, sdp) => super.setRemoteDescription({ type: type, sdp: sdp }).then(() => { isIn = true; });
+    const give = (type, sdp) => super.setRemoteDescription({ type: type, sdp: sdp }).then(() => {
+      isIn = true;
+      // one in which nobody sends keeps what it had
+      read().forEach((one) => { if (one.isSound && one.isNamed) this.named.add(one.mid); else if (one.hasTrack) this.named.delete(one.mid); });
+    });
     const type = isOffer ? 'offer' : 'pranswer';
     // New lines come without sources first, so that all of them are kept back, and then as if nobody sent, or with one that nobody sends from. Only that has WebRTC let go of what it may have begun to play in the moment before.
     // An answer has WebRTC play new lines from the first step on, and the page may be busy between them, so it's given all at once. Nothing of the server's is only in the first, or WebRTC could refuse that and take the next.
@@ -235,6 +247,10 @@ window.RTCPeerConnection = class extends PlainConnection {
       const given = (isOffer ? [bare] : named === bare ? [bare, made] : [named, bare, made]).map((sdp) => give(type, sdp));
       const noted = given[isOffer ? 0 : given.length - 2].then(() => this.guardLines()).then(() => {
         const lines = read().filter((one) => !one.isOff && one.sends === (one.isSound && goesOnFromProvisional) && !one.isNamed && one.hasTrack).map((one) => this.lineOf(one.mid)).filter((t) => t && !this.covered.has(t));
+        // an offer only makes them with its first step
+        const made = lines.filter((t) => unheard.indexOf(t) < 0);
+        unheard.push(...made);
+        ends.push(hush(this, made));
         lookAgain(lines);
         return lines;
       });
@@ -268,7 +284,7 @@ window.RTCPeerConnection = class extends PlainConnection {
       };
       // takes the names of these lines out, puts them in again, and does what [then] does, while nobody hears them
       const rename = (mids, then) => {
-        const unhush = hush(Array.from(mids.keys(), (mid) => this.lineOf(mid)).filter((t) => t && t.direction !== 'stopped' && unheard.indexOf(t) < 0));
+        const unhush = hush(this, Array.from(mids.keys(), (mid) => this.lineOf(mid)).filter((t) => t && t.direction !== 'stopped' && unheard.indexOf(t) < 0));
         return unname(mids).then(() => name(mids)).then(() => then && then(mids)).then(unhush, (e) => {
           // otherwise the connection ends
           if (!isIn) unhush();
@@ -289,13 +305,11 @@ window.RTCPeerConnection = class extends PlainConnection {
     // Nobody hears these until all is there. Up to 144, what comes between the first steps of an answer is played in new lines: the busier the device is, the longer. And WebRTC has one volume for the source that's named and one
     // for all others. It sets the second as long as there's no name, and then leaves it as it is, whatever the app does to the track. So it has to be 0 by the time a name comes, or sound that nobody named would be heard in
     // a line that the app muted or stopped.
-    const unheard = !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t) || late.has(t.mid)), unhush = hush(unheard);
+    const unheard = !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t) || late.has(t.mid)), ends = [hush(this, unheard)], unhush = () => ends.forEach((end) => end());
     return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => strays).then((all) => {
       unsure.forEach((names, mid) => { if (!all.has(mid) && !changed.has(mid)) unsure.delete(mid); });
       return unsure.size && settle();
     }).then(() => goOn(it.type, real())).then(() => {
-      // one in which nobody sends keeps what it had
-      read().forEach((one) => { if (one.isSound && one.isNamed) this.named.add(one.mid); else if (one.hasTrack) this.named.delete(one.mid); });
       this.toldBy = null;
       this.sources = sources;
       this.untold = untold;

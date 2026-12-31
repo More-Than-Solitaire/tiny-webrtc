@@ -138,12 +138,12 @@ export class FakeAudio {
   set muted(it) { this.#set({ muted: it }); }
   get srcObject() { return this.#is.srcObject; }
   set srcObject(it) { this.#set({ srcObject: it }); }
-  /** Its tracks hear how loud they're played, if they want to know, and whether that's because it takes or leaves them */
+  /** Its tracks hear how loud they're played, if they want to know, and whether it takes them or leaves them now */
   #set(it) {
     const before = this.#is.srcObject;
     Object.assign(this.#is, it);
-    if ('srcObject' in it) before?.tracks.forEach((one) => one.playedAt?.(0, true));
-    this.#is.srcObject?.tracks.forEach((one) => one.playedAt?.(this.#is.muted ? 0 : this.#is.volume, 'srcObject' in it));
+    if ('srcObject' in it) before?.tracks.forEach((one) => one.playedAt?.(0, 'none'));
+    this.#is.srcObject?.tracks.forEach((one) => one.playedAt?.(this.#is.muted ? 0 : this.#is.volume, 'srcObject' in it ? 'takes' : 'same'));
   }
   async play() { this.paused = false; }
   pause() { this.paused = true; }
@@ -256,23 +256,29 @@ export class FakeSources extends FakeMedia {
   }
   /** A line; the web view gives it what holds back at once if this side made it, and otherwise only a moment after the line is there */
   line(track, direction, stream, mid = null) {
-    const adjust = (...all) => this.adjust(...all), it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false, volume: 0, wants: { isOn: true, volume: 1 }, levels: { named: 0, others: 1 } });
+    const adjust = (...all) => this.adjust(...all), it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false, volume: 0, cached: 0, isPlayed: false, wants: { isOn: true, volume: 1 }, levels: { named: 0, others: 1 } });
     Object.setPrototypeOf(it, { stop() { if (it.direction === 'stopped') return; it.direction = 'stopped'; it.isLost = !!it.channel; it.receiver.track.readyState = 'ended'; adjust(it, 0); } });
     // turning its track off and on has WebRTC look at what holds back once more
     delete it.receiver.track.enabled;
     it.receiver.track.playedAt = (...how) => this.playedAt(it, ...how);
     const kind = Object.create(Object.getPrototypeOf(it.receiver.track));
-    Object.defineProperty(kind, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (this.tellsSwitch && is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; adjust(it); } });
+    Object.defineProperty(kind, 'enabled', { get: () => it.isOn ?? true, set: (is) => { if (this.tellsSwitch && is !== (it.isOn ?? true) && it.channel && !it.isLost && it.isHeld && it.source === null) it.channel.sound = true; it.isOn = is; this.switched(it); } });
     Object.setPrototypeOf(it.receiver.track, kind);
     return it;
   }
-  /** Has the line play as loud as its page wants, or at this `level`. WebRTC has one volume for the source that's named and one for all others, and only ever sets the one that counts now. Measured in 159. */
-  adjust(line, level = line.isOn === false ? 0 : line.volume) { line.levels[line.source === null ? 'others' : 'named'] = level; }
-  /** What the page's element plays this line with, from 0 to 1. If it's 0 while the track is off, WebRTC isn't told, unless the element takes or leaves the track. Measured in 159. */
-  playedAt(line, volume, isOther) {
-    if (line.isOn === false && !volume && !isOther) return;
-    line.volume = volume;
-    if (line.isOn !== false) this.adjust(line);
+  /** Has the line play as loud as WebRTC was told, or at this `level`. It has one volume for the source that's named and one for all others, and only ever sets the one that counts now. Measured in 159. */
+  adjust(line, level = this.tellsSwitch && line.isOn === false ? 0 : line.cached) { line.levels[line.source === null ? 'others' : 'named'] = level; }
+  /** The page turned the track of this line off or on. Where WebRTC doesn't hear of it, Chrome has it play with no volume from 138 on, and with the same as before in 133. The first is measured in 159, the second read. */
+  switched(line) {
+    if (this.chrome >= 138) line.cached = line.isOn ? line.volume : 0;
+    if (this.chrome !== 133) this.adjust(line);
+  }
+  /** What the page's element plays this line with, from 0 to 1; it can be the same element as before, one that takes it now, or none any more. From 138 on, a 0 while the track is off is lost if it's the same. */
+  playedAt(line, volume, how = 'same') {
+    line.isPlayed = how !== 'none';
+    if (this.chrome >= 138 && line.isOn === false && !volume && how === 'same') return;
+    Object.assign(line, { volume, cached: volume });
+    this.adjust(line);
   }
   /** Has the app turn the sound of this line on or off, or make it as loud as `volume`, if that's what's in `it`; false if the page hasn't told it of the line yet */
   turn(line, it) {
@@ -282,10 +288,10 @@ export class FakeSources extends FakeMedia {
     this.run(`at(1).hear(${key}, ${line.wants.isOn}, ${line.wants.volume})`);
     return true;
   }
-  /** The lines that are heard although the app turned them off or stopped them, and those that aren't although an element plays them and they're on, once nothing changes any more */
+  /** The lines that are heard although the app turned them off or stopped them, and those that aren't although an element plays them and they're on, once nothing changes any more. */
   wrong() {
-    return this.playing().filter((it) => it.channel.sound).flatMap((it) => {
-      const wanted = it.direction === 'stopped' || !it.wants.isOn || !it.volume ? 0 : it.wants.volume, [named, others] = [it.levels.named, it.levels.others].map((one) => (one > 1e-6 ? one : 0));
+    return this.playing().filter((it) => it.channel.sound && it.isPlayed).flatMap((it) => {
+      const wanted = it.direction === 'stopped' || !it.wants.isOn ? 0 : it.wants.volume, [named, others] = [it.levels.named, it.levels.others].map((one) => (one > 1e-6 ? one : 0));
       return wanted ? ((it.source === null ? others : named) === wanted ? [] : [`${it.mid} too quiet`]) : [...(it.source !== null && named ? [`${it.mid} too loud`] : []), ...(others ? [`${it.mid} strays too loud`] : [])];
     });
   }
