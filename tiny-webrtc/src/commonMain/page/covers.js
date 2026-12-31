@@ -61,7 +61,7 @@ const lookAgain = (lines) => lines.forEach((t) => {
 function hush(pc, lines) {
   const all = lines.map((t) => {
     const track = t.receiver.track;
-    // in some versions, WebRTC doesn't hear of the track, only of how loud the page plays it, and a line that isn't played yet has nothing else than the track
+    // In some versions, WebRTC doesn't hear of the track, only of how loud the page plays it. A line that nothing plays yet is silent, as Chrome gives each track the volume 0 until then.
     pc.hushLine(t, true);
     let is = track.enabled;
     track.enabled = false;

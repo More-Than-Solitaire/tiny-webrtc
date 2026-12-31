@@ -256,7 +256,7 @@ export class FakeSources extends FakeMedia {
   }
   /** A line; the web view gives it what holds back at once if this side made it, and otherwise only a moment after the line is there */
   line(track, direction, stream, mid = null) {
-    const adjust = (...all) => this.adjust(...all), it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false, volume: 0, cached: this.chrome >= 138 ? 0 : 1, isPlayed: false, isLevel: false, wants: { isOn: true, volume: 1 }, levels: { named: 0, others: 1 } });
+    const adjust = (...all) => this.adjust(...all), it = Object.assign(super.line(track, direction, stream, mid), { channel: null, isHeld: mid === null, hasStarted: false, source: null, isLost: false, volume: 0, cached: 0, isPlayed: false, wants: { isOn: true, volume: 1 }, levels: { named: 0, others: 1 } });
     Object.setPrototypeOf(it, { stop() { if (it.direction === 'stopped') return; it.direction = 'stopped'; it.isLost = !!it.channel; it.receiver.track.readyState = 'ended'; adjust(it, 0); } });
     // turning its track off and on has WebRTC look at what holds back once more
     delete it.receiver.track.enabled;
@@ -267,10 +267,7 @@ export class FakeSources extends FakeMedia {
     return it;
   }
   /** Has the line play as loud as WebRTC was told, or at this `level`. It has one volume for the source that's named and one for all others, and only ever sets the one that counts now. Measured in 159. */
-  adjust(line, level = this.tellsSwitch && line.isOn === false ? 0 : line.cached) {
-    line.levels[line.source === null ? 'others' : 'named'] = level;
-    line.isLevel = line.isLevel || (line.source === null && line.isPlayed);
-  }
+  adjust(line, level = this.tellsSwitch && line.isOn === false ? 0 : line.cached) { line.levels[line.source === null ? 'others' : 'named'] = level; }
   /** The page turned the track of this line off or on. Where WebRTC doesn't hear of it, Chrome has it play with no volume from 138 on, and with the same as before in 133. The first is measured in 159, the second read. */
   switched(line) {
     if (this.chrome >= 138) line.cached = line.isOn ? line.volume : 0;
@@ -291,11 +288,11 @@ export class FakeSources extends FakeMedia {
     this.run(`at(1).hear(${key}, ${line.wants.isOn}, ${line.wants.volume})`);
     return true;
   }
-  /** The lines that are heard although the app turned them off or stopped them, and those that aren't although an element plays them and they're on, once nothing changes any more. In 133, nothing can turn down the sources that nobody named before an element played the line without a name. */
+  /** The lines that are heard although the app turned them off or stopped them, and those that aren't although an element plays them and they're on, once nothing changes any more. */
   wrong() {
     return this.playing().filter((it) => it.channel.sound && it.isPlayed).flatMap((it) => {
       const wanted = it.direction === 'stopped' || !it.wants.isOn ? 0 : it.wants.volume, [named, others] = [it.levels.named, it.levels.others].map((one) => (one > 1e-6 ? one : 0));
-      return wanted ? ((it.source === null ? others : named) === wanted ? [] : [`${it.mid} too quiet`]) : [...(it.source !== null && named ? [`${it.mid} too loud`] : []), ...(others && (it.isLevel || this.chrome !== 133) ? [`${it.mid} strays too loud`] : [])];
+      return wanted ? ((it.source === null ? others : named) === wanted ? [] : [`${it.mid} too quiet`]) : [...(it.source !== null && named ? [`${it.mid} too loud`] : []), ...(others ? [`${it.mid} strays too loud`] : [])];
     });
   }
   /** Whether WebRTC hears of a track that's turned off or on, which it doesn't in Chrome 133 and from 138 on, by their source */
