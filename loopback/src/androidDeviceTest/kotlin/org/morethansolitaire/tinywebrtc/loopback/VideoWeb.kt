@@ -2,13 +2,16 @@ package org.morethansolitaire.tinywebrtc.loopback
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.annotation.TargetApi
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -50,22 +53,18 @@ class VideoWeb(private val context: Context, private val address: String? = null
     lateinit var web: WebView
 
     init {
-        main.post {
-            web =
-                view().apply {
-                    webViewClient =
-                        object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+        main.post(::load)
+    }
 
-                            override fun onPageFinished(view: WebView, url: String?) {
-                                loaded.complete(Unit)
-                            }
-                        }
-                    webChromeClient = Asked()
-                    addJavascriptInterface(this@VideoWeb, "Answers")
-                    loadDataWithBaseURL(address, VideoPage.html(), "text/html", "utf-8", null)
-                }
-        }
+    /** Makes the page's WebView and loads the page in it */
+    private fun load() {
+        web =
+            view().apply {
+                webViewClient = Following()
+                webChromeClient = Asked()
+                addJavascriptInterface(this@VideoWeb, "Answers")
+                loadDataWithBaseURL(address, VideoPage.html(), "text/html", "utf-8", null)
+            }
     }
 
     /** A WebView with what they all need */
@@ -119,6 +118,28 @@ class VideoWeb(private val context: Context, private val address: String? = null
         waiting.remove(number)?.completeExceptionally(IllegalStateException(reason))
     }
 
+    /** Follows a page's loading and its end. Android can end the process that the last test's WebView left empty when this page already uses it, so that one is loaded again. */
+    private inner class Following : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (view === web) loaded.complete(Unit)
+        }
+
+        // unhandled, it ends the app and all tests after this one
+        @TargetApi(Build.VERSION_CODES.O)
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (view !== web) return true
+            if (!loaded.isCompleted) {
+                view.destroy()
+                main.post(::load)
+            } else {
+                waiting.keys.forEach { fail(it, "The page's process ended") }
+            }
+            return true
+        }
+    }
+
     /** Answers the page's question for the camera with [maySee], and makes the web views it opens */
     private inner class Asked : WebChromeClient() {
         override fun onPermissionRequest(request: PermissionRequest) {
@@ -131,7 +152,7 @@ class VideoWeb(private val context: Context, private val address: String? = null
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (refusesViews) return false
-            val opened = view()
+            val opened = view().apply { webViewClient = Following() }
             views += opened
             (resultMsg.obj as WebView.WebViewTransport).webView = opened
             resultMsg.sendToTarget()
