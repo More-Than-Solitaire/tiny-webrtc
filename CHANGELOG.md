@@ -8,6 +8,39 @@
 - **On iOS, a paused call took the sound from the one that was heard** when the app came back on the screen, or when somebody joined it. Now it waits until that one is through.
 - On iOS, the log says when samples stop because another connection is heard.
 
+## 0.12.5 (2026-12-31)
+
+### Security: please update if your app encrypts
+
+This is only on Android and only in connections that encrypt: those of `TinyWebRtc` with an `EncryptionConfig`, of the engine with `connect(encrypts = true)`, and of `tiny-webrtc-compat` with a `FrameCryptor`. On iOS,
+the library doesn't encrypt yet. We found it ourselves, and don't know of anybody who used it.
+
+- **A call server could still play sound of its own in an encrypted call,** in 0.12.4 and before. For 0.12.3 we wrote that nothing that isn't encrypted is decoded. That wasn't true in these cases:
+  - **In lines that your app offered,** when the server answered, in the first answer or a later one, also if the app only sent in them or didn't use them yet. That's in web views of Chrome 133, 134 before its last
+    fixes, and 138 to 144, with all three APIs.
+  - **In a line that your app stopped** after `createOffer` and before `setLocalDescription`, while another line played. That's with the engine and `tiny-webrtc-compat`, in the same web views and also in newer ones,
+    up to today's.
+  - **Who:** whoever carries both the offers and answers and the sound, which is mostly a call server. Nobody else on the way, as WebRTC encrypts everything up to that server.
+  - **What it could do:** have people in the call hear something that nobody with the key had said, also before your app had set a key.
+  - **What it couldn't:** hear or see anything your app sent. That stayed encrypted. We saw no pictures shown this way.
+  - **Now** the web view is told to keep all of it back before it plays anything of a new line, in a way that works in all these versions. We measured that in Chrome 133, 139, 142, 144 and 159 on a computer, and in web
+    view 159 on a phone. Nobody tried it in Android's web views 133 to 144 yet.
+- **What's left:**
+  - WebRTC takes an answer in two steps, right after each other, and up to Chrome 144 it plays what a server sends before its answer from the first to the second, up to 60 ms on a busy computer. So a new line is now off until all of
+    its answer is there, and neither the user nor your app hears that.
+  - In Chrome 133, 134 before its last fixes, and 138 to 144, the web view still decodes what comes in a line that your app stopped between `setLocalDescription` and the answer. It has the volume 0 then: nobody hears it,
+    and your app doesn't get it.
+
+Nothing changes in your app's code. Two things you may see:
+
+- While a line for sound is new, WebRTC's own logs and `chrome://webrtc-internals` say that your side receives in it, even if you only send. `localDescription` and what you give the other side say it as you chose.
+- If your app only sends sound in a new line and the other side's answer doesn't receive it, you're asked for one more offer than before: `onNeeded` of the engine and
+  `onRenegotiationNeeded` of `tiny-webrtc-compat` are called once more, and `offers` of a `PeerConnection` gives one more.
+
+### Other fixes
+
+- **A `FrameCryptor` could say `OK` while it was off,** if the app switched it off while a picture or some sound was still being encrypted. An app that had switched it on again by then could take that for the new
+  start. Nothing went out for it that shouldn't have.
 - **The streams of a track weren't named in lines that the other side had offered,** with the engine and `tiny-webrtc-compat`, if the app gave them with `setStreams` and not with `addTrack`: the other side then
   saw the track in no stream. It's since 0.9.0 in `tiny-webrtc-compat`, and since 0.11.0 in the engine. Now they're in the answer and in later offers.
 

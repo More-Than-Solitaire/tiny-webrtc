@@ -91,6 +91,9 @@ internal fun webViewVersion(): Int {
  */
 internal fun playsAnswers(): Boolean = webViewVersion() <= 124
 
+/** Whether the device's web view may decode what comes in a line that the app stopped before the answer, with the volume 0: measured in Chrome 133, 139, 142 and 144, and not in 128, 131, 136 and 159 */
+internal fun decodesStoppedLines(): Boolean = webViewVersion() in 133..144
+
 /** Skips the test in web views before Chrome [version], as on Android 9 without updates, because one like that [does] something else */
 internal fun assumeWebView(version: Int, does: String) = assumeTrue("Chrome ${webViewVersion()} $does", webViewVersion() >= version)
 
