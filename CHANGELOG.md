@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.7 (2026-12-31)
+
+- **Encrypted sound could stay silent for good once the other side sent it from another source in the same line,** as some call servers do for another person: mostly if the old one still sent for a moment after the offer or answer
+  that named the new one. On Android, with `TinyWebRtc`, the engine and `tiny-webrtc-compat`. Pictures and connections that don't encrypt weren't affected.
+  - Now it goes on. `remoteDescription` still says the sources as the other side named them.
+  - `setRemoteDescription` can take 0.2 s longer when a source changes, or 0.3 s on a busy device, and the line whose source changes can be silent for up to 0.2 s meanwhile. If the old source only sends again after that, the line can
+    still be silent until the next offer or answer.
+  - An offer or answer that changes a source and that the web view refuses for its sources, such as the same one in two lines, now ends the connection, and your app is told why. Before, it was only refused, and the call mostly went on.
+  - This adds some 3.5 KB to apps that encrypt, and with what follows 0.3 KB to those with audio.
+- **Sound that your app had muted could be heard again.** On Android, in three cases; in all of them, everything that was heard had been decrypted if the connection encrypts.
+  - With the engine and `tiny-webrtc-compat`, if your app turned a track off, set its volume to 0 and turned it on again: it was as loud as before.
+  - Also with these two, in 0.12.6 and before: a track of the other side's sound that your app had turned off could still be heard. In web views of Chrome 133 and of 134 before its last fixes, turning it off did nothing. In newer
+    ones, up to today's, it was heard again once the page played it anew: when the line received again after a pause, or when the library looked for a free sound output because one of the app's connections had none. We
+    measured in Chrome 159 on a computer that such a track is heard when it's played anew, and found in the library's code when it did that.
+  - With all three APIs, in connections that encrypt: if the other side first offered a line without a source and only named it later, and then sent from another one that it didn't name. That one was heard, although the line had
+    the volume 0.
+
 ## 0.12.6 (2026-12-31)
 
 - **On iOS, a call stayed silent after another one had ended.** iOS lets one web page of an app be heard at a time, so a second connection pauses the first, and that one only went on when the app came back on the

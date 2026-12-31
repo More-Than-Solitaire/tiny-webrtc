@@ -16,7 +16,7 @@ const sounding = watchOutput(() => (ending ? [] : Array.from(voices.keys()).filt
   post('silent');
 }, ask);
 function playVoice(track) {
-  const it = { audio: new Audio(), volume: 1, line: track.line };
+  const it = { audio: new Audio(), volume: 1, isHushed: false, line: track.line };
   it.audio.srcObject = new MediaStream([track.line.receiver.track]);
   voices.set(track.key, it);
   adjust(it);
@@ -58,10 +58,16 @@ function startAgain() {
     resume();
   });
 }
-// iOS leaves the volume to the user and forgets what it's set to, but can mute
 function adjust(it) {
-  it.audio.volume = volume * it.volume;
-  it.audio.muted = volume * it.volume === 0;
+  playAt(it.audio, it.line.receiver.track, volume * it.volume, volume * it.volume === 0 || it.isHushed);
+}
+// has nobody hear [line] for now, see covers.js
+function hushLine(line, isSilent) {
+  voices.forEach((it) => {
+    if (it.line !== line) return;
+    it.isHushed = isSilent;
+    adjust(it);
+  });
 }
 // plays all of the other side's audio at [level], from 0 to 1
 function setVolume(level) {

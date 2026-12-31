@@ -27,7 +27,10 @@ const fitting = (sdp, own) => sdp.split(/^(?=m=)/m).map((part) => {
 
 /** A page of this Chrome with the connection 1, which encrypts, and 2, which doesn't; `change` makes something else of the script */
 function sealed(change = (it) => it, chrome = 124) {
+  // nobody waits for long here
   const all = [], it = page({ connection: FakeSources, chrome });
+  const { setTimeout: later } = it.context;
+  it.context.setTimeout = (what, ms) => (ms === 50 ? setImmediate(what) : later(what, ms));
   // what the web view needs for it
   Object.assign(it.context, { RTCRtpScriptTransform: class {} });
   Object.assign(it.context.window, { RTCPeerConnection: class extends FakeSources { constructor() { super(); this.chrome = chrome; all.push(this); } }, isSecureContext: true, crypto: { subtle: {}, getRandomValues: (all) => all.fill(4242), randomUUID: () => `made-up-${++made}` }, RTCRtpScriptTransform: class {} });
@@ -39,6 +42,7 @@ function sealed(change = (it) => it, chrome = 124) {
   it.posts.length = 0;
   it.js('begin(1, {}, true); begin(2, {}, true)');
   let steps = 0;
+  Object.assign(all[0], { told: () => it.last('lines'), run: (what) => it.js(what) });
   return Object.assign(it, {
     first: all[0], second: all[1],
     /** Does a step of a connection, and returns how it went */
@@ -47,22 +51,63 @@ function sealed(change = (it) => it, chrome = 124) {
       it.js(`at(${number}).step(${step}, () => at(${number}).${what})`);
       const mine = () => it.posts.find((post) => new RegExp(`^${number} (un)?done ${step}\n`).test(post));
       for (let i = 0; i < 300 && !mine(); i++) await null;
-      for (let i = 0; i < 20 && (!i || !mine()); i++) await new Promise(setImmediate);
+      // it may wait a few times for what comes
+      for (let i = 0; i < 60 && (!i || !mine()); i++) await new Promise(setImmediate);
       return mine()?.replace(` ${step}\n`, ' ').slice(2).split('\n')[0];
     },
   });
 }
 
-/** A call in which both sides offer, with lines that come, pause, go on, end and are taken up again, and descriptions that nobody can take back; returns what would have been played as it is */
+/**
+ * A call in which both sides offer, with lines that come, pause, go on, end and are taken up again, and descriptions that nobody can take back; returns what would have been played as it is, and `<mid> silently` for what's only
+ * decoded, but not in lines that were stopped before their answer was given: nothing can hold that back from 133 on. And `<mid> too loud`, `strays too loud` or `too quiet` for what's heard once it's decrypted, unlike the app has it
+ */
 async function call(it, random, isWhole = true) {
   const some = (...all) => all[Math.floor(random() * all.length)], leaked = [], mids = [];
   let version = 0, source = 10;
   // some servers don't say which stream and track it is
   const told = (...all) => { const sdp = theirs(...all); return random() < 0.2 ? sdp.replace(/a=msid:.*\r\n/g, '') : sdp; };
   it.first.isEarly = random() < 0.5;
+  it.first.saysLine = some(true, false, 'at first');
   const refused = async (what) => { const how = await does(what); if (isWhole) assert.match(how, /^undone /); };
-  const does = async (what) => { const how = await it.does(what); leaked.push(...it.first.plain()); return how; };
-  const parts = () => mids.map((mid) => [mid, some('sendrecv', 'sendonly', 'sendonly', 'recvonly', 'inactive', 'gone'), ...(random() < 0.7 ? [++source] : [])]).map(([mid, way, ...ids]) => [mid, way, ...(way.startsWith('send') ? ids : [])]);
+  const known = new Set();
+  // the app plays a line, or changes how it does
+  const turn = (line, place) => {
+    if (line.direction === 'stopped') return;
+    it.first.turn(line, place < 0.5 ? { volume: line.wants.volume ? 0 : 1 } : { isOn: !line.wants.isOn });
+  };
+  const does = async (what) => {
+    const how = await it.does(what);
+    if (it.first.lines.length && random() < 0.5) turn(some(...it.first.lines), random());
+    leaked.push(...it.first.wrong(), ...it.first.plain(), ...it.first.silent().filter((line) => !known.has(line)).map((line) => `${line.mid} silently`));
+    return how;
+  };
+  // the same with a description of the other side, but the app may stop a line a moment after WebRTC's function for it was called
+  const takes = async (what) => {
+    const stops = random() < 0.4, turns = random() < 0.3, place = random(), way = random(), moments = 1 + Math.floor(random() * 6);
+    let isOver = false;
+    it.first.setRemoteDescription = function (...all) {
+      delete this.setRemoteDescription;
+      this.lines.filter((line) => line.direction === 'stopped').forEach((line) => known.add(line));
+      const taken = this.setRemoteDescription(...all);
+      // before the page does anything for its lines
+      taken.then(() => leaked.push(...this.wrong()), () => {});
+      (async () => {
+        for (let i = 0; i < moments; i++) await new Promise(setImmediate);
+        const line = this.lines[Math.floor(place * this.lines.length)];
+        if (isOver || !line) return;
+        if (stops) line.stop(); else if (turns) turn(line, way);
+      })();
+      return taken;
+    };
+    const how = await does(what);
+    isOver = true;
+    delete it.first.setRemoteDescription;
+    return how;
+  };
+  // the first line's sound comes from any source, which is named or not
+  const send = () => { if (mids.length && random() < 0.5) it.first.sending.set(mids[0], random() < 0.5 ? source : source + 1); };
+  const parts = () => (send(), mids).map((mid) => [mid, some('sendrecv', 'sendonly', 'sendonly', 'recvonly', 'inactive', 'gone'), ...(random() < 0.7 ? [++source] : [])]).map(([mid, way, ...ids]) => [mid, way, ...(way.startsWith('send') ? ids : [])]);
   if (random() < 0.6) it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
   // one in which this side only sends at first
   if (it.first.lines.length && random() < 0.3) {
@@ -74,8 +119,8 @@ async function call(it, random, isWhole = true) {
     await does('setLocal(null)');
   }
   for (let round = 0; round < 6; round++) {
-    const known = it.first.lines.filter((line) => line.mid !== null).map((line) => line.mid);
-    mids.splice(0, mids.length, ...known);
+    mids.splice(0, mids.length, ...it.first.lines.filter((line) => line.mid !== null).map((line) => line.mid));
+    if (random() < 0.3) it.js(`at(1).addTransceiver(${10 + round}, 'audio', null, null, [], 'recvonly', [])`);
     if (random() < 0.3 && it.first.lines.length) it.js(`at(1).setDirection(${some(1, -1, -2)}, '${some('sendrecv', 'recvonly', 'sendonly', 'inactive')}')`);
     if (random() < 0.4 && it.first.lines.length) {
       await does('setLocal(null)');
@@ -86,15 +131,15 @@ async function call(it, random, isWhole = true) {
       if (random() < 0.2) await refused(remote('pranswer', told(++version, ...parts())));
       mids.splice(0, mids.length, ...names);
       if (random() < 0.2) it.first.lines[Math.floor(random() * it.first.lines.length)].stop();
-      await does(remote('answer', fitting(told(++version, ...parts()), it.first.localDescription.sdp)));
+      await takes(remote('answer', fitting(told(++version, ...parts()), it.first.localDescription?.sdp ?? '')));
       continue;
     }
     if (random() < 0.1 && it.first.lines.length) it.first.lines[Math.floor(random() * it.first.lines.length)].stop();
     if (random() < 0.7) mids.push(`m${++source}`);
     if (!mids.length) continue;
-    await does(remote('offer', told(++version, ...parts())));
+    await takes(remote('offer', told(++version, ...parts())));
     if (random() < 0.3) await refused(back);
-    if (random() < 0.2) await does(remote('offer', told(++version, ...parts())));
+    if (random() < 0.2) await takes(remote('offer', told(++version, ...parts())));
     await does('setLocal(null)');
   }
   return leaked;
@@ -180,6 +225,9 @@ test('a line of its own offer that the app stops plays nothing of the sources th
     assert.equal(await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6]))), 'done ', what);
     assert.deepEqual([it.first.lines[1].direction, it.first.plain(), it.last('failed')], ['stopped', [], undefined], what);
     assert.deepEqual(it.first.lines.map((one) => it.first.covered.has(one)), [true, false], what);
+    // The web view still decodes what comes in one that's stopped before the answer is given, but in none that's stopped later. Measured right before the answer and in it.
+    const isDecoded = [133, 140].includes(chrome) && ['while the offer is set', 'before the answer'].includes(when);
+    assert.deepEqual(it.first.silent().map((line) => line.mid), isDecoded ? ['1'] : [], what);
     // WebRTC isn't told of the sources, and the other line is as ever
     assert.deepEqual(lines(it.first.given.at(-1)), ['0 sendonly 5', '1 inactive'], what);
   }
@@ -359,7 +407,7 @@ test('an own offer is shown as the app has it also if that names itself in anoth
     assert.deepEqual([seen, given(), shown(), Array.from(it.first.shut.values(), (all) => all.length)], ['a=sendonly', 'a=sendonly', 'a=sendonly', [1]], what);
     // what the other side names in a line that was made safe goes to WebRTC as it is
     await answer('0', 'recvonly', 5);
-    assert.match(it.first.given.at(-1).sdp, /^a=ssrc:5 /m, what);
+    assert.match(it.first.remoteDescription.sdp, /^a=ssrc:5 /m, what);
     // the same one again, but with it receiving by now
     await set(offer.replace('a=sendonly', 'a=sendrecv'));
     assert.deepEqual([given(), shown()], ['a=sendrecv', 'a=sendrecv'], what);
@@ -456,17 +504,299 @@ test('sound that the server sends before this side knows of it is heard once it 
   }
 });
 
+test('sound goes on when the other side changes its source, whichever of the old one and the offer comes last', async () => {
+  const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n';
+  for (const [what, count, saysLine, claims] of [['it sends the mids', 3, true, true], ['it only says so', 3, false, true], ['it has no mids', 3, false, false], ['there is one line, without a mid', 1, false, false]]) {
+    for (const isAnswer of [false, true]) {
+      const it = sealed(), mids = ['0', '1', '2'].slice(0, count), of = {};
+      it.first.saysLine = saysLine;
+      const tells = async (version, type = 'offer') => {
+        const sdp = theirs(version, ...mids.map((mid) => [mid, 'sendonly', of[mid]])), given = claims ? sdp.replace(/a=rtpmap/g, `${MID}a=rtpmap`) : sdp;
+        assert.equal(await it.does(remote(type, given)), 'done ', what);
+        assert.equal(it.last('remote'), `${type}\n${given}`, what);
+        if (type === 'offer') await it.does('setLocal(null)');
+      };
+      mids.forEach((mid, i) => { of[mid] = 10 + i; it.first.sending.set(mid, 10 + i); });
+      await tells(1);
+      for (let round = 0; round < 6; round++) {
+        const source = 100 + round;
+        if (isAnswer) await it.does('setLocal(null)');
+        of['0'] = source;
+        if (round % 2) it.first.sending.set('0', source);
+        it.posts.length = 0;
+        await tells(2 + round, isAnswer ? 'answer' : 'offer');
+        it.first.packets();
+        it.first.sending.set('0', source);
+        assert.deepEqual([mids.map((mid) => it.first.isHeard(mid)), it.first.plain(), it.last('failed')], [mids.map(() => true), [], undefined], `${what}, ${isAnswer ? 'answer' : 'offer'} ${round}`);
+        // it's told the names unless the old one was seen to come in without
+        assert.equal(it.first.given.at(-1).sdp.includes(`a=ssrc:${source} `), !!(round % 2) || !(saysLine || count < 2), `${what}, ${round}`);
+        // and the app hears of nothing in between
+        assert.deepEqual(it.posts.filter((one) => /^1 (lines|remote)/.test(one)).map((one) => one.split(/[\n ]/)[1]).filter((one, i, all) => one !== 'lines' || i > all.length), ['remote']);
+      }
+      // the same again changes nothing
+      const before = it.first.given.length;
+      if (isAnswer) await it.does('setLocal(null)');
+      await tells(9, isAnswer ? 'answer' : 'offer');
+      assert.deepEqual([it.first.given.length, it.first.isHeard('0')], [before + 1, true], what);
+    }
+  }
+});
+
+test('what the app makes silent stays so whatever comes in that line, whenever it does that and however the sources change', async () => {
+  const how = {
+    muted: [(it, line) => it.first.turn(line, { volume: 0 }), (it, line) => it.first.turn(line, { volume: 1 })],
+    'turned off': [(it, line) => it.first.turn(line, { isOn: false }), (it, line) => it.first.turn(line, { isOn: true })],
+    'turned off and muted': [(it, line) => it.first.turn(line, { isOn: false }) && it.first.turn(line, { volume: 0 }), (it, line) => it.first.turn(line, { volume: 1 }) && it.first.turn(line, { isOn: true })],
+    'turned off, muted and turned on': [(it, line) => it.first.turn(line, { isOn: false }) && it.first.turn(line, { volume: 0 }) && it.first.turn(line, { isOn: true }), (it, line) => it.first.turn(line, { volume: 1 })],
+    stopped: [(it, line) => line.stop()],
+  };
+  // the sources that the other side names one after another, and those that it sends from then
+  const calls = { 'changes early': [[10, 10], [20, 20]], 'changes late': [[10, 10], [20, 10], [20, 20]], 'is named later': [[null, 10], [10, 10]], 'is named again after a pause': [[10, 10], [20, 10], [null, null], [20, 20]] };
+  for (const [what, all] of Object.entries(calls)) {
+    for (const [way, [off, on]] of Object.entries(how)) {
+      for (const isAnswer of [false, true]) {
+        // so many moments into the last description, or after it
+        for (const moments of [0, 1, 2, 3, 5, 8, 12, null]) {
+          const it = sealed(undefined, 159), name = `${what}, ${way} at ${moments}, ${isAnswer ? 'answer' : 'offer'}`;
+          let line = null;
+          const last = all.at(-1)[0], type = isAnswer ? 'answer' : 'offer';
+          for (const [i, [named, sent]] of all.entries()) {
+            const isLast = i === all.length - 1;
+            if (isAnswer && i) await it.does('setLocal(null)');
+            if (sent) it.first.sending.set('0', sent); else it.first.sending.delete('0');
+            const sdp = theirs(i + 1, ['0', sent ? 'sendonly' : 'inactive', ...(named ? [named] : [])]), taken = it.does(remote(i ? type : 'offer', sdp));
+            if (isLast && moments !== null) {
+              for (let one = 0; one < moments; one++) await new Promise(setImmediate);
+              off(it, line);
+            }
+            assert.equal(await taken, 'done ', name);
+            if (!i || !isAnswer) await it.does('setLocal(null)');
+            line = line ?? it.first.lines[0];
+            it.first.packets();
+            // up to then it's as loud as ever, but for what comes besides the source that's named
+            if (!isLast || moments === null) assert.deepEqual(it.first.wrong(), [], name);
+          }
+          if (moments === null) off(it, line);
+          const { named, others } = line.levels;
+          assert.ok((line.source === null || named <= 1e-6) && others <= 1e-6, `${name}: ${named} ${others}`);
+          if (!on) continue;
+          on(it, line);
+          assert.deepEqual([it.first.wrong(), Number(line.source), line.levels.named, it.first.isHeard('0')], [[], last, 1, true], name);
+        }
+      }
+    }
+  }
+});
+
+test('a line is as loud as before if WebRTC refuses a description that changes its source', async () => {
+  for (const volume of [1, 0]) {
+    const it = sealed(undefined, 159);
+    it.first.sending.set('0', 10);
+    await it.does(remote('offer', theirs(1, ['0', 'sendonly', 10])));
+    await it.does('setLocal(null)');
+    const [line] = it.first.lines;
+    it.first.turn(line, { volume });
+    assert.match(await it.does(remote('offer', `${theirs(2, ['0', 'sendonly', 20])}a=refused\r\n`)), /^undone /);
+    assert.deepEqual([line.receiver.track.enabled, line.levels.named, line.levels.others], [true, volume, 0]);
+  }
+});
+
+test('sound goes on in all lines that change their sources at once, whenever the old ones send again after a pause', async () => {
+  const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n', mids = ['0', '1', '2'];
+  // At which look at the stats each old source sends again: the first is before anything is told, and the others come after that, one after another.
+  const all = [1, 2, 3, 4], pauses = all.flatMap((a) => all.flatMap((b) => all.map((c) => [a, b, c])));
+  // as if it was over with the first find
+  const onlyFirst = (text) => { const next = text.replace('.then(() => look(times - 1));', '.then(() => (found.size ? undefined : look(times - 1)));'); assert.notEqual(next, text); return next; };
+  let silent = 0;
+  for (const change of [undefined, onlyFirst]) for (const isAnswer of [false, true]) for (const pause of pauses) {
+    const it = sealed(change), tells = async (version, type, first) => {
+      assert.equal(await it.does(remote(type, theirs(version, ...mids.map((mid, i) => [mid, 'sendonly', first + i])).replace(/a=rtpmap/g, `${MID}a=rtpmap`))), 'done ');
+      if (type === 'offer') await it.does('setLocal(null)');
+    };
+    mids.forEach((mid, i) => it.first.sending.set(mid, 10 + i));
+    await tells(1, 'offer', 10);
+    if (isAnswer) await it.does('setLocal(null)');
+    const real = it.first.getStats;
+    let looks = 0;
+    it.first.getStats = function () {
+      looks++;
+      mids.forEach((mid, i) => { if (looks >= pause[i]) this.sending.set(mid, 10 + i); });
+      return real.call(this);
+    };
+    it.first.sending.clear();
+    await tells(2, isAnswer ? 'answer' : 'offer', 100);
+    it.first.getStats = real;
+    // whether or not anybody looked for that long
+    mids.forEach((mid, i) => it.first.sending.set(mid, 10 + i));
+    it.first.packets();
+    mids.forEach((mid, i) => it.first.sending.set(mid, 100 + i));
+    const heard = mids.map((mid) => it.first.isHeard(mid));
+    assert.deepEqual([it.first.plain(), it.last('failed')], [[], undefined], `${pause}`);
+    if (change) silent += heard.filter((is) => !is).length; else assert.deepEqual(heard, [true, true, true], `${isAnswer ? 'answer' : 'offer'}, they send again at look ${pause}`);
+  }
+  assert.ok(silent > 0);
+});
+
+test('an offer is refused if one of this side comes while it waits for the stats, as it would take that back', async () => {
+  const it = sealed(), offer = (version) => theirs(version, ['0', 'sendonly', 5]);
+  assert.equal(await it.does(remote('offer', offer(1))), 'done ');
+  await it.does('setLocal(null)');
+  // as if something didn't wait for its turn
+  let go;
+  it.first.getStats = () => new Promise((done) => { go = done; });
+  const given = it.first.given.length, taken = it.first.setRemoteDescription({ type: 'offer', sdp: offer(2) });
+  const own = await it.first.createOffer();
+  await it.first.setLocalDescription(own);
+  assert.equal(it.first.signalingState, 'have-local-offer');
+  go(new Map());
+  await assert.rejects(taken, /can't take back its offer/);
+  assert.deepEqual([it.first.given.length, it.first.signalingState], [given, 'have-local-offer']);
+});
+
+test('the sources that WebRTC is not told are shown with the line ends that it gives all others', async () => {
+  const it = sealed(), tells = async (version, source, end) => { assert.equal(await it.does(remote('offer', theirs(version, ['0', 'sendonly', source]).replace(/\r\n/g, end))), 'done '); await it.does('setLocal(null)'); };
+  it.first.sending.set('0', 5);
+  await tells(1, 5, '\r\n');
+  await tells(2, 6, '\n');
+  assert.doesNotMatch(it.first.given.at(-1).sdp, /^a=ssrc/m);
+  assert.equal(it.first.remoteDescription.sdp, theirs(2, ['0', 'sendonly', 6]));
+});
+
+test('sound is heard whether or not its packets and its description say which line it is for, whoever offers', async () => {
+  const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n';
+  for (const isMine of [false, true]) for (const [saysLine, claims] of [[true, true], ['at first', true], [false, true], [false, false]]) {
+    const it = sealed(), what = `${isMine ? 'this side' : 'the other side'} offers, says ${saysLine}, claims ${claims}`, tells = (version, type) => {
+      const sdp = theirs(version, ['0', 'sendonly', 5]);
+      return it.does(remote(type, claims ? sdp.replace(/a=rtpmap/g, `${MID}a=rtpmap`) : sdp));
+    };
+    it.first.saysLine = saysLine;
+    it.first.sending.set('0', 5);
+    if (isMine) it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', [])");
+    for (const version of [1, 2]) {
+      if (isMine) await it.does('setLocal(null)');
+      assert.equal(await tells(version, isMine ? 'answer' : 'offer'), 'done ', what);
+      if (!isMine) await it.does('setLocal(null)');
+      assert.deepEqual([it.first.isHeard('0'), it.first.plain()], [true, []], `${what}, ${version}`);
+    }
+  }
+});
+
+/** The same, with the lines that weren't turned down going together */
+const bundled = (sdp) => sdp.replace(/^m=/m, `a=group:BUNDLE ${sdp.split(/^m=/m).slice(1).filter((it) => !/^\S+ 0 /.test(it)).map((it) => /^a=mid:(\S+)/m.exec(it)[1]).join(' ')}\r\nm=`);
+
+test('sound goes on when the pictures that it goes along with end, though its packets say no more which line they are for', async () => {
+  const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n';
+  for (const isMine of [false, true]) for (const isChanged of [false, true]) {
+    const it = sealed(), what = `${isMine ? 'this side' : 'the other side'} offers, ${isChanged ? 'another' : 'the same'} source`;
+    const tells = async (version, type, ...parts) => assert.equal(await it.does(remote(type, bundled(theirs(version, ...parts)).replace(/a=rtpmap/g, `${MID}a=rtpmap`).replace('m=audio', 'm=video'))), 'done ', what);
+    it.first.saysLine = 'at first';
+    it.first.sending.set('1', 6);
+    await tells(1, 'offer', ['0', 'sendonly', 5], ['1', 'sendonly', 6]);
+    await it.does('setLocal(null)');
+    assert.equal(it.first.isHeard('1'), true, what);
+    // the old source of the second line still sends when a new one is told, so it goes on without a name
+    if (isChanged) {
+      await tells(2, 'offer', ['0', 'sendonly', 5], ['1', 'sendonly', 7]);
+      await it.does('setLocal(null)');
+      it.first.sending.set('1', 7);
+      assert.equal(it.first.isHeard('1'), true, what);
+      assert.doesNotMatch(it.first.given.at(-1).sdp, /^a=ssrc:7 /m, what);
+    }
+    const source = isChanged ? 7 : 6;
+    if (isMine) await it.does('setLocal(null)');
+    await tells(3, isMine ? 'answer' : 'offer', ['0', 'gone'], ['1', 'sendonly', source]);
+    if (!isMine) await it.does('setLocal(null)');
+    assert.deepEqual([it.first.isHeard('1'), it.first.plain(), it.last('failed')], [true, [], undefined], what);
+  }
+});
+
+test('whatever is heard if WebRTC is always told the names is heard as well, in calls of all kinds', async () => {
+  const MID = 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\n', plainly = (text) => { const next = text.replace('unsure.size && settle()', 'undefined'); assert.notEqual(next, text); return next; };
+  let better = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    const heard = [];
+    for (const change of [undefined, plainly]) {
+      const random = chance(seed * 7919), some = (...all) => all[Math.floor(random() * all.length)], it = sealed(change, some(109, 124, 133, 159)), of = new Map(), gone = new Set(), log = [];
+      const claims = random() < 0.7;
+      it.first.saysLine = claims ? some(true, 'at first', false) : false;
+      let source = 10;
+      for (let i = some(1, 1, 2, 3); i > 0; i--) of.set(`${of.size}`, ++source);
+      of.forEach((one, mid) => it.first.sending.set(mid, one));
+      for (let version = 1; version <= 7; version++) {
+        // at any time, one gets another source, whose sound comes before or after it's told, or a line comes or goes
+        const mids = Array.from(of.keys()).filter((mid) => !gone.has(mid)), mid = some(...mids), what = version > 1 ? some('same', 'source', 'source', 'more', 'less') : 'same', isEarly = random() < 0.5, isMine = version > 1 && random() < 0.5;
+        if (what === 'more') of.set(`${of.size}`, ++source);
+        if (what === 'less' && mids.length > 1) { gone.add(mid); it.first.sending.delete(mid); }
+        if (what === 'source') of.set(mid, ++source);
+        if (what === 'source' && isEarly) it.first.sending.set(mid, source);
+        const sdp = bundled(theirs(version, ...Array.from(of, ([one, number]) => (gone.has(one) ? [one, 'gone'] : [one, 'sendonly', number])))), given = claims ? sdp.replace(/a=rtpmap/g, `${MID}a=rtpmap`) : sdp;
+        const type = isMine && what !== 'more' ? 'answer' : 'offer';
+        if (type === 'answer') await it.does('setLocal(null)');
+        assert.equal(await it.does(remote(type, given)), 'done ');
+        if (type === 'offer') await it.does('setLocal(null)');
+        of.forEach((number, one) => { if (!gone.has(one)) it.first.sending.set(one, number); });
+        assert.deepEqual([it.first.plain(), it.last('failed')], [[], undefined], `seed ${seed}`);
+        log.push(Array.from(of.keys()).filter((one) => !gone.has(one) && it.first.isHeard(one)));
+      }
+      heard.push(log);
+    }
+    heard[1].forEach((all, i) => all.forEach((mid) => assert.ok(heard[0][i].includes(mid), `seed ${seed}: line ${mid} is silent after description ${i + 1}`)));
+    better += heard[0].flat().length - heard[1].flat().length;
+  }
+  assert.ok(better > 0);
+});
+
+test('sound that was alone goes on when more lines come, whether or not the packets say which line they are for', async () => {
+  for (const [saysLine, claims] of [[true, true], [false, true], [false, false]]) for (const count of [2, 3]) {
+    const it = sealed(), of = [10, 11, 12], what = `${count} lines, says ${saysLine}, claims ${claims}`;
+    it.first.saysLine = saysLine;
+    const tells = async (version, now) => {
+      const sdp = theirs(version, ...of.slice(0, now).map((source, i) => [`${i}`, 'sendonly', source])), given = claims ? sdp.replace(/a=rtpmap/g, 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=rtpmap') : sdp;
+      of.slice(0, now).forEach((source, i) => it.first.sending.set(`${i}`, source));
+      assert.equal(await it.does(remote('offer', given)), 'done ', what);
+      assert.equal(it.last('remote'), `offer\n${given}`, what);
+      await it.does('setLocal(null)');
+      it.first.packets();
+      assert.deepEqual([of.slice(0, now).map((source, i) => it.first.isHeard(`${i}`)), it.first.plain(), it.last('failed')], [Array(now).fill(true), [], undefined], `${what}, offer ${version}`);
+    };
+    await tells(1, 1);
+    await tells(2, count);
+    await tells(3, count);
+  }
+});
+
+test('sound is heard once its line gets the right names, also if that is the first change there but not in the call', async () => {
+  const it = sealed(), tells = (version, ...sources) => it.does(remote('offer', theirs(version, ...sources.map((one, i) => [`${i}`, 'sendonly', one])).replace(/a=rtpmap/g, 'a=extmap:3 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=rtpmap')));
+  it.first.sending.set('0', 1).set('1', 2);
+  await tells(1, 1, 90);
+  await it.does('setLocal(null)');
+  // the second one names a source that never sends, and may stay silent until it's named rightly
+  assert.equal(it.first.isHeard('0'), true);
+  await tells(2, 3, 90);
+  await it.does('setLocal(null)');
+  it.first.sending.set('0', 3);
+  assert.equal(it.first.isHeard('0'), true);
+  await tells(3, 3, 2);
+  assert.deepEqual([it.first.isHeard('0'), it.first.isHeard('1'), it.first.plain()], [true, true, []]);
+});
+
 test('the same calls play something if any part of it is missing', async () => {
   const without = {
     'new lines are made safe first': ['(isStepwise && made !== bare ? cover() : Promise.resolve())', 'Promise.resolve()'],
     'a source that nobody sends from': ['made = eachLine(silent, ', 'made = eachLine(bare, (part) => part + "a=x\\r\\n"), unused = eachLine(silent, '],
     'a track for every line': ['return /^a=msid:/m.test(text) ? text : tracked(text);', 'return text;'],
-    'a line that is stopped stays silent': ['(this.isStopped(mid) ? unnamed(quiet(part)) : ', '('],
+    'a line that is stopped stays silent': ['      if (this.isStopped(mid)) return unnamed(quiet(part));\n', ''],
     'a new line is kept back before the answer': ['      lookAgain(lines);\n      stopped.forEach', '      stopped.forEach'],
     'nobody takes back an offer of this side': ["if (it.type !== 'offer' && it.type !== 'answer') return 'A connection that encrypts takes no ' + it.type;", ''],
     'nor does an offer of the other side': ["if (isTheirs && it.type === 'offer' && this.signalingState === 'have-local-offer') return", 'if (false) return'],
+    // which only has what's stopped meanwhile decoded, not heard
+    'an answer does not wait for the stats': ["it.type === 'offer' ? strays.then(take) : take()", 'true ? strays.then(take) : take()', 'silently'],
+    // these only have the app's own volume not count for all that's decrypted
+    'a line is silent while its names change': ['unheard.indexOf(t) < 0));', 'false));', 'heard'],
+    'also where turning its track off does nothing': ['pc.hushLine(t, true);', '', 'heard'],
+    'and as it gets its first one': ['!this.covered.has(t) || late.has(t.mid)', '!this.covered.has(t)', 'heard'],
   };
-  for (const [what, [from, to]] of Object.entries(without)) {
+  for (const [what, [from, to, how = 'aloud']] of Object.entries(without)) {
     let leaked = 0;
     for (let seed = 1; seed <= 300 && !leaked; seed++) {
       // the look at what WebRTC made of it would notice some of that
@@ -475,7 +805,7 @@ test('the same calls play something if any part of it is missing', async () => {
         assert.notEqual(next, now, `${what} isn't written like that any more`);
         return next;
       }, text), [109, 124, 133, 140, 159][seed % 5]);
-      leaked = (await call(it, chance(seed * 7919), false)).length;
+      leaked = (await call(it, chance(seed * 7919), false)).filter((one) => (/ silently$/.test(one) ? 'silently' : / too (loud|quiet)$/.test(one) ? 'heard' : 'aloud') === how).length;
     }
     assert.ok(leaked > 0, what);
   }
@@ -494,11 +824,15 @@ test('the web view gets a line silent and without its sources first, then as if 
   assert.equal(it.last('remote'), `offer\n${given}`);
   await it.does('setLocal(null)');
   // from then on it gets them at once, but for a line that's new
-  await it.does(remote('offer', theirs(2, ['a', 'sendrecv', 8], ['b', 'sendonly', 6])));
+  await it.does(remote('offer', theirs(2, ['a', 'sendrecv', 5], ['b', 'sendonly', 6])));
   assert.equal(it.first.given.length, 4);
   await it.does('setLocal(null)');
-  await it.does(remote('offer', theirs(3, ['a', 'sendrecv', 8], ['b', 'sendonly', 6], ['c', 'sendonly', 9])));
-  assert.deepEqual(it.first.given.slice(4).map((one) => lines(one)), [['a sendrecv 8', 'b sendonly 6', 'c sendonly'], ['a sendrecv 8', 'b sendonly 6', 'c inactive -'], ['a sendrecv 8', 'b sendonly 6', 'c sendonly 9']]);
+  await it.does(remote('offer', theirs(3, ['a', 'sendrecv', 5], ['b', 'sendonly', 6], ['c', 'sendonly', 9])));
+  assert.deepEqual(it.first.given.slice(4).map((one) => lines(one)), [['a sendrecv 5', 'b sendonly 6', 'c sendonly'], ['a sendrecv 5', 'b sendonly 6', 'c inactive -'], ['a sendrecv 5', 'b sendonly 6', 'c sendonly 9']]);
+  await it.does('setLocal(null)');
+  // and one with another source
+  await it.does(remote('offer', theirs(4, ['a', 'sendrecv', 8], ['b', 'sendonly', 6], ['c', 'sendonly', 9])));
+  assert.deepEqual(it.first.given.slice(7).map((one) => lines(one)), [['a sendrecv', 'b sendonly 6', 'c sendonly 9'], ...Array(2).fill(['a sendrecv 8', 'b sendonly 6', 'c sendonly 9'])]);
 });
 
 test('an answer goes there the same way, with provisional ones that the app never hears of', async () => {
@@ -529,6 +863,20 @@ test('an answer is given in both steps before the page does anything else, as ne
   it.first.meanwhile = () => has.push(it.first.given.length);
   await it.does(remote('answer', answer));
   assert.deepEqual(has, [1, 2, 2, 2, 3, 3]);
+  // also one that comes later in the call, though it asks for the stats, as the app could stop the new line meanwhile
+  const later = await offered(), look = later.first.getStats;
+  await later.does(remote('answer', answer));
+  later.js("at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
+  await later.does('setLocal(null)');
+  let go;
+  later.first.getStats = function () { const all = look.call(this); return new Promise((done) => { go = () => done(all); }); };
+  later.first.given.length = 0;
+  const taken = later.first.setRemoteDescription({ type: 'answer', sdp: theirs(2, ['0', 'sendrecv', 5], ['1', 'sendonly', 6]) });
+  assert.deepEqual(later.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 sendrecv 5', '1 sendonly'], ['pranswer', '0 sendrecv 5', '1 inactive -']]);
+  later.first.getStats = look;
+  go();
+  await taken;
+  assert.deepEqual([lines(later.first.given.at(-1)), later.first.plain()], [['0 sendrecv 5', '1 sendonly 6'], []]);
   // nothing of the server's is only in the first, so that WebRTC can't refuse that one alone
   const [first, second] = it.first.given.map((one) => one.sdp.split('\r\n').filter((text) => !/^a=(sendonly|sendrecv|recvonly|inactive|msid:- made-up-\d+)$/.test(text)));
   assert.deepEqual(first, second);
@@ -593,10 +941,14 @@ test('one that WebRTC refuses leaves the connection as it was, and one that it r
   assert.match(await it.does(remote('offer', `${theirs(1, ['a', 'sendrecv', 5])}a=refused\r\n`)), /^undone /);
   assert.deepEqual([it.first.signalingState, it.posts.filter((one) => /^1 (failed|remote|signaling)/.test(one))], ['stable', []]);
   assert.equal(await it.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), 'done ');
-  // in the second and the third step
-  for (const what of ['(isOffer ? give(type, made) : Promise.resolve())', 'give(it.type, real())']) {
+  // in the second and the third step, and in the second for a line that changes its source
+  for (const [what, by] of [['(isOffer ? give(type, made) : Promise.resolve())', 5], ['goOn(it.type, real())', 5], ['look(carrier(sdp) === carrier(this.before) ? 3 : 0)', 6]]) {
     const other = sealed((text) => { const next = text.replace(what, "Promise.reject(new Error('Not like this'))"); assert.notEqual(next, text); return next; });
-    assert.match(await other.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), /^undone /);
+    if (by === 6) {
+      assert.equal(await other.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), 'done ');
+      other.first.sending.set('a', 5);
+    }
+    assert.match(await other.does(remote('offer', theirs(2, ['a', 'sendrecv', by]))), /^undone /);
     await other.settled();
     assert.deepEqual([other.first.signalingState, other.last('failed')], ['closed', 'Error: Not like this']);
   }

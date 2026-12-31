@@ -219,3 +219,17 @@ test('once nothing comes of anybody, nothing is missed', async () => {
   await page.looks([0, 0], [0, 0], [0, 0]);
   assert.equal(page.isSilent, false);
 });
+
+test('what has to be silent is, also if its track is off just then, which a web view of Chrome does not pass on', () => {
+  for (const browser of ['Chrome/159.0', 'iPhone']) {
+    const page = new Page({ browser });
+    for (const isOn of [true, false]) {
+      // covers.js hides from the page that it turned the track off
+      const track = Object.defineProperty(Object.create({ get enabled() { return isOn; } }), 'enabled', { value: true }), audio = { volume: 1, muted: false };
+      const plays = (volume, isSilent) => { Object.assign(page.context, { audio, track, volume, isSilent }); vm.runInContext('playAt(audio, track, volume, isSilent)', page.context); return [audio.volume, audio.muted]; };
+      assert.deepEqual(plays(0.5, false), [0.5, false]);
+      assert.deepEqual(plays(0.5, true), browser === 'iPhone' || isOn ? [0.5, true] : [1e-6, false]);
+      assert.deepEqual(plays(1, false), [1, false]);
+    }
+  }
+});
