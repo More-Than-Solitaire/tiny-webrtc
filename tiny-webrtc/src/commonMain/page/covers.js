@@ -56,8 +56,8 @@ const lookAgain = (lines) => lines.forEach((t) => {
   Reflect.set(kind, 'enabled', !is, track);
   Reflect.set(kind, 'enabled', is, track);
 });
-// Has nobody hear the tracks of these lines, until what this gives is called. What the page chooses for them meanwhile counts from then on. A clone of a track goes on as it was, so nothing may clone one of the other side's before its
-// line is covered. Only copies.js clones any, on iOS, where nothing is hushed.
+// Has nobody hear the tracks of these lines, until what this gives is called. What the page chooses for them meanwhile counts from then on. A clone of a track goes on as it was, so nobody may clone one of these before the description
+// is done.
 function hush(pc, lines) {
   const all = lines.map((t) => {
     const track = t.receiver.track;

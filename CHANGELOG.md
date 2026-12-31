@@ -11,7 +11,9 @@
   - This adds some 3.5 KB to apps that encrypt, and with what follows 0.3 KB to those with audio.
 - **Sound that your app had muted could be heard again.** On Android, in three cases; in all of them, everything that was heard had been decrypted if the connection encrypts.
   - With the engine and `tiny-webrtc-compat`, if your app turned a track off, set its volume to 0 and turned it on again: it was as loud as before.
-  - Also with these two, in 0.12.5 and before, but only in web views of Chrome 133 and of 134 before its last fixes: turning a track of the other side's sound off did nothing there, so it was still heard.
+  - Also with these two, in 0.12.5 and before: a track of the other side's sound that your app had turned off could still be heard. In web views of Chrome 133 and of 134 before its last fixes, turning it off did nothing. In newer
+    ones, up to today's, it was heard again once the page played it anew: when the line received again after a pause, or when the library looked for a free sound output because one of the app's connections had none. We
+    measured in Chrome 159 on a computer that such a track is heard when it's played anew, and found in the library's code when it did that.
   - With all three APIs, in connections that encrypt: if the other side first offered a line without a source and only named it later, and then sent from another one that it didn't name. That one was heard, although the line had
     the volume 0.
 
