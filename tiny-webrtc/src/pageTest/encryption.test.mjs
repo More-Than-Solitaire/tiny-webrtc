@@ -405,16 +405,25 @@ class Page {
       },
       RTCPeerConnection: class {
         lines = [];
+        local = null;
         remote = { sdp: 'v=0\r\n' };
         state = 'stable';
         constructor(configuration) { if (!page.pc) { page.configuration = configuration; page.pc = this; } }
         // the class's own, as in a web view
+        get localDescription() { return this.local; }
         get remoteDescription() { return this.remote; }
         get signalingState() { return this.state; }
         addEventListener() {}
         close() {}
         async setLocalDescription() {}
-        async setRemoteDescription({ type, sdp }) {
+        // one after another, and the page hears of each before the next one counts for it
+        setRemoteDescription(it) {
+          const mine = this.taking ? this.taking.then(() => new Promise((done) => { setImmediate(done); })).then(() => this.take(it)) : this.take(it), end = mine.catch(() => {});
+          this.taking = end;
+          end.then(() => { if (this.taking === end) this.taking = null; });
+          return mine;
+        }
+        async take({ type, sdp }) {
           page.given.push([this === page.pc ? type : 'trial', sdp]);
           this.remote = { type, sdp: reads(sdp) };
           this.remote.sdp.split('\r\nm=').slice(1).forEach((part) => {
@@ -546,17 +555,17 @@ test('has every source of a new line go through the worker, also those the other
   const first = 'v=0\r\n' + part('audio', 0, 11) + part('video', 1, 12);
   // silent and without them until the worker has the lines, then with one that nobody sends from, or none for sound, and then as it is
   const given = await answers(first);
-  assert.deepEqual(given.map(lines), [['0 recvonly', '1 recvonly'], ['0 recvonly -', '1 recvonly *'], ['0 sendrecv 11', '1 sendrecv 12']]);
+  assert.deepEqual(given.map(lines), [['0 sendrecv', '1 recvonly'], ['0 recvonly -', '1 recvonly *'], ['0 sendrecv 11', '1 sendrecv 12']]);
   assert.equal(given[2], first);
   // a line in use would be interrupted, so only the new one is without
   const second = first + part('audio', 2, 13);
-  assert.deepEqual((await answers(second)).map(lines), [['0 sendrecv 11', '1 sendrecv 12', '2 recvonly'], ['0 sendrecv 11', '1 sendrecv 12', '2 recvonly -'], ['0 sendrecv 11', '1 sendrecv 12', '2 sendrecv 13']]);
+  assert.deepEqual((await answers(second)).map(lines), [['0 sendrecv 11', '1 sendrecv 12', '2 sendrecv'], ['0 sendrecv 11', '1 sendrecv 12', '2 recvonly -'], ['0 sendrecv 11', '1 sendrecv 12', '2 sendrecv 13']]);
   assert.deepEqual(await answers(second), [second]);
   // one that was turned down and is taken up again is new, whatever it's called
   await answers(second.replace('audio 9', 'audio 0'));
   // the web view leaves it out once the answer is there
   page.pc.lines = page.pc.lines.filter((it) => !it.stopped);
-  assert.deepEqual((await answers(second)).map((it) => lines(it)[0]), ['0 recvonly', '0 recvonly -', '0 sendrecv 11']);
+  assert.deepEqual((await answers(second)).map((it) => lines(it)[0]), ['0 sendrecv', '0 recvonly -', '0 sendrecv 11']);
   // one that is silent is made safe as well, so that nothing has to be done once it isn't
   await answers(second + part('video', 5, 15, 'a=inactive\r\n'));
   assert.deepEqual(await answers(second + part('video', 5, 15)), [second + part('video', 5, 15)]);
@@ -569,7 +578,7 @@ test('no line gets its sources before the worker has it', async () => {
   page.context.sdp = 'v=0\r\n' + part('audio', 0, 11);
   page.run("take(pc, 'offer', sdp)");
   await soon();
-  assert.deepEqual([page.given.map(([, it]) => lines(it)), page.runs], [[['0 recvonly']], ['1 sends', '1 receives']]);
+  assert.deepEqual([page.given.map(([, it]) => lines(it)), page.runs], [[['0 sendrecv']], ['1 sends', '1 receives']]);
   page.takes();
   await soon();
   assert.equal(page.given.length, 3);
@@ -582,7 +591,7 @@ test('does the same for the first answer that sends in a line of this side, but 
     const answered = async (sdp) => { page.context.sdp = sdp; page.given.length = 0; await page.run("take(pc, 'answer', sdp)"); page.run("each('answered')"); return page.given.map(([type, it]) => [type, ...lines(it)]); };
     const heard = 'v=0\r\n' + part('audio', 0, 20) + part('video', 1, 21);
     assert.deepEqual(await answered(heard), webkit ? [['answer', '0 sendrecv', '1 sendrecv']]
-      : [['pranswer', '0 recvonly', '1 recvonly'], ['pranswer', '0 recvonly -', '1 recvonly *'], ['answer', '0 sendrecv 20', '1 sendrecv 21']]);
+      : [['pranswer', '0 sendrecv', '1 recvonly'], ['pranswer', '0 recvonly -', '1 recvonly *'], ['answer', '0 sendrecv 20', '1 sendrecv 21']]);
     // from then on nothing is played as it is, whatever is named
     assert.deepEqual(await answered(heard), [['answer', '0 sendrecv 20', '1 sendrecv 21']]);
     assert.deepEqual(page.posts.filter((it) => it.startsWith('failed')), []);
@@ -644,7 +653,7 @@ test('takes the next offer only once the first one is answered, though the app g
       });
     },
     async createAnswer() { return { type: 'answer', sdp: 'v=0\r\n' }; },
-    async setLocalDescription(it) { this.localDescription = it; },
+    async setLocalDescription(it) { this.local = it; },
   });
   page.run(`answer({}, ${JSON.stringify(first)})`);
   await soon();
@@ -678,7 +687,7 @@ test('goes on after a line that ended, though it still names its sources', async
   for (let i = 0; i < 2; i++) assert.equal((await answers(ended)).at(-1), ended);
   // one that only goes along with another line isn't over
   const along = ended + part('audio', 3, 66, 'a=bundle-only\r\n').replace('audio 9', 'audio 0');
-  assert.deepEqual((await answers(along)).map((it) => lines(it)[2]), ['3 recvonly', '3 recvonly -', '3 sendrecv 66']);
+  assert.deepEqual((await answers(along)).map((it) => lines(it)[2]), ['3 sendrecv', '3 recvonly -', '3 sendrecv 66']);
 });
 
 test('sends a track that is started while a new line waits for the worker once it has it, and tells the truth about it', async () => {

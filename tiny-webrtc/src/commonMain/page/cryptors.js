@@ -51,7 +51,8 @@ function sealer(report) {
     if (!it.materials[it.index]) return say(it, 'MISSINGKEY');
     return it.own.encrypt(frame).then((data) => {
       pass(data);
-      say(it, 'OK');
+      // it can be off by now, and the app would take that for news of the next time that it's on
+      if (it.isOn) say(it, 'OK');
     }).catch(() => say(it, 'ENCRYPTIONFAILED'));
   };
   const receive = (it, frame, pass) => {

@@ -219,7 +219,9 @@ internal class ListeningServer(private val page: ScriptPage) {
             const makers = [];
             const state = async () => [await askSpy({ asks: true })].concat(makers.map((it) => it.state).filter((it) => it), pc.connectionState, (await codecs())).join(', ');
             const codecs = async () => { const all = []; (await pc.getStats()).forEach((it) => { if (it.type === 'codec') all.push(it.mimeType); }); return all.join(' and '); };
-            const isStandard = !!window.RTCRtpScriptTransform, pc = new RTCPeerConnection(isStandard ? {} : { encodedInsertableStreams: true });
+            const isStandard = !!window.RTCRtpScriptTransform;
+            // with the new way too, as Chrome 142 and 144 otherwise ignore a transform that a line gets once it's in use
+            const pc = new RTCPeerConnection({ encodedInsertableStreams: true });
             const tapped = [];
             function tap(end, listens, isPlain = false) {
               if (tapped.includes(end)) return;

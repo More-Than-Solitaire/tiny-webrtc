@@ -930,6 +930,8 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
               };
               let plain = 0, sealed = 0;
               window.came = [];
+              // by the time in the frames themselves, which goes round after 32 bits, as packets can overtake each other
+              window.isLater = (it, other) => ((it.time - other.time) >>> 0) > 0 && ((it.time - other.time) >>> 0) < 0x80000000;
               streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
                 if (frame.data.byteLength > 0) {
                   const about = frame.getMetadata(), time = about.rtpTimestamp === undefined ? frame.timestamp : about.rtpTimestamp;
@@ -945,6 +947,35 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             })()
             """.trimIndent(),
         )
+
+        /**
+         * Waits until the newest frame that came is one as it is, and forgets all of them. From then on, an encrypted one counts for [late] only if it's newer, as one from before it was switched off
+         * can still be on its way.
+         */
+        suspend fun mark(engine: RtcEngine) {
+            val marked = MutableStateFlow(false)
+            val number = engine.hearSize { _, _ -> marked.value = true }
+            side.connection.page.run(
+                """
+                (async () => {
+                  for (;;) {
+                    const all = came.slice();
+                    await Promise.all(all.map((it) => it.isKnown));
+                    const last = all.reduce((one, it) => (one && !isLater(it, one) ? one : it), null);
+                    if (last && !last.isSealed) {
+                      window.marked = last;
+                      came.splice(0, all.length);
+                      bridge.post('0 shown $number\n1 0');
+                      return;
+                    }
+                    await new Promise((go) => setTimeout(go, 20));
+                  }
+                })()
+                """.trimIndent(),
+            )
+            withTimeoutOrNull(20.seconds) { marked.first { it } } ?: error("No frame came as it is while it's switched off")
+            engine.stopHearing(number)
+        }
 
         /** What came as it was in a round: [between] switching on and `OK`, [after] that, for how many [ms], and how many were taken [behind] an encrypted one of the same source */
         class Late(val between: Int, val after: Int, val ms: Int, val behind: Int)
@@ -966,9 +997,9 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   // the last ones may still be tried
                   await Promise.all(all.map((it) => it.isKnown));
                   const since = all.filter((it) => it.at > $on), plain = since.filter((it) => !it.isSealed), after = plain.filter((it) => it.at > $ok);
-                  // by the time in the frames themselves, which goes round after 32 bits, as packets can overtake each other
-                  const isLater = (it, other) => ((it.time - other.time) >>> 0) > 0 && ((it.time - other.time) >>> 0) < 0x80000000;
-                  const behind = plain.filter((it) => since.some((other) => other.isSealed && other.source === it.source && isLater(it, other)));
+                  const isNew = (it) => !window.marked || it.source !== marked.source || isLater(it, marked);
+                  const sealed = all.filter((it) => it.isSealed && isNew(it));
+                  const behind = all.filter((it) => !it.isSealed && sealed.some((other) => other.source === it.source && isLater(it, other)));
                   bridge.post('0 shown ${numbers[1]}\n' + Math.max(0, ...after.map((it) => it.at - $ok)) + ' ' + behind.length);
                   bridge.post('0 shown ${numbers[0]}\n' + (plain.length - after.length) + ' ' + after.length);
                 })()
@@ -1220,9 +1251,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 crypts[0].it.turn(false)
                 // not in step with the pictures
                 delay((400 + i * 17).milliseconds)
-                val before = ok.value
+                tap.mark(strangers)
+                val before = on.value
+                val said = ok.value
                 crypts[0].it.turn(true)
-                soon("OK in round $i") { ok.first { it != before } }
+                soon("switching on in round $i") { on.first { it != before } }
+                soon("OK in round $i") { ok.first { it != said } }
                 delay(600.milliseconds)
                 late += tap.late(strangers, on.value, ok.value)
             }
@@ -1661,6 +1695,18 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         /** The app stops lines, one of its own offer as well, in which it sends all the same as it doesn't know yet */
         STOPPED,
+
+        /** Its first offer takes a line that this side added before, in which both send from then on */
+        TAKEN,
+
+        /** It answers, and then once more for lines that this side offers later, with no sources named at all */
+        NAMELESS,
+
+        /** It answers lines in which this side only sends at first, and sends in them as soon as this side offers to receive as well, before its answer comes; then this side goes back to that once, and on again */
+        LATE,
+
+        /** This side offers more lines later, and the app listens to them from then on; the other side sends in them for a while before its answer comes, and this side's page has a lot to do then */
+        EARLY,
     }
 
     /** [sdp] with sources from [first] on in place of its own, and without what groups them */
@@ -1671,12 +1717,18 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
-    /** How many pictures [side] decoded so far, and how much sound, which is 0 for silence */
-    private suspend fun decoded(side: Side): Pair<Int, Double> {
-        val all = side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it }
+    /**
+     * What a web view decoded so far: how many [pictures], how much [sound], which is 0 for silence and for what it plays with no volume, and how many [samples] of sound came out of its buffer, whatever
+     * they're like. These only count what arrived and was let through, and nothing that the web view makes up for what's missing.
+     */
+    private data class Decoded(val pictures: Int, val sound: Double, val samples: Long)
+
+    /** What [side] decoded so far, in the lines there are now, but for what comes from the source [besides] */
+    private suspend fun decoded(side: Side, besides: String? = null): Decoded {
+        val all = side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"ssrc\":$besides," !in it }
 
         fun sum(name: String) = all.sumOf { it.substringAfter("\"$name\":", "0").takeWhile { c -> c !in ",}]" }.toDoubleOrNull() ?: 0.0 }
-        return sum("framesDecoded").toInt() to sum("totalAudioEnergy")
+        return Decoded(sum("framesDecoded").toInt(), sum("totalAudioEnergy"), sum("jitterBufferEmittedCount").toLong())
     }
 
     /** What [side]'s stats say of what goes through each line: its kind, its source, how many packets and how many frames were coded */
@@ -1691,16 +1743,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /**
      * Nothing that isn't encrypted is decoded, and so neither played nor given to the app, before it decrypts and after that, though the other side names other sources than it sends in, and comes to
-     * send in this [way]. What's encrypted arrives, and gets to the app once the sources are the right ones. The web view by itself would decode some of the rest, or this proves nothing, which is only sure if that's [strict][isStrict].
+     * send in this [way]. What's encrypted arrives, and gets to the app once the sources are the right ones. The web view by itself would decode some of the rest, sound too, or this proves nothing, which is only sure if that's [strict][isStrict].
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlain(way: Way, isStrict: Boolean) {
         played(way, isHeldBack = true)
-        val plain = played(way, isHeldBack = false)
+        val plain = played(way, isHeldBack = false, isStrict = isStrict)
         println("$way: by itself, the web view decodes $plain of what isn't encrypted")
-        check(plain.first > 0 || plain.second > 0.001 || !isStrict) {
-            "The web view decodes nothing that isn't encrypted by itself either, $way"
-        }
+        check(plain.samples > 0 || !isStrict) { "The web view decodes no sound that isn't encrypted by itself either, $way: $plain" }
     }
 
     /**
@@ -1827,28 +1877,133 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         }
     }
 
+    /** Two apps that encrypt hear and see each other in all lines, of which several come at once, each with none, one or several streams, whoever offers them, and the app gets the names of the streams */
+    @Throws(Exception::class)
+    suspend fun playsSeveralLinesWithSeveralStreams() {
+        val key = "a secret nobody may see".encodeToByteArray()
+        for (offers in listOf(true, false)) {
+            val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
+            val gets = Side(mine, true)
+            val sends = Side(others, true)
+            gets.other = sends
+            sends.other = gets
+            try {
+                for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+                sends.connection.page.run(MADE_UP)
+                sends.connection.page.run(PICTURES)
+                sends.connection.page.run("drawn.size(320, 240, 0)")
+                // the streams that the app gave each line that sends
+                val given = HashMap<RtcTransceiver, List<String>>()
+                val first = if (offers) sends else gets
+                val second = first.other
+                for (round in 1..2) {
+                    val before = sends.connection.transceivers()
+                    val known = gets.connection.transceivers()
+
+                    /** Has the other side send in its new lines, with 0, 1 and 3 streams */
+                    fun feed() {
+                        val new = sends.connection.transceivers().filter { it !in before }
+                        new.forEachIndexed { i, it ->
+                            val streams = List(listOf(3, 0, 3, 1)[i]) { n -> "stream-$round-$i-$n" }
+                            it.setDirection(RtcDirection.SEND_ONLY)
+                            it.sender.setStreams(streams)
+                            given[it] = streams
+                            if (it.isAudio) it.sender.setTrack(others.microphone("a-tone-$round-$i"))
+                            Crypt(it.sender::encrypt).it.apply {
+                                setKey(0, key)
+                                turn(true)
+                            }
+                        }
+                        sends.connection.page.run(
+                            "[1, 2, 3, 4, 5, 6, 7, 8, -1, -2, -3, -4, -5, -6, -7, -8].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                        )
+                    }
+                    for (kind in listOf(RtcTrack.AUDIO, RtcTrack.AUDIO, RtcTrack.VIDEO, RtcTrack.VIDEO)) {
+                        first.connection.addTransceiver(
+                            kind,
+                            null,
+                            if (offers) RtcDirection.SEND_ONLY else RtcDirection.RECV_ONLY,
+                            emptyList(),
+                            emptyList(),
+                        )
+                    }
+                    if (offers) feed()
+                    val offer = first.connection.createOffer()
+                    first.connection.setLocalDescription(offer)
+                    second.connection.setRemoteDescription(offer)
+                    if (!offers) {
+                        soon("the lines of the offer") { while (sends.connection.transceivers().size < 4 * round) delay(50.milliseconds) }
+                        feed()
+                    }
+                    val answer = second.connection.createAnswer()
+                    second.connection.setLocalDescription(answer)
+                    first.connection.setRemoteDescription(answer)
+                    if (round == 1) {
+                        for (side in listOf(gets, sends)) side.connection.askStats(RtcConnection.Report { side.ready() })
+                        soon("connection, offers: $offers") { gets.state.first { it == "connected" } }
+                    }
+                    val told = given.entries.associate { (line, streams) -> line.mid to streams }
+                    soon("the new lines") {
+                        while (gets.connection.transceivers().count { it.remoteStreams != null } <
+                            4 * round
+                        ) {
+                            delay(50.milliseconds)
+                        }
+                    }
+                    for (it in gets.connection.transceivers().filter { it !in known }) {
+                        check(it.remoteStreams == told[it.mid]) {
+                            "The line ${it.mid} has the streams ${it.remoteStreams}, not ${told[it.mid]}"
+                        }
+                        Crypt(it::decrypt).it.apply {
+                            setKey(0, key)
+                            turn(true)
+                        }
+                        val ears = Blocks()
+                        val eyes = if (it.isAudio) null else Eye(it.remoteTrack)
+                        if (it.isAudio) it.remoteTrack.addSampleListener(ears)
+                        withTimeoutOrNull(20.seconds) { if (eyes == null) ears.loud.first { it > 10 } else eyes.seen.first { it > 5 } }
+                            ?: error("Nothing of ${it.mid} in round $round, offers: $offers, ${arrived(gets)}")
+                    }
+                }
+            } finally {
+                for (it in listOf(gets, sends)) it.connection.release()
+                for (it in listOf(mine, others)) it.close()
+            }
+        }
+    }
+
     /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that the web view would play them */
     private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
 
-    /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, how many [samples] of sound came out of its buffer, silent ones too, and how many [packets] of sound arrived */
-    private data class Taken(val pictures: Int, val sound: Double, val samples: Int, val packets: Int) {
+    /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, how many [samples] of sound came out of its buffer, silent ones too, how many [packets] of sound arrived, and how many [tracks] of its lines are still live */
+    private data class Taken(val pictures: Int, val sound: Double, val samples: Long, val packets: Int, val tracks: Int = 0) {
         /** Whether any of it got as far as a decoder. Newer web views also count the packets that they hold back, so these don't tell. */
         val isAny: Boolean get() = pictures > 0 || sound > 0.0 || samples > 0
     }
 
     /**
      * Nothing that isn't encrypted gets to a decoder of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call
-     * and in one that goes on. By itself, the web view would let it through, or this proves nothing, which is only sure if that's [strict][isStrict].
+     * and in one that goes on. A tone that's encrypted plays beside them, as the web view takes no sound at all out of its buffers otherwise. By itself, the web view would let it through, or this
+     * proves nothing, which is only sure if that's [strict][isStrict]. If the web view [decodesStopped], samples may come out of the buffer between this side's offer and the answer, but silent, and
+     * none of the app's tracks is there any more.
      */
     @Throws(Exception::class)
-    suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean) {
+    suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean, decodesStopped: Boolean) {
         val played = ArrayList<String>()
         for (early in Early.entries) {
             val (held, plain) = listOf(true, false).map { stoppedEarly(early, it) }
             println(
                 "Of lines stopped early, $early: of what isn't encrypted, the web view takes $held with the library, and $plain by itself",
             )
-            if (held.any { it.isAny }) played += "$early: $held"
+            // WebRTC no longer looks at a line that ended, so nothing can have these web views hold back what comes in it then; they play it with the volume 0
+            val isLeftOver = decodesStopped && early == Early.BEFORE_THE_ANSWER
+            if (isLeftOver) println("With the volume 0, it decodes ${held.map { it.samples }} samples of lines stopped before the answer")
+            if (held.any { if (isLeftOver) it.pictures > 0 || it.sound > 0.0 else it.isAny }) played += "$early: $held"
+            check(
+                early == Early.NEVER || held.all {
+                    it.tracks == 0
+                },
+            ) { "Tracks of lines that the app stopped are still live, $early: $held" }
             check(
                 !isStrict || plain.all {
                     it.packets > 0
@@ -1884,6 +2039,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             sends.connection.page.run("drawn.size(320, 240, 0)")
             // stays, and brings the others through the network; nothing comes in it
             gets.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            val beside = gets.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            val key = "a secret nobody may see".encodeToByteArray()
+            Crypt(beside::decrypt).it.apply {
+                setKey(0, key)
+                turn(true)
+            }
             (1..2).map { round ->
                 val lines = listOf(RtcTrack.AUDIO, RtcTrack.VIDEO).map {
                     gets.connection.addTransceiver(it, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
@@ -1895,42 +2056,55 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 } else {
                     gets.connection.page.run("plain.getTransceivers().slice(-2).forEach((it) => it.stop())")
                 }
+                gets.connection.page.run("window.early = [${2 * round + 1}, ${2 * round + 2}].map((key) => at(1).receiverOf(key).track)")
                 val offer = gets.connection.createOffer()
                 if (early == Early.BEFORE_THE_OFFER_IS_SET) stop()
                 gets.connection.setLocalDescription(offer)
                 sends.connection.setRemoteDescription(offer)
                 delay(500.milliseconds)
-                val fed = sends.connection.transceivers().filter { !it.isStopped }.drop(1)
-                for (it in fed) {
+                val all = sends.connection.transceivers().filter { !it.isStopped }
+                if (round == 1) {
+                    all[1].setDirection(RtcDirection.SEND_ONLY)
+                    Crypt(all[1].sender::encrypt).it.apply {
+                        setKey(0, key)
+                        turn(true)
+                    }
+                    all[1].sender.setTrack(others.microphone("a-tone"))
+                }
+                for (it in all.drop(2)) {
                     it.setDirection(RtcDirection.SEND_ONLY)
                     Crypt(it.sender::encrypt).it.turn(false)
                     if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
                 }
                 sends.connection.page.run(
-                    "[-2, -3, -4, -5].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                    "[-2, -3, -4, -5, -6].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
                 )
                 val answer = sends.connection.createAnswer()
                 sends.connection.setLocalDescription(answer)
                 if (early == Early.BEFORE_THE_ANSWER) stop()
                 var most = Taken(0, 0.0, 0, 0)
+                val live = MutableStateFlow(-1)
+                val number = mine.hearSize { count, _ -> live.value = count }
+                // the session, the line for the network, the one that plays, and those that are stopped
+                val parts = answer.sdp.split("\r\nm=")
+                val source = Regex("a=ssrc:(\\d+)").find(parts[2])!!.groupValues[1]
                 val follows = launch {
                     while (true) {
-                        val now = decoded(gets)
-                        val sounds = gets.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
-
-                        fun sum(name: String) = sounds.sumOf {
-                            it.substringAfter("\"$name\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt()
-                        }
+                        val now = decoded(gets, besides = source)
+                        val packets = gets.connection.stats().split("},{")
+                            .filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it && "\"ssrc\":$source," !in it }
+                            .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
                         most = Taken(
-                            maxOf(most.pictures, now.first),
-                            maxOf(most.sound, now.second),
-                            maxOf(most.samples, sum("jitterBufferEmittedCount")),
-                            maxOf(most.packets, sum("packetsReceived")),
+                            maxOf(most.pictures, now.pictures),
+                            maxOf(most.sound, now.sound),
+                            maxOf(most.samples, now.samples),
+                            maxOf(most.packets, packets),
                         )
                         delay(50.milliseconds)
                     }
                 }
-                val told = RtcDescription("answer", named(answer.sdp, 1000 * round))
+                val rest = named(parts.drop(3).joinToString("") { "\r\nm=$it" }, 1000 * round)
+                val told = RtcDescription("answer", parts.take(3).joinToString("\r\nm=") + rest)
                 val takes = launch(start = CoroutineStart.UNDISPATCHED) { gets.connection.setRemoteDescription(told) }
                 if (early == Early.WHILE_THE_ANSWER_IS_SET) stop()
                 takes.join()
@@ -1944,8 +2118,11 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 // or there would be nothing to play
                 val sent = sends.connection.stats().split("},{").filter { "\"outbound-rtp\"" in it }
                     .map { it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit).toInt() }
-                check(sent.count { it > 20 } >= 2) { "Not every line sent something, $early: $sent" }
-                most
+                check(sent.count { it > 20 } >= 3) { "Not every line sent something, $early: $sent" }
+                check(decoded(gets).samples > 0) { "Nothing plays beside the lines that are stopped, $early" }
+                gets.connection.page.run("bridge.post('0 shown $number\\n' + early.filter((it) => it.readyState === 'live').length + ' 0')")
+                val tracks = soon("tracks $early") { live.first { it >= 0 } }
+                most.copy(tracks = tracks + lines.count { early != Early.NEVER && isHeldBack && !it.remoteTrack.isEnded })
             }
         } finally {
             for (it in listOf(gets, sends)) it.connection.release()
@@ -1957,7 +2134,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
      * What's decoded of the other side before the app decrypts anything; it goes on after that only if the page [isHeldBack] as always, and not as its web view would be by itself. The other
      * side's tone has a pitch of [hertz]. [tells] what is going on now, and null from when something may be played.
      */
-    private suspend fun played(way: Way, isHeldBack: Boolean, hertz: Int = 440, tells: (String?) -> Unit = {}): Pair<Int, Double> {
+    private suspend fun played(
+        way: Way,
+        isHeldBack: Boolean,
+        hertz: Int = 440,
+        isStrict: Boolean = false,
+        tells: (String?) -> Unit = {},
+    ): Decoded {
         val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
         val gets = Side(mine, true)
         val sends = Side(others, true)
@@ -1979,7 +2162,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
             }
             sends.connection.page.run(
-                "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, -2].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, -2, -3, -4].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
             )
         }
 
@@ -1992,15 +2175,16 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
         }
 
-        /** The other side takes this one's [offer], sends in all its lines, and answers with sources from 1000 on; [meanwhile] is before this side knows that */
-        suspend fun answered(offer: RtcDescription, meanwhile: () -> Unit = {}) {
+        /** The other side takes this one's [offer], sends in all its lines, and answers with sources from 1000 on, or none if not [isNamed]; [meanwhile] is before this side knows that */
+        suspend fun answered(offer: RtcDescription, isNamed: Boolean = true, meanwhile: suspend () -> Unit = {}) {
             sends.connection.setRemoteDescription(offer)
             delay(500.milliseconds)
             feed()
             val answer = sends.connection.createAnswer()
             sends.connection.setLocalDescription(answer)
             meanwhile()
-            gets.connection.setRemoteDescription(RtcDescription("answer", named(answer.sdp, 1000)))
+            val told = if (isNamed) named(answer.sdp, 1000) else answer.sdp.replace(Regex("(?m)^a=ssrc.*\r?\n"), "")
+            gets.connection.setRemoteDescription(RtcDescription("answer", told))
         }
 
         /** This side's offer, which it goes on with */
@@ -2045,7 +2229,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             tells(what)
             delay(1_500.milliseconds)
             val after = decoded(gets)
-            check(after.first == before.first && after.second - before.second < 0.001) {
+            check(after.pictures == before.pictures && after.sound - before.sound < 0.001 && after.samples == before.samples) {
                 "It played what isn't encrypted $what, $way: $before and then $after"
             }
             check(
@@ -2073,24 +2257,62 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             sends.connection.page.run("made.hertz = $hertz")
             sends.connection.page.run(PICTURES)
             sends.connection.page.run("drawn.size(320, 240, 0)")
-            if (way == Way.ANSWER) {
+            if (way == Way.ANSWER || way == Way.NAMELESS) {
                 add(gets, RtcDirection.RECV_ONLY)
+                answered(own())
+            } else if (way == Way.LATE) {
+                add(gets, RtcDirection.SEND_ONLY)
                 answered(own())
             } else {
                 if (way == Way.TAKES_BACK) {
                     add(gets, RtcDirection.SEND_RECV)
                     open = own()
                 }
+                // only one that's added like this is taken by the other side's offer
+                if (way == Way.TAKEN) gets.connection.addTrack(mine.microphone("mine"), listOf("mine"))
                 add(sends, RtcDirection.SEND_ONLY)
-                offered(1000)
+                offered(1000) { if (way == Way.TAKEN) sends.connection.transceivers().last().setDirection(RtcDirection.SEND_RECV) }
             }
             gets.connection.askStats(RtcConnection.Report { gets.ready() })
             sends.connection.askStats(RtcConnection.Report { sends.ready() })
             soon("connection $way") { gets.state.first { it == "connected" } }
+            if (way == Way.TAKEN) {
+                // or the offer would have made another line, and nobody would hear the app
+                soon("the app's own line to be taken") {
+                    while (gets.connection.transceivers().map { it.currentDirection }.toSet() !=
+                        setOf(RtcDirection.RECV_ONLY, RtcDirection.SEND_RECV)
+                    ) {
+                        delay(50.milliseconds)
+                    }
+                }
+                check(gets.connection.transceivers().size == 2) { "It has ${gets.connection.transceivers().size} lines" }
+            }
             if (way == Way.LATER || way == Way.TAKES_BACK) {
                 add(sends, RtcDirection.SEND_ONLY)
                 if (way == Way.LATER) sends.connection.restartIce()
                 offered(2000)
+            }
+            if (way == Way.LATE) {
+                for (round in 1..2) {
+                    if (round > 1) {
+                        for (it in gets.connection.transceivers()) it.setDirection(RtcDirection.SEND_ONLY)
+                        answered(own())
+                    }
+                    for (it in gets.connection.transceivers()) it.setDirection(RtcDirection.RECV_ONLY)
+                    val before = decoded(gets)
+                    // up to 144, the web view plays what comes from this side's offer on
+                    answered(own()) {
+                        delay(2.seconds)
+                        val now = decoded(gets)
+                        check(!isHeldBack || (now.pictures == before.pictures && now.samples == before.samples)) {
+                            "It played before the answer: $before and then $now"
+                        }
+                    }
+                }
+            }
+            if (way == Way.NAMELESS) {
+                add(gets, RtcDirection.RECV_ONLY)
+                answered(own(), isNamed = false)
             }
             if (way == Way.BACK) {
                 add(sends, RtcDirection.SEND_ONLY)
@@ -2103,6 +2325,29 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                         gets.connection.setRemoteDescription(RtcDescription("offer", told))
                         gets.connection.setLocalDescription(gets.connection.createAnswer())
                     }
+                }
+            }
+            if (way == Way.EARLY) {
+                add(gets, RtcDirection.RECV_ONLY)
+                val before = decoded(gets)
+                val line = gets.connection.transceivers().last()
+                val ear = Blocks().also { line.remoteTrack.addSampleListener(it) }
+                ears[line] = ear
+                answered(own()) {
+                    delay(3.seconds)
+                    val now = decoded(gets)
+                    check(!isHeldBack || (now.pictures == before.pictures && now.samples == before.samples)) {
+                        "It played before the answer: $before and then $now"
+                    }
+                    gets.connection.page.run(
+                        "setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)",
+                    )
+                }
+                delay(500.milliseconds)
+                // By itself, the web view decodes it and still gives the app none, as the answer names other sources than those that come. So that it lets it through
+                // shows in what's decoded, at the end.
+                check(!isHeldBack || ear.loud.value == 0) {
+                    "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came, held back: $isHeldBack"
                 }
             }
             if (way == Way.STOPPED) {
@@ -2132,7 +2377,11 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             var lines = emptyList<RtcTransceiver>()
             withTimeoutOrNull(20.seconds) {
                 while (lines.size < fed.size) {
-                    lines = gets.connection.transceivers().filter { it.currentDirection == RtcDirection.RECV_ONLY }
+                    lines =
+                        gets.connection.transceivers().filter {
+                            it.currentDirection == RtcDirection.RECV_ONLY ||
+                                it.currentDirection == RtcDirection.SEND_RECV
+                        }
                     delay(50.milliseconds)
                 }
             }
@@ -2140,6 +2389,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             if (lines.size < fed.size) error("No lines $way: ${all(gets)}, and ${all(sends)} of the other side")
             check(lines.size == fed.size) { "It gets ${lines.size} lines of ${fed.size}, $way" }
             for (it in lines) {
+                if (it in ears) continue
                 if (it.isAudio) {
                     ears[it] = Blocks().also { ear -> it.remoteTrack.addSampleListener(ear) }
                 } else {
@@ -2156,7 +2406,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 .map { it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit).toInt() }
             check(sent.count { it > 20 } >= fed.size) { "Not every line sent something, $way: $sent" }
             if (!isHeldBack) return plain
-            check(plain == 0 to 0.0) { "It played what isn't encrypted, $way: $plain" }
+            check(plain == Decoded(0, 0.0, 0)) { "It played what isn't encrypted, $way: $plain" }
             staysSilent("before there's a cryptor")
             val reads = lines.map { Crypt(it::decrypt) }
             staysSilent("with a new cryptor")
@@ -2169,7 +2419,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 it.it.setKey(0, key)
                 it.it.turn(true)
             }
-            soon("pictures with the key, $way") { while (decoded(gets).first < 10) delay(200.milliseconds) }
+            soon("pictures with the key, $way") { while (decoded(gets).pictures < 10) delay(200.milliseconds) }
             // a track has only what comes from the sources that its line names
             offered(null)
             for ((line, it) in eyes) {

@@ -5,6 +5,8 @@ import { test } from 'node:test';
 import { FakeSources, own, page } from './engine.mjs';
 
 const SCRIPT = own('covers');
+/** How many ids the pages made up */
+let made = 0;
 
 /** The same numbers for the same seed, from 0 to 1 */
 const chance = (seed) => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
@@ -15,12 +17,20 @@ const theirs = (version, ...parts) => `v=0\r\no=- 1 ${version} IN IP4 127.0.0.1\
 const remote = (type, sdp) => `setRemote(${JSON.stringify({ type, sdp })})`;
 const back = 'setRemote({ type: "rollback", sdp: "" })', backHere = 'setLocal({ type: "rollback", sdp: "" })';
 
+/** The answer `sdp`, but with the other side sending nothing in lines in which this side receives nothing in the offer `own`, and the other way round, as WebRTC refuses that; servers know */
+const fitting = (sdp, own) => sdp.split(/^(?=m=)/m).map((part) => {
+  const mid = /^a=mid:.*\r$/m.exec(part)?.[0], line = mid && own.split(/^(?=m=)/m).find((it) => it.includes(mid)), way = line && /^a=(sendrecv|sendonly|recvonly|inactive)\r$/m.exec(line)?.[1];
+  if (!way) return part;
+  const heard = /recv/.test(way) ? part : part.replace(/^a=(ssrc|msid).*\r\n/gm, '').replace(/^a=sendrecv\r$/m, 'a=recvonly\r').replace(/^a=sendonly\r$/m, 'a=inactive\r');
+  return /send/.test(way) ? heard : heard.replace(/^a=sendrecv\r$/m, 'a=sendonly\r').replace(/^a=recvonly\r$/m, 'a=inactive\r');
+}).join('');
+
 /** A page of this Chrome with the connection 1, which encrypts, and 2, which doesn't; `change` makes something else of the script */
 function sealed(change = (it) => it, chrome = 124) {
   const all = [], it = page({ connection: FakeSources, chrome });
   // what the web view needs for it
   Object.assign(it.context, { RTCRtpScriptTransform: class {} });
-  Object.assign(it.context.window, { RTCPeerConnection: class extends FakeSources { constructor() { super(); this.chrome = chrome; all.push(this); } }, isSecureContext: true, crypto: { subtle: {}, getRandomValues: (all) => all.fill(4242), randomUUID: () => 'made-up' }, RTCRtpScriptTransform: class {} });
+  Object.assign(it.context.window, { RTCPeerConnection: class extends FakeSources { constructor() { super(); this.chrome = chrome; all.push(this); } }, isSecureContext: true, crypto: { subtle: {}, getRandomValues: (all) => all.fill(4242), randomUUID: () => `made-up-${++made}` }, RTCRtpScriptTransform: class {} });
   it.js('crypto = window.crypto; newTrack(7, {}, true); newTrack(8, {}, true); connections.clear(); sealed.add(1)');
   it.js(change(SCRIPT));
   // a page's window is its global object, which the fake one isn't
@@ -37,7 +47,7 @@ function sealed(change = (it) => it, chrome = 124) {
       it.js(`at(${number}).step(${step}, () => at(${number}).${what})`);
       const mine = () => it.posts.find((post) => new RegExp(`^${number} (un)?done ${step}\n`).test(post));
       for (let i = 0; i < 300 && !mine(); i++) await null;
-      await new Promise(setImmediate);
+      for (let i = 0; i < 20 && (!i || !mine()); i++) await new Promise(setImmediate);
       return mine()?.replace(` ${step}\n`, ' ').slice(2).split('\n')[0];
     },
   });
@@ -76,7 +86,7 @@ async function call(it, random, isWhole = true) {
       if (random() < 0.2) await refused(remote('pranswer', told(++version, ...parts())));
       mids.splice(0, mids.length, ...names);
       if (random() < 0.2) it.first.lines[Math.floor(random() * it.first.lines.length)].stop();
-      await does(remote('answer', told(++version, ...parts())));
+      await does(remote('answer', fitting(told(++version, ...parts()), it.first.localDescription.sdp)));
       continue;
     }
     if (random() < 0.1 && it.first.lines.length) it.first.lines[Math.floor(random() * it.first.lines.length)].stop();
@@ -93,7 +103,7 @@ async function call(it, random, isWhole = true) {
 test('in calls of all kinds, nothing is played as it is, whatever sources are named', async () => {
   let seen = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const it = sealed(undefined, [109, 124, 159][seed % 3]), leaked = await call(it, chance(seed * 7919));
+    const it = sealed(undefined, [109, 124, 133, 140, 159][seed % 5]), leaked = await call(it, chance(seed * 7919));
     assert.deepEqual([leaked, it.posts.filter((one) => /^1 failed/.test(one))], [[], []], `seed ${seed}`);
     seen += it.first.given.filter(({ sdp }) => /a=ssrc/.test(sdp)).length;
   }
@@ -111,6 +121,9 @@ const WAYS = {
     "at(1).addTrack(1, 7, 'mic', ['me'])", (offer) => offer(1, ['a', 'sendrecv']), back, (offer) => offer(2, ['a', 'sendrecv', 5]), 'setLocal(null)'],
   'an offer with sources that the app takes back, an offer of this side, and an answer': [
     "at(1).addTrack(1, 7, 'mic', ['me'])", (offer) => offer(1, ['a', 'sendrecv', 5]), back, 'setLocal(null)', (_, answer) => answer(2, ['0', 'sendrecv', 5])],
+  'a line of this side that the first offer takes': ["at(1).addTrack(1, 7, 'mic', ['me'])", (offer) => offer(1, ['a', 'sendrecv', 5]), 'setLocal(null)'],
+  'a first answer in which the server sends nothing yet, and an offer in which it does': [
+    "at(1).addTrack(1, 7, 'mic', ['me'])", 'setLocal(null)', (_, answer) => answer(1, ['0', 'recvonly']), (offer) => offer(2, ['0', 'sendrecv', 5]), 'setLocal(null)'],
   'a first answer': ["at(1).addTrack(1, 7, 'mic', ['me'])", 'setLocal(null)', (_, answer) => answer(1, ['0', 'sendrecv', 5])],
   'a line that an offer turns down and the next one takes up before there is an answer': [
     (offer) => offer(1, ['a', 'sendonly', 5]), 'setLocal(null)', (offer) => offer(2, ['a', 'gone']), (offer) => offer(3, ['a', 'sendonly', 6]), 'setLocal(null)'],
@@ -119,7 +132,7 @@ const WAYS = {
 };
 for (const [what, steps] of Object.entries(WAYS)) {
   test(`plays nothing as it is: ${what}`, async () => {
-    for (const chrome of [109, 124, 159]) for (const isEarly of [false, true]) {
+    for (const chrome of [109, 124, 133, 140, 159]) for (const isEarly of [false, true]) {
       const it = sealed(undefined, chrome);
       it.first.isEarly = isEarly;
       for (const step of steps) {
@@ -139,7 +152,7 @@ test('a line that the app stopped is no reason to end the call, and plays nothin
     if (isAsked) await it.does('setLocal(null)');
     it.first.lines[0].stop();
     // the server doesn't know yet
-    assert.equal(await it.does(remote(isAsked ? 'answer' : 'offer', theirs(2, ['a', 'sendrecv', 5], ['b', 'sendrecv', 6]))), 'done ');
+    assert.equal(await it.does(remote(isAsked ? 'answer' : 'offer', theirs(2, ...(isAsked ? [['a', 'sendonly', 5], ['b', 'sendonly', 6]] : [['a', 'sendrecv', 5], ['b', 'sendrecv', 6]])))), 'done ');
     assert.deepEqual([it.first.plain(), it.last('failed')], [[], undefined]);
   }
 });
@@ -148,7 +161,7 @@ test('a line that the app stopped is no reason to end the call, and plays nothin
 const during = (it, what) => { const { start } = it.first; it.first.start = function () { delete this.start; start.call(this); what(); }; };
 
 test('a line of its own offer that the app stops plays nothing of the sources that are named, whenever it does that', async () => {
-  for (const chrome of [109, 124, 159]) for (const when of ['before the offer is set', 'while the offer is set', 'before the answer', 'while the answer is set']) for (const isEarly of [false, true]) {
+  for (const chrome of [109, 124, 133, 140, 159]) for (const when of ['before the offer is set', 'while the offer is set', 'before the answer', 'while the answer is set']) for (const isEarly of [false, true]) {
     const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${when}`;
     it.first.isEarly = isEarly;
     it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
@@ -170,6 +183,225 @@ test('a line of its own offer that the app stops plays nothing of the sources th
     // WebRTC isn't told of the sources, and the other line is as ever
     assert.deepEqual(lines(it.first.given.at(-1)), ['0 sendonly 5', '1 inactive'], what);
   }
+});
+
+test('a line that was stopped before it had a channel plays without the step that names a source in it, where turning its track off does not reach WebRTC', async () => {
+  for (const chrome of [133, 140, 144]) {
+    const it = sealed((text) => { const next = text.replace('named === bare ? [bare, made] : [named, bare, made]', '[bare, made]'); assert.notEqual(next, text); return next; }, chrome);
+    it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
+    await it.does('offer({})');
+    it.js('at(1).stopLine(2)');
+    await it.does(`setLocal(${JSON.stringify({ type: 'offer', sdp: it.last('done').split('\n').slice(1).join('\n') })})`);
+    await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6])));
+    assert.deepEqual(it.first.plain(), ['1 sound'], `Chrome ${chrome}`);
+  }
+});
+
+test('plays nothing of the lines of a later answer, whether it names the right sources, others or none', async () => {
+  for (const chrome of [109, 124, 133, 140, 144, 159]) for (const isEarly of [false, true]) for (const names of [[[5], [6]], [[], []], [[5], []], [[], [6]]]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${JSON.stringify(names)}`;
+    it.first.isEarly = isEarly;
+    for (const round of [1, 2]) {
+      it.js(`at(1).addTransceiver(${round}, 'audio', null, null, [], 'recvonly', [])`);
+      await it.does('setLocal(null)');
+      const parts = names.slice(0, round).map((all, i) => [String(i), 'sendonly', ...all]);
+      assert.equal(await it.does(remote('answer', theirs(round, ...parts))), 'done ', what);
+      assert.deepEqual([it.first.plain(), it.last('failed'), it.first.lines.every((one) => it.first.covered.has(one))], [[], undefined, true], what);
+    }
+  }
+});
+
+test('takes several lines at once, with none, one or several streams each', async () => {
+  for (const chrome of [109, 124, 133, 140, 144, 159]) for (const isOffer of [true, false]) for (const streams of [0, 1, 3]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${isOffer ? 'offers' : 'answers'}, ${streams} streams`;
+    for (const round of [1, 2]) {
+      if (!isOffer) {
+        for (const key of [2 * round - 1, 2 * round]) it.js(`at(1).addTransceiver(${key}, 'audio', null, null, [], 'recvonly', [])`);
+        await it.does('setLocal(null)');
+      }
+      const told = theirs(round, ...Array.from({ length: 2 * round }, (_, i) => [String(i), 'sendonly', 10 + i]))
+        .replace(/^a=msid:them (\S+)\r\n/gm, (_, mid) => (streams ? Array.from({ length: streams }, (_, i) => `a=msid:s${mid}${i} t${mid}\r\n`).join('') : `a=msid:- t${mid}\r\n`));
+      assert.equal(await it.does(remote(isOffer ? 'offer' : 'answer', told)), 'done ', what);
+      if (isOffer) await it.does('setLocal(null)');
+      assert.deepEqual([it.first.plain(), it.last('failed'), it.first.covered.size], [[], undefined, 2 * round], what);
+    }
+  }
+});
+
+test('the fake connection refuses what WebRTC does: the same track in two lines, two tracks in one, and sending where nothing is received', async () => {
+  const told = (change, ...parts) => async () => {
+    const it = sealed((text) => { const next = change(text); assert.notEqual(next, text); return next; });
+    parts.forEach((way, i) => it.js(`at(1).addTransceiver(${i + 1}, 'audio', null, null, [], '${way}', [])`));
+    await it.does('setLocal(null)');
+    return it.does(remote('answer', theirs(1, ...parts.map((way, i) => [String(i), way === 'recvonly' ? 'sendonly' : 'recvonly']))));
+  };
+  assert.match(await told((it) => it.replace("'a=msid:- ' + crypto.randomUUID()", "'a=msid:- -'"), 'recvonly', 'recvonly')(), /Duplicate a=msid/);
+  assert.match(await told((it) => it.replace('tracked(nameless(part))', "part + 'a=msid:- other\\r\\n'"), 'recvonly')(), /Two different track IDs/);
+  assert.match(await told((it) => it.replace('? receiving(part) : part;', '? part : part;'), 'sendonly')(), /Incompatible receive direction/);
+});
+
+test('a line in which this side only sends, or nothing, is made safe like any, which neither side hears of', async () => {
+  for (const chrome of [109, 124, 133, 140, 144, 159]) for (const way of ['sendonly', 'inactive']) for (const names of [[], [5]]) for (const isBeside of [false, true]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${way}, names ${names}`, answer = theirs(1, ['0', way === 'sendonly' ? 'recvonly' : 'inactive'], ...(isBeside ? [['1', 'sendonly', 7]] : []));
+    it.first.isEarly = true;
+    it.js(`at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], '${way}', [])`);
+    if (isBeside) it.js("at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
+    await it.does('setLocal(null)');
+    const own = () => [it.first.localDescription.sdp, it.last('local')].map((sdp) => sdp.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm)[0]);
+    assert.deepEqual([own(), it.first.local.sdp.match(/^a=(sendrecv|recvonly)(?=\r$)/gm)[0]], [[`a=${way}`, `a=${way}`], way === 'sendonly' ? 'a=sendrecv' : 'a=recvonly'], what);
+    assert.equal(await it.does(remote('answer', answer)), 'done ', what);
+    assert.deepEqual([it.first.covered.has(it.first.lines[0]), it.first.lines[0].currentDirection, it.first.plain(), it.last('remote'), own()[0]], [true, way, [], `answer\n${answer}`, `a=${way}`], what);
+    // the app's own offer is enough for WebRTC to play it
+    it.js("at(1).setDirection(1, 'sendrecv')");
+    await it.does('setLocal(null)');
+    assert.deepEqual([it.first.plain(), it.first.local.sdp.includes(own()[0])], [[], true], what);
+    const given = it.first.given.length;
+    assert.equal(await it.does(remote('answer', theirs(2, ['0', 'sendrecv', ...names], ...(isBeside ? [['1', 'sendonly', 7]] : [])))), 'done ', what);
+    assert.deepEqual([it.first.given.length - given, it.first.plain(), it.last('failed')], [1, [], undefined], what);
+    // nor does it lose its names when it goes to only sending and back, as that would take its sound away
+    it.js("at(1).setDirection(1, 'sendonly')");
+    await it.does('setLocal(null)');
+    const last = theirs(3, ['0', 'recvonly', ...names], ...(isBeside ? [['1', 'sendonly', 7]] : []));
+    assert.equal(await it.does(remote('answer', last)), 'done ', what);
+    assert.equal(it.first.given.at(-1).sdp, last, what);
+  }
+});
+
+test('what a server names or sends in a new line in which this side receives nothing never gets to WebRTC, and the call goes on', async () => {
+  for (const way of ['sendonly', 'inactive']) for (const [told, ...names] of [['sendrecv', 5], ['sendonly', 5], ['recvonly', 5], ['inactive', 5], ['sendrecv'], ['none', 5]]) {
+    const it = sealed(undefined, 133), what = `${way}, ${told} ${names}`, isWrong = way === 'inactive' && ['sendrecv', 'recvonly', 'none'].includes(told);
+    it.first.isEarly = true;
+    it.js(`at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], '${way}', [])`);
+    await it.does('setLocal(null)');
+    const how = await it.does(remote('answer', theirs(1, ['0', told, ...names]).replace(/a=none\r\n/, '').replace(/^(a=ssrc)/m, 'a=msid:them 0\r\n$1').replace(/^(a=msid:them 0\r\n){2}/m, '$1')));
+    // one that receives what nobody sends is refused by WebRTC, and leaves the connection as it was
+    assert.match(how, isWrong ? /^undone .*Incompatible send direction/ : /^done /, what);
+    assert.deepEqual([it.first.given.some(({ sdp }) => /^a=(ssrc|msid:them)/m.test(sdp)), it.first.plain(), it.last('failed')], [false, [], undefined], what);
+    if (isWrong) continue;
+    it.js("at(1).setDirection(1, 'sendrecv')");
+    await it.does('setLocal(null)');
+    assert.deepEqual([it.first.lines[0].source, it.first.plain()], [null, []], what);
+  }
+});
+
+test('an answer whose lines have no mids is taken as WebRTC takes it, by their place', async () => {
+  for (const chrome of [109, 133, 144, 159]) for (const ways of [['sendonly', 'recvonly'], ['sendrecv', 'inactive'], ['recvonly', 'sendonly']]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${ways}`, back = { sendonly: 'recvonly', recvonly: 'sendonly', sendrecv: 'sendrecv', inactive: 'inactive' };
+    it.first.isEarly = true;
+    ways.forEach((way, i) => it.js(`at(1).addTransceiver(${i + 1}, 'audio', null, null, [], '${way}', [])`));
+    await it.does('setLocal(null)');
+    const answer = theirs(1, ...ways.map((way, i) => [String(i), back[way], ...(/recv/.test(way) ? [5 + i] : [])])).replace(/^a=mid:.*\r\n/gm, '');
+    assert.equal(await it.does(remote('answer', answer)), 'done ', what);
+    assert.deepEqual([it.first.lines.map((line) => it.first.covered.has(line)), it.first.plain(), it.last('remote').replace(/^a=mid:.*\r\n/gm, ''), it.last('failed')], [[true, true], [], `answer\n${answer}`, undefined], what);
+  }
+});
+
+test('WebRTC gets a line for pictures as the app has it, as it may not be able to decode what the device encodes, and takes the same answers', async () => {
+  for (const chrome of [109, 124, 133, 140, 144, 159]) for (const way of ['sendonly', 'inactive']) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}, ${way}`, ways = ({ sdp }) => sdp.match(/^(m=\w+|a=(sendrecv|sendonly|recvonly|inactive)(?=\r$))/gm).map((text) => text.slice(2)).join(' ');
+    [1, 2].forEach((key) => it.js(`at(1).addTransceiver(${key}, 'audio', null, null, [], '${way}', [])`));
+    const asVideo = ({ type, sdp }) => ({ type, sdp: sdp.replace('m=audio', 'm=video') });
+    await it.first.setLocalDescription(asVideo(await it.first.createOffer()));
+    assert.deepEqual([it.first.local, it.first.localDescription].map(ways), [`video ${way} audio ${way === 'sendonly' ? 'sendrecv' : 'recvonly'}`, `video ${way} audio ${way}`], what);
+    // from a server that says that it sends all the same, and does
+    await it.first.setRemoteDescription(asVideo({ type: 'answer', sdp: theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6]) }));
+    assert.deepEqual([ways(it.first.given.at(-1)), /^a=(ssrc|msid)/m.test(it.first.given.at(-1).sdp), it.first.plain(), it.first.covered.size], ['video inactive audio inactive', false, [], 2], what);
+  }
+});
+
+test('whoever asks for the own description never sees what only WebRTC is told, while the next one is set or refused either', async () => {
+  const it = sealed(), seen = [], ways = () => it.first.localDescription?.sdp.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm).map((way) => way.slice(2)).join(' ');
+  it.js("at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], 'sendonly', [])");
+  await it.does('setLocal(null)');
+  await it.does(remote('answer', theirs(1, ['0', 'recvonly'])));
+  it.first.meanwhileOwn = () => {
+    // candidates come at any time, and WebRTC puts them into the text
+    if (it.first.local) it.first.local = { type: it.first.local.type, sdp: `${it.first.local.sdp}a=candidate:1\r\n` };
+    seen.push(ways());
+  };
+  // which comes before the step is done, and has the page tell the app
+  it.first.addEventListener('signalingstatechange', () => seen.push(`${it.first.signalingState}: ${ways()}`));
+  it.js("at(1).addTransceiver(2, 'audio', null, null, [], 'inactive', [])");
+  await it.does('setLocal(null)');
+  assert.deepEqual([seen, it.first.local.sdp.includes('a=recvonly')], [['sendonly', 'have-local-offer: sendonly inactive', 'sendonly inactive'], true]);
+  await assert.rejects(it.first.setLocalDescription({ type: 'offer', sdp: 'v=0\r\no=- 7 99 refused\r\n' }));
+  assert.equal(ways(), 'sendonly inactive');
+  await it.does(remote('answer', theirs(2, ['0', 'recvonly'], ['1', 'inactive'])));
+  // the line that was opened before is one that this side really receives in now
+  it.js("at(1).setDirection(1, 'sendrecv')");
+  seen.length = 0;
+  await it.does('setLocal(null)');
+  assert.deepEqual(seen, ['sendonly inactive', 'have-local-offer: sendrecv inactive', 'sendrecv inactive']);
+  const told = it.posts.filter((one) => /^1 local/.test(one)).map((one) => one.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm).join(' ').replace(/a=/g, ''));
+  assert.deepEqual(told.filter((one, i) => one !== told[i - 1]), ['sendonly', 'sendonly inactive', 'sendrecv inactive']);
+});
+
+test('an own offer is shown as the app has it also if that names itself in another way, or is set again', async () => {
+  for (const chrome of [124, 133, 144, 159]) {
+    const it = sealed(undefined, chrome), what = `Chrome ${chrome}`, way = ({ sdp }) => sdp.match(/^a=(sendrecv|sendonly|recvonly|inactive)(?=\r$)/gm).join(' '), given = () => way(it.first.local), shown = () => way(it.first.localDescription);
+    // WebRTC keeps only the numbers
+    const set = async (sdp) => { await it.first.setLocalDescription({ type: 'offer', sdp }); it.first.local = { type: 'offer', sdp: it.first.local.sdp.replace(/^o=.*(?=\r$)/m, (text) => `o=- ${text.split(' ').slice(1, 3).join(' ')} IN IP4 127.0.0.1`) }; };
+    const answer = (...line) => it.first.setRemoteDescription({ type: 'answer', sdp: theirs(1, line) });
+    it.js("at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], 'sendonly', [])");
+    const offer = (await it.first.createOffer()).sdp.replace(/^o=- (\S+ \S+) .*(?=\r$)/m, 'o=me $1 IN IP6 ::1');
+    await set(offer);
+    assert.deepEqual([given(), shown()], ['a=sendrecv', 'a=sendonly'], what);
+    await answer('0', 'recvonly');
+    // refused, while WebRTC still has the first
+    await assert.rejects(it.first.setLocalDescription({ type: 'offer', sdp: `${offer}a=refused\r\n` }));
+    assert.deepEqual([given(), shown()], ['a=sendrecv', 'a=sendonly'], what);
+    // one that says something else than what it was, and is refused too
+    await assert.rejects(it.first.setLocalDescription({ type: 'offer', sdp: `${offer.replace('a=sendonly', 'a=sendrecv')}a=refused\r\n` }));
+    assert.equal(shown(), 'a=sendonly', what);
+    let seen;
+    it.first.meanwhileOwn = () => { seen ??= shown(); };
+    for (let i = 0; i < 3; i++) await set(offer);
+    assert.deepEqual([seen, given(), shown(), Array.from(it.first.shut.values(), (all) => all.length)], ['a=sendonly', 'a=sendonly', 'a=sendonly', [1]], what);
+    // what the other side names in a line that was made safe goes to WebRTC as it is
+    await answer('0', 'recvonly', 5);
+    assert.match(it.first.given.at(-1).sdp, /^a=ssrc:5 /m, what);
+    // the same one again, but with it receiving by now
+    await set(offer.replace('a=sendonly', 'a=sendrecv'));
+    assert.deepEqual([given(), shown()], ['a=sendrecv', 'a=sendrecv'], what);
+    await answer('0', 'sendrecv', 5);
+    assert.deepEqual([shown(), it.first.plain()], ['a=sendrecv', []], what);
+  }
+});
+
+test('nobody hears a new line before the whole answer is there, and what the app chose for it meanwhile counts then', async () => {
+  for (const chrome of [109, 133, 144, 159]) for (const isRefused of [false, true]) {
+    const it = sealed(undefined, chrome), heard = [];
+    it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', []); at(1).addTransceiver(2, 'audio', null, null, [], 'recvonly', [])");
+    const [first, second] = it.first.lines, really = () => [first.isOn ?? true, second.isOn ?? true];
+    it.js('at(1).hear(2, false, 1)');
+    assert.equal(await it.does('setLocal(null)'), 'done ');
+    const plain = Object.getPrototypeOf(Object.getPrototypeOf(it.first)), real = plain.setRemoteDescription;
+    plain.setRemoteDescription = function (to) {
+      if (this === it.first) { heard.push(really()); it.js('at(1).hear(1, false, 1); at(1).hear(2, true, 1)'); }
+      if (this === it.first && isRefused) return Promise.reject(new Error('No'));
+      return real.call(this, to);
+    };
+    const said = await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5], ['1', 'sendonly', 6])));
+    plain.setRemoteDescription = real;
+    assert.equal(/^done/.test(said), !isRefused, said);
+    assert.ok(heard.length > 1 && heard.every((all) => !all[0] && !all[1]), `Chrome ${chrome}: ${JSON.stringify(heard)}`);
+    assert.deepEqual([really(), first.receiver.track.enabled, second.receiver.track.enabled], [[false, true], false, true]);
+  }
+});
+
+test('nobody hears a line of an answer that is refused halfway, as the connection ends first', async () => {
+  const it = sealed(undefined, 144);
+  it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', [])");
+  assert.equal(await it.does('setLocal(null)'), 'done ');
+  const [line] = it.first.lines, plain = Object.getPrototypeOf(Object.getPrototypeOf(it.first)), real = plain.setRemoteDescription, close = it.first.close;
+  let heard;
+  it.first.close = function () { heard = line.isOn ?? true; return close.call(this); };
+  plain.setRemoteDescription = function (to) { return this === it.first && to.type === 'answer' ? Promise.reject(new Error('No')) : real.call(this, to); };
+  const said = await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5])));
+  plain.setRemoteDescription = real;
+  assert.ok(!/^done/.test(said), said);
+  assert.equal(heard, false);
+  assert.equal(line.receiver.track.enabled, true);
 });
 
 test('what the app stops while its offer takes effect is stopped right after, and its tracks stay on or off', async () => {
@@ -217,7 +449,7 @@ test('sound that the server sends before this side knows of it is heard once it 
   };
   for (const [what, steps] of Object.entries(calls)) for (const isOld of [false, true]) {
     // with a made-up source in between, as for pictures, WebRTC would drop all of it
-    const it = sealed((text) => (isOld ? text.replace("/^audio/.test(part) ? part.replace", 'false ? part.replace').replace('one.isSound ? !one.isNamed && !one.hasTrack : one.isNamed', 'one.isNamed') : text));
+    const it = sealed((text) => (isOld ? text.replace('/^audio/.test(part) ? nameless(part)', 'false ? nameless(part)').replace('one.isSound ? !one.isNamed && !one.hasTrack : one.isNamed', 'one.isNamed') : text));
     it.first.isEarly = true;
     for (const step of steps) if (step.startsWith('add')) it.js(`at(1).${step}`); else assert.equal(await it.does(step), 'done ', what);
     assert.deepEqual([it.first.deaf().length, it.first.plain()], [isOld ? 1 : 0, []], what);
@@ -227,8 +459,8 @@ test('sound that the server sends before this side knows of it is heard once it 
 test('the same calls play something if any part of it is missing', async () => {
   const without = {
     'new lines are made safe first': ['(isStepwise && made !== bare ? cover() : Promise.resolve())', 'Promise.resolve()'],
-    'a source that nobody sends from': ["return give(type, made).then(", "return Promise.resolve(read().forEach((one) => { one.isNamed = true; })).then("],
-    'a track for every line': ["return /^a=msid:/m.test(text) ? text : text + 'a=msid:- ' + crypto.randomUUID() + '\\r\\n';", 'return text;'],
+    'a source that nobody sends from': ['made = eachLine(silent, ', 'made = eachLine(bare, (part) => part + "a=x\\r\\n"), unused = eachLine(silent, '],
+    'a track for every line': ['return /^a=msid:/m.test(text) ? text : tracked(text);', 'return text;'],
     'a line that is stopped stays silent': ['(this.isStopped(mid) ? unnamed(quiet(part)) : ', '('],
     'a new line is kept back before the answer': ['      lookAgain(lines);\n      stopped.forEach', '      stopped.forEach'],
     'nobody takes back an offer of this side': ["if (it.type !== 'offer' && it.type !== 'answer') return 'A connection that encrypts takes no ' + it.type;", ''],
@@ -242,7 +474,7 @@ test('the same calls play something if any part of it is missing', async () => {
         const next = now.replace(one, other);
         assert.notEqual(next, now, `${what} isn't written like that any more`);
         return next;
-      }, text), [109, 124, 159][seed % 3]);
+      }, text), [109, 124, 133, 140, 159][seed % 5]);
       leaked = (await call(it, chance(seed * 7919), false)).length;
     }
     assert.ok(leaked > 0, what);
@@ -256,7 +488,7 @@ const lines = ({ sdp }) => sdp.split(/^m=/m).slice(1).map((it) => [/^a=mid:(.*)\
 test('the web view gets a line silent and without its sources first, then as if nobody sent, then as it is, and the app only sees that', async () => {
   const it = sealed(), given = theirs(1, ['a', 'sendrecv', 5], ['b', 'sendonly', 6, 7]);
   assert.equal(await it.does(remote('offer', given)), 'done ');
-  assert.deepEqual(it.first.given.map(lines), [['a recvonly', 'b inactive'], ['a recvonly -', 'b inactive -'], ['a sendrecv 5', 'b sendonly 6 7']]);
+  assert.deepEqual(it.first.given.map(lines), [['a sendrecv', 'b sendonly'], ['a recvonly -', 'b inactive -'], ['a sendrecv 5', 'b sendonly 6 7']]);
   assert.equal(it.first.given[2].sdp, given);
   assert.deepEqual(it.posts.filter((one) => /^1 (remote|signaling|lines|done)/.test(one)).map((one) => one.split('\n')[0].split(' ')[1]), ['remote', 'signaling', 'lines', 'done']);
   assert.equal(it.last('remote'), `offer\n${given}`);
@@ -266,21 +498,64 @@ test('the web view gets a line silent and without its sources first, then as if 
   assert.equal(it.first.given.length, 4);
   await it.does('setLocal(null)');
   await it.does(remote('offer', theirs(3, ['a', 'sendrecv', 8], ['b', 'sendonly', 6], ['c', 'sendonly', 9])));
-  assert.deepEqual(it.first.given.slice(4).map((one) => lines(one)), [['a sendrecv 8', 'b sendonly 6', 'c inactive'], ['a sendrecv 8', 'b sendonly 6', 'c inactive -'], ['a sendrecv 8', 'b sendonly 6', 'c sendonly 9']]);
+  assert.deepEqual(it.first.given.slice(4).map((one) => lines(one)), [['a sendrecv 8', 'b sendonly 6', 'c sendonly'], ['a sendrecv 8', 'b sendonly 6', 'c inactive -'], ['a sendrecv 8', 'b sendonly 6', 'c sendonly 9']]);
 });
 
 test('an answer goes there the same way, with provisional ones that the app never hears of', async () => {
-  for (const chrome of [109, 124, 159]) {
+  for (const chrome of [109, 124, 133, 140, 159]) {
     const it = sealed(undefined, chrome), answer = theirs(1, ['0', 'sendrecv', 5]), states = [];
     it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
     await it.does('setLocal(null)');
     it.first.meanwhile = () => states.push(it.first.signalingState);
     it.posts.length = 0;
     assert.equal(await it.does(remote('answer', answer)), 'done ');
-    assert.deepEqual(it.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 recvonly'], ['pranswer', '0 recvonly -'], ['answer', '0 sendrecv 5']]);
+    assert.deepEqual(it.first.given.map((one) => [one.type, ...lines(one)]), [['pranswer', '0 sendrecv'], ['pranswer', '0 recvonly -'], ['answer', '0 sendrecv 5']]);
     assert.deepEqual([it.first.plain(), it.last('remote')], [[], `answer\n${answer}`]);
     assert.deepEqual(states.filter((one, i) => one !== states[i - 1]), ['have-local-offer', 'stable']);
     assert.deepEqual(it.posts.filter((one) => /^1 signaling/.test(one)).map((one) => one.split('\n')[1]), ['stable']);
+  }
+});
+
+test('an answer is given in both steps before the page does anything else, as new lines are played from the first one on', async () => {
+  const offered = async (change) => {
+    const it = sealed(change);
+    it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+    await it.does('setLocal(null)');
+    return it;
+  };
+  const it = await offered(), answer = theirs(1, ['0', 'sendrecv', 5]);
+  // how many it has as it begins with one and when it's through with it
+  const has = [];
+  it.first.meanwhile = () => has.push(it.first.given.length);
+  await it.does(remote('answer', answer));
+  assert.deepEqual(has, [1, 2, 2, 2, 3, 3]);
+  // nothing of the server's is only in the first, so that WebRTC can't refuse that one alone
+  const [first, second] = it.first.given.map((one) => one.sdp.split('\r\n').filter((text) => !/^a=(sendonly|sendrecv|recvonly|inactive|msid:- made-up-\d+)$/.test(text)));
+  assert.deepEqual(first, second);
+  // and if it does all the same, that's the end
+  const other = await offered((text) => { const next = text.replace('.map((sdp) => give(type, sdp));', ".map((sdp, i) => (i ? give(type, sdp) : Promise.reject(new Error('Not like this'))));"); assert.notEqual(next, text); return next; });
+  assert.match(await other.does(remote('answer', theirs(1, ['0', 'sendrecv', 5]))), /^undone /);
+  await other.settled();
+  assert.deepEqual([other.first.signalingState, other.last('failed')], ['closed', 'Error: Not like this']);
+  // also if the second one is refused before it has taken the first
+  const third = await offered((text) => { const next = text.replace('.map((sdp) => give(type, sdp));', ".map((sdp, i) => (i ? Promise.reject(new Error('Not like this')) : give(type, sdp)));"); assert.notEqual(next, text); return next; });
+  assert.match(await third.does(remote('answer', theirs(1, ['0', 'sendrecv', 5]))), /^undone /);
+  await third.settled();
+  assert.deepEqual([third.first.signalingState, third.last('failed')], ['closed', 'Error: Not like this']);
+});
+
+test('an offer takes the lines that the app added just as without encryption, whatever each side does in them', async () => {
+  const ways = ['sendrecv', 'sendonly', 'recvonly', 'inactive'];
+  for (const offered of ways) for (const mine of ways) for (const count of [1, 2]) {
+    const [sealedOne, plainOne] = await Promise.all([1, 2].map(async (number) => {
+      const it = sealed(), mids = ['a', 'b'].slice(0, count);
+      it.js(`at(${number}).addTrack(1, 7, 'mic', ['me']); at(${number}).setDirection(1, '${mine}')`);
+      assert.equal(await it.does(remote('offer', theirs(1, ...mids.map((mid) => [mid, offered]))), number), 'done ');
+      const all = number === 1 ? it.first : it.second;
+      return all.lines.map((one) => [one.mid, one.direction, !!one.isAdded]);
+    }));
+    assert.deepEqual(sealedOne, plainOne, `${offered}, ${mine}, ${count}`);
+    assert.equal(plainOne.find((one) => one[2])[0], offered.includes('recv') ? 'a' : null);
   }
 });
 
@@ -291,7 +566,7 @@ test('nobody takes a description back or gives a provisional one, and the connec
   assert.match(await it.does(back), /^undone /);
   assert.match(it.posts.at(-1), /takes no rollback/);
   await it.does('setLocal(null)');
-  it.js("at(1).setDirection(1, 'sendrecv')");
+  it.js("at(1).setDirection(-1, 'sendrecv')");
   await it.does('setLocal(null)');
   for (const what of [backHere, remote('offer', theirs(2, ['a', 'sendrecv', 6])), remote('pranswer', offer)]) assert.match(await it.does(what), /^undone /);
   assert.deepEqual([it.first.given.length, it.first.signalingState, it.last('failed')], [given, 'have-local-offer', undefined]);
@@ -309,7 +584,7 @@ test('nobody takes a description back or gives a provisional one, and the connec
 test('a line starts with the stream and the track of its server, also if only its sources say them', async () => {
   const it = sealed(), line = (mid, ...more) => ['m=audio 9 UDP 111', `a=mid:${mid}`, 'a=sendonly', ...more, ''].join('\r\n'), old = ['a=ssrc:5 cname:x', 'a=ssrc:5 msid:anna voice', 'a=ssrc:6 msid:anna voice'];
   await it.does(remote('offer', `v=0\r\n${line('a', ...old)}${line('b', 'a=msid:ben sound', 'a=ssrc:7 msid:ben sound')}${line('c')}`));
-  assert.deepEqual(it.first.given.map(({ sdp }) => sdp.match(/^a=msid:.*(?=\r$)/gm)), [['a=msid:anna voice', 'a=msid:ben sound', 'a=msid:- made-up'], null, ['a=msid:ben sound']]);
+  assert.deepEqual(it.first.given.map(({ sdp }) => sdp.replace(/made-up-\d+/g, 'made-up').match(/^a=msid:.*(?=\r$)/gm)), [['a=msid:anna voice', 'a=msid:ben sound', 'a=msid:- made-up'], null, ['a=msid:ben sound']]);
   assert.deepEqual(it.first.given[0].sdp.match(/a=ssrc/g), null);
 });
 
@@ -319,7 +594,7 @@ test('one that WebRTC refuses leaves the connection as it was, and one that it r
   assert.deepEqual([it.first.signalingState, it.posts.filter((one) => /^1 (failed|remote|signaling)/.test(one))], ['stable', []]);
   assert.equal(await it.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), 'done ');
   // in the second and the third step
-  for (const what of ['give(type, made)', 'give(it.type, real())']) {
+  for (const what of ['(isOffer ? give(type, made) : Promise.resolve())', 'give(it.type, real())']) {
     const other = sealed((text) => { const next = text.replace(what, "Promise.reject(new Error('Not like this'))"); assert.notEqual(next, text); return next; });
     assert.match(await other.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]))), /^undone /);
     await other.settled();
@@ -348,7 +623,7 @@ test('a description that WebRTC reads in another way than the script ends the co
 test('a line with the port 0 that goes along with another is made safe like any, and its end need not have a line break', async () => {
   const it = sealed(), along = theirs(1, ['a', 'sendrecv', 5]).replace('audio 9', 'audio 0').replace('a=ssrc', 'a=bundle-only\r\na=ssrc');
   await it.does(remote('offer', along.trim()));
-  assert.deepEqual(it.first.given.map(lines).slice(0, 2), [['a recvonly'], ['a recvonly -']]);
+  assert.deepEqual(it.first.given.map(lines).slice(0, 2), [['a sendrecv'], ['a recvonly -']]);
 });
 
 test('a connection that would not have the guard fails before it begins, whether its script is missing or without effect', async () => {

@@ -25,11 +25,14 @@ class Sealer {
   lines = new Map();
   /** What deriving a key waits for */
   hold = null;
+  /** Whether it ever began to encrypt a frame */
+  isEncrypting = false;
 
   constructor() {
     const subtle = {};
     for (const name of ['importKey', 'deriveBits', 'digest', 'decrypt', 'encrypt']) subtle[name] = crypto.subtle[name].bind(crypto.subtle);
     subtle.deriveKey = async (...all) => { await this.hold; return crypto.subtle.deriveKey(...all); };
+    subtle.encrypt = (...all) => { this.isEncrypting = true; return crypto.subtle.encrypt(...all); };
     this.now = 100_000;
     const context = { crypto: { subtle, getRandomValues: crypto.getRandomValues.bind(crypto) }, TransformStream, TextEncoder, Uint8Array, Date: { now: () => this.now } };
     this.it = vm.runInNewContext(`${script('cryptor', 'PeerPage')}\n${functionOf('cryptors', 'sealer')}; sealer`, context)((...all) => this.reports.push(all));
@@ -174,6 +177,21 @@ test('switching it on counts at once, also while a key is being made', async () 
   assert.notEqual(hex(await it.through(1, frame())), hex(PICTURE));
   go();
   await making;
+});
+
+test('a frame that was still being encrypted when it was switched off tells the app nothing, and the next one after it is on again does', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true);
+  const last = it.through(1, frame());
+  // the frame is in work by now
+  while (!it.isEncrypting) await soon();
+  it.it.turn(1, false);
+  assert.notDeepEqual(await last, PICTURE);
+  assert.deepEqual(it.states(1), []);
+  assert.deepEqual(await it.through(1, frame()), PICTURE);
+  it.it.turn(1, true);
+  assert.notDeepEqual(await it.through(1, frame()), PICTURE);
+  assert.deepEqual(it.states(1), ['OK']);
 });
 
 test('frames that only have a number for their codec wait until its name is known', async () => {

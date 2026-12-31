@@ -116,6 +116,24 @@ class EngineTest {
     fun playsNothingPlainOnceTheAppStoppedLines() = playsNothingPlain(EngineTests.Way.STOPPED)
 
     @Test
+    fun playsNothingPlainInALineOfThisSideThatAnOfferTakes() = playsNothingPlain(EngineTests.Way.TAKEN)
+
+    @Test
+    fun playsNothingPlainOfAnAnswerWithoutSources() = playsNothingPlain(EngineTests.Way.NAMELESS)
+
+    @Test
+    fun playsNothingPlainOfLinesThatAreReceivedLater() = playsNothingPlain(EngineTests.Way.LATE)
+
+    @Test
+    fun playsSeveralLinesWithSeveralStreams() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsSeveralLinesWithSeveralStreams() }
+    }
+
+    @Test
+    fun playsNothingPlainBeforeAnAnswer() = playsNothingPlain(EngineTests.Way.EARLY)
+
+    @Test
     fun playsWhatComesEarly() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.playsWhatComesEarly() }
@@ -124,7 +142,7 @@ class EngineTest {
     @Test
     fun playsNothingPlainOfLinesStoppedEarly() {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.playsNothingPlainOfLinesStoppedEarly(isStrict = playsAnswers()) }
+        runBlocking { tests.playsNothingPlainOfLinesStoppedEarly(isStrict = playsAnswers(), decodesStopped = decodesStoppedLines()) }
     }
 
     /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */
@@ -166,7 +184,11 @@ class EngineTest {
 
     private fun playsNothingPlain(way: EngineTests.Way) {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.playsNothingPlain(way, isStrict = way != EngineTests.Way.ANSWER || playsAnswers()) }
+        // where the web view doesn't play the sound of this side's lines by itself, there's nothing to compare with
+        val isOwn =
+            way in
+                setOf(EngineTests.Way.ANSWER, EngineTests.Way.TAKEN, EngineTests.Way.EARLY, EngineTests.Way.NAMELESS, EngineTests.Way.LATE)
+        runBlocking { tests.playsNothingPlain(way, isStrict = !isOwn || playsAnswers()) }
     }
 
     @Test
