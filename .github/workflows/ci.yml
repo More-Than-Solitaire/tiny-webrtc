@@ -92,12 +92,12 @@ jobs:
             adb shell dumpsys package com.google.android.webview | grep -m1 versionName
             sh servers/await-network.sh
             sh servers/await-calm.sh
-            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ !matrix.tests }} ${{ matrix.tests }}
+            sh servers/say-tests.sh ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ !matrix.tests }} ${{ matrix.tests }}
       - name: Say how many tests ran, and see that none is missing
         if: always()
         run: python3 .github/tests.py loopback/build/outputs/androidTest-results loopback-${{ matrix.api-level }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: android-${{ matrix.api-level }}-reports
           path: |
@@ -143,12 +143,12 @@ jobs:
           script: |
             adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
             sh servers/await-calm.sh
-            ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain ${{ matrix.tests }}
+            sh servers/say-tests.sh ./gradlew :tiny-webrtc-compat:connectedDebugAndroidTest --console=plain ${{ matrix.tests }}
       - name: Say how many tests ran, and see that none is missing
         if: always()
         run: python3 .github/tests.py tiny-webrtc-compat/build/outputs/androidTest-results compat-${{ matrix.api-level }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: compat-${{ matrix.api-level }}-reports
           path: |
@@ -188,14 +188,14 @@ jobs:
           # Google's tests on its own library, and then that library, in an app of its own, connected to tiny-webrtc-compat
           script: |
             sh servers/await-calm.sh
-            ./gradlew :compare:connectedGoogleDebugAndroidTest --console=plain
+            sh servers/say-tests.sh ./gradlew :compare:connectedGoogleDebugAndroidTest --console=plain
             ./gradlew :compare:installGoogleDebug --console=plain
-            ./gradlew :compare:connectedCompatDebugAndroidTest --console=plain
+            sh servers/say-tests.sh ./gradlew :compare:connectedCompatDebugAndroidTest --console=plain
       - name: Say how many tests ran, and see that none is missing
         if: always()
         run: python3 .github/tests.py compare/build/outputs/androidTest-results compare-${{ matrix.api-level }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: compare-${{ matrix.api-level }}-reports
           path: |
@@ -250,14 +250,14 @@ jobs:
             adb logcat -b crash,main,system -v threadtime '*:E' > errors.log 2>&1 &
             sh servers/await-network.sh
             sh servers/await-calm.sh
-            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain '-Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.CallServerTest' '-Pandroid.testInstrumentationRunnerArguments.callServers=true'
+            sh servers/say-tests.sh ./gradlew :loopback:connectedAndroidDeviceTest --console=plain '-Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.CallServerTest' '-Pandroid.testInstrumentationRunnerArguments.callServers=true'
       - name: Say how many tests ran, and see that none is missing
         if: always()
         run: python3 .github/tests.py loopback/build/outputs/androidTest-results servers
       - if: always()
         run: grep NOTE bridge.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: servers-reports
           path: |
