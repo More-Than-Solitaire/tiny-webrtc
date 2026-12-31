@@ -58,6 +58,11 @@ jobs:
           # Chrome 109, the oldest that can encrypt, and one whose frames don't say their codec
           - api-level: 33
             tests: -Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.EncryptionTest,org.morethansolitaire.tinywebrtc.loopback.EngineTest
+          # 113 and 133, as web views differ in what they keep back by themselves
+          - api-level: 34
+            tests: -Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.EncryptionTest,org.morethansolitaire.tinywebrtc.loopback.EngineTest
+          - api-level: 36
+            tests: -Pandroid.testInstrumentationRunnerArguments.class=org.morethansolitaire.tinywebrtc.loopback.EncryptionTest,org.morethansolitaire.tinywebrtc.loopback.EngineTest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -73,7 +78,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       # for OtherVersionTest, which connects these web views with today's Chrome
-      - if: matrix.api-level != 33
+      - if: ${{ !matrix.tests }}
         run: node servers/pages.mjs > pages.log 2>&1 &
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -87,7 +92,7 @@ jobs:
             adb shell dumpsys package com.google.android.webview | grep -m1 versionName
             sh servers/await-network.sh
             sh servers/await-calm.sh
-            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ matrix.api-level != 33 }} ${{ matrix.tests }}
+            ./gradlew :loopback:connectedAndroidDeviceTest --console=plain -Pandroid.testInstrumentationRunnerArguments.computerPages=${{ !matrix.tests }} ${{ matrix.tests }}
       - name: Say how many tests ran, and see that none is missing
         if: always()
         run: python3 .github/tests.py loopback/build/outputs/androidTest-results loopback-${{ matrix.api-level }}
