@@ -10,10 +10,10 @@ the library doesn't encrypt yet. We found it ourselves, and don't know of anybod
 - **A call server could have a line go on without encryption,** in all versions up to 0.12.8: with offers made for that, it could get the sound or pictures that your app sends in that line as they are, and have your app play some that aren't
   encrypted.
   - **How:** web views up to Chrome 146 take the lines of an offer one by one. If they refuse one of them, what they did for the lines before it stays done. A line that was turned down there could come back later without what encrypts.
-  - **How we know:** from WebRTC's source, which is the same there in the eight versions between Chrome 104 and 146 that we read. **We haven't seen it happen,** as we had no such web view to try it in. In Chrome 159 we tried it, and
-    everything stayed encrypted. We didn't look at Chrome 147 to 149.
+  - **How we know:** we saw it in web views with Chrome 133 and 144: what the app sent in that line arrived unencrypted at the other side, and plain sound and pictures from the other side were decoded. By WebRTC's source, it's the same
+    in all eight versions between Chrome 104 and 146 that we read. In Chrome 159 everything stayed encrypted. We didn't look at Chrome 147 to 149.
   - **Who:** whoever carries both the offers and answers and the sound and pictures, which is mostly a call server. Nobody else on the way, as WebRTC encrypts everything up to that server. `TinyWebRtc` tries each offer and answer on a
-    connection of its own first, which stops most of these.
+    connection of its own first, which stops many bad ones, but not this: a fresh connection takes it, as it has none of the lines it would clash with.
   - **Now** a connection that encrypts ends if the web view refuses an offer or answer that turns down a line in use, and takes no other one after that.
 
 Nothing changes in your app's code. Before, `setRemoteDescription` or `accept` only failed for such an offer or answer, and the call went on. Now the call ends too, and the reason says
