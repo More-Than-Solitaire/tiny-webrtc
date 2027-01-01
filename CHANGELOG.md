@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **On iOS, a connection could say "connecting" for good though the call was up,** if your app stopped one of its lines after its offer was set and before the answer was. The same could happen with "disconnected" or ICE's "checking". iOS's web
+  view goes on counting the transport that the line would have used. Now the state is that of what's in use. This is with the engine and `tiny-webrtc-compat`; `TinyWebRtc` wasn't affected.
+
 ## 0.12.7 (2026-12-31)
 
 - **Encrypted sound could stay silent for good once the other side sent it from another source in the same line,** as some call servers do for another person: mostly if the old one still sent for a moment after the offer or answer
