@@ -2390,19 +2390,30 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         println("The hidden line: $refusal, $first")
         check(refusal != null) { "The answer isn't refused" }
         gets.connection.setRemoteDescription(RtcDescription("answer", named))
-        soon("packets in the new line") {
-            while (arrived(gets).none { "ssrc $its," in it && "packetsReceived 0" !in it }) delay(100.milliseconds)
-        }
+        // Up to about Chrome 130, this side's stats only count the packets of a source for sound once one was decoded. But it reports to the other side what arrives.
+        val arrives = withTimeoutOrNull(20.seconds) {
+            while (number(sends, "remote-inbound-rtp", "packetsLost", its) == null) delay(100.milliseconds)
+        } != null
         delay(1.seconds)
         val then = decoded(gets, besides = known)
-        println("The right answer: $then, ${arrived(gets)}")
+        val sent = number(sends, "outbound-rtp", "packetsSent", its)
+        val (counted, beside) = listOf(its, known).map { number(gets, "inbound-rtp", "packetsReceived", it) }
+        // on one line and short, as CI only shows the start of it
+        val counts = "sent $sent, counted $counted, first line $beside, all ${number(gets, "transport", "bytesReceived")} bytes, $then"
+        println("The right answer: reported $arrives, $counts")
         check(first.samples == 0L && then.samples == 0L) { "What isn't encrypted is decoded: $first, then $then" }
         seal.setKey(0, SECRET)
         seal.turn(true)
         val ears = listened(gets.connection.transceivers().last())
         agree(sends, gets, sends)
-        check(isHeard(ears)) { "The new line isn't heard once it's encrypted, ${arrived(gets)}" }
+        val isLoud = isHeard(ears)
+        check(arrives && isLoud) { "Reported to arrive: $arrives, heard once encrypted: $isLoud; before that, $counts" }
     }
+
+    /** The number [name] in [side]'s stats of this [type], about the source [source] if it's not null, or null if they don't say one */
+    private suspend fun number(side: Side, type: String, name: String, source: String? = null): Long? = side.connection.stats().split("},{")
+        .firstOrNull { "\"$type\"" in it && (source == null || "\"ssrc\":$source," in it) }
+        ?.substringAfter("\"$name\":", "")?.takeWhile { it == '-' || it.isDigit() }?.toLongOrNull()
 
     /** How the packets of the other side say which line they're for: with its mid, not at all, or not though the descriptions say so, as with some servers */
     private enum class Mids { SENT, MISSING, ONLY_SAID }
