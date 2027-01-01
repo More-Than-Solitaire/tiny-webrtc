@@ -1023,6 +1023,30 @@ test('nothing goes out as it is while a connection that failed takes a moment to
   }
 });
 
+test('WebRTC gets each description only once it is done with the one before, so an answer that comes too early is judged right, and nothing of this side waits behind one that is refused', async () => {
+  for (const chrome of CHROMES) {
+    const gone = halfway(theirs(3, ['0', 'gone'], ['a', 'recvonly']));
+    for (const [all, seen] of [
+      [['setLocal(null)', remote('answer', gone)], ['own', 'own is there', 'theirs', 'theirs is refused']],
+      [[remote('offer', gone), 'setLocal(null)', `setLocal(${JSON.stringify({ type: 'offer', sdp: theirs(4, ['0', 'sendrecv'], ['a', 'recvonly']) })})`], ['theirs', 'theirs is refused']],
+    ]) {
+      const it = await talking(chrome), plain = Object.getPrototypeOf(Object.getPrototypeOf(it.first)), { setLocalDescription, setRemoteDescription } = plain, happened = [];
+      // it takes a while for each
+      const slowly = (what, set) => async function (to) {
+        happened.push(what);
+        for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+        await set.call(this, to).then(() => happened.push(`${what} is there`), (e) => { happened.push(`${what} is refused`); throw e; });
+      };
+      Object.assign(plain, { setLocalDescription: slowly('own', setLocalDescription), setRemoteDescription: slowly('theirs', setRemoteDescription) });
+      await Promise.all(all.map((what) => it.does(what)));
+      await it.settled();
+      assert.match(it.last('failed') ?? 'nothing', /^Error: A refused offer or answer turned a line down/);
+      // an answer comes in steps, which are given at once
+      assert.deepEqual(happened.filter((one, i) => one !== happened[i - 1]), seen);
+    }
+  }
+});
+
 test('a refused description ends no connection if it turns nothing down that is in use, or if nobody waits for it', async () => {
   for (const chrome of CHROMES) {
     const it = await talking(chrome), all = [['0', 'sendrecv', 5], ['a', 'sendonly', 6]];

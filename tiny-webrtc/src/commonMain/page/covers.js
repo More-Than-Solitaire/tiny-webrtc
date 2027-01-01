@@ -229,7 +229,8 @@ window.RTCPeerConnection = class extends PlainConnection {
   // Whether WebRTC could leave a line that's in use without what encrypts and decrypts if it refuses this description of the other side's. Up to 146, by its source, it takes the lines one by one, and if it refuses one, it keeps what it did
   // for those before it: one that's turned down has lost its channel then, and gets a new one with the next description, which knows nothing of that. This side's own needn't be asked about, as WebRTC takes no others once it refused one like that.
   mayLose(sdp, isOffer) {
-    // it looks at none of the lines of an answer that it isn't waiting for
+    // It looks at none of the lines of an answer that it isn't waiting for. What's asked here is still so when it gets there, and nothing of this side's waits behind it, as the page gives it one description after another: the next one only
+    // once it's done with the one before (`steps` in connection.js and peer.js).
     if (!isOffer && this.signalingState !== 'have-local-offer') return false;
     const all = midsIn({ sdp: sdp }), kept = keptIn(sdp);
     return this.getTransceivers().some((t) => t.mid !== null && t.direction !== 'stopped' && all.indexOf(t.mid) >= 0 && kept.indexOf(t.mid) < 0);

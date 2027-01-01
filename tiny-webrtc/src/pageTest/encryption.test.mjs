@@ -687,6 +687,27 @@ test('takes the next offer only once the first one is answered, though the app g
   assert.deepEqual(page.given.filter(([type]) => type !== 'trial').map(([, sdp]) => lines(sdp).length), [1, 1, 1, 2, 2, 2]);
 });
 
+test('gives the web view each description only once it is done with the one before, and none of this side after one that ended the connection', async () => {
+  const known = 'v=0\r\n' + part('audio', 0, 11) + part('video', 1, 12), gone = known.replace('video 9', 'video 0');
+  for (const isOwnFirst of [true, false]) {
+    const { page, answers } = answering();
+    await answers(known);
+    await page.run("steps = Promise.resolve(); pc.local = { type: 'answer', sdp: 'v=0\\r\\n' }; pc.state = 'stable'");
+    const Connection = Object.getPrototypeOf(page.context.RTCPeerConnection.prototype), take = Connection.setRemoteDescription, happened = [];
+    const slowly = async (what) => { happened.push(what); for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
+    Object.assign(Connection, {
+      async createOffer() { return { type: 'offer', sdp: 'v=0\r\no=- 7 2 IN IP4 127.0.0.1\r\n' }; },
+      async setLocalDescription(it) { await slowly('own'); Object.assign(this, { local: it, state: 'have-local-offer' }); happened.push('own is there'); },
+      async setRemoteDescription(it) { if (this !== page.pc) return take.call(this, it); await slowly('theirs'); happened.push('theirs is refused'); throw new Error('Not like this'); },
+    });
+    const [own, other] = ['offerAgain(1)', `${isOwnFirst ? 'accept' : 'answerAgain'}(2, ${JSON.stringify(gone)})`];
+    page.run(isOwnFirst ? `${own}; ${other}` : `${other}; ${own}`);
+    for (let i = 0; i < 12; i++) { page.takes(); await soon(); }
+    assert.ok(page.posts.some((it) => /^failed Error: A refused offer or answer turned a line down/.test(it)), page.posts.join('\n'));
+    assert.deepEqual(happened.filter((one, i) => one !== happened[i - 1]), isOwnFirst ? ['own', 'own is there', 'theirs', 'theirs is refused'] : ['theirs', 'theirs is refused']);
+  }
+});
+
 test("sends no codec that can't be encrypted, also once the web view gets to see the sources", async () => {
   const { page, answers } = answering();
   // what a script after this one changes stays changed as well
