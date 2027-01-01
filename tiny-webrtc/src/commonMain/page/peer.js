@@ -288,7 +288,8 @@ function stale(sdp) {
 }
 // refuses the candidates of the other side's description [sdp], unless they belong to [kept] too
 function forget(sdp, kept) {
-  ufrags(sdp).forEach((it) => { if (ufrags(kept).indexOf(it) < 0) past.push(it); });
+  const stay = new Set(ufrags(kept));
+  new Set(ufrags(sdp)).forEach((it) => { if (!stay.has(it)) past.push(it); });
   addEarly();
 }
 // goes on after the other side's description replaced [before]

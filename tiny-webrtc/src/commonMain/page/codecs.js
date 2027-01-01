@@ -83,13 +83,15 @@ function inOrder(sdp, kind, names) {
   return sdp.split(/^(?=m=)/m).map((part) => {
     const head = part.indexOf('m=' + kind + ' ') === 0 && /^(m=\S+ \S+ \S+ )([\d ]+)/.exec(part);
     if (!head) return part;
-    const all = head[2].trim().split(' '), first = [];
-    const add = (number) => { if (all.indexOf(number) >= 0 && first.indexOf(number) < 0) first.push(number); };
+    const all = head[2].trim().split(' '), others = new Set(all), first = [], repeats = {};
+    const add = (number) => { if (others.delete(number)) first.push(number); };
+    part.replace(/^a=fmtp:(\d+) apt=(\d+)/gm, (line, number, of) => { (repeats[of] = repeats[of] || []).push(number); });
     names.forEach((name) => part.replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (line, number, codec) => {
       if (codec.toLowerCase() !== name.toLowerCase()) return;
       add(number);
-      part.replace(new RegExp('^a=fmtp:(\\d+) apt=' + number + '(?!\\d)', 'gm'), (text, repeats) => add(repeats));
+      (repeats[number] || []).forEach(add);
+      delete repeats[number];
     }));
-    return head[1] + first.concat(all.filter((it) => first.indexOf(it) < 0)).join(' ') + part.slice(head[0].length);
+    return head[1] + first.concat(all.filter((it) => others.has(it))).join(' ') + part.slice(head[0].length);
   }).join('');
 }
