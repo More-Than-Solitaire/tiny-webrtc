@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.8 (2027-01-01)
 
 ### Security: please update if your app encrypts
 
