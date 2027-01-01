@@ -2028,8 +2028,8 @@ class EngineTests(
         return Decoded(sum("framesDecoded").toInt(), sum("totalAudioEnergy"), sum("jitterBufferEmittedCount").toLong())
     }
 
-    /** Returns once [side] sent something in so many [lines], or there would be nothing to play; [what] is for the message if it doesn't */
-    private suspend fun sendsInEach(side: Side, lines: Int, what: String) {
+    /** Returns once [side] sent something in so many [lines], or there would be nothing to play; [what] is for the message if it doesn't, [onFail] adds to it */
+    private suspend fun sendsInEach(side: Side, lines: Int, what: String, onFail: suspend () -> String = { "" }) {
         var sent = emptyList<Int>()
         withTimeoutOrNull(15.seconds) {
             while (sent.count { it > 20 } < lines) {
@@ -2037,7 +2037,7 @@ class EngineTests(
                 sent = side.connection.stats().split("},{").filter { "\"outbound-rtp\"" in it }
                     .map { it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit).toInt() }
             }
-        } ?: error("Not every line sent something, $what: $sent")
+        } ?: error("Not every line sent something, $what: $sent${onFail()}")
     }
 
     /** What [side]'s stats say of what goes through each line: its kind, its source, how many packets and how many frames were coded */
@@ -3388,12 +3388,15 @@ class EngineTests(
                 check((refusal != null) == isHeldBack) { "Taking back an offer ends with $refusal" }
             }
             if (way == Way.TAKES_BACK && first == 1000) {
-                val refusal = runCatching { gets.connection.setRemoteDescription(told) }.exceptionOrNull()
-                check((refusal != null) == isHeldBack) { "An offer while this side's is open ends with $refusal" }
-                if (refusal != null) {
-                    sends.connection.setLocalDescription(RtcDescription("rollback", ""))
-                    return answered(open!!)
+                // The guarded run has the other side refuse this side's offer while its own is open. The plain control takes the same
+                // way: both roll the glare offer back and answer the open one, so a plain connection tells a WebKit fault at that turn
+                // from one of the guard's. Only the guarded run is asked to refuse; the plain one simply never takes the glare offer.
+                if (isHeldBack) {
+                    val refusal = runCatching { gets.connection.setRemoteDescription(told) }.exceptionOrNull()
+                    check(refusal != null) { "An offer while this side's is open isn't refused: $refusal" }
                 }
+                sends.connection.setLocalDescription(RtcDescription("rollback", ""))
+                return answered(open!!)
             } else {
                 gets.connection.setRemoteDescription(told)
             }
@@ -3628,6 +3631,17 @@ class EngineTests(
                 }
                 fun all(side: Side) =
                     side.connection.transceivers().map { "${it.mid} ${it.direction} ${it.currentDirection} ${it.isStopped}" }
+                // each line's mid, direction, currentDirection, whether it ended and whether its sender has a track, next to what each outbound line sent,
+                // so a line that sends nothing can be told from one the guard turned off (ended or stopped) or one that only receives. The transform and the
+                // live encodings are the page's to see; a line that's sendonly with a track and a mid but sends nothing points to its encoder or the web view.
+                suspend fun lineState(side: Side): String {
+                    val out = side.connection.stats().split("},{").filter { "\"outbound-rtp\"" in it }.map {
+                        it.substringAfter("\"mid\":\"", "?").substringBefore('"') + "=" + it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit)
+                    }
+                    return side.connection.transceivers().joinToString(", ") {
+                        "[${it.mid} ${it.direction} ${it.currentDirection} stopped=${it.isStopped} track=${it.sender.track != null}]"
+                    } + " outbound-rtp{${out.joinToString(" ")}}"
+                }
                 if (lines.size < fed.size) error("No lines $way: ${all(gets)}, and ${all(sends)} of the other side")
                 check(lines.size == fed.size) { "It gets ${lines.size} lines of ${fed.size}, $way" }
                 for (it in lines) {
@@ -3641,7 +3655,7 @@ class EngineTests(
                 }
                 // the app takes its time
                 tells(IDLE)
-                sendsInEach(sends, fed.size, "$way")
+                sendsInEach(sends, fed.size, "$way") { "\n  sends ${lineState(sends)}\n  gets ${lineState(gets)}" }
                 if (!isHeldBack) {
                     patience.measure(PLAIN, limit = if (isStrict) 15.seconds else 3.seconds) { decoded(gets).samples > 0 }
                     // for those who listen to the device
