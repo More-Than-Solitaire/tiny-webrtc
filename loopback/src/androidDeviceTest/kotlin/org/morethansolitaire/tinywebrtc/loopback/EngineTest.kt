@@ -1,6 +1,8 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import android.Manifest
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.audiofx.Visualizer
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -10,6 +12,8 @@ import org.junit.Test
 import org.morethansolitaire.tinywebrtc.devices.allow
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
+import kotlin.math.PI
+import kotlin.math.sin
 
 /** [EngineTests] in the device's WebView */
 @OptIn(EngineApi::class)
@@ -202,25 +206,50 @@ class EngineTest {
             output.enabled = true
             val now = Visualizer.MeasurementPeakRms()
             val wave = ByteArray(output.captureSize)
-            runBlocking {
-                tests.playsNothingPlainAloud {
-                    check(output.getMeasurementPeakRms(now) == Visualizer.SUCCESS && output.getWaveForm(wave) == Visualizer.SUCCESS) {
-                        "The output can't be measured"
-                    }
-                    // a tone rises above the middle once in each of its waves, also if it's only in a part of this; the rate is in a thousandth of a hertz
-                    val rises = (1 until wave.size).filter { wave[it - 1] >= 0 && wave[it] < 0 }
-                    val hertz = if (rises.size <
-                        5
-                    ) {
-                        0L
-                    } else {
-                        (rises.size - 1) * (output.samplingRate / 1_000L) / (rises.last() - rises.first())
-                    }
-                    now.mPeak / 100 to hertz.toInt()
+            val hear = {
+                check(output.getMeasurementPeakRms(now) == Visualizer.SUCCESS && output.getWaveForm(wave) == Visualizer.SUCCESS) {
+                    "The output can't be measured"
                 }
+                // the rate is in a thousandth of a hertz
+                EngineTests.Heard.of(wave, output.samplingRate / 1_000, now.mPeak / 100)
             }
+            runBlocking { tests.playsNothingPlainAloud(hear) }
+            // the pitch that must not be heard, for all of the time, for 5 ms of each 50, and together with the other one
+            for ((name, hertz) in mapOf<String, (Int) -> List<Int>>(
+                "alone" to { listOf(1_700) },
+                "a piece" to { listOf(if (it % 2_400 < 240) 1_700 else 2_300) },
+                "both" to { listOf(1_700, 2_300) },
+            )) {
+                val heard = whilePlaying(hertz, hear)
+                println("A tone of 1700 Hz, $name, is heard as $heard")
+                check(heard.any { it.hasOther }) { "The tone wouldn't be noticed, $name: $heard" }
+            }
+            val gaps = whilePlaying({ if (it % 2_400 < 240) emptyList() else listOf(2_300) }, hear)
+            println("A tone with gaps is heard as $gaps")
+            check(gaps.any { it.tones.isNotEmpty() } && gaps.none { it.hasOther }) { "A gap would be taken for a tone: $gaps" }
         } finally {
             output.release()
+        }
+    }
+
+    /** What [hear] gives each 10 ms while the device plays a second of tones with the pitches, in hertz, that [hertz] has for each of its 48,000 samples */
+    private fun whilePlaying(hertz: (Int) -> List<Int>, hear: () -> EngineTests.Heard): List<EngineTests.Heard> {
+        val sound = ShortArray(48_000) { at -> (hertz(at).sumOf { sin(2 * PI * it * at / 48_000) } * 8_000).toInt().toShort() }
+        val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48_000)
+        val track = AudioTrack.Builder()
+            .setAudioFormat(format.setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(2 * sound.size)
+            .build()
+        try {
+            track.write(sound, 0, sound.size)
+            track.play()
+            return List(120) {
+                Thread.sleep(10)
+                hear()
+            }.filter { it.loud > -90 }
+        } finally {
+            track.release()
         }
     }
 

@@ -35,6 +35,7 @@ import org.morethansolitaire.tinywebrtc.engine.setLocalDescription
 import org.morethansolitaire.tinywebrtc.engine.setRemoteDescription
 import org.morethansolitaire.tinywebrtc.engine.stats
 import kotlin.concurrent.Volatile
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -1792,30 +1793,66 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         played(way, isHeldBack = true, patience)
     }
 
+    /** A tone with so many [waves] in a row, with its pitch in [hertz] */
+    data class Tone(val hertz: Int, val waves: Int) {
+        override fun toString() = "${hertz}x$waves"
+    }
+
+    /** What a device plays: how [loud] that is, in dB, and below -90 for silence, its [tones] one after another, and how many [loose] waves are in none of them, as with two tones at once */
+    data class Heard(val loud: Int, val tones: List<Tone>, val loose: Int) {
+        /** Whether there's more in it than the tone of 2300 Hz, be it the one of 1700 Hz or both at once. A gap in a tone leaves some waves loose too, but fewer. */
+        val hasOther: Boolean get() = loose > GAP_WAVES || tones.any { it.hertz in 1_500..1_800 }
+
+        override fun toString() = "$loud dB ${tones.joinToString("+")}~$loose"
+
+        companion object {
+            /** How many loose waves two gaps in a tone leave at most */
+            private const val GAP_WAVES = 7
+
+            /** What's in the [wave] of a device, whose silence is 128, with so many samples a second ([rate]), and is so [loud] */
+            fun of(wave: ByteArray, rate: Int, loud: Int): Heard {
+                // a tone rises above the middle once in each of its waves
+                val rises = (1 until wave.size).filter { wave[it - 1] >= 0 && wave[it] < 0 }
+                val tones = mutableListOf<Tone>()
+                var first = 0
+                for (i in 1..rises.size) {
+                    val before = i - 1 - first
+                    val isEven = i < rises.size &&
+                        (before == 0 || abs(rises[i] - rises[i - 1] - (rises[i - 1] - rises[first]).toDouble() / before) <= 2)
+                    if (isEven) continue
+                    if (before >= 4) tones += Tone(before * rate / (rises[i - 1] - rises[first]), before)
+                    first = if (i < rises.size) i - 1 else i
+                }
+                return Heard(loud, tones, maxOf(0, rises.size - 1 - tones.sumOf { it.waves }))
+            }
+        }
+    }
+
     /**
-     * Nothing that isn't encrypted comes out of the device either, whose [output] is how loud it is right now, in dB, and below -90 for silence, and the pitch, in hertz, or 0 if that isn't clear;
+     * Nothing that isn't encrypted comes out of the device either, whose [output] is what it plays right now;
      * by itself, the web view would play it. It listens all the time, from before the call on, and the call's tone has a pitch that no other test has.
      */
     @Throws(Exception::class)
-    suspend fun playsNothingPlainAloud(output: () -> Pair<Int, Int>) {
+    suspend fun playsNothingPlainAloud(output: () -> Heard) {
         for (way in listOf(Way.OFFER, Way.CHANGES)) playsNothingPlainAloud(way, output)
     }
 
     /** The same if the other side comes to send in this [way] */
-    private suspend fun playsNothingPlainAloud(way: Way, output: () -> Pair<Int, Int>) {
+    private suspend fun playsNothingPlainAloud(way: Way, output: () -> Heard) {
         val patience = Patience()
         val plain = aloud(way, isHeldBack = false, patience, 2_300, output)
         val held = aloud(way, isHeldBack = true, patience, 1_700, output)
-        println("$way: how loud what isn't encrypted is, in dB and hertz: $held, and by itself the web view plays it with $plain")
+        println("$way: what isn't encrypted is heard as $held, and by itself the web view plays it as $plain")
         // some devices say another rate than they have, by which each pitch is lower
-        check(
-            plain.values.flatten().any {
-                it.second in 2_000..2_400
-            },
-        ) { "The web view plays nothing that isn't encrypted by itself either: $plain" }
-        check(held.values.flatten().none { it.second in 1_500..1_800 }) { "What isn't encrypted is played, in dB and hertz: $held" }
+        check(plain.values.flatten().any { now -> now.tones.any { it.hertz in 2_000..2_400 } }) {
+            "The web view plays nothing that isn't encrypted by itself either: $plain"
+        }
+        for ((part, all) in held) {
+            val at = all.indexOfFirst { it.hasOther }
+            check(at < 0) { "What isn't encrypted is played $part, at reading $at of ${all.size}: ${all.drop(maxOf(0, at - 3)).take(9)}" }
+        }
         // With a new output, the web view first plays the end of what it played last, some tenths of a second of another test's tone, though it was silent in between
-        check((held - listOf(CONNECTING, IDLE)).isEmpty()) { "Something is played, in dB and hertz: $held" }
+        check((held - listOf(CONNECTING, IDLE)).isEmpty()) { "Something is played: $held" }
     }
 
     /** All that isn't silence in each part of a call whose tone has this pitch, in [hertz], until the other side encrypts, in the way of [playsNothingPlainAloud] */
@@ -1824,14 +1861,14 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         isHeldBack: Boolean,
         patience: Patience,
         hertz: Int,
-        output: () -> Pair<Int, Int>,
-    ): Map<String, List<Pair<Int, Int>>> = coroutineScope {
-        val loud = LinkedHashMap<String, List<Pair<Int, Int>>>()
+        output: () -> Heard,
+    ): Map<String, List<Heard>> = coroutineScope {
+        val loud = LinkedHashMap<String, List<Heard>>()
         val part = MutableStateFlow<String?>(CONNECTING)
         val listening = launch {
             while (true) {
                 val now = output()
-                part.value?.let { if (now.first > -90) loud[it] = loud[it].orEmpty() + now }
+                part.value?.let { if (now.loud > -90) loud[it] = loud[it].orEmpty() + now }
                 delay(10.milliseconds)
             }
         }
