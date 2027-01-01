@@ -1,6 +1,6 @@
 name: Try 18.5
 
-# Runs the iOS tests on iOS 18.5 alone, with the test bundle's link to libswiftWebKit weak so it loads there (see ios-test/project.yml). 18.5 runs on macos-15 with Xcode 26.2, as scratch/ios-versions does for its set. One fast test runs first, so the job stops at once if the bundle still doesn't load, before the suite.
+# Runs the iOS tests on iOS 18.5 alone, built with Xcode 16.4 (the default on macos-15): its SDK is iOS 18.5, which has no libswiftWebKit at all, so nothing can link to it and the test bundle loads there, the way apps for 18.5 were built. An otool check right after the build stops at once if swiftWebKit got in anyway. Then one fast test runs before the suite, so the job still stops early if the bundle doesn't load.
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
         run: |
           [ -x "$JAVA_HOME_21_arm64/bin/java" ] || { echo "::error::This image has no Java 21 any more (JAVA_HOME_21_arm64). Use actions/setup-java again."; exit 1; }
           echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
-      - run: echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
+      - run: echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: >-
           ./gradlew :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:compileKotlinIosArm64
@@ -37,6 +37,14 @@ jobs:
           [ "$UDID" ] || { echo "::error::iOS 18.5 is not installed on this image"; exit 1; }
           echo "=== iOS 18.5: $UDID"
           xcodebuild build-for-testing $(options "$UDID")
+          # 18.5's SDK has no swiftWebKit, so the bundle shouldn't link it; if it somehow did, it wouldn't load on 18.5, so stop here before the 12 minutes of booting and installing
+          BUNDLE=build/Build/Products/Debug-iphonesimulator/LoopbackTests.xctest/LoopbackTests
+          if otool -L "$BUNDLE" | grep -q swiftWebKit; then
+            echo "::error::The test bundle still links swiftWebKit, so it won't load on 18.5:"
+            otool -L "$BUNDLE" | grep swiftWebKit
+            exit 1
+          fi
+          echo "=== no swiftWebKit in the test bundle's link"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID"
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app

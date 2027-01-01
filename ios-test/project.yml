@@ -34,8 +34,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        # The Swift tests import WebKit; an Xcode 26 build links libswiftWebKit.dylib firmly, which an iOS 18.5 simulator hasn't, so the test bundle won't load there. Weak-linking it lets the bundle load on 18.5 (its WebKit overlay resolves at use). The library is Kotlin/Native (platform.WebKit cinterop), so it never pulls this in, and nor does the app target.
-        OTHER_LDFLAGS: $(inherited) -framework LoopbackKit -weak-lswiftWebKit
+        OTHER_LDFLAGS: $(inherited) -framework LoopbackKit
 schemes:
   LoopbackTests:
     build:
