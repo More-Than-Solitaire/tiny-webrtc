@@ -171,7 +171,7 @@ internal class FactoryPage(
          */
         private const val HTML =
             "<!doctype html>\n<meta http-equiv=\"Content-Security-Policy\" " +
-                "content=\"default-src 'none'; script-src 'unsafe-inline' blob:; img-src data:\">\n" +
+                "content=\"default-src 'none'; script-src 'unsafe-inline' blob:; img-src data:; media-src blob:\">\n" +
                 "<script>\n$BRIDGE\n${PageScripts.FACTORY}\n${PageScripts.PLAYING}\n${PageScripts.TRACKS}\n" +
                 "${PageScripts.CAMERAS}\nfunction make(number) {\n" +
                 "${PageScripts.CHANNELS}\n${PageScripts.CLOCKS}\n${PageScripts.SENDERS}\n${PageScripts.LINES}\n${PageScripts.CONNECTION}\n}\nbridge.post('$READY');\n</script>"
