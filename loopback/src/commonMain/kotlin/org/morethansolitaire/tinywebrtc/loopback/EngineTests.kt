@@ -2957,7 +2957,7 @@ class EngineTests(
             for (it in lines) {
                 Crypt(it::decrypt).it.apply {
                     setKey(0, SECRET)
-                    turn(true)
+                    turn(isGuarded)
                 }
             }
             val blocks = Blocks().also { lines[1].remoteTrack.addSampleListener(it) }

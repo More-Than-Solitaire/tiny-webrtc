@@ -38,6 +38,11 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     suspend fun paced(way: Int, rounds: Int, seconds: Int) =
         inPage(seconds, "for (let i = 0; i < $rounds; i++) { tell(await ends.pace()); tell(await ends.ending($way, 1, 9, 2, 3, 15000)); }")
 
+    /** Whether a connection comes to rest if one of its lines is stopped up to 180 ms before that begins, [rounds] times for each pause */
+    @Throws(Exception::class)
+    suspend fun closingAfterAStop(rounds: Int, seconds: Int) =
+        inPage(seconds, "for (const ms of [0, 60, 120, 180]) for (let i = 0; i < $rounds; i++) tell(await ends.stopsThenCloses(ms))")
+
     /** What goes on after an answer that the web view refuses halfway, [rounds] times */
     @Throws(Exception::class)
     suspend fun halfway(rounds: Int) = inPage(rounds * 30, "for (let i = 0; i < $rounds; i++) tell(await ends.halfway())")
@@ -91,7 +96,6 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** What ends the lines and counts */
         const val SCRIPT =
             $$"""
-
             // What goes through of lines that end. Each of `ends` gives its rows as text.
             window.ends = (() => {
               const Below = typeof UnguardedConnection !== 'undefined' ? UnguardedConnection : PlainConnection;
@@ -247,6 +251,16 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   const mids = all.map((one) => one.t.mid);
                   await it.pc.setRemoteDescription({ type: 'offer', sdp: b.pc.localDescription.sdp.split(/^(?=m=)/m).map((part) => (mids.includes((/^a=mid:(\S+)/m.exec(part) || [])[1]) ? part.replace(/^(m=\S+ \d+ \S+).*/, '$1 97').replace(/^a=(rtpmap|fmtp|rtcp-fb|ssrc|ssrc-group|rid|simulcast):.*\r\n/gm, '') + 'a=rtpmap:97 nothing/8000\r\n' : part)).join('') });
                   all.forEach((one) => { one.at = Date.now(); });
+                  await it.pc.setLocalDescription(await it.pc.createAnswer());
+                },
+                // the same as steps and offer, with a candidate with the port 0 in each line that's turned down
+                steps0: (it, all, b) => inSteps(it, b, (sdp) => { const mids = all.map((one) => one.t.mid); return withPort(without(sdp, mids), mids, 0); }),
+                offer0: async (it, all, b) => {
+                  await b.pc.setLocalDescription(await b.pc.createOffer());
+                  const mids = all.map((one) => one.t.mid);
+                  all.forEach((one) => { one.at = Date.now(); });
+                  await it.pc.setRemoteDescription({ type: 'offer', sdp: withPort(without(b.pc.localDescription.sdp, mids), mids, 0) });
+                  await wait(500);
                   await it.pc.setLocalDescription(await it.pc.createAnswer());
                 },
               };
@@ -688,9 +702,67 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   return row;
                 },
               };
+              // What a line is called after an offer that turns it down and before the answer, and what the text says of it: by the web view itself, and through the library. And the same after an answer.
+              FACTS[6] = async () => {
+                const rows = [], all = (pc) => pc.getTransceivers().slice(1).map((t) => `${t.mid} ${t.direction} ${t.currentDirection} ${t.stopped} ${t.sender.track ? 1 : 0}`).join(', ');
+                const partOf = (pc) => pc.remoteDescription.sdp.split(/^(?=m=)/m).slice(2).map((part) => part.match(/^(m=\S+ \d+|a=candidate\S*( \S+){5})/gm).join('/').replace(/m=|a=candidate:/g, '')).join(', ');
+                for (const isGuarded of [false, true]) for (const port of [null, 0, 5000]) for (const type of ['offer', 'answer']) {
+                  const a = make(isGuarded), b = make(false);
+                  pair(a, b);
+                  for (let i = 0; i < 2; i++) { const t = a.pc.addTransceiver('audio', { direction: 'sendrecv' }); a.crypt(t.sender, true, true); await a.give(t.sender, trackOf('audio')); }
+                  await agree(a, b);
+                  await until(() => a.pc.connectionState === 'connected', 9000);
+                  const [from, to] = type === 'offer' ? [b, a] : [a, b];
+                  await from.pc.setLocalDescription(await from.pc.createOffer());
+                  if (type === 'answer') { await to.pc.setRemoteDescription(from.pc.localDescription); await to.pc.setLocalDescription(await to.pc.createAnswer()); }
+                  const mids = a.pc.getTransceivers().slice(1).map((t) => t.mid), sdp = without(b.pc.localDescription.sdp, mids);
+                  const how = await said(a.pc.setRemoteDescription({ type, sdp: port === null ? sdp : withPort(sdp, mids, port) })), at = all(a.pc);
+                  await wait(300);
+                  const then = all(a.pc), text = partOf(a.pc);
+                  const after = type === 'offer' ? await said(a.pc.createAnswer().then((it) => a.pc.setLocalDescription(it))) + ' ' + all(a.pc) : '';
+                  rows.push(`${isGuarded ? 1 : 0} ${type} ${port}: ${how} | ${at} | ${then === at ? 'the same' : then} | ${text} | ${after}`);
+                  a.done(); b.done();
+                }
+                return rows.join(' ;; ');
+              };
+              // What the web view says of a track that's taken from a line which a description ended, or the app, before this side's answer and after it. By the web view itself.
+              FACTS[7] = async () => {
+                const rows = [], tell = (t) => t.sender.replaceTrack(null).then(() => 'taken', (e) => e.name);
+                for (const way of ['offer', 'answer', 'stop']) {
+                  const a = make(false), b = make(false);
+                  pair(a, b);
+                  for (let i = 0; i < 2; i++) await a.give(a.pc.addTransceiver('audio', { direction: 'sendrecv' }).sender, trackOf('audio'));
+                  await agree(a, b);
+                  await until(() => a.pc.connectionState === 'connected', 9000);
+                  const t = a.pc.getTransceivers()[1], mids = [t.mid];
+                  if (way === 'stop') t.stop();
+                  else {
+                    const [from, to] = way === 'offer' ? [b, a] : [a, b];
+                    await from.pc.setLocalDescription(await from.pc.createOffer());
+                    if (way === 'answer') { await to.pc.setRemoteDescription(from.pc.localDescription); await to.pc.setLocalDescription(await to.pc.createAnswer()); }
+                    await a.pc.setRemoteDescription({ type: way, sdp: without(b.pc.localDescription.sdp, mids) });
+                  }
+                  const first = await tell(t);
+                  if (way === 'offer') await a.pc.setLocalDescription(await a.pc.createAnswer());
+                  if (way === 'stop') await agree(a, b);
+                  rows.push(`${way}: ${first}, then ${await tell(t)}`);
+                  a.done(); b.done();
+                }
+                return rows.join(' ;; ');
+              };
+              // Whether what waits for all lines of a connection comes to an end if one of them is stopped [ms] later than that began
+              const stopsThenCloses = async (ms) => {
+                const { a, b, lines } = await begins('port', 1, 2), all = a.pc.getTransceivers(), from = performance.now();
+                const one = rests([lines[0].t], false).then(() => lines[0].t.stop());
+                await wait(ms);
+                const how = await Promise.race([rests(all, true).then(() => 'at rest'), wait(5000).then(() => 'never')]);
+                const row = `C ${ms} | ${how} after ${Math.round(performance.now() - from)} ms`;
+                await one; a.done(); b.done();
+                return row;
+              };
               const facts = async (tell, numbers, rounds) => { for (const number of numbers) for (let i = 0; i < rounds; i++) tell(`M${number} ${await Promise.race([FACTS[number](), wait(60000).then(() => 'no end')]).catch((e) => 'failed ' + e)}`); };
               const pace = async () => { const from = performance.now(); for (let i = 0; i < 10; i++) await wait(50); return `T ${document.visibilityState} | 10 times 50 ms take ${Math.round(performance.now() - from)} ms`; };
-              return { ending, leaving, receiving, perceiving, halfway, facts, pace, WAYS: names };
+              return { ending, leaving, receiving, perceiving, halfway, facts, pace, stopsThenCloses, WAYS: names };
             })();
             """
 

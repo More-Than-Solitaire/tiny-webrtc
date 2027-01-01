@@ -68,14 +68,19 @@ const halfSet = new WeakSet();
 const isUnused = (sender) => { const [pc, t] = owners.get(sender) || []; return !!t && !t.currentDirection && !pc.setting && !halfSet.has(t); };
 const turnOff = (sender, who) => {
   const stillWaits = () => { if (!atRest.has(sender) || !atRest.get(sender).who.has(who)) throw new Error('Nobody waits for it'); };
+  let isOver = false;
   stillWaits();
-  return sender.replaceTrack(null).then(() => {
+  return sender.replaceTrack(null).catch((e) => {
+    if (e.name !== 'InvalidStateError' && !isEnded((owners.get(sender) || [])[1] || {})) throw e;
+    isOver = true;
+  }).then(() => {
     stillWaits();
+    if (isOver) return true;
     const all = sender.getParameters(), isOn = (all.encodings || []).filter((one) => one.active !== false), it = atRest.get(sender);
     it.wereOn = it.wereOn.concat(isOn.map((one) => all.encodings.indexOf(one)));
     isOn.forEach((one) => { one.active = false; });
     return isOn.length ? sender.setParameters(all).then(() => true, () => false) : true;
-  }).then((isOff) => Promise.all([cameFrom(sender), sender.getStats()]).then(([came, stats]) => {
+  }).then((isOff) => Promise.all([cameFrom(sender), isOver ? [] : sender.getStats()]).then(([came, stats]) => {
     let sum = came;
     if (came < 0) throw new Error("The worker doesn't answer");
     stats.forEach((it) => { if (it.type === 'outbound-rtp') sum += (it.framesEncoded || 0) + (it.packetsSent || 0); });
@@ -233,8 +238,8 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   ending(sdp, isAnswer, set) {
     const kept = keptIn(sdp), lines = this.getTransceivers().filter((t) => t.mid !== null && !isEnded(t) && kept.indexOf(t.mid) < 0), mids = lines.map((t) => t.mid), who = {}, page = at(this.number);
     const ended = (now) => {
-      const off = now ? offIn(now.sdp) : new Set();
-      lines.forEach((t, i) => { if (t.mid !== mids[i] || off.has(mids[i])) endedLines.add(t); });
+      const kept = now ? keptIn(now.sdp) : mids;
+      lines.forEach((t, i) => { if (t.mid !== mids[i] || kept.indexOf(mids[i]) < 0) endedLines.add(t); });
     };
     const give = () => this.during(isAnswer, () => this.between(() => set(ended)));
     const shade = (is) => { if (page) lines.forEach((t) => { if (!isEnded(t)) page.shadeLine(t, is); }); };
@@ -317,7 +322,8 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   provisional(sdp, ended) {
     this.isBetween = true;
     return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
-      const off = offIn(super.remoteDescription.sdp);
+      const off = offIn(super.remoteDescription.sdp), names = this.getTransceivers().map((t) => t.mid);
+      readBack(this.offer).forEach((one) => { if (names.indexOf(one.mid) < 0) off.add(one.mid); });
       ended(super.remoteDescription);
       this.lost = (this.offer.match(/^a=mid:[^\r\n]+/gm) || []).map((line) => line.slice(6)).filter((mid) => off.has(mid));
       return this.setOwn({ type: 'offer', sdp: withoutLines(this.offer, this.lost) }).catch((e) => {
