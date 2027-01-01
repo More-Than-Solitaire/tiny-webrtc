@@ -56,6 +56,49 @@ export class FakeConnection {
 }
 
 /**
+ * Such a text as WebRTC reads it, from its source in 104 to 140 and measured in 159. An attribute ends with its line, a colon or a space. Its value comes after the first colon and all that follow right after, and what's before that colon
+ * only has to end with the name. The last name and the last direction of a line count, and only lines with exactly the port 0 are turned down.
+ */
+export function asRead(sdp) {
+  const ways = ['sendrecv', 'sendonly', 'recvonly', 'inactive'];
+  return sdp.split(/^(?=m=)/m).map((part, i) => {
+    if (!i) return part;
+    const has = (line, name) => line.startsWith(`a=${name}`) && ['', ':', ' '].includes(line.charAt(2 + name.length));
+    const valueOf = (line, name) => {
+      const [before] = line.split(':', 1);
+      if (!before.endsWith(name) || before === line) throw new Error(`Failed to get the value of attribute: ${name}`);
+      return line.slice(before.length).replace(/^:+/, '');
+    };
+    let mid = null, way = null, isOdd = false;
+    const lines = part.split('\r\n').flatMap((line) => {
+      let now = line;
+      if (has(line, 'mid')) {
+        mid = valueOf(line, 'mid');
+        if (!/^[!#-'*+\-.0-9A-Z^-~]*$/.test(mid)) throw new Error('Illegal character found in the value of mid');
+        now = [];
+      } else if (ways.some((it) => has(line, it))) {
+        way = ways.find((it) => has(line, it));
+        now = [];
+      } else if (has(line, 'bundle-only')) now = 'a=bundle-only';
+      else if (has(line, 'ssrc')) {
+        const [first] = line.split(' ', 1), source = valueOf(first, 'ssrc');
+        if (!/^(-?0+|\d+)$/.test(source) || !line.slice(first.length).includes(':')) throw new Error('Failed to get the ssrc attribute value');
+        now = `a=ssrc:${Math.abs(Number(source))} ${line.slice(first.length).trimStart()}`;
+      } else if (has(line, 'msid')) {
+        const [first, ...others] = line.split(' ').filter((it) => it);
+        now = ['a=msid:' + valueOf(first, 'msid'), ...others].join(' ');
+      // it doesn't know these, so they aren't in what it writes
+      } else if (/^a=(mid|ssrc(?!-group)|msid|bundle-only|sendrecv|sendonly|recvonly|inactive)/.test(line)) now = [];
+      else now = line.replace(/^(m=\S+) (-0|00+) /, '$1 9 ');
+      isOdd = isOdd || (now !== line && !/^a=mid:[^:\s]+$/.test(line) && !ways.includes(line.slice(2)));
+      return now;
+    });
+    const isTwice = (part.match(/^a=mid/gm) ?? []).length > 1 || new Set(part.match(/^a=(sendrecv|sendonly|recvonly|inactive)/gm)).size > 1;
+    return isOdd || isTwice ? [lines[0], ...(mid ? [`a=mid:${mid}`] : []), `a=${way ?? 'sendrecv'}`, ...lines.slice(1)].join('\r\n') : part;
+  }).join('');
+}
+
+/**
  * Why WebRTC's parser refuses such a text, as its own source has it, or undefined: a line has one track, which can be in several streams, and no two lines have the same track in the same first stream. What names no track gets
  * one that nobody else has.
  */
@@ -199,7 +242,7 @@ export class FakeMedia extends FakeConnection {
   agree() {
     const about = (it) => new RegExp(`a=mid:${it.mid}\\r\\n[^]*?a=(sendrecv|sendonly|recvonly|inactive)`).exec(this.remote.sdp)?.[1] ?? 'inactive';
     this.lines.forEach((it) => {
-      const sends = /send/.test(it.direction) && /recv/.test(about(it)), receives = /recv/.test(it.direction) && /send/.test(about(it));
+      const own = this.ownWay(it), sends = /send/.test(own) && /recv/.test(about(it)), receives = /recv/.test(own) && /send/.test(about(it));
       it.currentDirection = sends && receives ? 'sendrecv' : sends ? 'sendonly' : receives ? 'recvonly' : 'inactive';
       it.hasSent = it.hasSent || sends;
       if (it.direction === 'stopped') Object.assign(it, { stopped: true, currentDirection: 'stopped' });
@@ -207,6 +250,8 @@ export class FakeMedia extends FakeConnection {
     if (this.keepsEnded) this.lines.forEach((it) => { if (it.stopped) it.mid = null; });
     else this.lines = this.lines.filter((it) => !it.stopped);
   }
+  /** What this side does in a line as far as both agree on */
+  ownWay(line) { return line.direction; }
   async setLocalDescription(it) {
     this.lines.forEach((line) => { line.mid = line.mid ?? line.next; });
     if (it.type === 'answer') this.agree();
@@ -248,6 +293,12 @@ export class FakeSources extends FakeMedia {
   version = 0;
   listeners = [];
   addEventListener(type, it) { if (type === 'signalingstatechange') this.listeners.push(it); }
+  /** WebRTC writes the port of the candidate for UDP that it would use first, also if that's 0, as if the line was turned down. Read in the source of 104 to 140, measured in 159 */
+  get remoteDescription() {
+    const it = this.remote;
+    return it && { type: it.type, sdp: it.sdp.split(/^(?=m=)/m).map((part) => (/^a=candidate:\S+ 1 udp \S+ \S+ 0 typ /m.test(part) ? part.replace(/^(m=\S+) \S+/, '$1 0') : part)).join('') };
+  }
+  set remoteDescription(it) { this.remote = it; }
   change(state) {
     this.state = state;
     let goesOn = true;
@@ -318,6 +369,8 @@ export class FakeSources extends FakeMedia {
     this.lines.forEach((line) => { line.offered = line.direction; });
     return it;
   }
+  /** What this side's description says, which needn't be what the line is set to, as measured in 159 */
+  ownWay(line) { return line.told && line.told !== 'stopped' ? line.told : super.ownWay(line); }
   /** A line that the app stopped after its offer stays until the next one */
   agree() {
     const all = this.lines.slice(), open = all.filter((it) => it.direction === 'stopped' && !it.stopped && it.channel && (it.told ?? 'stopped') !== 'stopped');
@@ -351,7 +404,7 @@ export class FakeSources extends FakeMedia {
     this.meanwhile();
     if (sdp.includes('refused')) throw new Error('Not an SDP');
     // it also takes lines that end like this, and writes its own ones
-    const it = { type, sdp: sdp.replace(/\r?\n/g, '\r\n') }, refusal = refusalOf(it.sdp) ?? (type === 'offer' ? undefined : this.wrongWay(it.sdp));
+    const it = { type, sdp: asRead(sdp.replace(/\r?\n/g, '\r\n')) }, refusal = refusalOf(it.sdp) ?? (type === 'offer' ? undefined : this.wrongWay(it.sdp));
     if (refusal) throw new Error(refusal);
     if (it.type === 'offer' && this.state === 'have-local-offer') this.goBack();
     this.start();

@@ -176,6 +176,18 @@ class EngineTest {
     }
 
     @Test
+    fun whatIsMutedStaysSilentWhateverIsHidden() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.whatIsMutedStaysSilentWhateverIsHidden() }
+    }
+
+    @Test
+    fun playsNothingPlainOfAHiddenLine() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.playsNothingPlainOfAHiddenLine() }
+    }
+
+    @Test
     fun anotherSourceIsHeard() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.anotherSourceIsHeard() }

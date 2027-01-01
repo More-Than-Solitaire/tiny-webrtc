@@ -6,7 +6,7 @@ function fitTones(sdp) {
   return sdp.split(/^(?=m=)/m).map((part) => {
     const head = /^(m=audio \S+ \S+ )([\d ]+)/.exec(part);
     if (!head) return part;
-    const rates = {}, events = {}, all = head[2].trim().split(' ');
+    const rates = {}, events = {}, known = {}, gone = {}, all = head[2].trim().split(' ');
     part.replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)\/(\d+)/gm, (line, number, codec, rate) => {
       if (/^telephone-event$/i.test(codec)) events[number] = rate;
       // these only go along with another one
@@ -14,10 +14,10 @@ function fitTones(sdp) {
     });
     // the oldest codecs needn't be described, and have this clock
     const clocks = all.filter((it) => !events[it] && rates[it] !== 0).map((it) => rates[it] || '8000');
-    const rate = clocks.filter((clock) => all.some((it) => events[it] === clock))[0];
+    all.forEach((it) => { known[events[it]] = true; });
+    const rate = clocks.filter((clock) => known[clock])[0];
     if (!rate) return part;
-    const others = all.filter((it) => events[it] && events[it] !== rate);
-    return others.reduce((text, it) => text.replace(new RegExp('^a=(rtpmap|fmtp|rtcp-fb):' + it + ' .*\\r?\\n', 'gm'), ''),
-      head[1] + all.filter((it) => others.indexOf(it) < 0).join(' ') + part.slice(head[0].length));
+    all.forEach((it) => { gone[it] = events[it] && events[it] !== rate; });
+    return head[1] + all.filter((it) => !gone[it]).join(' ') + part.slice(head[0].length).replace(/^a=(?:rtpmap|fmtp|rtcp-fb):(\d+) .*\r?\n/gm, (line, number) => (gone[number] ? '' : line));
   }).join('');
 }
