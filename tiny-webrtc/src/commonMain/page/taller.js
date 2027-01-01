@@ -4,13 +4,13 @@
 // It doesn't get to see H.265 either, as WebKit sends with any codec in there, whatever this side's own description has; video.js does the same for `TinyWebRtc` and says why. A line that has
 // nothing else stays as it is.
 function withoutH265(part) {
-  const head = /^(m=video \S+ \S+) ([\d ]+)/.exec(part), gone = [];
+  const head = /^(m=video \S+ \S+) ([\d ]+)/.exec(part), gone = new Set();
   if (!head) return part;
-  part.replace(/^a=rtpmap:(\d+) h265\//gim, (line, number) => { gone.push(number); });
+  part.replace(/^a=rtpmap:(\d+) h265\//gim, (line, number) => { gone.add(number); });
   // and what repeats its lost packets
-  part.replace(/^a=fmtp:(\d+) apt=(\d+)/gm, (line, number, of) => { if (gone.indexOf(of) >= 0) gone.push(number); });
-  const stays = (number) => gone.indexOf(number) < 0, left = head[2].trim().split(' ').filter(stays);
-  if (!gone.length || !left.length) return part;
+  part.replace(/^a=fmtp:(\d+) apt=(\d+)/gm, (line, number, of) => { if (gone.has(of)) gone.add(number); });
+  const stays = (number) => !gone.has(number), left = head[2].trim().split(' ').filter(stays);
+  if (!gone.size || !left.length) return part;
   return head[1] + ' ' + left.join(' ') + part.slice(head[0].length).replace(/^a=(?:rtpmap|fmtp|rtcp-fb):(\d+) .*\r?\n?/gm, (line, number) => (stays(number) ? line : ''));
 }
 fits = {

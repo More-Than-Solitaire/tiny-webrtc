@@ -2889,6 +2889,24 @@ test('the codecs an app likes come first in a description, with what repeats the
   assert.equal(first(inOrder(VIDEO.replaceAll('\r', ''), 'video', 'VP9').replaceAll('\n', '\r\n'), 'video'), '98 99 96 97 100 101 127 125');
 });
 
+test('a very long description does not keep a page busy that picks codecs or remembers what belonged to earlier ones', () => {
+  const page = new Page({ code: [SCRIPT, script('video', 'VideoScript'), script('codecs', 'PeerPage')].join('\n') });
+  const long = (what) => Array.from({ length: 40_000 }, (_, i) => what(i)).join('');
+  const types = `m=video 9 X ${long((i) => `${i} `)}\r\na=mid:0\r\n`;
+  for (const [what, sdp, run] of [
+    ['one codec again and again', types + long((i) => `a=rtpmap:${i} VP8/90000\r\n`), "inOrder(sdp, 'video', ['VP8', 'H264'])"],
+    ['what repeats it', types + 'a=rtpmap:0 VP8/90000\r\n' + long((i) => `a=fmtp:${i} apt=0\r\n`), "inOrder(sdp, 'video', ['VP8', 'H264'])"],
+    ['a codec that is left out', types + long((i) => `a=rtpmap:${i} ${i ? 'H265' : 'VP8'}/90000\r\n`), 'prepare(sdp)'],
+    ['names of ways through the network', long((i) => `a=ice-ufrag:${i}\r\n`), "forget(sdp, sdp + 'a=ice-ufrag:x')"],
+  ]) {
+    const from = process.cpuUsage();
+    page.js(`{ const sdp = ${JSON.stringify('v=0\r\n' + sdp)}; ${run}; }`);
+    const { user, system } = process.cpuUsage(from), ms = (user + system) / 1000;
+    if (process.env.TIMES) console.log(what, Math.round(ms));
+    assert.ok(ms < 1000, `${what}: ${Math.round(ms)} ms`);
+  }
+});
+
 /** A page, of iOS if it `isIos`, that likes `codecs` for the video it sends if there are any, and is connected with a side that takes all of them, whose encoders are `encodes`: how many pictures come out of 30 */
 async function filming(codecs, encodes, { chrome = 124, isIos = false } = {}) {
   const page = new Page({ code: WITH_CODECS, chrome });

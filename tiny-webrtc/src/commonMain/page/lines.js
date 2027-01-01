@@ -226,7 +226,7 @@ const midOf = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
 // what the other side's last description says about a line, or undefined
 const theirPart = (t) => t.mid === null ? undefined : sections((pc.remoteDescription || {}).sdp || '').slice(1).find((part) => midOf(part) === t.mid);
 // the id of the track that the other side sends in this part of its description, '-' if it doesn't say, or '' if there's none
-const sentIn = (part) => part && !isOff(part.slice(2)) && !/^a=(recvonly|inactive)/m.test(part) ? (/msid:\S+ (\S+)/.exec(part) || ['', '-'])[1] : '';
+const sentIn = (part) => part && !isOff(part.slice(2)) && !/^a=(recvonly|inactive)/m.test(part) ? (/^a=(?:ssrc:\d+ )?msid:\S+ (\S+)/m.exec(part) || ['', '-'])[1] : '';
 // Plays what a line receives, or nothing any more. If the system paused it, there's another try when the app is back on screen.
 function playLine(it, receives) {
   if (receives && it.received === false && it.watched && !it.awaits) countPackets(it).then((before) => awaitPackets(it, 'again', before)).catch(() => {});
@@ -377,7 +377,7 @@ function streamsIn(part) {
     const old = /^a=ssrc:\d+ msid:([^ \r\n]+)/m.exec(part);
     if (old) all.push(old[1]);
   }
-  return all.filter((it, i) => it !== '-' && all.indexOf(it) === i);
+  return Array.from(new Set(all)).filter((it) => it !== '-');
 }
 // The app chooses the ids of its tracks and streams, and finds people by them on the other side, but a web view chooses its own. So the descriptions the app gets have its
 // ids, and before the web view gets one back, its own are put there again.

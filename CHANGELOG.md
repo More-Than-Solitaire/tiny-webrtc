@@ -23,6 +23,8 @@ Nothing changes in your app's code. `setRemoteDescription` and `accept` now fail
 ### Other fixes
 
 - **In connections that encrypt, an offer or answer whose lines end with a line feed only** ended the connection with `could be played without being decrypted`. The standard allows that, and now it's taken.
+- **A very long offer or answer could keep the page busy for seconds,** and what your app did meanwhile, such as muting, only took effect after that. A call server or the other side could have done that on purpose, also in connections that
+  don't encrypt, and in 0.12.7 too. In Chrome 159 on a computer, our scripts took 3 s for one of 100 KB, and with other texts 7 s or more in Node, which we didn't see in a web view. Now they take less than 0.2 s for such texts.
 - **On iOS, a connection could say "connecting" for good though the call was up,** if your app stopped one of its lines after its offer was set and before the answer was. The same could happen with "disconnected" or ICE's "checking". iOS's web
   view goes on counting the transport that the line would have used. Now the state is that of what's in use. This is with the engine and `tiny-webrtc-compat`; `TinyWebRtc` wasn't affected.
 

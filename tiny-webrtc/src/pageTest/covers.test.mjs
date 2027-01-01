@@ -189,7 +189,7 @@ for (const [what, steps] of Object.entries(WAYS)) {
   });
 }
 
-test('plays nothing as it is in lines that WebRTC writes with the port 0 although they are in use, as one of their candidates has it', async () => {
+test('looks at lines that WebRTC writes with the port 0 although they are in use, as one of their candidates has it', async () => {
   const candidate = 'a=candidate:1 1 udp 2130706431 127.0.0.1 0 typ host\r\n';
   for (const chrome of [109, 124, 133, 140, 159]) for (const isEarly of [false, true]) for (const isAnswer of [false, true]) for (const isLater of [false, true]) {
     const it = sealed(undefined, chrome), name = `Chrome ${chrome}${isEarly ? ', sent early' : ''}, ${isAnswer ? 'answer' : 'offer'}${isLater ? ', candidate on its own' : ''}`;
@@ -1029,6 +1029,39 @@ test('a server can not have a line play in which the app only sends, however it 
   }
 });
 
+test('refuses empty lines with something after them, as WebRTC does', async () => {
+  const plain = theirs(1, ['0', 'sendrecv', 5], ['1', 'sendrecv', 6]);
+  for (const end of ['\r\n', '\n']) for (const place of ['v=0', 'o=', 'm=audio', 'a=mid:1', 'a=ssrc:6']) {
+    const it = sealed(), sdp = plain.replace(place, () => end + place);
+    assert.equal(await it.does(remote('offer', sdp)), 'undone Error: It has empty lines', JSON.stringify(end + place));
+    assert.equal(await it.does(remote('offer', plain)), 'done ', 'The call goes on');
+  }
+});
+
+/** How long this runs on the processor, in ms, whatever else the computer does */
+const busy = async (run) => { const from = process.cpuUsage(); await run(); const { user, system } = process.cpuUsage(from); return (user + system) / 1000; };
+
+test('a very long description keeps the page busy for a moment at most, in connections that encrypt and in others', async () => {
+  const many = (what, size = 200_000) => { const all = []; for (let i = 0, length = 0; length < size; i++) { all.push(typeof what === 'string' ? what : what(i)); length += all[i].length; } return all.join(''); };
+  const plain = theirs(1, ['0', 'sendrecv', 5]), types = many((i) => `${i} `).trim();
+  const long = {
+    'empty lines': `${plain}${many('\r\n')}a=x\r\n`, 'empty lines that end otherwise': `${plain}${many('\n')}a=x\r\n`, 'empty lines at the end': plain + many('\r\n'), 'empty lines before the first line': plain.replace('m=', () => `${many('\r\n')}m=`),
+    'a line that says msid again and again': `${plain}a=x:${many('msid:')}\r\n`, 'a stream with such a name': plain.replace(/a=msid:.*/, () => `a=msid:${many('msid:')}`), 'many streams': plain.replace(/a=msid:.*/, () => many((i) => `a=msid:x${i} 0\r\n`, 400_000).trim()),
+    'many codecs': plain.replace('UDP 111', () => `UDP 111 ${types}`), 'many codecs for tones': plain.replace('UDP 111', () => `UDP 111 ${types}`) + many((i) => `a=rtpmap:${i} telephone-event/${i % 2 ? 8000 : 48000}\r\n`),
+    'spaces': `${plain}a=x:${many(' ')}x\r\n`, 'spaces after the direction': plain.replace('a=sendrecv', () => `a=sendrecv${many(' ')}`), 'many groups': plain.replace('m=', () => `a=group:BUNDLE${many(' 0')}\r\nm=`), 'many sources': plain + many((i) => `a=ssrc:${i + 10} cname:x\r\n`), 'many candidates': plain + many((i) => `a=candidate:${i} 1 udp 1 1.1.1.1 9 typ host\r\n`),
+  };
+  for (const [what, sdp] of Object.entries(long)) for (const number of [1, 2]) {
+    const it = sealed();
+    await it.does(remote('offer', plain), number);
+    let how;
+    const ms = await busy(async () => { how = await it.does(remote('offer', sdp.replace('o=- 1 1', 'o=- 1 2')), number); });
+    assert.ok(how, `${what}: nothing is said of it`);
+    // with the patterns there were before, one of 60 KB took up to 16 s
+    assert.ok(ms < 1500, `${what} in the connection ${number}: ${Math.round(ms)} ms, ${how.slice(0, 80)}`);
+    if (process.env.TIMES) console.log(number, what, Math.round(ms), how.slice(0, 60));
+  }
+});
+
 test('takes the forms that others write, and refuses all that WebRTC and a script read in different ways', async () => {
   const plain = theirs(1, ['0', 'sendrecv', 5]), id = '{0b5a0e4c-5f0e-4d5b-9c55-6a3f6b1f2c11}';
   const taken = {
@@ -1039,7 +1072,7 @@ test('takes the forms that others write, and refuses all that WebRTC and a scrip
     'ids as servers have them': plain.replace(/a=msid:.*/, 'a=msid:PA_x|camera TR_y:0/z'), 'streams said twice': plain.replace(/(a=msid:)(\S+) (\S+)/, '$1$2 $3\r\n$1other $3'),
     'all that there is about a source': plain.replace('a=ssrc:5 cname:them', 'a=ssrc:5 cname:them\r\na=ssrc:5 msid:them 0\r\na=ssrc:5 mslabel:them\r\na=ssrc:5 label:0'), 'a name of a source with colons and spaces': plain.replace('cname:them', 'cname:{them}: and others '), 'an empty one': plain.replace('cname:them', 'cname:'),
     'groups': plain.replace('m=audio', 'a=group:BUNDLE 0\r\na=group:LS 0 \r\na=msid-semantic:WMS *\r\nm=audio'), 'none in the group': plain.replace('m=audio', 'a=group:BUNDLE\r\nm=audio'), 'attributes that begin alike': plain.replace('a=mid:0', 'a=mid:0\r\na=midi:x\r\na=ssrc-audio\r\na=msid-x:1\r\na=groups: 1'),
-    'sources for repeating': plain + 'a=ssrc-group:FID 5 6\r\n', 'a line that goes along': plain.replace('audio 9', 'audio 0') + 'a=bundle-only\r\n', 'one that is turned down': plain + 'm=video 0 UDP/TLS/RTP/SAVPF 0\r\na=inactive\r\na=mid:1\r\n', 'one for data': plain + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:1\r\n',
+    'line breaks at the end': plain + '\r\n\n\r\n', 'sources for repeating': plain + 'a=ssrc-group:FID 5 6\r\n', 'a line that goes along': plain.replace('audio 9', 'audio 0') + 'a=bundle-only\r\n', 'one that is turned down': plain + 'm=video 0 UDP/TLS/RTP/SAVPF 0\r\na=inactive\r\na=mid:1\r\n', 'one for data': plain + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:1\r\n',
   };
   for (const [what, sdp] of Object.entries(taken)) for (const chrome of [109, 159]) {
     const it = sealed(undefined, chrome);
@@ -1052,7 +1085,7 @@ test('takes the forms that others write, and refuses all that WebRTC and a scrip
     'a=sendrecv': ['a=sendrecv:', 'a=sendrecv x', 'a=sendrecv:x', 'a=sendrecvx', 'a=sendrecv\t', 'a=sendrecv\0', 'a=recvonly\u00a0', 'a=inactive-x', 'a=recvonly\r\na=sendrecv', 'a=sendrecv\r\na=inactive '],
     'a=ssrc:5 cname:them': ['a=ssrc', 'a=ssrc:', 'a=ssrc:5', 'a=ssrc:5 ', 'a=ssrc:5 x', 'a=ssrc::5 cname:x', 'a=ssrc:5  cname:x', 'a=ssrc:-0 cname:x', 'a=ssrc:+5 cname:x', 'a=ssrc:05 cname:x', 'a=ssrc:5\tcname:x', 'a=ssrc ssrc:5 cname:x', 'a=ssrc:x cname:x', 'a=ssrc-group::FID 5 6', 'a=ssrc-group:FID', 'a=ssrc-group:FID  5', 'a=ssrc-group:FID -0'],
     'a=msid:them 0': ['a=msid', 'a=msid:', 'a=msid::them 0', 'a=msid: them 0', 'a=msid:them  0', 'a=msid:them 0 0', 'a=msid msid:them', 'a=msid:them\t0'],
-    'm=audio 9 UDP 111': ['m=audio 00 UDP 111', 'm=audio -0 UDP 111', 'm=audio  9 UDP 111', 'm= audio 9 UDP 111', 'm=audio 9', 'm=audio\t9 UDP 111', 'm=audio 9  UDP 111'],
+    'm=audio 9 UDP 111': ['m=audio 00 UDP 111', 'm=audio -0 UDP 111', 'm=audio  9 UDP 111', 'm= audio 9 UDP 111', 'm=audio 9', 'm=audio\t9 UDP 111', 'm=audio 9  UDP 111', 'm=audio:x 9 UDP 111', 'm=audio: 9 UDP 111', 'm= 9 UDP 111'],
   };
   for (const [line, all] of Object.entries(lines)) for (const odd of all) {
     const it = sealed(), sdp = plain.replace(line, () => odd);

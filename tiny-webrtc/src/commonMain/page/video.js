@@ -15,12 +15,12 @@ setups.video = (line) => prefer(line, 'video', (type) => !without.test(type));
 // That only changes this side's own description, but a web view sends with any codec in the other side's. So it doesn't get to see these in there either, unless there are no others.
 const unfiltered = prepare;
 prepare = (sdp) => unfiltered(sdp).split(/^(?=m=)/m).map((part) => {
-  const head = /^(m=video \S+ \S+) ([\d ]+)/.exec(part), gone = [];
+  const head = /^(m=video \S+ \S+) ([\d ]+)/.exec(part), gone = new Set();
   if (!head) return part;
-  part.replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (line, number, codec) => { if (without.test(codec)) gone.push(number); });
+  part.replace(/^a=rtpmap:(\d+) ([^\/\r\n]+)/gm, (line, number, codec) => { if (without.test(codec)) gone.add(number); });
   // and what repeats their lost packets
-  part.replace(/^a=fmtp:(\d+) apt=(\d+)/gm, (line, number, of) => { if (gone.indexOf(of) >= 0) gone.push(number); });
-  const stays = (number) => gone.indexOf(number) < 0, left = head[2].trim().split(' ').filter(stays);
+  part.replace(/^a=fmtp:(\d+) apt=(\d+)/gm, (line, number, of) => { if (gone.has(of)) gone.add(number); });
+  const stays = (number) => !gone.has(number), left = head[2].trim().split(' ').filter(stays);
   if (!left.length) return part;
   return head[1] + ' ' + left.join(' ') + part.slice(head[0].length).replace(/^a=(?:rtpmap|fmtp|rtcp-fb):(\d+) .*\r?\n?/gm, (line, number) => (stays(number) ? line : ''));
 }).join('');

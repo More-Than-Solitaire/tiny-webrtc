@@ -242,7 +242,7 @@ export class FakeMedia extends FakeConnection {
   agree() {
     const about = (it) => new RegExp(`a=mid:${it.mid}\\r\\n[^]*?a=(sendrecv|sendonly|recvonly|inactive)`).exec(this.remote.sdp)?.[1] ?? 'inactive';
     this.lines.forEach((it) => {
-      const sends = /send/.test(it.direction) && /recv/.test(about(it)), receives = /recv/.test(it.direction) && /send/.test(about(it));
+      const own = this.ownWay(it), sends = /send/.test(own) && /recv/.test(about(it)), receives = /recv/.test(own) && /send/.test(about(it));
       it.currentDirection = sends && receives ? 'sendrecv' : sends ? 'sendonly' : receives ? 'recvonly' : 'inactive';
       it.hasSent = it.hasSent || sends;
       if (it.direction === 'stopped') Object.assign(it, { stopped: true, currentDirection: 'stopped' });
@@ -250,6 +250,8 @@ export class FakeMedia extends FakeConnection {
     if (this.keepsEnded) this.lines.forEach((it) => { if (it.stopped) it.mid = null; });
     else this.lines = this.lines.filter((it) => !it.stopped);
   }
+  /** What this side does in a line as far as both agree on */
+  ownWay(line) { return line.direction; }
   async setLocalDescription(it) {
     this.lines.forEach((line) => { line.mid = line.mid ?? line.next; });
     if (it.type === 'answer') this.agree();
@@ -367,6 +369,8 @@ export class FakeSources extends FakeMedia {
     this.lines.forEach((line) => { line.offered = line.direction; });
     return it;
   }
+  /** What this side's description says, which needn't be what the line is set to, as measured in 159 */
+  ownWay(line) { return line.told && line.told !== 'stopped' ? line.told : super.ownWay(line); }
   /** A line that the app stopped after its offer stays until the next one */
   agree() {
     const all = this.lines.slice(), open = all.filter((it) => it.direction === 'stopped' && !it.stopped && it.channel && (it.told ?? 'stopped') !== 'stopped');

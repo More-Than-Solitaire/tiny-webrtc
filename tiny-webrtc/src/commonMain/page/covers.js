@@ -5,9 +5,15 @@
 const PlainConnection = window.RTCPeerConnection || class {};
 // the mid in the part [part] of a description, or undefined
 const midIn = (part) => (/^a=mid:([^\r\n]*)/m.exec(part) || [])[1];
+// [text] without the line breaks at its end. A pattern for these would look at each one in the whole text and all that follow it, which takes an old web view minutes if there are many.
+function trimmed(text) {
+  let end = text.length;
+  while (end && '\r\n'.indexOf(text[end - 1]) >= 0) end--;
+  return text.slice(0, end);
+}
 // the text [sdp] with what [change] makes of each line for sound or pictures that isn't turned down, of which it gets the part and the mid
 const eachLine = (sdp, change) => sdp.split(/^m=/m).map((part, i) => (
-  i && /^(audio|video) /.test(part) && (!/^\S+ 0 /.test(part) || /^a=bundle-only/m.test(part)) ? change(part.replace(/[\r\n]*$/, '\r\n'), midIn(part)) : part)).join('m=');
+  i && /^(audio|video) /.test(part) && (!/^\S+ 0 /.test(part) || /^a=bundle-only/m.test(part)) ? change(trimmed(part) + '\r\n', midIn(part)) : part)).join('m=');
 // a line in which the other side sends nothing, but for that as in [part]
 const quiet = (part) => part.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r?\n/gm, '') + (/^a=(sendonly|inactive)/m.test(part) ? 'a=inactive\r\n' : 'a=recvonly\r\n');
 // one with a track that nobody has; WebRTC refuses a description in which two lines have the same
@@ -49,11 +55,13 @@ function readBack(sdp) {
 // The lines that the scripts go by, and how each has to be written: as in its RFC, with nothing but spaces after that. WebRTC reads some others too, and not as a script does: to it, `a=mid::0` is the name 0, and `a=recvonlyx` is nothing.
 // So whoever reads another one in a script has to add it here.
 const readHere = /^(m=|a=((mid|msid|ssrc|ssrc-group|group)([: ]|$)|sendrecv|sendonly|recvonly|inactive|bundle-only))/;
-const wellWritten = new RegExp('^(m=\\S+ (0|[1-9]\\d*) \\S+ .*|a=(mid:[^\\s:]+|(sendrecv|sendonly|recvonly|inactive|bundle-only) *|msid:[^\\s:]\\S*( \\S+)? *'
+const wellWritten = new RegExp('^(m=[^\\s:]+ (0|[1-9]\\d*) \\S+ .*|a=(mid:[^\\s:]+|(sendrecv|sendonly|recvonly|inactive|bundle-only) *|msid:[^\\s:]\\S*( \\S+)? *'
   + '|ssrc:(0|[1-9]\\d*) [^\\s:]+:.*|ssrc-group:[^\\s:]+( \\d+)+ *|group:[^\\s:]+( \\S+)* *))$');
 // why such a description is refused, or undefined: what no honest side writes, and what a script and WebRTC take apart in different ways
 function oddityOf(sdp) {
   if (/\r(?!\n)|[\0\u2028\u2029]/.test(sdp)) return 'It has odd line breaks';
+  // WebRTC takes none, but those at the end are left out above
+  if (/^\r?\n|\n\r?\n/.test(trimmed(sdp))) return 'It has empty lines';
   const odd = sdp.split(/\r?\n/).find((line) => readHere.test(line) && !wellWritten.test(line));
   if (odd !== undefined) return 'One of its lines is written in an odd way: ' + odd.slice(0, 100);
   const parts = sdp.split(/^m=/m), all = (part, what) => new Set(part.match(what) || []).size;
@@ -207,7 +215,7 @@ window.RTCPeerConnection = class extends PlainConnection {
     const mids = [midsIn(super.localDescription), midsIn(super.remoteDescription)];
     const sdp = it.sdp.split(/^m=/m).map((part, i) => {
       const mid = i && midIn(part) === undefined && (mids[0][i - 1] || mids[1][i - 1]);
-      return mid ? part.replace(/[\r\n]*$/, '\r\n') + 'a=mid:' + mid + '\r\n' : part;
+      return mid ? trimmed(part) + '\r\na=mid:' + mid + '\r\n' : part;
     }).join('m=');
     const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional;
     const isNew = (mid) => !this.covered.has(this.lineOf(mid));
