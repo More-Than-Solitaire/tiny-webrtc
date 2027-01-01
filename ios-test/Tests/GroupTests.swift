@@ -28,7 +28,11 @@ final class GroupWebRtcTests: XCTestCase {
 
     /// The app's window with a place for each video, in three rows
     private func stage() -> Stage {
-        places = (0..<9).map { UIView(frame: CGRect(x: 10 + $0 % 3 * 110, y: 100 + $0 / 3 * 90, width: 100, height: 75)) }
+        places = (0..<9).map { index -> UIView in
+            let left = 10 + index % 3 * 110
+            let top = 100 + index / 3 * 90
+            return UIView(frame: CGRect(x: CGFloat(left), y: CGFloat(top), width: 100, height: 75))
+        }
         let window = window(), frames = places.map(\.frame)
         return IosLoopbackKt.iosStage(window: window, frames: places) { index in self.seen(window, frames[index.intValue]) }
     }

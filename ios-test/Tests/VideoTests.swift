@@ -191,7 +191,9 @@ final class VideoTests: XCTestCase {
         let picture = UIGraphicsImageRenderer(size: size).image { context in
             for (i, color) in [UIColor.red, .green, .blue, .white].enumerated() {
                 color.setFill()
-                context.fill(CGRect(x: i % 2 * 90, y: i / 2 * 160, width: 90, height: 160))
+                let left = i % 2 * 90
+                let top = i / 2 * 160
+                context.fill(CGRect(x: CGFloat(left), y: CGFloat(top), width: 90, height: 160))
             }
         }
         let base64 = picture.jpegData(compressionQuality: 0.7)!.base64EncodedString()
