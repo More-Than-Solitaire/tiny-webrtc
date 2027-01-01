@@ -1,16 +1,22 @@
+// Only on iOS, which has no way to draw a video for the app: run in the page each time an app collects a video's pictures. The page copies them, and gives the next one once
+// it's asked to. It's for the page of a connection with video as well as for the engine's, which only have `play` in common.
 window.copies = window.copies || (() => {
   const later = (ms) => new Promise((done) => setTimeout(done, ms));
+  // spreading all the bytes at once overflows the stack
   function encode(bytes) {
     let text = '';
     for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
     return btoa(text);
   }
+  // the stream of the video [name] while there's something to see of it, or null; the engine calls them feeds
   const streamOf = (name) => {
     if (typeof feeds !== 'undefined') return feeds.get(name) || null;
     const video = videos.get(name);
     return video && video.isReady ? video.stream : null;
   };
+  // who gets pictures, by the number the app gave: of which video, the stream they're from now, whether that was on, and how to ask for the next and to stop
   const all = new Map();
+  // Runs in a worker, as Safari has this nowhere else, from 18 on. It says nothing at all if it can't, and only keeps the newest picture for when it's asked.
   function copier(encode) {
     let go = () => {};
     onmessage = (e) => {
@@ -33,8 +39,10 @@ window.copies = window.copies || (() => {
     };
   }
   const give = (number, picture) => webkit.messageHandlers.copies.postMessage(number + ' ' + picture);
+  // gives the pictures of the stream [it] has now
   function copy(number, it) {
     let isOver = false, element = null;
+    // as a JPEG of what an element shows
     const draw = () => {
       if (isOver || element) return;
       worker.terminate();
@@ -58,6 +66,7 @@ window.copies = window.copies || (() => {
     };
     const track = it.stream.getVideoTracks()[0].clone();
     const worker = new Worker(URL.createObjectURL(new Blob(['(' + copier + ')(' + encode + ')'], { type: 'text/javascript' })));
+    // what was on its way when this ended isn't for the app any more
     worker.onmessage = (e) => { if (isOver) return; if (e.data) give(number, e.data); else draw(); };
     worker.onerror = draw;
     it.next = () => worker.postMessage(null);
@@ -67,8 +76,10 @@ window.copies = window.copies || (() => {
       track.stop();
       if (element) { element.srcObject = null; element.remove(); }
     };
+    // before Safari 18, a worker can't have a track
     try { worker.postMessage(track, [track]); } catch (e) { draw(); }
   }
+  // Gives a black picture, and again each second, while the track that [it] has is turned off: WebKit copies it as if it was on.
   function darken(number, it) {
     const size = it.stream.getVideoTracks()[0].getSettings(), canvas = document.createElement('canvas');
     canvas.width = size.width || 640;
@@ -96,6 +107,7 @@ window.copies = window.copies || (() => {
       if (stream) (isOn ? copy : darken)(number, it);
     }
   }
+  // follows the video of [it], which can get another stream, as that of a camera does, or be turned off and on
   function follow(number, it) {
     if (all.get(number) !== it) return;
     look(number, it);

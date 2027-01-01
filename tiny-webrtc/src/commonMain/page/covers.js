@@ -35,9 +35,8 @@ const unreceiving = (part) => part.replace(/^a=sendrecv\r\n/gm, 'a=sendonly\r\n'
 const originIn = (sdp) => (/^o=\S+ (\S+ \S+)/m.exec(sdp) || [])[1];
 // the mid of each line of a description, or undefined for one without
 const midsIn = (it) => ((it || {}).sdp || '').split(/^m=/m).slice(1).map(midIn);
-// What a connection made of a side's description, whose text [sdp] is WebRTC's own: for each line for sound or pictures its mid, whether it's sound, whether it's turned down, whether that side sends in it, and whether a source and a track are
 // named. A server can write a text that WebRTC reads in another way than a script. What the server chose is in there as it was, also what a script takes for the end of a line, so it's only taken apart where WebRTC does.
-function readBack(sdp) {
+function readAll(sdp) {
   const parts = [];
   sdp.split('\r\n').forEach((text) => {
     if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), isSound: /^m=audio /.test(text), mid: null, sends: true, isNamed: false, hasTrack: false, isOff: /^m=\S+ 0 /.test(text) });
@@ -50,8 +49,9 @@ function readBack(sdp) {
     // a line in use has the port of one of its candidates, which can be 0 as well
     if (text === 'a=bundle-only' || /^a=candidate:\S+ \d+ udp \S+ \S+ 0 /i.test(text)) part.isOff = false;
   });
-  return parts.filter((part) => part.isMedia);
+  return parts;
 }
+const readBack = (sdp) => readAll(sdp).filter((part) => part.isMedia);
 // The lines that the scripts go by, and how each has to be written: as in its RFC, with nothing but spaces after that. WebRTC reads some others too, and not as a script does: to it, `a=mid::0` is the name 0, and `a=recvonlyx` is nothing.
 // So whoever reads another one in a script has to add it here.
 const readHere = /^(m=|a=((mid|msid|ssrc|ssrc-group|group)([: ]|$)|sendrecv|sendonly|recvonly|inactive|bundle-only))/;

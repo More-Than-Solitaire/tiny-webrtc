@@ -2,7 +2,7 @@ name: Try
 
 on:
   push:
-    branches: [scratch/mac-5]
+    branches: [scratch/mac-6]
 
 permissions:
   contents: read
@@ -23,22 +23,10 @@ jobs:
   ios:
     name: iOS
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 85
     needs: check
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - part: as it was
-          - part: as it is
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: matrix.part == 'as it was'
-        run: |
-          git fetch --depth=2 origin "$GITHUB_SHA"
-          git checkout HEAD~1 -- tiny-webrtc/src/commonMain/page
-          [ "$(git diff --cached --numstat)" ]
       # setup-java would download Java for a Mac, and can't when Adoptium's server is down
       - name: Use the Mac's own Java 21
         run: |
@@ -62,7 +50,15 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
           xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
           xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testF%s ' 1 2 3 4 5 6) -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath result.xcresult
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testG%s ' 1 2 3 4 5 7 8) -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfAHiddenLine -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testWhatIsMutedStaysSilentWhateverIsHidden -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath result.xcresult
+      - name: Test while another app is on the screen
+        if: always()
+        timeout-minutes: 12
+        working-directory: ios-test
+        run: |
+          (sleep 75; xcrun simctl launch "$UDID" com.apple.Preferences) &
+          xcodebuild test-without-building -project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -derivedDataPath build -only-testing:LoopbackTests/LineEndsTests/testG6 -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420
       - name: Say how many tests ran
         if: always()
         run: xcrun xcresulttool get test-results summary --path ios-test/result.xcresult

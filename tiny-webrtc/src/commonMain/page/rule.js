@@ -80,8 +80,8 @@ const turnOff = (sender, who) => {
     if (came < 0) throw new Error("The worker doesn't answer");
     stats.forEach((it) => { if (it.type === 'outbound-rtp') sum += (it.framesEncoded || 0) + (it.packetsSent || 0); });
     if (isUnused(sender) && !sum) return '';
-    if (!isOff) throw new Error('It may still send');
-    return sum;
+    if (!isOff && sum) throw new Error('It may still send');
+    return isOff ? sum : 'on';
   }));
 };
 function calm(all, isPatient, who) {
@@ -93,17 +93,18 @@ function calm(all, isPatient, who) {
   });
   const over = (isOver) => {
     calming--;
+    if (isOver) senders.forEach((sender) => { if (atRest.has(sender)) atRest.get(sender).isStill = true; });
     return isOver;
   };
   calming++;
   unanswered = isWatched ? unanswered : 0;
   watchSeal();
-  const look = (before, times) => new Promise((done) => done(Promise.all(senders.map((sender) => turnOff(sender, who))))).then(String, () => null).then((now) => {
-    const same = now !== null && now === before ? times + 1 : 0;
-    if (same === 3 || /^,*$/.test(now)) return true;
-    return !isPatient && performance.now() > until ? false : new Promise((done) => setTimeout(done, 50)).then(() => look(now, same));
+  const look = (before, times, since) => new Promise((done) => done(Promise.all(senders.map((sender) => turnOff(sender, who))))).then(String, () => null).then((now) => {
+    const isSame = now !== null && now === before, same = isSame ? times + 1 : 0, from = isSame ? since : performance.now();
+    if (/^,*$/.test(now) || (same > 2 && (!/on/.test(now) || performance.now() - from > 1000))) return true;
+    return !isPatient && performance.now() > until ? false : new Promise((done) => setTimeout(done, 50)).then(() => look(now, same, from));
   });
-  return (isPatient ? look(null, 0) : Promise.race([look(null, 0), new Promise((done) => setTimeout(() => done(false), 4000))])).then(over);
+  return (isPatient ? look(null, 0, 0) : Promise.race([look(null, 0, 0), new Promise((done) => setTimeout(() => done(false), 4000))])).then(over);
 }
 const stopper = {};
 rests = (all, isPatient) => calm(all, isPatient, isPatient ? {} : stopper);
@@ -157,6 +158,10 @@ function keptIn(sdp) {
   });
   return kept.filter((mid) => names.get(mid) === 1);
 }
+const offIn = (sdp) => {
+  const all = readAll(sdp), on = new Set(all.filter((one) => !one.isOff).map((one) => one.mid));
+  return new Set(all.map((one) => one.mid).filter((mid) => !on.has(mid)));
+};
 const withoutLines = (sdp, gone) => sdp.replace(/^a=group:BUNDLE.*/m, (line) => line.split(' ').filter((mid) => gone.indexOf(mid) < 0).join(' '))
   .split(/^m=/m).map((part, i) => (i && gone.indexOf(midIn(part)) >= 0 ? part.replace(/^(\S+) \d+/, '$1 0') : part)).join('m=');
 const withThem = (sdp, made, gone) => {
@@ -228,8 +233,8 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   ending(sdp, isAnswer, set) {
     const kept = keptIn(sdp), lines = this.getTransceivers().filter((t) => t.mid !== null && !isEnded(t) && kept.indexOf(t.mid) < 0), mids = lines.map((t) => t.mid), who = {}, page = at(this.number);
     const ended = (now) => {
-      const left = keptIn(now.sdp);
-      lines.forEach((t, i) => { if (left.indexOf(mids[i]) < 0) endedLines.add(t); });
+      const off = now ? offIn(now.sdp) : new Set();
+      lines.forEach((t, i) => { if (t.mid !== mids[i] || off.has(mids[i])) endedLines.add(t); });
     };
     const give = () => this.during(isAnswer, () => this.between(() => set(ended)));
     const shade = (is) => { if (page) lines.forEach((t) => { if (!isEnded(t)) page.shadeLine(t, is); }); };
@@ -244,7 +249,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       if (!isOver) throw new Error("A line that it turns down didn't stop sending");
       return give();
     }).then(goOn, (e) => {
-      lines.forEach((t, i) => { if (t.mid !== mids[i]) endedLines.add(t); });
+      ended(null);
       goOn();
       throw e;
     });
@@ -265,7 +270,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   get localDescription() {
     const it = super.localDescription;
     if (!it || !this.deaf || !(this.deaf.size || this.lost.length)) return it;
-    const sdp = it.type === 'offer' && this.lost.length ? withThem(it.sdp, this.offer, this.lost) : it.sdp;
+    const sdp = it.type === 'offer' && this.lost.length && originIn(it.sdp) === originIn(this.offer) ? withThem(it.sdp, this.offer, this.lost) : it.sdp;
     return { type: it.type, sdp: eachLine(sdp, (part, mid) => (this.deaf.has(mid) ? part.replace(/^a=sendonly/m, 'a=sendrecv').replace(/^a=inactive/m, 'a=recvonly') : part)) };
   }
   isHeld(mid) {
@@ -273,6 +278,8 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     return lines.length > 0 && lines.every((t) => !isEnded(t) && isSure(t.receiver));
   }
   setOwn(it) {
+    const kept = keptIn(it.sdp), maySend = (t) => t.mid !== null && !isEnded(t) && kept.indexOf(t.mid) < 0 && !(atRest.get(t.sender) || {}).isStill;
+    if (it.sdp !== this.offer && this.getTransceivers().some(maySend)) return Promise.reject(new Error("It would end a line that didn't stop sending"));
     const shut = new Set(), before = this.deaf, sdp = eachLine(it.sdp, (part, mid) => {
       const less = this.isHeld(mid) ? part : mute(part);
       if (less !== part) shut.add(mid);
@@ -310,9 +317,9 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   provisional(sdp, ended) {
     this.isBetween = true;
     return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
-      const left = keptIn(super.remoteDescription.sdp);
+      const off = offIn(super.remoteDescription.sdp);
       ended(super.remoteDescription);
-      this.lost = (this.offer.match(/^a=mid:[^\r\n]+/gm) || []).map((line) => line.slice(6)).filter((mid) => left.indexOf(mid) < 0);
+      this.lost = (this.offer.match(/^a=mid:[^\r\n]+/gm) || []).map((line) => line.slice(6)).filter((mid) => off.has(mid));
       return this.setOwn({ type: 'offer', sdp: withoutLines(this.offer, this.lost) }).catch((e) => {
         endOnce(this, e);
         throw e;

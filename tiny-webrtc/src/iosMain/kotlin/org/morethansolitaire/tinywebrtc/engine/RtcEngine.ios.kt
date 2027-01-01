@@ -1,7 +1,6 @@
 package org.morethansolitaire.tinywebrtc.engine
 
 import kotlinx.coroutines.Runnable
-import org.morethansolitaire.tinywebrtc.CANNOT_ENCRYPT
 import org.morethansolitaire.tinywebrtc.PageScripts
 import org.morethansolitaire.tinywebrtc.isIosAtLeast
 import org.morethansolitaire.tinywebrtc.newScriptPage
@@ -15,7 +14,20 @@ import platform.darwin.dispatch_time
 
 /** An engine with iOS's WKWebView, which tells [events] what happens on [thread] */
 @EngineApi
-public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine = newEngine(events, thread, CANNOT_ENCRYPT)
+public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread()): RtcEngine = newEngine(events, thread, cannotEncrypt())
+
+/** Why no engine encrypts audio and video on iOS, or null once those may for which [cannotEncrypt] finds nothing else */
+private val ENGINE_CANNOT_ENCRYPT: String? =
+    "The engine's encryption of audio and video hasn't been tried on a real iPhone, so it isn't there on iOS yet"
+
+/** The oldest iOS in which that was tried, as its major and its minor version. What holds sound and pictures back goes by what the web view does, so nothing older may encrypt. */
+private val OLDEST_TO_ENCRYPT = 26L to 2L
+
+/** Why an engine can't encrypt on this device, or null if it can */
+private fun cannotEncrypt(): String? {
+    val (major, minor) = OLDEST_TO_ENCRYPT
+    return ENGINE_CANNOT_ENCRYPT ?: if (isIosAtLeast(major, minor)) null else "Encrypting audio and video takes iOS $major.$minor or later"
+}
 
 /** The same, which refuses to encrypt because of [cannotEncrypt], or does if that's null, as in the tests */
 internal fun newEngine(events: RtcEngine.Events, thread: EngineThread, cannotEncrypt: String?): RtcEngine = RtcEngine(

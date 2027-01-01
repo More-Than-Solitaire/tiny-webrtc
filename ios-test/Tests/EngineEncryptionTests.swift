@@ -105,6 +105,12 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
     func testPlaysNothingPlainBeforeAnAnswer() async throws { try await tests.playsNothingPlain(way: .early, isStrict: true) }
 
     @MainActor
+    func testPlaysNothingPlainOfAHiddenLine() async throws { try await tests.playsNothingPlainOfAHiddenLine() }
+
+    @MainActor
+    func testWhatIsMutedStaysSilentWhateverIsHidden() async throws { try await tests.whatIsMutedStaysSilentWhateverIsHidden(countsVolume: false) }
+
+    @MainActor
     func testSeesItsOffersAsTheyAre() async throws { try await tests.seesItsOffersAsTheyAre() }
 
     @MainActor

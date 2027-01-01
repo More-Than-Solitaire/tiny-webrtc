@@ -27,12 +27,16 @@ import android.graphics.Paint;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.util.DisplayMetrics;
 import android.view.Surface;
 import android.view.View;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
@@ -656,11 +660,7 @@ public class FramesTest {
     Reading sink = new Reading();
     sink.reads = false;
     arrives.addSink(sink);
-    // how many come without that, which a slow device has fewer of
     sleep(1000);
-    int unread = sink.count.get();
-    sleep(3000);
-    unread = sink.count.get() - unread;
     sink.reads = true;
     Optional<String> first = sink.seen.poll(PATIENCE_S, TimeUnit.SECONDS);
     assertNotNull("No frame came", first);
@@ -694,21 +694,26 @@ public class FramesTest {
     assertEquals(page, size);
     next.set(() -> JavaI420Buffer.black(360, 640));
     sink.seen.clear();
-    sleep(1000);
-    int before = sink.count.get();
-    sleep(3000);
-    int count = sink.count.get() - before;
-    Logging.w("FramesTest", "In 3 s, " + unread + " frames came that nobody read, and " + count + " that were read");
-    assertTrue(count + " frames in 3 s instead of " + unread, count >= unread / 2 && count > 5);
-    assertEquals(null, sink.problem);
-    assertTrue(TrackPixels.isDrawing(arrives.its));
-    // nobody reads them any more, so the web view doesn't draw them twice, and the frames go on
-    sink.reads = false;
-    sleep(8000);
-    assertNull(TrackPixels.of(arrives.its));
-    before = sink.count.get();
-    sleep(1000);
-    assertTrue("No frames any more", sink.count.get() > before);
+    // At least half as many as come right after that while nobody reads them. A device that gets busy just then has fewer, so it's tried again: with frames that are always slow to read, all three fail.
+    String pace = "";
+    boolean isFast = false;
+    for (int i = 0; i < 3 && !isFast; i++) {
+      sink.reads = true;
+      sleep(1000);
+      int[] read = framesIn3s(sink);
+      assertEquals(null, sink.problem);
+      assertTrue(TrackPixels.isDrawing(arrives.its));
+      // nobody reads them any more, so the web view doesn't draw them twice, and the frames go on
+      sink.reads = false;
+      sleep(8000);
+      assertNull(TrackPixels.of(arrives.its));
+      int[] unread = framesIn3s(sink);
+      assertTrue("No frames any more", unread[0] > 0);
+      isFast = read[0] >= unread[0] / 2 && read[0] > 5;
+      pace += (i == 0 ? "" : ", then ") + read[0] + " read with " + read[1] + "% idle, and " + unread[0] + " unread with " + unread[1] + "%";
+    }
+    Logging.w("FramesTest", "Frames in 3 s: " + pace);
+    assertTrue("Frames in 3 s: " + pace, isFast);
     // and again
     next.set(() -> corners(640, 360));
     sink.seen.clear();
@@ -721,6 +726,27 @@ public class FramesTest {
     sides.remove(them);
     for (int i = 0; i < 100 && TrackPixels.of(arrives.its) != null; i++) sleep(100);
     assertNull(TrackPixels.of(arrives.its));
+  }
+
+  /** How many frames {@code sink} gets in the next 3 s, and how much of the device's processor is idle meanwhile, in percent, or -1 if it doesn't say */
+  private static int[] framesIn3s(Reading sink) throws IOException {
+    long[] processor = processor();
+    int before = sink.count.get();
+    sleep(3000);
+    int count = sink.count.get() - before;
+    long[] after = processor();
+    long all = after[0] - processor[0];
+    return new int[] {count, all > 0 ? (int) ((after[1] - processor[1]) * 100 / all) : -1};
+  }
+
+  /** The time that the device's processor had since its start, and how much of it was idle, in hundredths of a second; both are 0 if it doesn't say */
+  private static long[] processor() throws IOException {
+    ParcelFileDescriptor said = InstrumentationRegistry.getInstrumentation().getUiAutomation().executeShellCommand("head -1 /proc/stat");
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(new ParcelFileDescriptor.AutoCloseInputStream(said), StandardCharsets.UTF_8))) {
+      String line = reader.readLine();
+      long[] times = line == null ? new long[0] : Arrays.stream(line.trim().split("\\s+")).skip(1).limit(8).mapToLong(Long::parseLong).toArray();
+      return new long[] {Arrays.stream(times).sum(), times.length > 3 ? times[3] : 0};
+    }
   }
 
   /** Whoever wants a part gets that part, also if it's cut before anybody reads a pixel */

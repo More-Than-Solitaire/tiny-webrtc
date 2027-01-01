@@ -242,9 +242,8 @@ fun iosEncryptionTests(): EncryptionTests = EncryptionTests(TinyWebRtc())
 @Throws(Exception::class)
 suspend fun iosRefusesToEncrypt() = iosEncryptionTests().isRefused(TinyWebRtc())
 
-/** What the app gets of lines around their end, with its copies of pictures, see [EngineTests.aroundTheEnd] */
-@OptIn(EngineApi::class)
 @Throws(Exception::class)
+@OptIn(EngineApi::class)
 suspend fun iosAroundTheEnd(way: Int, isGuarded: Boolean, rounds: Int) =
     iosSealingEngineTests().aroundTheEnd(way, isGuarded, rounds) { it.frames }
 

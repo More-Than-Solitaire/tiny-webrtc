@@ -29,10 +29,18 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     suspend fun endingSoon(way: Int, mode: Int, most: Int, seconds: Int) =
         inPage(seconds + 60, "tell(await ends.ending($way, $mode, $most, 3, 3, ${seconds * 1000}, false, true))")
 
+    /** Single facts about the web view, by their [numbers] in a list in JavaScript, each [rounds] times */
+    @Throws(Exception::class)
+    suspend fun facts(numbers: String, rounds: Int, seconds: Int) = inPage(seconds, "await ends.facts(tell, $numbers, $rounds)")
+
+    /** The pace of timers, and lines that end in the way [way] meanwhile, [rounds] times */
+    @Throws(Exception::class)
+    suspend fun paced(way: Int, rounds: Int, seconds: Int) =
+        inPage(seconds, "for (let i = 0; i < $rounds; i++) { tell(await ends.pace()); tell(await ends.ending($way, 1, 9, 2, 3, 15000)); }")
+
     /** What goes on after an answer that the web view refuses halfway, [rounds] times */
     @Throws(Exception::class)
-    suspend fun halfway(rounds: Int) =
-        inPage(rounds * 30, "for (let i = 0; i < $rounds; i++) tell(await ends.halfway())")
+    suspend fun halfway(rounds: Int) = inPage(rounds * 30, "for (let i = 0; i < $rounds; i++) tell(await ends.halfway())")
 
     /** What plain connections say of themselves if one of their lines ends early, and how that goes on for [long] seconds */
     @Throws(Exception::class)
@@ -45,8 +53,7 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /** What can be heard and seen of lines after they ended, [rounds] times for each of [jobs], which is a list in JavaScript */
     @Throws(Exception::class)
-    suspend fun perceiving(jobs: String, rounds: Int, seconds: Int) =
-        inPage(seconds, "await ends.perceiving(tell, $jobs, $rounds)")
+    suspend fun perceiving(jobs: String, rounds: Int, seconds: Int) = inPage(seconds, "await ends.perceiving(tell, $jobs, $rounds)")
 
     /** Runs [script] in a new page and prints what it tells until it's done; throws if that takes more than [seconds] */
     private suspend fun inPage(seconds: Int, script: String, encrypts: Boolean = true, page: String = SCRIPT) {
@@ -84,6 +91,7 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** What ends the lines and counts */
         const val SCRIPT =
             $$"""
+
             // What goes through of lines that end. Each of `ends` gives its rows as text.
             window.ends = (() => {
               const Below = typeof UnguardedConnection !== 'undefined' ? UnguardedConnection : PlainConnection;
@@ -183,6 +191,21 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
               const without = (sdp, mids, isOdd) => sdp.replace(/^a=group:BUNDLE.*/m, (line) => line.split(' ').filter((mid) => !mids.includes(mid)).join(' '))
                 .split(/^(?=m=)/m).map((part) => (mids.includes((/^a=mid:(\S+)/m.exec(part) || [])[1]) ? part.replace(/^(m=\S+) \d+/, '$1 0') + (isOdd ? ODD : '') : part)).join('');
               const ODD = 'a=bundle-onlyx\r\n';
+              const inSteps = async (it, b, change, between = () => {}) => {
+                it.pc.addTransceiver('audio', { direction: 'recvonly' });
+                await it.pc.setLocalDescription(await it.pc.createOffer());
+                await between();
+                await b.pc.setRemoteDescription(it.pc.localDescription);
+                const last = b.pc.getTransceivers().pop();
+                last.direction = 'sendonly';
+                last.sender.replaceTrack(trackOf('audio'));
+                await b.pc.setLocalDescription(await b.pc.createAnswer());
+                const parts = b.pc.localDescription.sdp.split(/^(?=m=)/m), end = parts.length - 1;
+                if (!/^a=ssrc/m.test(parts[end])) parts[end] += 'a=ssrc:778899 cname:x\r\n';
+                await it.pc.setRemoteDescription({ type: 'answer', sdp: change(parts.join('')) });
+              };
+              const midOf = (part) => (/^a=mid:(\S+)/m.exec(part) || [])[1];
+              const withPort = (sdp, mids, port) => sdp.split(/^(?=m=)/m).map((part, i) => (i && mids.includes(midOf(part)) ? part.replace(/^a=candidate.*\r\n/gm, '') + `a=candidate:1 1 udp 2122260223 192.0.2.1 ${port} typ host\r\n` : part)).join('');
               // how lines end, each with all those of a connection that do; the first line carries the others, so it stays if the connection does
               const WAYS = {
                 stop: (it, all) => Promise.all(all.map(async (one) => {
@@ -216,6 +239,8 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 // the same as answer and offer, in other words
                 answer2: (it, all, b) => WAYS.answer(it, all, b, true),
                 offer2: (it, all, b) => WAYS.offer(it, all, b, true),
+                port: (it, all, b) => inSteps(it, b, (sdp) => withPort(sdp, all.map((one) => one.t.mid), 0)),
+                steps: (it, all, b) => inSteps(it, b, (sdp) => without(sdp, all.map((one) => one.t.mid))),
                 // this side's own answer, to an offer that only has what it can't take for these lines
                 own: async (it, all, b) => {
                   await b.pc.setLocalDescription(await b.pc.createOffer());
@@ -225,7 +250,7 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   await it.pc.setLocalDescription(await it.pc.createAnswer());
                 },
               };
-              const names = Object.keys(WAYS), keepsFirst = (way) => /^(answer|offer|own)/.test(way);
+              const names = Object.keys(WAYS), keepsFirst = (way) => /^(answer|offer|own|port|steps)/.test(way);
               // mode: 1 as the library does it, 2 without its waiting, 0 without anything that encrypts, where all is plain and what counts is how much comes after the end
               const begins = async (way, mode, each, isSound, isSoon) => {
                 const a = make(mode > 0), b = make(false, true), lines = [], looks = [];
@@ -243,7 +268,7 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 for (const it of lines) { if (!isGiven) start(it); it.look = looks.find((one) => one.mid === it.t.mid).it; }
                 if (isSoon) await wait(Math.random() * (Math.random() < 0.5 ? 60 : 300));
                 else await until(() => lines.every((it) => it.look[mode ? 'sealed' : 'plain'] > 8), 12000);
-                return { a, b, lines: keepsFirst(way) ? lines.slice(1) : lines, done: () => { a.done(); b.done(); lines.forEach((it) => it.track.stop()); } };
+                return { a, b, looks, lines: keepsFirst(way) ? lines.slice(1) : lines, done: () => { a.done(); b.done(); lines.forEach((it) => it.track.stop()); } };
               };
               const ends = async (call, way, mode, rows, isSoon) => {
                 const flowing = isSoon ? call.lines : call.lines.filter((it) => it.look[mode ? 'sealed' : 'plain'] > 8), at = Date.now();
@@ -589,7 +614,83 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 a.done(); b.done();
                 return `H ${how} | ${state} | packets in 1.5 s: ${before} before, ${then} after it, ${now} once the encoders are off (${off.join(', ')})`;
               };
-              return { ending, leaving, receiving, perceiving, halfway, WAYS: names };
+              const heads = (it) => (it ? it.sdp.match(/^(m=\S+ \d+|a=bundle-only)/gm).join(',').replace(/m=/g, '') : 'none'), said = (promise) => promise.then(() => 'taken', (e) => String(e).slice(-90));
+              const sentBy = async (sender) => { const all = []; (await sender.getStats()).forEach((it) => { if (it.type === 'outbound-rtp') all.push(`${it.framesEncoded} frames, ${it.packetsSent} packets`); }); return all.join(' + ') || 'no row'; };
+              const FACTS = {
+                1: async () => {
+                  const call = await begins('port', 1, 1), { a, b, lines } = call, mids = lines.map((it) => it.t.mid), lower = Object.getPrototypeOf(Object.getPrototypeOf(a.pc));
+                  await a.pc.setLocalDescription(await a.pc.createOffer());
+                  await b.pc.setRemoteDescription(a.pc.localDescription);
+                  await b.pc.setLocalDescription(await b.pc.createAnswer());
+                  const how = await said(a.pc.setRemoteDescription({ type: 'answer', sdp: withPort(b.pc.localDescription.sdp, mids, 0) })), back = heads(a.pc.remoteDescription);
+                  const offer = without((await a.pc.createOffer()).sdp, mids), before = lines.map((it) => it.look.plain), from = Date.now();
+                  const own = await said(Below.prototype.setLocalDescription.call(a.pc, { type: 'offer', sdp: offer })), then = lines.map((it) => `${it.t.mid} ${it.t.currentDirection}`).join(', ');
+                  await wait(900);
+                  const row = `${how} | ${back} | ${own}: ${then} | ${lines.map((it, i) => `${it.look.plain - before[i]} (${it.look.all.slice(before[i], before[i] + 2).map(([at, size]) => `${at - from}ms/${size}B`).join('+')}), ${it.look.sealedAt - from} ms`).join('; ')}`;
+                  call.done();
+                  return row;
+                },
+                2: async () => {
+                  const call = await begins('port', 1, 1), { a } = call, t = a.pc.addTransceiver('video', { direction: 'sendonly' });
+                  const parameters = () => { const all = t.sender.getParameters(), n = (all.encodings || []).length; (all.encodings || []).forEach((it) => { it.active = false; }); return said(t.sender.setParameters(all)).then((how) => `${n} ${how}`); };
+                  const first = await parameters();
+                  a.crypt(t.sender, true, true);
+                  await a.give(t.sender, trackOf('video'));
+                  await a.pc.setLocalDescription(await a.pc.createOffer());
+                  const offered = await parameters(), how = await said(a.pc.setRemoteDescription({ type: 'answer', sdp: 'v=0\r\nnothing\r\n' })), refused = await parameters(), from = performance.now();
+                  const isOver = await Promise.race([waitsFor([t], true), wait(15000).then(() => 'no')]), line = Math.round(performance.now() - from);
+                  const all = await Promise.race([waitsFor(a.pc.getTransceivers(), true), wait(15000).then(() => 'no')]);
+                  const row = `added: ${first} | offered: ${offered} | ${how} | then: ${refused} | at rest: ${isOver} after ${line} ms, all: ${all} after ${Math.round(performance.now() - from)} ms | ${await sentBy(t.sender)}`;
+                  call.done();
+                  return row;
+                },
+                3: async () => {
+                  const call = await begins('port', 1, 1), { a, b, looks } = call;
+                  b.pc.addTransceiver('video', { direction: 'recvonly' });
+                  const mine = b.pc.getTransceivers().pop();
+                  await b.pc.setLocalDescription(await b.pc.createOffer());
+                  await a.pc.setRemoteDescription(b.pc.localDescription);
+                  const t = a.pc.getTransceivers().pop();
+                  t.direction = 'sendonly';
+                  a.crypt(t.sender, true, true);
+                  await a.give(t.sender, trackOf('video'));
+                  await wait(200);
+                  const hadTrack = !!t.sender.track;
+                  await a.pc.setLocalDescription(await a.pc.createAnswer());
+                  await b.pc.setRemoteDescription(a.pc.localDescription);
+                  await wait(1500);
+                  const looked = (looks.find((one) => one.mid === mine.mid) || { it: {} }).it, row = `track before: ${hadTrack} | ${await sentBy(t.sender)}, ${await cameFrom(t.sender)} came in the worker | there: ${looked.plain} ${looked.sealed}`;
+                  call.done();
+                  return row;
+                },
+                4: async () => {
+                  const call = await begins('port', 1, 2), { a, b, lines } = call, before = lines.map((it) => it.look.plain);
+                  const how = await said(inSteps(a, b, (sdp) => sdp, async () => { a.give(lines[0].t.sender, null); await waitsFor([lines[0].t]); lines[0].t.stop(); }));
+                  const then = `${a.pc.signalingState}: ${lines.map((it) => `${it.t.mid} ${it.t.direction}`).join(', ')}`, sealed = lines.map((it) => it.look.sealed);
+                  await wait(700);
+                  const goesOn = lines.map((it, i) => it.look.sealed - sealed[i]).join(' '), next = await said(agree(a, b));
+                  const row = `${how} | ${then} | ${goesOn} frames after it | next: ${next}, ${a.pc.connectionState} | ${lines.map((it, i) => it.look.plain - before[i]).join(' ')}`;
+                  call.done();
+                  return row;
+                },
+                5: async () => {
+                  const call = await begins('port', 1, 1), { a, b, lines } = call, seen = [], origin = (it) => (/^o=\S+ (\S+ \S+)/m.exec(it.sdp) || [])[1];
+                  await inSteps(a, b, (sdp) => without(sdp, [lines[0].t.mid]));
+                  a.pc.addTransceiver('audio', { direction: 'recvonly' });
+                  const offer = await a.pc.createOffer(), tell = (when) => { const it = a.pc.localDescription; seen.push(`${when}: ${origin(it) === origin(offer) ? 'its own' : 'another'} ${heads(it)}`); };
+                  a.pc.addEventListener('signalingstatechange', () => tell('state'));
+                  a.pc.addEventListener('icecandidate', () => { if (!seen.some((it) => /^candidate/.test(it))) tell('candidate'); });
+                  await a.pc.setLocalDescription(offer);
+                  tell('set');
+                  await wait(300);
+                  const row = `made ${heads(offer)} | ${seen.join(' | ')}`;
+                  call.done();
+                  return row;
+                },
+              };
+              const facts = async (tell, numbers, rounds) => { for (const number of numbers) for (let i = 0; i < rounds; i++) tell(`M${number} ${await Promise.race([FACTS[number](), wait(60000).then(() => 'no end')]).catch((e) => 'failed ' + e)}`); };
+              const pace = async () => { const from = performance.now(); for (let i = 0; i < 10; i++) await wait(50); return `T ${document.visibilityState} | 10 times 50 ms take ${Math.round(performance.now() - from)} ms`; };
+              return { ending, leaving, receiving, perceiving, halfway, facts, pace, WAYS: names };
             })();
             """
 

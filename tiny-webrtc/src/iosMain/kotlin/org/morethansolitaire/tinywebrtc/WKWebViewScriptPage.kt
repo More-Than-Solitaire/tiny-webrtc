@@ -43,7 +43,7 @@ import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_time
 
 /** WebRTC with iOS's WKWebView */
-public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true, CANNOT_ENCRYPT) { WKWebViewScriptPage() }
+public fun TinyWebRtc(): TinyWebRtc = PageWebRtc(isSupported = true, TINY_CANNOT_ENCRYPT) { WKWebViewScriptPage() }
 
 /** Whether this iOS hands over messages of more than 64 KB whole, which it does since it has another SCTP */
 private val getsWhole: Boolean get() = isIosAtLeast(16, 4)
@@ -57,9 +57,9 @@ internal fun isIosAtLeast(major: Long, minor: Long): Boolean = NSProcessInfo.pro
 /** A page of this library's for the engine, which has its own scripts */
 internal fun newScriptPage(): ScriptPage = WKWebViewScriptPage()
 
-/** Why connections don't encrypt audio and video on iOS, or null once they may */
-internal val CANNOT_ENCRYPT: String? =
-    "Encrypting audio and video hasn't been tried on a real iPhone, so tiny-webrtc doesn't do it on iOS yet"
+/** Why [TinyWebRtc]'s connections don't encrypt audio and video on iOS, or null once they may; the engine has its own, as its scripts are others */
+private val TINY_CANNOT_ENCRYPT: String? =
+    "TinyWebRtc's encryption of audio and video hasn't been tried on a real iPhone, so it isn't there on iOS yet"
 
 /** What the page posts copies of pictures to, see copies.js */
 private const val COPIES = "copies"
