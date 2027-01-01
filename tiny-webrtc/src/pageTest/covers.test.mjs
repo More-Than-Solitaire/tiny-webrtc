@@ -1069,7 +1069,8 @@ test('a refused description ends no connection if it turns nothing down that is 
 test('nothing goes out as it is after a description of this side is refused halfway, as WebRTC takes none any more', async () => {
   for (const chrome of CHROMES) {
     const it = await talking(chrome);
-    assert.match(await it.does(`setLocal(${JSON.stringify({ type: 'offer', sdp: halfway(theirs(3, ['0', 'gone'], ['a', 'recvonly'])) })})`), /^undone /);
+    // one that keeps every line, as one that turns a line in use down is refused before WebRTC gets it (see the test below)
+    assert.match(await it.does(`setLocal(${JSON.stringify({ type: 'offer', sdp: halfway(theirs(3, ['0', 'sendrecv', 5], ['a', 'recvonly'])) })})`), /^undone /);
     assert.match(await it.does(remote('offer', theirs(4, ['0', 'sendrecv', 5], ['a', 'sendonly', 6]))), /^undone /);
     assert.match(await it.does('setLocal(null)'), /^undone /);
     assert.deepEqual(it.first.plain(), []);
@@ -1253,4 +1254,66 @@ test('a connection that does not encrypt gets everything at once', async () => {
   const it = sealed(), given = theirs(1, ['a', 'sendrecv', 5]);
   assert.equal(await it.does(remote('offer', given), 2), 'done ');
   assert.deepEqual(it.second.given.map(({ sdp }) => sdp), [given]);
+});
+
+test('an own offer that turns a line in use down is refused, and without that guard the other side is played as it is', async () => {
+  // The app's own offer turns the second line (mid 1) down without stopping it; WebRTC takes that, and makes the line anew without what encrypts once an offer takes it up again. Seen in Chrome 133 and 144; 159 refuses the offer that takes it up.
+  const drop = (sdp) => sdp.split(/^(?=m=)/m).map((part) => (/^a=mid:1\r/m.test(part) ? part.replace(/^(m=\S+) \d+/, '$1 0').replace(/^a=(ssrc|msid).*\r\n/gm, '') : part)).join('').replace(/^a=group:BUNDLE.*/m, 'a=group:BUNDLE 0');
+  for (const chrome of [124, 133, 140, 144, 159]) for (const isAsked of [false, true]) {
+    if (!isAsked && chrome === 159) continue;
+    const change = isAsked ? undefined : (text) => { const next = text.replace(/\n.*it\.type === 'offer' && this\.ownTurnsDown[^\n]*/, ''); assert.notEqual(next, text); return next; };
+    const it = sealed(change, chrome), what = `Chrome ${chrome}${isAsked ? ', guarded' : ', without the guard'}`;
+    it.first.isEarly = true;
+    it.js("at(1).addTransceiver(1, 'audio', 7, 'mic', ['me'], 'sendrecv', []); at(1).addTransceiver(2, 'audio', 8, 'mic', ['me'], 'sendrecv', [])");
+    await it.does('setLocal(null)');
+    it.first.sending.set('0', 5); it.first.sending.set('1', 6);
+    assert.equal(await it.does(remote('answer', theirs(1, ['0', 'sendrecv', 5], ['1', 'sendrecv', 6]))), 'done ', what);
+    assert.deepEqual([it.first.plain(), it.first.covered.size], [[], 2], what);
+    const munged = drop((await it.first.createOffer()).sdp);
+    const how = await it.first.setLocalDescription({ type: 'offer', sdp: munged }).then(() => 'ok', (e) => String(e));
+    if (isAsked) {
+      assert.match(how, /turns a line in use down/, what);
+      // the line is untouched: its direction, what encrypts it and the call all stay, and nothing is played as it is
+      assert.deepEqual([it.first.lines[1].direction, it.first.covered.has(it.first.lines[1]), it.first.plain(), it.last('failed')], ['sendrecv', true, [], undefined], what);
+    } else {
+      assert.equal(how, 'ok', what);
+      await it.first.setLocalDescription(await it.first.createOffer());
+      await it.first.setRemoteDescription({ type: 'answer', sdp: theirs(1, ['0', 'sendrecv', 5], ['1', 'sendrecv', 6]) });
+      assert.deepEqual(it.first.plain(), ['1 sound', '1 pictures'], what);
+    }
+  }
+});
+
+test('once a part of an answer was taken and the rest is refused, the connection fails and takes nothing more', async () => {
+  // It must give up, not only end: giving up marks it as failed, so a description that was waiting behind the refused one is refused too.
+  const it = sealed(undefined, 144);
+  it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', [])");
+  assert.equal(await it.does('setLocal(null)'), 'done ');
+  const plain = Object.getPrototypeOf(Object.getPrototypeOf(it.first)), real = plain.setRemoteDescription;
+  let taken = 0;
+  // the steps that come as a provisional answer are taken; the answer itself is refused
+  plain.setRemoteDescription = function (to) { if (this === it.first) { if (to.type === 'answer') return Promise.reject(new Error('No')); taken++; } return real.call(this, to); };
+  const said = await it.does(remote('answer', theirs(1, ['0', 'sendonly', 5])));
+  plain.setRemoteDescription = real;
+  assert.ok(!/^done/.test(said) && taken > 0, `${said}, taken ${taken}`);
+  assert.ok(it.first.hasFailed);
+  assert.match(await it.does(remote('offer', theirs(2, ['0', 'sendrecv', 5]))), /The connection failed/);
+  assert.ok(it.posts.some((p) => /^1 failed/.test(p)));
+});
+
+test('a failure leaves a connection that the app is already closing to finish what still waits to go out', async () => {
+  const it = sealed(undefined, 144);
+  it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'recvonly', [])");
+  await it.does('setLocal(null)');
+  const conn = it.js('at(1)');
+  let cut = 0;
+  const realCut = conn.cut;
+  conn.cut = () => { cut++; realCut(); };
+  // not closing yet: a failure cuts the connection, so nothing goes on
+  it.first.end(new Error('boom'));
+  assert.equal(cut, 1);
+  // once the app is closing it gracefully, a failure leaves that close to finish
+  it.js('at(1).close()');
+  it.first.end(new Error('again'));
+  assert.equal(cut, 1);
 });

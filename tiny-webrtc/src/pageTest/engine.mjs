@@ -396,7 +396,8 @@ export class FakeSources extends FakeMedia {
     const ways = new Map(it.sdp.split(/^m=/m).slice(1).map((part) => [/^a=mid:(\S+)/m.exec(part)?.[1], /^\S+ 0 /.test(part) ? 'stopped' : /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(part)?.[1]]));
     this.lines.forEach((line) => { line.told = it.type === 'offer' ? ways.get(line.mid ?? line.next) : line.direction; });
     await super.setLocalDescription(it);
-    if (it.type === 'offer') this.lines.forEach((one) => this.connect(one));
+    // A line in use that this side's own offer turns down loses its channel at once, and WebRTC makes it anew without what encrypts once an offer takes it up again. One the app really stopped keeps it until both sides agree, see agree.
+    if (it.type === 'offer') this.lines.forEach((one) => { if (one.told === 'stopped' && one.direction !== 'stopped') { if (one.channel) Object.assign(one, { channel: null, isLost: true }); } else this.connect(one); });
     this.lines.forEach((one) => { one.hasSource = one.hasSource || (!!one.channel && /^send/.test(one.told)); });
     this.route(it, true);
     this.meanwhileOwn();

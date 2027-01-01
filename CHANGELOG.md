@@ -16,9 +16,12 @@ the library doesn't encrypt yet. We found it ourselves, and don't know of anybod
   - **Who:** whoever carries both the offers and answers and the sound and pictures, which is mostly a call server. Nobody else on the way, as WebRTC encrypts everything up to that server. `TinyWebRtc` tries each offer and answer on a
     connection of its own first, which stops many bad ones, but not this: a fresh connection takes it, as it has none of the lines it would clash with.
   - **Now** a connection that encrypts ends if the web view refuses an offer or answer that turns down a line in use, and takes no other one after that.
+- **Your app's own offer could lose the encryption the same way,** if it turned a line in use down and took it up again without stopping the line. Web views up to Chrome 146 then make the line anew without what encrypts, and the other side's
+  sound or pictures in it could be played as they are. An honest app has no reason to do this — to drop a line it stops it — but the library now makes sure: a connection that encrypts refuses an offer of your own that turns a line in use down
+  (`an offer that turns a line in use down`) before the web view gets it. Stopping a line, and turning one down in an answer, are left as they were. Seen in Chrome 133 and 144; Chrome 159 refuses such an offer itself.
 
-Nothing changes in your app's code. Before, `setRemoteDescription` or `accept` only failed for such an offer or answer, and the call went on. Now the call ends too, and the reason says
-`A refused offer or answer turned a line down`. Refused offers and answers that turn down nothing in use still leave the call as it was.
+Nothing changes in your app's code. Before, `setRemoteDescription` or `accept` only failed for a server's offer or answer like that, and the call went on. Now the call ends too, and the reason says
+`A refused offer or answer turned a line down`; `setLocalDescription` refuses one of your own that turns a line in use down, without ending the call. Refused offers and answers that turn down nothing in use still leave the call as it was.
 
 ## 0.12.8 (2027-01-01)
 

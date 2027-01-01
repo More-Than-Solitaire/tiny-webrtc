@@ -231,6 +231,8 @@ function cut() {
 const sendBytes = (key, base64, size) => send(key, decode(base64), size);
 const configure = (it) => pc.setConfiguration(it);
 return {
+  // whether the app is closing it gracefully, so that a failure needn't cut what still waits to go out
+  get closing() { return ending; },
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
   addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, hushLine, watch, hearLines, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
   senderOf, receiverOf, playedNow, startAgain, ask,
