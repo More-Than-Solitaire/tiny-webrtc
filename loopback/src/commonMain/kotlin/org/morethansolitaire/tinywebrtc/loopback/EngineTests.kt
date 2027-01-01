@@ -769,8 +769,10 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
         suspend fun isConnected(what: String) {
             for ((side, name) in listOf(one to "this side", two to "the other side")) {
-                soon("connection of $name $what, it's ${side.state.value}", 30.seconds) { side.state.first { it == "connected" } }
-                soon("ICE of $name $what, it's ${side.ice.value}", 5.seconds) { side.ice.first { it == "connected" || it == "completed" } }
+                withTimeoutOrNull(30.seconds) { side.state.first { it == "connected" } }
+                    ?: error("The connection of $name is ${side.state.value} $what, and ICE ${side.ice.value}")
+                withTimeoutOrNull(5.seconds) { side.ice.first { it == "connected" || it == "completed" } }
+                    ?: error("ICE of $name is ${side.ice.value} $what")
             }
         }
         isConnected("at first")
