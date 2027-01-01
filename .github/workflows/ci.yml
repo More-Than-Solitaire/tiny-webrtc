@@ -1,44 +1,19 @@
-name: Try
+name: Try 18.5
+
+# Runs the iOS tests on iOS 18.5 alone, with the test bundle's link to libswiftWebKit weak so it loads there (see ios-test/project.yml). 18.5 runs on macos-15 with Xcode 26.2, as scratch/ios-versions does for its set. One fast test runs first, so the job stops at once if the bundle still doesn't load, before the suite.
 
 on:
   push:
-    branches: [scratch/ios-versions]
+    branches: [scratch/ios-18-5]
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: ./gradlew :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest :loopback:compileKotlinIosSimulatorArm64 :loopback:assembleAndroidDeviceTest --continue --console=plain
-
   ios:
-    name: iOS
-    runs-on: ${{ matrix.image }}
+    name: iOS 18.5
+    runs-on: macos-15
     timeout-minutes: 90
-    needs: check
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - image: macos-15
-            xcode: '26.2'
-            versions: 18-5 26-0
-          - image: macos-15
-            xcode: '26.2'
-            versions: 26-1
-          - image: macos-26
-            xcode: '26.6'
-            versions: 26-5 26-4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # setup-java would download Java for a Mac, and can't when Adoptium's server is down
@@ -46,50 +21,42 @@ jobs:
         run: |
           [ -x "$JAVA_HOME_21_arm64/bin/java" ] || { echo "::error::This image has no Java 21 any more (JAVA_HOME_21_arm64). Use actions/setup-java again."; exit 1; }
           echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
-      - run: echo "DEVELOPER_DIR=/Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer" >> "$GITHUB_ENV"
+      - run: echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: >-
           ./gradlew :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:compileKotlinIosArm64
           :loopback:linkDebugFrameworkIosSimulatorArm64 --console=plain
       - run: brew install xcodegen
-      - name: Test in the simulator's web view
+      - name: Test on 18.5, stopping at once if the bundle doesn't load
         working-directory: ios-test
         run: |
           xcodegen generate
           device() { xcrun simctl list devices available -j | jq -r --arg v "iOS-$1" '[.devices | to_entries[] | select(.key | endswith($v)) | .value[] | select(.name | startswith("iPhone"))] | first | .udid // empty'; }
           options() { echo "-project LoopbackTest.xcodeproj -scheme LoopbackTests -destination id=$1 ARCHS=arm64 -derivedDataPath build"; }
-          VERSIONS=(${{ matrix.versions }})
-          xcodebuild build-for-testing $(options "$(device "${VERSIONS[0]}")")
-          FAILED=
-          for VERSION in "${VERSIONS[@]}"; do
-            UDID=$(device "$VERSION")
-            echo "=== iOS $VERSION: ${UDID:-not installed}"
-            [ "$UDID" ] || { FAILED="$FAILED $VERSION"; continue; }
-            # nobody can answer when iOS asks for the microphone or the camera
-            xcrun simctl boot "$UDID"
-            xcrun simctl bootstatus "$UDID"
-            xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
-            xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
-            xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-            # the one that turned up the two silent lines runs alone first, on a fresh simulator, so its lines are easy to read; then the rest, without running it again
-            xcodebuild test-without-building $(options "$UDID") -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOnceBothSidesOffered -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath "result-$VERSION-first.xcresult" || FAILED="$FAILED $VERSION"
-            xcodebuild test-without-building $(options "$UDID") $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testV%s ' 0 1 3 5 6 7) -only-testing:LoopbackTests/EngineEncryptionWebRtcTests -skip-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOnceBothSidesOffered -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath "result-$VERSION.xcresult" || FAILED="$FAILED $VERSION"
-            xcrun simctl shutdown "$UDID"
-          done
-          echo "=== Failed:${FAILED:- none}"
-          [ -z "$FAILED" ]
-      # last, as the page may be held then; nothing else waits for it
-      - name: Test while another app is on the screen for a minute
-        if: always() && matrix.image == 'macos-26'
-        timeout-minutes: 12
-        working-directory: ios-test
-        run: |
-          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | endswith("iOS-26-5")) | .value[] | select(.name | startswith("iPhone"))] | first | .udid')
-          xcrun simctl boot "$UDID" || true
+          UDID=$(device 18-5)
+          [ "$UDID" ] || { echo "::error::iOS 18.5 is not installed on this image"; exit 1; }
+          echo "=== iOS 18.5: $UDID"
+          xcodebuild build-for-testing $(options "$UDID")
+          xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID"
-          (sleep 75; echo "=== another app"; xcrun simctl launch "$UDID" com.apple.Preferences; sleep 60; echo "=== back"; xcrun simctl launch "$UDID" org.morethansolitaire.tinywebrtc.LoopbackApp) &
-          xcodebuild test-without-building -project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -derivedDataPath build -only-testing:LoopbackTests/LineEndsTests/testV8 -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420
-      - name: Say how many tests ran
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
+          # nobody can answer when iOS asks for the microphone or the camera
+          xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
+          xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
+          # one fast test that makes no call: if the bundle still can't load (libswiftWebKit), this fails in seconds and the step stops here, before the suite
+          xcodebuild test-without-building $(options "$UDID") -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testIsRefusedToApps -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120
+          # one runs alone first, on a fresh simulator, so its lines are easy to read; then the rest, without running it again
+          xcodebuild test-without-building $(options "$UDID") -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOnceBothSidesOffered -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath "result-first.xcresult"
+          xcodebuild test-without-building $(options "$UDID") $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testV%s ' 0 1 3 5 6 7) -only-testing:LoopbackTests/EngineEncryptionWebRtcTests -skip-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOnceBothSidesOffered -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath result.xcresult
+      - name: Say how many tests ran, and see that none is missing
         if: always()
-        working-directory: ios-test
-        run: for it in result-*.xcresult; do echo "=== $it"; xcrun xcresulttool get test-results summary --path "$it"; done
+        run: |
+          xcrun xcresulttool get test-results summary --path ios-test/result.xcresult > summary.json
+          python3 .github/tests.py summary.json ios
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-18-5-result
+          path: |
+            ios-test/result.xcresult
+            ios-test/result-first.xcresult
