@@ -23,8 +23,19 @@ jobs:
   ios:
     name: iOS
     runs-on: macos-26
-    timeout-minutes: 260
+    timeout-minutes: 130
     needs: check
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - part: first
+            ends: E0 E1 E2 E3 E4 E5 L0
+            calls: SendsNothingPlainAsACallGoesOn FailsOnceWhatEncryptsIsGone EncryptsFromWithinCalls
+          - part: second
+            ends: P0 P1 R0 R1 R2 R4 R7
+            calls: PlaysNothingPlainOnceTheAppStoppedLines PlaysNothingPlainOfLinesIfNoneEnds PlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet PlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps PlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer PlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet PlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing PlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # setup-java would download Java for a Mac, and can't when Adoptium's server is down
@@ -50,20 +61,7 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
           xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
           xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/test%s ' A0 A1 A2 A3 A4 A5 A6 B0 B1 B2 B3 B4 B5 B6 B7) -test-timeouts-enabled YES -default-test-execution-time-allowance 960 -maximum-test-execution-time-allowance 960 -resultBundlePath result.xcresult
+          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/test%s ' ${{ matrix.ends }}) $(printf -- '-only-testing:LoopbackTests/%s/test%s ' $(for it in ${{ matrix.calls }}; do echo EngineEncryptionWebRtcTests $it; done)) -test-timeouts-enabled YES -default-test-execution-time-allowance 960 -maximum-test-execution-time-allowance 960 -resultBundlePath result.xcresult
       - name: Say how many tests ran
         if: always()
         run: xcrun xcresulttool get test-results summary --path ios-test/result.xcresult
-      - name: Some of it as it was before
-        if: always()
-        run: |
-          git fetch --depth 1 origin 1227e0b5f16b23fea18c26444da5e81d70166f70
-          git show FETCH_HEAD:tiny-webrtc/src/commonMain/page/rule.js > tiny-webrtc/src/commonMain/page/rule.js
-          git diff --stat
-          ./gradlew :loopback:linkDebugFrameworkIosSimulatorArm64 --console=plain
-          cd ios-test
-          UDID=$(xcrun simctl list devices booted -j | jq -r '[.devices[][]] | last | .udid')
-          OPTIONS=(-project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -derivedDataPath build)
-          xcodebuild build-for-testing "${OPTIONS[@]}"
-          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testC%s ' 0 1 2 3 4 5 6 7) -test-timeouts-enabled YES -default-test-execution-time-allowance 480 -maximum-test-execution-time-allowance 480 -resultBundlePath before.xcresult || true
-          xcrun xcresulttool get test-results summary --path before.xcresult

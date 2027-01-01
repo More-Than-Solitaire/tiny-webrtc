@@ -129,9 +129,16 @@ function stopLine(key) {
     // nothing is heard any more, though the line may only end in a moment
     it.t.receiver.track.stop();
     stopping.add(it.t);
+    const waits = rests([it.t]);
+    // the next step waits for it, as its offer would still have the line otherwise
+    if (waits) return steps = steps.then(() => waits).then((isOver) => (isOver ? whenSet(() => it.t.stop()) : rest(it))).catch(() => {});
     // the next step waits for the same, and later, so it knows that the line ended
     return whenSet(() => it.t.stop());
   }
+  rest(it);
+}
+// has a line stay that's over for the app
+function rest(it) {
   resting.set(it.t, sentIn(theirPart(it.t)));
   it.t.direction = 'inactive';
   it.give(null);

@@ -341,9 +341,11 @@ function hold() {
 }
 // calls [then], which can end a line, once nothing is being set about a sender any more, and returns what that does; only senders.js sets anything
 let whenSet = (then) => then();
+// calls [then], which ends the connection; connection.js has more to wait for
+let whenAtRest = (then) => then();
 // calls [end], which ends the connection, once that locks nothing up
 function whenAnswered(end) {
-  if (!closes.locksUp) return whenSet(end);
+  if (!closes.locksUp) return whenAtRest(() => whenSet(end));
   asksNoMore = true;
   if (asking.size === 0) return whenSet(end);
   hold();

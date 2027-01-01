@@ -3,7 +3,16 @@
 // before that's sure. The worker lets nothing through without a cryptor. A sender whose worker ended never sent anything either, in 108 tries in iOS 26's simulator.
 // what sends or receives through the worker for sure, and what's called once that's known of a line, by its number
 const sureEnds = new WeakSet(), waiting = new Map();
-isSure = (end) => sureEnds.has(end) && !!end.transform;
+isSure = (end) => sureEnds.has(end) && !!end.transform && !atRest.has(end);
+// the senders that are brought to an end, which get nothing to send any more, each with those of its encodings that were on, and what's called with the number of frames that came in the worker so far, by the line
+const atRest = new WeakMap(), counting = new Map();
+// the lines that ended
+const endedLines = new WeakSet(), itsLine = RTCRtpTransceiver.prototype, wayOf = Object.getOwnPropertyDescriptor(itsLine, 'direction'), endLine = itsLine.stop;
+itsLine.stop = function () {
+  endedLines.add(this);
+  return endLine.call(this);
+};
+Object.defineProperty(itsLine, 'direction', { configurable: true, enumerable: true, get() { return endedLines.has(this) ? 'stopped' : wayOf.get.call(this); }, set: wayOf.set });
 // the connections that are held back; why the worker is gone, or null; and how often it was asked for a sign of life since it last said anything
 const holding = new Set();
 let gone = null, unanswered = 0, isWatched = false;
@@ -36,6 +45,9 @@ seal.onmessage = (e) => {
     if (left > 0) return seal.postMessage(['echo', line, left - 1]);
     if (waiting.has(line)) waiting.get(line)();
     waiting.delete(line);
+  } else if (type === 'came') {
+    (counting.get(line) || []).forEach((done) => done(left));
+    counting.delete(line);
   } else hearSeal(e);
 };
 seal.onerror = () => {
@@ -56,6 +68,49 @@ function guard(end, sends) {
     cryptors.forEach((it) => { if (it.end === end) settleOf(it); });
   });
 }
+// how many frames came in the worker from this sender so far, or -1 if it doesn't say; 0 once it's gone, as nothing comes back from there either
+const cameFrom = (sender) => new Promise((done) => {
+  const line = sealedLines.get(sender);
+  if (gone) return done(0);
+  counting.set(line, (counting.get(line) || []).concat(done));
+  seal.postMessage(['count', line]);
+  setTimeout(() => done(-1), 1000);
+});
+// Takes its track from a sender and turns its encoder off, and gives what it brought out and sent so far. WebRTC doesn't hand on what an encoder brings out after that.
+const turnOff = (sender) => sender.replaceTrack(null).then(() => {
+  const all = sender.getParameters(), isOn = (all.encodings || []).filter((one) => one.active !== false);
+  atRest.set(sender, atRest.get(sender).concat(isOn.map((one) => all.encodings.indexOf(one))));
+  isOn.forEach((one) => { one.active = false; });
+  // some can't be told anything before the other side answered
+  return isOn.length ? sender.setParameters(all).then(() => true, () => false) : true;
+}).then((isOff) => Promise.all([cameFrom(sender), sender.getStats()]).then(([came, stats]) => {
+  let sum = came;
+  stats.forEach((it) => { if (it.type === 'outbound-rtp') sum += (it.framesEncoded || 0) + (it.packetsSent || 0); });
+  if (!isOff && sum) throw new Error('It may still send');
+  return sum;
+}));
+// waits for what these lines still send before they end
+rests = (all, isPatient) => {
+  const senders = all.filter((t) => !isEnded(t) && sealedLines.has(t.sender)).map((t) => t.sender), until = performance.now() + 3000;
+  if (!senders.length) return null;
+  senders.forEach((sender) => atRest.set(sender, atRest.get(sender) || []));
+  const look = (before, times) => Promise.all(senders.map(turnOff)).then(String, () => null).then((now) => {
+    const same = now !== null && now === before ? times + 1 : 0;
+    // one that never sent anything needs no second look
+    if (same === 3 || /^[0,]+$/.test(now)) return true;
+    return !isPatient && performance.now() > until ? false : new Promise((done) => setTimeout(done, 50)).then(() => look(now, same));
+  });
+  // WebKit may not answer at all
+  return isPatient ? look(null, 0) : Promise.race([look(null, 0), new Promise((done) => setTimeout(() => done(false), 4000))]);
+};
+// has these senders send again what the app wants, as their lines go on
+const wake = (all) => all.forEach((t) => {
+  const wereOn = atRest.get(t.sender);
+  if (!atRest.delete(t.sender) || isEnded(t)) return;
+  const now = t.sender.getParameters();
+  (now.encodings || []).forEach((one, i) => { if (wereOn.indexOf(i) >= 0) one.active = true; });
+  t.sender.setParameters(now).catch(() => {}).then(() => settleSender(t.sender)).catch(() => {});
+});
 // a line keeps its place in the worker without a cryptor, as another transform would be another moment to get right
 const forgetCryptor = dropCryptor;
 dropCryptor = (number) => {
@@ -99,6 +154,8 @@ const mute = (part) => {
   return part.search(ways) < 0 ? part + less + '\r\n' : part.replace(ways, less);
 };
 const isEnded = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
+// the mids of the lines that a description turns down
+const turnedDown = (sdp) => sdp.split(/^m=/m).slice(1).filter((part) => /^\S+ 0 /.test(part) && !/^a=bundle-only/m.test(part)).map(midIn);
 const UnguardedConnection = window.RTCPeerConnection;
 // Goes below covers.js, whose steps take effect here and which ends the connection: each only does once every line there is goes through the worker for sure, and is only done once those it brought do.
 window.RTCPeerConnection = class extends UnguardedConnection {
@@ -140,7 +197,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   through(end, sends) {
     if (!this.guarded.has(end)) {
       this.guarded.set(end, guard(end, sends));
-      setTimeout(() => { if (!isSure(end)) endOnce(this, new Error("Encrypting failed: its worker didn't take a line")); }, $WORKER_MS);
+      setTimeout(() => { if (!sureEnds.has(end)) endOnce(this, new Error("Encrypting failed: its worker didn't take a line")); }, $WORKER_MS);
     }
     return this.guarded.get(end);
   }
@@ -175,7 +232,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   // whether all that comes in the line [mid] goes through the worker for sure right now
   isHeld(mid) {
     const lines = this.getTransceivers().filter((t) => t.mid === mid);
-    return lines.length > 0 && lines.every((t) => isSure(t.receiver));
+    return lines.length > 0 && lines.every((t) => !isEnded(t) && isSure(t.receiver));
   }
   // Sets a description of this side, in which a line only receives if it's held right now. Whatever one lacks that for, nothing comes in it, such as in one that the app stopped before WebRTC had it.
   setOwn(it) {
@@ -211,11 +268,21 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   setRemoteDescription(it) {
     const set = () => super.setRemoteDescription(it);
     if (!this.guarded) return set();
-    return this.between(it.type === 'pranswer' ? () => this.provisional(it.sdp) : set);
+    const gone = turnedDown(it.sdp), lines = this.getTransceivers().filter((t) => t.mid !== null && gone.indexOf(t.mid) >= 0), waits = rests(lines);
+    const give = () => this.between(it.type === 'pranswer' ? () => this.provisional(it.sdp) : set);
+    if (!waits) return give();
+    // these lines end with it
+    return waits.then((isOver) => {
+      if (!isOver) throw new Error("A line that it turns down didn't stop sending");
+      return give();
+    }).catch((e) => {
+      wake(lines);
+      throw e;
+    });
   }
   // WebKit can't go on from a provisional answer, so this one is final, and then the same offer is there again. Nobody else hears of the moment between, in which nothing of the call changes.
   provisional(sdp) {
-    const gone = sdp.split(/^m=/m).slice(1).filter((part) => /^\S+ 0 /.test(part) && !/^a=bundle-only/m.test(part)).map(midIn);
+    const gone = turnedDown(sdp);
     this.isBetween = true;
     return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => this.setOwn({ type: 'offer', sdp: withoutLines(this.offer, gone) }).catch((e) => {
       endOnce(this, e);

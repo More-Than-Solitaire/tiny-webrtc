@@ -5,6 +5,11 @@ function tell(type, value, key) {
 }
 // so that channels.js calls the other side's channels -1, -2 and so on; the app calls its own 1, 2 and so on
 main = true;
+// also if it takes longer, as the page may only end after that
+whenAtRest = (then) => {
+  const waits = pc && rests(pc.getTransceivers(), true);
+  if (waits) waits.then(then); else then();
+};
 // what the app was told last of both descriptions and of the link
 const known = { local: '', remote: '', link: 'new' };
 // tells the app the descriptions that changed, with the candidates there are by now

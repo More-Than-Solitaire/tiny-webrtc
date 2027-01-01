@@ -10,6 +10,9 @@ const sealed = new Set();
 let gives = (sender, track, number) => sender.replaceTrack(sealed.has(number) ? null : track);
 // What the web view gets to see of the other side's description, if it needs something else there (taller.js), also as its connection encrypts, and a part of that text as it was, by the same part of what the app gave
 let fits = { to: (sdp) => sdp, back: (part) => part };
+// Brings what the transceivers [all] send to an end, before they end themselves: a promise of whether nothing more comes, or null if it needn't be waited for. Only rule.js does.
+// If [isPatient], it goes on for as long as it takes.
+let rests = (all, isPatient) => null;
 // Whether something of what [receiver] gets in a connection in `sealed` gets as far as the decoder, which only cryptors.js knows. What doesn't isn't heard for that, and not for want of an output.
 let isReadable = () => false;
 // makes a connection, which the app calls [number]

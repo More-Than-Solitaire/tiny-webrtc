@@ -9,25 +9,25 @@ import kotlin.time.Duration.Companion.seconds
 /** Counts what goes through lines around the moment they end, in a page of the engine that [newEngine] makes, and prints the counts */
 @OptIn(EngineApi::class)
 class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
-    /** Lines that send and end in the way [way], [most] of each kind unless [seconds] are over before, with what the library does or [without][isHeld] */
+    /** Lines that send and end in the way [way], [most] of each kind unless [seconds] are over before, as the library does it or in another [mode] */
     @Throws(Exception::class)
-    suspend fun sending(way: Int, isHeld: Boolean, most: Int, seconds: Int) {
-        val isClose = way > 4
-        // a page can only make some 500 connections
-        repeat(2) {
-            inPage(
-                seconds / 2 + 60,
-                "tell(await ends.sending(ends.WAYS[$way], $isHeld, ${most / 2}, ${if (isClose) 4 else 2}, 3, ${seconds * 500}))",
-            )
-        }
-    }
+    suspend fun ending(way: Int, mode: Int, most: Int, seconds: Int) =
+        inPage(seconds + 60, "tell(await ends.ending($way, $mode, $most, 3, 3, ${seconds * 1000}))")
 
-    /** Lines that receive and end at the moment [moment], [rounds] times in each way unless [seconds] are over before; also [without the library][isAlsoAlone] */
+    /** The same for lines of a document that goes away, [most] of each kind */
     @Throws(Exception::class)
-    suspend fun receiving(moment: Int, rounds: Int, isAlsoAlone: Boolean, seconds: Int) = inPage(
-        seconds + 60,
-        "await ends.receiving(tell, ${if (isAlsoAlone) "[true, false]" else "[true]"}, [$moment], $rounds, 3, ${seconds * 1000})",
-    )
+    suspend fun leaving(mode: Int, most: Int, seconds: Int) =
+        inPage(seconds + 60, "tell(await ends.leaving($mode, $most, 2, 3, ${seconds * 1000}))")
+
+    /** Lines that receive and end at the moment [moment], [rounds] times in each way unless [seconds] are over before */
+    @Throws(Exception::class)
+    suspend fun receiving(moment: Int, rounds: Int, seconds: Int) =
+        inPage(seconds + 90, "await ends.receiving(tell, [true], [$moment], $rounds, 3, ${seconds * 1000})")
+
+    /** What can be heard and seen of lines after they ended, [rounds] times for each of [jobs], which is a list in JavaScript */
+    @Throws(Exception::class)
+    suspend fun perceiving(jobs: String, rounds: Int, seconds: Int) =
+        inPage(seconds, "await ends.perceiving(tell, $jobs, $rounds)")
 
     /** Runs [script] in a new page and prints what it tells until it's done; throws if that takes more than [seconds] */
     private suspend fun inPage(seconds: Int, script: String) {
@@ -40,8 +40,9 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     }
                 },
             )
+        val connection = engine.connect(encrypts = true)
         try {
-            val page = engine.connect(encrypts = true).page
+            val page = connection.page
             page.run(SCRIPT)
             page.run(
                 "(async () => { const tell = (it) => tellFactory('limitRefused', it); try { $script; } catch (e) { tell('failed ' + e); } tell('over'); })()",
@@ -54,6 +55,8 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 }
             } ?: error("It took too long")
         } finally {
+            // or the page stays, and some ten of them have all the sound outputs there are
+            connection.release()
             engine.close()
         }
     }
@@ -62,6 +65,7 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         /** What ends the lines and counts */
         const val SCRIPT =
             $$"""
+            // What goes through of lines that end. Each of `ends` gives its rows as text.
             window.ends = (() => {
               const Below = typeof UnguardedConnection !== 'undefined' ? UnguardedConnection : PlainConnection;
               const hasStreams = 'createEncodedStreams' in RTCRtpReceiver.prototype && /Chrome/.test(navigator.userAgent);
@@ -108,7 +112,8 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 pc.onicecandidate = (e) => { if (e.candidate && it.other) it.other.ready.then(() => it.other.pc.addIceCandidate(e.candidate)).catch(() => {}); };
                 if (isGuarded) {
                   sealed.add(number);
-                  connections.set(number, new Proxy({}, { get: (_, name) => (name === 'senderOf' || name === 'receiverOf' ? (key) => ends.get(key) : () => undefined) }));
+                  pc.guardAs(number);
+                  connections.set(number, new Proxy({}, { get: (_, name) => (name === 'senderOf' || name === 'receiverOf' ? (key) => ends.get(key) : name === 'cut' ? () => it.cut() : () => undefined) }));
                 }
                 it.crypt = (end, sends, key) => {
                   if (!isGuarded) return;
@@ -153,56 +158,158 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 };
               });
 
-              // how a sending line ends: as the library does it for the app, and only the web view's own call
+              const waitsFor = (all, isPatient) => (typeof rests === 'function' ? rests(all, isPatient) : null);
+              const endConnection = async (it, all) => { all.forEach((one) => it.give(one.t.sender, null)); await waitsFor(it.pc.getTransceivers(), true); it.pc.close(); };
+              // the other side's description with these lines turned down
+              const without = (sdp, mids) => sdp.replace(/^a=group:BUNDLE.*/m, (line) => line.split(' ').filter((mid) => !mids.includes(mid)).join(' '))
+                .split(/^(?=m=)/m).map((part) => (mids.includes((/^a=mid:(\S+)/m.exec(part) || [])[1]) ? part.replace(/^(m=\S+) \d+/, '$1 0') : part)).join('');
+              // how lines end, each with all those of a connection that do; the first line carries the others, so it stays if the connection does
               const WAYS = {
-                'stop, as the library does': (it, t) => { it.give(t.sender, null); t.receiver.track.stop(); t.stop(); },
-                'stop alone': (it, t) => t.stop(),
-                removeTrack: (it, t) => { it.pc.removeTrack(t.sender); it.give(t.sender, null); },
-                'replaceTrack(null)': (it, t) => it.give(t.sender, null),
-                'the track ends': (it, t, track) => track.stop(),
-                'close, as the library does': (it, t, track, all) => { all.forEach((one) => it.give(one.t.sender, null)); it.pc.close(); },
-                'close alone': (it) => it.pc.close(),
+                stop: (it, all) => Promise.all(all.map(async (one) => {
+                  await wait(Math.random() * 120);
+                  one.at = Date.now();
+                  it.give(one.t.sender, null);
+                  one.t.receiver.track.stop();
+                  if (await waitsFor([one.t]) === false) one.isLeft = true; else one.t.stop();
+                })),
+                close: endConnection,
+                fails: async (it, all) => {
+                  it.cut = () => endConnection(it, all);
+                  if (typeof endOnce === 'function') endOnce(it.pc, new Error('now')); else it.cut();
+                  await until(() => it.pc.signalingState === 'closed', 9000);
+                },
+                answer: async (it, all, b) => {
+                  await it.pc.setLocalDescription(await it.pc.createOffer());
+                  await b.pc.setRemoteDescription(it.pc.localDescription);
+                  await b.pc.setLocalDescription(await b.pc.createAnswer());
+                  all.forEach((one) => { one.at = Date.now(); });
+                  await it.pc.setRemoteDescription({ type: 'answer', sdp: without(b.pc.localDescription.sdp, all.map((one) => one.t.mid)) });
+                },
+                offer: async (it, all, b) => {
+                  await b.pc.setLocalDescription(await b.pc.createOffer());
+                  all.forEach((one) => { one.at = Date.now(); });
+                  await it.pc.setRemoteDescription({ type: 'offer', sdp: without(b.pc.localDescription.sdp, all.map((one) => one.t.mid)) });
+                  await it.pc.setLocalDescription(await it.pc.createAnswer());
+                },
+                // the worker has to be gone for it, which is so for the whole page
+                gone: async (it, all) => { it.cut = () => endConnection(it, all); await until(() => it.pc.signalingState === 'closed', 20000); },
               };
-              const isClose = (way) => /^close/.test(way);
-              const oneBatch = async (way, isGuarded, rows, each) => {
-                const a = make(isGuarded), b = make(false, true), lines = [], looks = [];
+              const names = Object.keys(WAYS), keepsFirst = (way) => way === 'answer' || way === 'offer';
+              // mode: 1 as the library does it, 2 without its waiting, 0 without anything that encrypts, where all is plain and what counts is how much comes after the end
+              const begins = async (way, mode, each) => {
+                const a = make(mode > 0), b = make(false, true), lines = [], looks = [];
                 pair(a, b);
                 b.pc.ontrack = (e) => looks.push({ mid: e.transceiver.mid, it: count(e.receiver) });
-                for (const kind of Array.from({ length: 2 * each }, (_, i) => (i % 2 ? 'video' : 'audio'))) {
+                const kinds = Array.from({ length: 2 * each }, (_, i) => (i % 2 ? 'video' : 'audio'));
+                for (const kind of (keepsFirst(way) ? ['audio'] : []).concat(kinds)) {
                   const t = a.pc.addTransceiver(kind, { direction: 'sendonly' });
                   lines.push({ kind, t, track: trackOf(kind) });
                 }
-                try {
-                  await agree(a, b);
-                  for (const it of lines) { a.crypt(it.t.sender, true, true); a.give(it.t.sender, it.track); it.look = looks.find((one) => one.mid === it.t.mid).it; }
-                  await until(() => lines.every((it) => it.look[isGuarded ? 'sealed' : 'plain'] > 8), 12000);
-                  await wait(Math.random() * 60);
-                  const flowing = lines.filter((it) => it.look[isGuarded ? 'sealed' : 'plain'] > 8);
-                  const end = (it) => { it.before = it.look.plain; it.sealedBefore = it.look.sealed; it.at = Date.now(); };
-                  if (isClose(way)) { lines.forEach(end); WAYS[way](a, null, null, lines); } else for (const it of lines) { end(it); WAYS[way](a, it.t, it.track); await wait(Math.random() * 40); }
-                  await wait(400);
-                  for (const it of flowing) {
-                    const row = rows[it.kind];
-                    row.lines++;
-                    row.sealedLater += it.look.sealed - it.sealedBefore;
-                    if (isGuarded) row.early += it.before;
-                    const late = it.look.plain - it.before;
-                    if (late) { row.hit++; row.plain += late; if (row.examples.length < 8) row.examples.push(it.look.all.slice(-late).slice(0, 2).map(([at, size]) => `${at - it.at}ms/${size}B`).join('+')); }
-                  }
-                  rows.silent += lines.length - flowing.length;
-                } catch (e) { rows.errors.push(String(e).slice(0, 90)); }
-                a.done(); b.done();
-                lines.forEach((it) => it.track.stop());
+                await agree(a, b);
+                for (const it of lines) { a.crypt(it.t.sender, true, true); a.give(it.t.sender, it.track); it.look = looks.find((one) => one.mid === it.t.mid).it; }
+                await until(() => lines.every((it) => it.look[mode ? 'sealed' : 'plain'] > 8), 12000);
+                return { a, b, lines: keepsFirst(way) ? lines.slice(1) : lines, done: () => { a.done(); b.done(); lines.forEach((it) => it.track.stop()); } };
               };
-              const sending = async (way, isGuarded, most, side = 4, each = 3, limit = 1e9) => {
-                const begun = performance.now();
-                const row = () => ({ lines: 0, hit: 0, plain: 0, early: 0, sealedLater: 0, examples: [] }), rows = { audio: row(), video: row(), silent: 0, errors: [] };
-                let rounds = 0;
-                // a close ends all lines at once, so it's the closes that count there
-                const isDone = () => (isClose(way) ? rounds >= most : Math.min(rows.audio.lines, rows.video.lines) >= most) || performance.now() - begun > limit || rounds > most * 2 || rows.errors.length > 20;
-                await Promise.all(Array.from({ length: side }, async () => { while (!isDone()) { rounds++; await oneBatch(way, isGuarded, rows, isClose(way) ? 1 : each); } }));
-                const say = (it) => [it.lines, it.hit, it.plain, it.early, it.sealedLater].join(' ') + (it.examples.length ? ' [' + it.examples.join(' ') + ']' : '');
-                return `S ${isGuarded ? 1 : 0} ${Object.keys(WAYS).indexOf(way)} | ${say(rows.audio)} | ${say(rows.video)} | ${rows.silent} ${rows.errors.length} ${rows.errors[0] || ''} | ${Math.round((performance.now() - begun) / 1000)} s`;
+              const ends = async (call, way, mode, rows) => {
+                const flowing = call.lines.filter((it) => it.look[mode ? 'sealed' : 'plain'] > 8), at = Date.now();
+                for (const it of call.lines) { it.before = it.look.plain; it.at = at; }
+                await WAYS[way](call.a, call.lines, call.b);
+                rows.took.push(Date.now() - at);
+                await wait(700);
+                for (const it of flowing) {
+                  const row = rows[it.kind], late = mode ? it.look.plain : it.look.all.filter(([when]) => when > it.at).length;
+                  row.lines++;
+                  row.left += !!it.isLeft;
+                  if (late) { row.hit++; row.plain += late; if (row.examples.length < 8) row.examples.push(it.look.all.slice(-late).slice(0, 2).map(([when, size]) => `${when - it.at}ms/${size}B`).join('+')); }
+                }
+                rows.silent += call.lines.length - flowing.length;
+              };
+              const newRows = () => { const row = () => ({ lines: 0, hit: 0, plain: 0, left: 0, examples: [] }); return { audio: row(), video: row(), silent: 0, errors: [], took: [] }; };
+              const sayRows = (rows, way, mode, begun) => {
+                const say = (it) => [it.lines, it.hit, it.plain, it.left].join(' ') + (it.examples.length ? ' [' + it.examples.join(' ') + ']' : ''), took = rows.took.sort((x, y) => x - y);
+                return `E ${mode} ${way} | ${say(rows.audio)} | ${say(rows.video)} | ${rows.silent} ${rows.errors.length} ${rows.errors[0] || ''} | ${took[took.length >> 1]} ${took[took.length - 1]} ms | ${Math.round((performance.now() - begun) / 1000)} s`;
+              };
+              const ending = async (number, mode, most, side = 3, each = 3, limit = 1e9) => {
+                const way = names[number], begun = performance.now(), rows = newRows();
+                if (mode === 2 && typeof rests === 'function') rests = () => null;
+                const isDone = () => Math.min(rows.audio.lines, rows.video.lines) >= most || performance.now() - begun > limit || rows.errors.length > 10;
+                if (way === 'gone') {
+                  // some sound has to go on without it, or the page has none
+                  const calls = await Promise.all(Array.from({ length: side }, () => begins(way, mode, each)));
+                  if (typeof seal !== 'undefined') {
+                    seal.terminate();
+                    setTimeout(() => endAll('now'), 300);
+                  }
+                  await Promise.all(calls.map((call) => ends(call, way, mode, rows).catch((e) => rows.errors.push(String(e).slice(0, 90)))));
+                  calls.forEach((call) => call.done());
+                  return sayRows(rows, number, mode, begun);
+                }
+                await Promise.all(Array.from({ length: side }, async () => {
+                  while (!isDone()) {
+                    let call = null;
+                    try { call = await begins(way, mode, each); await wait(Math.random() * 60); await ends(call, way, mode, rows); } catch (e) { rows.errors.push(String(e).slice(0, 90)); }
+                    if (call) call.done();
+                  }
+                }));
+                return sayRows(rows, number, mode, begun);
+              };
+
+              // A document that goes away while it sends, with its worker, its pictures and its tone: 1 with a script that marks each frame, 0 without
+              const leaving = async (mode, most, side = 2, each = 3, limit = 1e9) => {
+                const begun = performance.now(), rows = newRows();
+                const mark = (streams) => streams.readable.pipeThrough(new TransformStream({ transform: (frame, to) => {
+                  const data = new Uint8Array(frame.data.byteLength + 2);
+                  data.set(new Uint8Array(frame.data)); data.set([12, 0], data.length - 2);
+                  frame.data = data.buffer; to.enqueue(frame);
+                } })).pipeTo(streams.writable).catch(() => {});
+                const oneDocument = async () => {
+                  const frame = document.createElement('iframe');
+                  document.body.appendChild(frame);
+                  const its = frame.contentWindow, inner = frame.contentDocument.createElement('canvas'), pen = inner.getContext('2d'), b = make(false, true), looks = [], lines = [];
+                  const sound = new (its.AudioContext || its.webkitAudioContext)(), from = sound.createOscillator(), to = sound.createMediaStreamDestination();
+                  sound.resume().catch(() => {});
+                  from.connect(to); from.start();
+                  inner.width = 320; inner.height = 240;
+                  let k = 0;
+                  its.setInterval(() => { k++; for (let i = 0; i < 12; i++) { pen.fillStyle = `hsl(${(k * 7 + i * 30) % 360},90%,50%)`; pen.fillRect(i % 4 * 80, Math.floor(i / 4) * 80, 80, 80); } }, 33);
+                  const show = inner.captureStream(30).getVideoTracks()[0], a = { pc: new its.RTCPeerConnection() };
+                  a.ready = new Promise((go) => { a.go = go; });
+                  pair(a, b);
+                  a.pc.onicecandidate = (e) => { if (e.candidate) b.ready.then(() => b.pc.addIceCandidate(e.candidate.toJSON())).catch(() => {}); };
+                  b.pc.onicecandidate = (e) => { if (e.candidate) a.ready.then(() => a.pc.addIceCandidate(e.candidate.toJSON())).catch(() => {}); };
+                  b.pc.ontrack = (e) => looks.push({ mid: e.transceiver.mid, it: count(e.receiver) });
+                  const worker = mode ? new its.Worker(URL.createObjectURL(new Blob([`const mark = ${mark}; onrtctransform = (e) => { mark(e.transformer); postMessage(1); };`], { type: 'text/javascript' }))) : null;
+                  let taken = 0;
+                  if (worker) worker.onmessage = () => { taken++; };
+                  try {
+                    for (const kind of Array.from({ length: 2 * each }, (_, i) => (i % 2 ? 'video' : 'audio'))) {
+                      const t = a.pc.addTransceiver(kind, { direction: 'sendonly' });
+                      if (worker) t.sender.transform = new its.RTCRtpScriptTransform(worker, 1);
+                      lines.push({ kind, t, track: (kind === 'audio' ? to.stream.getAudioTracks()[0] : show).clone() });
+                    }
+                    await agree(a, b);
+                    await until(() => !worker || taken === lines.length, 8000);
+                    await wait(200);
+                    for (const it of lines) { it.t.sender.replaceTrack(it.track); it.look = looks.find((one) => one.mid === it.t.mid).it; }
+                    await until(() => lines.every((it) => it.look[mode ? 'sealed' : 'plain'] > 8), 12000);
+                    await wait(Math.random() * 60);
+                    const flowing = lines.filter((it) => it.look[mode ? 'sealed' : 'plain'] > 8), at = Date.now();
+                    flowing.forEach((it) => { it.before = it.look.plain; });
+                    frame.remove();
+                    await wait(900);
+                    for (const it of flowing) {
+                      const row = rows[it.kind], late = it.look.all.filter(([when]) => when > at).length;
+                      row.lines++; row.left += mode ? it.before : 0;
+                      if (late) { row.hit++; row.plain += late; if (row.examples.length < 8) row.examples.push(it.look.all.slice(-late).slice(0, 2).map(([when, size]) => `${when - at}ms/${size}B`).join('+')); }
+                    }
+                    rows.silent += lines.length - flowing.length;
+                    rows.took.push(0);
+                  } catch (e) { rows.errors.push(String(e).slice(0, 90)); frame.remove(); }
+                  b.done();
+                };
+                const isDone = () => Math.min(rows.audio.lines, rows.video.lines) >= most || performance.now() - begun > limit || rows.errors.length > 10;
+                await Promise.all(Array.from({ length: side }, async () => { while (!isDone()) await oneDocument(); }));
+                return sayRows(rows, 'document', mode, begun);
               };
 
               // something has to play, or the web view takes no sound out of its buffers
@@ -304,7 +411,119 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 });
                 tell(`R done, ${jobs.length} left, sound plays at ${playing.currentTime.toFixed(1)} s, ${Math.round((performance.now() - begun) / 1000)} s`);
               };
-              return { sending, receiving, WAYS: Object.keys(WAYS) };
+
+              // What can be heard and seen of lines after they ended, if the other side goes on as it is: of the track, of a clone from before the end, and of recordings of both
+              const loudness = (track) => {
+                const from = context.createMediaStreamSource(new MediaStream([track])), into = context.createAnalyser(), all = new Float32Array(2048);
+                from.connect(into);
+                into.connect(context.createMediaStreamDestination());
+                return { now: () => { into.getFloatTimeDomainData(all); return Math.sqrt(all.reduce((sum, it) => sum + it * it, 0) / all.length); }, stop: () => { from.disconnect(); into.disconnect(); } };
+              };
+              const showing = (track) => {
+                const element = document.createElement('video'), small = document.createElement('canvas'), its = small.getContext('2d', { willReadFrequently: true }), it = { frames: 0, element };
+                element.muted = true; element.playsInline = true; element.srcObject = new MediaStream([track]);
+                document.body.appendChild(element);
+                element.play().catch(() => {});
+                small.width = 16; small.height = 12;
+                const next = () => { it.frames++; element.requestVideoFrameCallback(next); };
+                if (element.requestVideoFrameCallback) element.requestVideoFrameCallback(next);
+                // how bright the brightest of its pixels is, from 0 to 255
+                it.now = () => { its.clearRect(0, 0, 16, 12); if (element.videoWidth) its.drawImage(element, 0, 0, 16, 12); return its.getImageData(0, 0, 16, 12).data.reduce((most, one, i) => (i % 4 === 3 ? most : Math.max(most, one)), 0); };
+                it.stop = () => { element.srcObject = null; element.remove(); };
+                return it;
+              };
+              const recording = (track) => {
+                const parts = [], it = { size: 0, end: async () => null, error: '' };
+                try {
+                  const recorder = new MediaRecorder(new MediaStream([track])), over = new Promise((go) => { recorder.onstop = go; });
+                  recorder.ondataavailable = (e) => parts.push(e.data);
+                  recorder.start();
+                  it.end = async () => { if (recorder.state !== 'inactive') recorder.stop(); await Promise.race([over, wait(3000)]); return new Blob(parts, { type: recorder.mimeType }); };
+                } catch (e) { it.error = String(e).slice(0, 60); }
+                return it;
+              };
+              const loudest = async (blob) => {
+                if (!blob || !blob.size) return -1;
+                try { const all = (await context.decodeAudioData(await blob.arrayBuffer())).getChannelData(0); return all.reduce((most, one) => Math.max(most, Math.abs(one)), 0); } catch (e) { return -2; }
+              };
+              const brightest = async (blob) => {
+                if (!blob || !blob.size) return -1;
+                const element = document.createElement('video'), small = document.createElement('canvas'), its = small.getContext('2d', { willReadFrequently: true });
+                element.muted = true; element.playsInline = true;
+                // the page's policy lets no media in by an address
+                try { element.srcObject = blob; } catch (e) { element.src = URL.createObjectURL(blob); }
+                document.body.appendChild(element);
+                small.width = 16; small.height = 12;
+                let most = -2, isOver = false;
+                element.onended = () => { isOver = true; };
+                element.play().catch(() => { isOver = true; });
+                for (const end = performance.now() + 6000; performance.now() < end && !isOver; await wait(60)) if (element.videoWidth) { its.drawImage(element, 0, 0, 16, 12); most = its.getImageData(0, 0, 16, 12).data.reduce((top, one, i) => (i % 4 === 3 ? top : Math.max(top, one)), most); }
+                element.remove();
+                return most;
+              };
+              // as copies.js gives the app pictures: a clone of the track in a worker, here only counted, with the brightest of some of its pixels
+              const copying = (track) => {
+                const it = { frames: 0, most: 0, stop: () => {} };
+                try {
+                  const worker = new Worker(URL.createObjectURL(new Blob([`onmessage = async (e) => { try { const from = new MediaStreamTrackProcessor({ track: e.data }).readable.getReader(); for (;;) { const { done, value } = await from.read(); if (done) break;
+                    const all = new Uint8Array(value.allocationSize()); await value.copyTo(all); const size = value.codedWidth * value.codedHeight; let most = 0; for (let i = 0; i < size; i += 997) most = Math.max(most, all[i]); value.close(); postMessage(most); } postMessage(-1); } catch (x) { postMessage(String(x)); } };`], { type: 'text/javascript' })));
+                  const clone = track.clone();
+                  worker.onmessage = (e) => { if (typeof e.data === 'string') it.error = e.data.slice(0, 60); else if (e.data < 0) it.isOver = true; else { it.frames++; it.most = Math.max(it.most, e.data); } };
+                  worker.postMessage(clone, [clone]);
+                  it.stop = () => worker.terminate();
+                } catch (e) { it.error = String(e).slice(0, 60); }
+                return it;
+              };
+              const perceive = async (isGuarded, moment) => {
+                const a = make(isGuarded), b = make(false), when = MOMENTS[moment], tracks = [], out = {};
+                pair(a, b);
+                a.pc.addTransceiver('video', { direction: 'recvonly' });
+                const lines = ['audio', 'video'].map((kind) => a.pc.addTransceiver(kind, { direction: 'recvonly' })), [sound, pictures] = lines.map((t) => t.receiver.track), clones = [sound.clone(), pictures.clone()];
+                const ears = [loudness(sound), loudness(clones[0])], eyes = [showing(pictures), showing(clones[1])], element = new Audio(), cloned = new Audio();
+                element.srcObject = new MediaStream([sound]); element.play().catch(() => {});
+                cloned.srcObject = new MediaStream([clones[0]]); cloned.play().catch(() => {});
+                const copier = copying(pictures);
+                let tapes = [];
+                const end = () => { lines.forEach((t) => { t.receiver.track.stop(); t.stop(); }); };
+                const feed = async () => { for (const t of b.pc.getTransceivers().slice(1)) { t.direction = 'sendonly'; const track = trackOf(t.receiver.track.kind); tracks.push(track); b.give(t.sender, track); } await wait(100); };
+                try {
+                  const steps = { feed };
+                  if (when === 'before') steps.before = end;
+                  if (when === 'offered') steps.offered = end;
+                  await agree(a, b, undefined, steps);
+                  await wait(1800);
+                  const most = (from, ms) => (async () => { const top = [0, 0, 0, 0]; for (const over = performance.now() + ms; performance.now() < over; await wait(50)) from.forEach((one, i) => { top[i] = Math.max(top[i], one.now()); }); return top; })();
+                  const all = [...ears, ...eyes];
+                  const before = await most(all, 500);
+                  tapes = [sound, clones[0], pictures, clones[1]].map(recording);
+                  if (when === 'call') end();
+                  // what's in the buffers is from before
+                  await wait(700);
+                  const then = [element.currentTime, cloned.currentTime, eyes[0].frames, eyes[1].frames, copier.frames];
+                  copier.most = 0;
+                  const after = await most(all, 1500);
+                  const now = [element.currentTime, cloned.currentTime, eyes[0].frames, eyes[1].frames, copier.frames].map((one, i) => one - then[i]);
+                  const blobs = await Promise.all(tapes.map((tape) => tape.end()));
+                  const taped = [await loudest(blobs[0]), await loudest(blobs[1]), await brightest(blobs[2]), await brightest(blobs[3])]; out.sizes = blobs.map((one) => (one ? one.size : -1));
+                  const decoded = Array.from((await realStats.call(a.pc)).values()).filter((it) => it.type === 'inbound-rtp').map((it) => it.kind[0] + (it.framesDecoded || 0) + '/' + (it.jitterBufferEmittedCount || 0));
+                  Object.assign(out, { before, after, now, taped, decoded, states: [sound, clones[0], pictures, clones[1]].map((one) => one.readyState[0]).join(''), copied: [copier.most, copier.isOver ? 1 : 0, copier.error || tapes.map((one) => one.error).find((one) => one) || ''] });
+                } catch (e) { out.error = String(e).slice(0, 90); }
+                ears.forEach((it) => it.stop()); eyes.forEach((it) => it.stop()); copier.stop(); element.srcObject = cloned.srcObject = null;
+                tracks.concat(clones).forEach((it) => it.stop());
+                a.done(); b.done();
+                return out;
+              };
+              // Rows: guarded, when they end | each of sound, its clone, pictures, their clone: the most before the end > after it, by its recording | what went on after the end: the time of both audio elements, the pictures of both videos and the app's | the brightest the app got,
+              // whether that ended | the states of the tracks | what was decoded
+              const perceiving = async (tell, jobs, rounds) => {
+                playing = playing || await playSome();
+                for (let n = 0; n < rounds; n++) for (const [isGuarded, moment] of jobs) {
+                  const it = await perceive(isGuarded, moment), few = (one) => +one.toFixed(3);
+                  tell(`P ${isGuarded ? 1 : 0} ${moment} | ` + (it.error || `${it.before.map((one, i) => `${few(one)}>${few(it.after[i])},${few(it.taped[i])}`).join(' ')} | ${it.now.map(few).join(' ')} | ${it.copied.join(' ')} | ${it.states} | ${it.decoded.join(' ')} | ${it.sizes.join(' ')}`));
+                }
+                tell(`P done, sound plays at ${playing.currentTime.toFixed(1)} s`);
+              };
+              return { ending, leaving, receiving, perceiving, WAYS: names };
             })();
             """
     }
