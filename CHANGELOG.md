@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.12.9 (2027-01-01)
+
+### Security: please update if your app encrypts
+
+This is only on Android and only in connections that encrypt: those of `TinyWebRtc` with an `EncryptionConfig`, of the engine with `connect(encrypts = true)`, and of `tiny-webrtc-compat` with a `FrameCryptor`. On iOS,
+the library doesn't encrypt yet. We found it ourselves, and don't know of anybody who used it.
+
+- **A call server could have a line go on without encryption,** in all versions up to 0.12.8: with offers made for that, it could get the sound or pictures that your app sends in that line as they are, and have your app play some that aren't
+  encrypted.
+  - **How:** web views up to Chrome 146 take the lines of an offer one by one. If they refuse one of them, what they did for the lines before it stays done. A line that was turned down there could come back later without what encrypts.
+  - **When:** what your app sends in that line goes out plain only once it changed what it sends there, such as the microphone or the camera; until then nothing went out, and muting and unmuting alone sent only silence, as far as we saw. What the other side sends in the line could be played without being decrypted straight away.
+  - **How we know:** we saw it in web views with Chrome 133 and 144: what the app sent in that line arrived unencrypted at the other side, and plain sound and pictures from the other side were decoded. By WebRTC's source, it's the same
+    in all eight versions between Chrome 104 and 146 that we read. In Chrome 159 everything stayed encrypted. We didn't look at Chrome 147 to 149.
+  - **Who:** whoever carries both the offers and answers and the sound and pictures, which is mostly a call server. Nobody else on the way, as WebRTC encrypts everything up to that server. `TinyWebRtc` tries each offer and answer on a
+    connection of its own first, which stops many bad ones, but not this: a fresh connection takes it, as it has none of the lines it would clash with.
+  - **Now** a connection that encrypts ends if the web view refuses an offer or answer that turns down a line in use, and takes no other one after that.
+- **Your app's own offer could lose the encryption the same way,** if it turned a line in use down and took it up again without stopping the line. Web views up to Chrome 146 then make the line anew without what encrypts, and the other side's
+  sound or pictures in it could be played as they are. An honest app has no reason to do this — to drop a line it stops it — but the library now makes sure: a connection that encrypts refuses an offer of your own that turns a line in use down
+  (`an offer that turns a line in use down`) before the web view gets it. Stopping a line, and turning one down in an answer, are left as they were. Seen in Chrome 133 and 144; Chrome 159 refuses such an offer itself.
+
+Nothing changes in your app's code. Before, `setRemoteDescription` or `accept` only failed for a server's offer or answer like that, and the call went on. Now the call ends too, and the reason says
+`A refused offer or answer turned a line down`; `setLocalDescription` refuses one of your own that turns a line in use down, without ending the call. Refused offers and answers that turn down nothing in use still leave the call as it was.
+
 ## 0.12.8 (2027-01-01)
 
 ### Security: please update if your app encrypts

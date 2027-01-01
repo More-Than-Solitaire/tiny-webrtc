@@ -188,6 +188,12 @@ class EngineTest {
     }
 
     @Test
+    fun endsWithARefusedLine() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.endsWithARefusedLine() }
+    }
+
+    @Test
     fun anotherSourceIsHeard() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.anotherSourceIsHeard() }

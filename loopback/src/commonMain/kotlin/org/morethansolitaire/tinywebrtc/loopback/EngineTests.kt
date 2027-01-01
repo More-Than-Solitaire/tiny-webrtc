@@ -1,6 +1,8 @@
 package org.morethansolitaire.tinywebrtc.loopback
 
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -2408,6 +2410,61 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         agree(sends, gets, sends)
         val isLoud = isHeard(ears)
         check(arrives && isLoud) { "Reported to arrive: $arrives, heard once encrypted: $isLoud; before that, $counts" }
+    }
+
+    /**
+     * The connection ends once the web view refuses an offer that turns down the line this side sends in, and takes none after it, also if that one waits already. Before that it goes on, with an offer that only turns down others. Older web
+     * views find out what's wrong with such an offer halfway, and then what they did for the lines before stays done.
+     */
+    @Throws(Exception::class)
+    suspend fun endsWithARefusedLine() = withSealed { gets, sends, others ->
+        for (kind in listOf(RtcTrack.AUDIO, RtcTrack.AUDIO, RtcTrack.AUDIO, RtcTrack.VIDEO)) {
+            sends.connection.addTransceiver(kind, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+        }
+        tone(sends, others, sends.connection.transceivers()[1])
+        agree(sends, gets, sends)
+        soon("connection") { gets.state.first { it == "connected" } }
+        val ears = listened(gets.connection.transceivers()[1])
+        check(isHeard(ears)) { "It isn't heard, ${arrived(gets)}" }
+        val parts = gets.connection.createOffer().sdp.split(Regex("(?m)^(?=m=)")).filter { it.isNotEmpty() }
+        check(parts.size == 5) { "The offer has ${parts.size - 1} lines" }
+        val (first, its, sound, pictures) = parts.drop(1)
+        var version = 5
+
+        fun off(line: String) = line.replaceFirst(Regex("^(m=\\S+) \\d+"), "$1 0")
+
+        fun named(line: String, mid: String) = line.replaceFirst(Regex("(?m)^a=mid:\\S+"), "a=mid:$mid")
+
+        /** Gives this side an offer with these [lines], and returns why it's refused, or null */
+        suspend fun offer(vararg lines: String): Throwable? {
+            val used = lines.filter {
+                !Regex("^m=\\S+ 0 ").containsMatchIn(it)
+            }.joinToString(" ") { it.substringAfter("a=mid:").substringBefore("\r") }
+            val head = parts[0].replaceFirst(
+                Regex("(?m)^(o=\\S+ \\S+) \\d+"),
+                "$1 ${++version}",
+            ).replaceFirst(Regex("(?m)^a=group:BUNDLE[^\r]*"), "a=group:BUNDLE $used")
+            return runCatching {
+                sends.connection.setRemoteDescription(RtcDescription("offer", head + lines.joinToString("")))
+            }.exceptionOrNull()
+        }
+        val taken = offer(first, its, off(sound), off(pictures))
+        check(taken == null && isHeard(ears)) { "The first offer: $taken, ${sends.state.value}, ${arrived(gets)}" }
+        val (refusal, next) = coroutineScope {
+            val all = listOf(
+                async { offer(first, off(its), named(sound, "3"), named(pictures, "z")) },
+                async { offer(first, its, off(sound), off(pictures)) },
+            )
+            all.awaitAll()
+        }
+        println("The line: $refusal, then $next, ${sends.state.value}")
+        check(refusal != null && next != null) { "An offer is taken: $refusal, then $next" }
+        soon("failure") { sends.state.first { it == "failed" || it == "closed" } }
+        // what was on its way
+        delay(500.milliseconds)
+        val arrived = number(gets, "inbound-rtp", "packetsReceived")
+        delay(1.seconds)
+        check(number(gets, "inbound-rtp", "packetsReceived") == arrived) { "It still sends" }
     }
 
     /** The number [name] in [side]'s stats of this [type], about the source [source] if it's not null, or null if they don't say one */
