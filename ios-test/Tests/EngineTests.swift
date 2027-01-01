@@ -31,9 +31,6 @@ final class EngineWebRtcTests: XCTestCase {
     func testTheFirstLineCanEnd() async throws { try await tests.theFirstLineCanEnd() }
 
     @MainActor
-    func testALineCanEndBeforeTheAnswer() async throws { try await tests.aLineCanEndBeforeTheAnswer() }
-
-    @MainActor
     func testTellsWhatArrivesAgain() async throws { try await tests.tellsWhatArrivesAgain() }
 
     @MainActor

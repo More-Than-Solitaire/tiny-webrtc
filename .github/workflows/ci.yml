@@ -23,23 +23,22 @@ jobs:
   ios:
     name: iOS
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     needs: check
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include:
+          - part: as it was
           - part: as it is
-            tests: EngineWebRtcTests/testALineCanEndBeforeTheAnswer EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer
-          - part: as the web view says
-            tests: EngineWebRtcTests/testALineCanEndBeforeTheAnswer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: matrix.part == 'as the web view says'
+      - if: matrix.part == 'as it was'
         run: |
-          sed -i '' 's/  return all.size && over.some.*/  return null;/' tiny-webrtc/src/commonMain/page/lines.js
-          [ "$(git diff --numstat)" ]
+          git fetch --depth=2 origin "$GITHUB_SHA"
+          git checkout HEAD~1 -- tiny-webrtc/src/commonMain/page
+          [ "$(git diff --cached --numstat)" ]
       # setup-java would download Java for a Mac, and can't when Adoptium's server is down
       - name: Use the Mac's own Java 21
         run: |
@@ -63,7 +62,7 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
           xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
           xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/%s ' ${{ matrix.tests }}) -test-iterations 3 -test-timeouts-enabled YES -default-test-execution-time-allowance 960 -maximum-test-execution-time-allowance 960 -resultBundlePath result.xcresult
+          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testF%s ' 1 2 3 4 5 6) -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath result.xcresult
       - name: Say how many tests ran
         if: always()
         run: xcrun xcresulttool get test-results summary --path ios-test/result.xcresult

@@ -173,8 +173,10 @@ function release() {
 // once an answer is in place, or was refused after all; when the connection closes; and for the stats, a promise of lines for the app
 const extras = { connecting: [], offering: [], checking: [], answering: [], answered: [], refused: [], closing: [], stats: [] };
 const each = (when, what) => extras[when].map((it) => it(what));
-// The state of the link, which lines.js corrects. Web views from before 2019, such as Chrome 69, only tell that of ICE, which has other names for two of them.
-let linkState = () => pc.connectionState || { checking: 'connecting', completed: 'connected' }[pc.iceConnectionState] || pc.iceConnectionState;
+// The state of the link. Web views from before 2019, such as Chrome 69, only tell that of ICE, which has other names for two of them.
+function linkState() {
+  return pc.connectionState || { checking: 'connecting', completed: 'connected' }[pc.iceConnectionState] || pc.iceConnectionState;
+}
 // has [follow] run whenever that changes, and nothing else
 function onLink(follow) {
   if (pc.connectionState) pc.onconnectionstatechange = follow; else pc.oniceconnectionstatechange = follow;

@@ -5,6 +5,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -106,13 +107,6 @@ class EngineTests(
 
         override fun onState(state: String) {
             this.state.value = state
-        }
-
-        /** The state of its ICE */
-        val ice = MutableStateFlow("new")
-
-        override fun onIce(state: String) {
-            ice.value = state
         }
 
         /** Makes a candidate one for the other side, if that calls its lines something else */
@@ -781,39 +775,6 @@ class EngineTests(
         came.shows("the other side's line")
         check(first.isStopped && old.value == 0) { "The old line has ${old.value} frames" }
         theirSecond.shows("the second line at the end")
-    }
-
-    /**
-     * A connection says that it's connected though the app stopped one of its lines between its offer and the answer, and still does after the next ones. iOS's web view says "connecting" for
-     * good then, as it goes on counting what the line would have used.
-     */
-    @Throws(Exception::class)
-    suspend fun aLineCanEndBeforeTheAnswer() = withTwo { _, one, two ->
-        val (first, second) = List(2) {
-            one.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
-        }
-        val offer = one.connection.createOffer()
-        one.connection.setLocalDescription(offer)
-        second.stop(now = true)
-        two.connection.setRemoteDescription(offer)
-        val answer = two.connection.createAnswer()
-        two.connection.setLocalDescription(answer)
-        one.connection.setRemoteDescription(answer)
-        one.connection.askStats(RtcConnection.Report { one.ready() })
-        two.connection.askStats(RtcConnection.Report { two.ready() })
-
-        suspend fun isConnected(what: String) {
-            for ((side, name) in listOf(one to "this side", two to "the other side")) {
-                soon("connection of $name $what, it's ${side.state.value}", 30.seconds) { side.state.first { it == "connected" } }
-                soon("ICE of $name $what, it's ${side.ice.value}", 5.seconds) { side.ice.first { it == "connected" || it == "completed" } }
-            }
-        }
-        isConnected("at first")
-        agree(one, two)
-        // what comes late would come by then
-        delay(1.seconds)
-        isConnected("after the next descriptions")
-        check(one.connection.transceivers() == listOf(first)) { "There are ${one.connection.transceivers().map { it.mid }}" }
     }
 
     /** Tells soon that something arrives again in a line that was out of use for a while, and doesn't wait for as many packets as came before */
@@ -2738,6 +2699,102 @@ class EngineTests(
         return withTimeoutOrNull(5.seconds) { ears.loud.first { it > before + 50 } } != null
     }
 
+    /**
+     * Counts what the app gets of lines around their end in a call, [rounds] times: 0 if it stops them and leaves that to the next offer, 1 if an answer turns them down, and 2 if an offer does. The
+     * other side encrypts nothing in them, so there's something to count only where nothing holds that back, which is so if it's not [isGuarded]. [pictures] gives a track's pictures as apps get them.
+     */
+    @Throws(Exception::class)
+    suspend fun aroundTheEnd(way: Int, isGuarded: Boolean, rounds: Int, pictures: (RtcTrack) -> Flow<Any>) {
+        val rows = List(rounds) { runCatching { aroundOneEnd(way, isGuarded, pictures) }.getOrElse { "failed ${it.message?.take(160)}" } }
+        rows.groupingBy { it }.eachCount().forEach { (row, count) -> println("Counted: A $way ${if (isGuarded) 1 else 0} | $count of $rounds | $row") }
+    }
+
+    /** One round of it */
+    private suspend fun aroundOneEnd(way: Int, isGuarded: Boolean, pictures: (RtcTrack) -> Flow<Any>): String = coroutineScope {
+        val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
+        val gets = Side(mine, true)
+        val sends = Side(others, true)
+        gets.other = sends
+        sends.other = gets
+        mine.mute(microphone = false, playing = false)
+        try {
+            if (!isGuarded) gets.connection.page.run(alone)
+            sends.connection.page.run(PLAIN_BELOW)
+            for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+            gets.connection.page.run(BESIDE_OTHERS)
+            sends.connection.page.run(MADE_UP)
+            sends.connection.page.run(PICTURES)
+            sends.connection.page.run("drawn.size(320, 240, 0)")
+            // the first one stays, and brings the others through the network
+            val lines = listOf(RtcTrack.AUDIO, RtcTrack.AUDIO, RtcTrack.VIDEO).map {
+                gets.connection.addTransceiver(it, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            }
+            for (it in lines) {
+                Crypt(it::decrypt).it.apply {
+                    setKey(0, SECRET)
+                    turn(true)
+                }
+            }
+            val blocks = Blocks().also { lines[1].remoteTrack.addSampleListener(it) }
+            val eye = Eye(lines[2].remoteTrack)
+            val copied = MutableStateFlow(0)
+            val copies = launch { pictures(lines[2].remoteTrack).collect { copied.value++ } }
+            agree(gets, sends, sends) {
+                for (it in sends.connection.transceivers()) {
+                    it.setDirection(RtcDirection.SEND_ONLY)
+                    Crypt(it.sender::encrypt).it.turn(false)
+                    if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
+                }
+                sends.connection.page.run(
+                    "[-1, -2, -3].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                )
+            }
+            sendsInEach(sends, 3, "way $way")
+            delay(1_500.milliseconds)
+
+            fun now() = listOf(blocks.loud.value, eye.seen.value, copied.value)
+            val before = now()
+            val ends = lines.drop(1).map { it.mid }
+
+            /** [it] with these lines turned down */
+            fun without(it: RtcDescription) = RtcDescription(
+                it.type,
+                it.sdp.split(Regex("(?m)^(?=m=)")).joinToString("") { part ->
+                    if (ends.any { mid -> "a=mid:$mid\r\n" in part }) part.replace(Regex("^(m=\\S+) \\d+"), "$1 0") else part
+                }.replace(Regex("a=group:BUNDLE[^\r\n]*"), "a=group:BUNDLE ${lines[0].mid}"),
+            )
+            when (way) {
+                0 -> lines.drop(1).forEach { it.stop(now = false) }
+
+                1 -> {
+                    val offer = gets.connection.createOffer()
+                    gets.connection.setLocalDescription(offer)
+                    sends.connection.setRemoteDescription(offer)
+                    val answer = sends.connection.createAnswer()
+                    sends.connection.setLocalDescription(answer)
+                    gets.connection.setRemoteDescription(without(answer))
+                }
+
+                else -> {
+                    val offer = sends.connection.createOffer()
+                    sends.connection.setLocalDescription(offer)
+                    gets.connection.setRemoteDescription(without(offer))
+                }
+            }
+            val atOnce = now()
+            delay(4.seconds)
+            val later = now()
+            copies.cancelAndJoin()
+
+            fun some(from: List<Int>, to: List<Int>) = to.zip(from) { a, b -> if (a > b) "yes" else "-" }.joinToString(" ")
+            println("Counted: a $way ${if (isGuarded) 1 else 0} | sound, frames, pictures: $before before, $atOnce once it's done, $later 4 s later")
+            "sound, frames, pictures: ${some(listOf(0, 0, 0), before)} before, ${some(before, atOnce)} until it's done, ${some(atOnce, later)} after that"
+        } finally {
+            for (it in listOf(gets, sends)) it.connection.release()
+            for (it in listOf(mine, others)) it.close()
+        }
+    }
+
     /** When lines of this side's own offer end in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that the web view would play them */
     enum class Early(
         /** After which call of the web view's own, and which time it does that, they end past the library, which puts off what the app asks for then; null if the app stops them */
@@ -2965,8 +3022,9 @@ class EngineTests(
                 if (round == 1) {
                     gets.connection.askStats(RtcConnection.Report { gets.ready() })
                     sends.connection.askStats(RtcConnection.Report { sends.ready() })
-                    // by itself, a web view may not say that it is, though everything arrives, which is what counts there
-                    withTimeoutOrNull(if (isHeldBack) 60.seconds else 15.seconds) { gets.state.first { it == "connected" } } ?: run {
+                    // By itself, a web view may not say that it is, though everything arrives, which is what counts there. Nor can the library know better of a line that ended past it, until the app stops that.
+                    val isSaid = isHeldBack && early.isByApp
+                    withTimeoutOrNull(if (isSaid) 60.seconds else 15.seconds) { gets.state.first { it == "connected" } } ?: run {
                         val about = listOf(gets, sends).map { side ->
                             val all = side.connection.stats().split("},{").filter {
                                 "\"transport\"" in it || "\"candidate-pair\"" in it
@@ -2976,7 +3034,7 @@ class EngineTests(
                             }}, $all"
                         }
                         println("No connection $early, held back: $isHeldBack: $most of $about")
-                        check(!isHeldBack) { "No connection $early" }
+                        check(!isSaid) { "No connection $early" }
                     }
                 }
                 sendsInEach(sends, 3, "$early")

@@ -49,9 +49,6 @@ class EngineTest {
     fun theFirstLineCanEnd() = runBlocking { tests.theFirstLineCanEnd() }
 
     @Test
-    fun aLineCanEndBeforeTheAnswer() = runBlocking { tests.aLineCanEndBeforeTheAnswer() }
-
-    @Test
     fun linesEndRightAfterSomethingWasSet() = runBlocking { tests.linesEndRightAfterSomethingWasSet() }
 
     @Test

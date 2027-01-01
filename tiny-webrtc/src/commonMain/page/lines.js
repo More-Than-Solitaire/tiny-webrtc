@@ -22,47 +22,6 @@ const stopping = new Set();
 const isStopped = (t) => resting.has(t) || stopping.has(t) || t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 // whether all that this connection sends and plays has to go through cryptors.js, which is so before it's made; functions here call tracks [number] too
 const isSealed = sealed.has(number);
-// The transports of the lines that go on and of the channels, or null if the web view counts no other. WebKit also counts that of a line which ended before the answer, when each still had its own: nothing uses it any more, so the
-// connection would say "connecting" for good, or whatever it was in then.
-function inUse() {
-  const all = new Set(pc.sctp && pc.sctp.transport ? [pc.sctp.transport] : []), over = [];
-  pc.getTransceivers().forEach((t) => {
-    const it = t.sender.transport;
-    if (it && stopping.has(t)) over.push(it); else if (it) all.add(it);
-  });
-  return all.size && over.some((it) => !all.has(it)) ? Array.from(all) : null;
-}
-// the state of all that are in these ones together, as WebRTC's specification has it
-function sumOf(states) {
-  const is = (...some) => states.some((it) => some.indexOf(it) >= 0);
-  if (is('failed') || is('disconnected')) return is('failed') ? 'failed' : 'disconnected';
-  if (!is('checking', 'connecting', 'connected', 'completed')) return 'new';
-  if (is('new', 'checking', 'connecting')) return 'connecting';
-  return is('connected') ? 'connected' : 'completed';
-}
-const ownState = linkState;
-linkState = () => {
-  const all = pc.connectionState && pc.connectionState !== 'closed' && inUse(), now = all && sumOf(all.map((it) => it.state).concat(all.map((it) => it.iceTransport.state)));
-  // only ICE can be completed
-  return now ? (now === 'completed' ? 'connected' : now) : ownState();
-};
-// the same for ICE alone
-function iceState() {
-  const all = pc.iceConnectionState !== 'closed' && inUse(), now = all && sumOf(all.map((it) => it.iceTransport.state));
-  return now ? (now === 'connecting' ? 'checking' : now) : pc.iceConnectionState;
-}
-// has connection.js hear of each change of those transports, as the web view may tell of none
-const heeded = new WeakSet();
-function heedUse() {
-  const all = inUse();
-  if (!all) return;
-  all.forEach((it) => {
-    if (heeded.has(it)) return;
-    heeded.add(it);
-    [it.iceTransport, it].forEach((one) => one.addEventListener('statechange', followAll));
-  });
-  followAll();
-}
 function addLine(key, t, stream, ids) {
   const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, isHushed: false, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false, dtmf: null };
   // gives the sender the microphone's track, or what it has without one
@@ -174,7 +133,7 @@ function stopLine(key) {
     // the next step waits for it, as its offer would still have the line otherwise
     if (waits) return steps = steps.then(() => waits).then((isOver) => (isOver ? whenSet(() => it.t.stop()) : rest(it))).catch(() => {});
     // the next step waits for the same, and later, so it knows that the line ended
-    return whenSet(() => { it.t.stop(); heedUse(); });
+    return whenSet(() => it.t.stop());
   }
   rest(it);
 }

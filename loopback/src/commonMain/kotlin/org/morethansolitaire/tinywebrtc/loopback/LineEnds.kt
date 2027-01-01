@@ -29,6 +29,11 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     suspend fun endingSoon(way: Int, mode: Int, most: Int, seconds: Int) =
         inPage(seconds + 60, "tell(await ends.ending($way, $mode, $most, 3, 3, ${seconds * 1000}, false, true))")
 
+    /** What goes on after an answer that the web view refuses halfway, [rounds] times */
+    @Throws(Exception::class)
+    suspend fun halfway(rounds: Int) =
+        inPage(rounds * 30, "for (let i = 0; i < $rounds; i++) tell(await ends.halfway())")
+
     /** What plain connections say of themselves if one of their lines ends early, and how that goes on for [long] seconds */
     @Throws(Exception::class)
     suspend fun states(long: Int, seconds: Int) = inPage(seconds, "await states.run(tell, $long)", encrypts = false, page = STATES)
@@ -175,8 +180,9 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
               const waitsFor = (all, isPatient) => (typeof rests === 'function' ? rests(all, isPatient) : null);
               const endConnection = async (it, all) => { all.forEach((one) => it.give(one.t.sender, null)); await waitsFor(it.pc.getTransceivers(), true); it.pc.close(); };
               // the other side's description with these lines turned down
-              const without = (sdp, mids) => sdp.replace(/^a=group:BUNDLE.*/m, (line) => line.split(' ').filter((mid) => !mids.includes(mid)).join(' '))
-                .split(/^(?=m=)/m).map((part) => (mids.includes((/^a=mid:(\S+)/m.exec(part) || [])[1]) ? part.replace(/^(m=\S+) \d+/, '$1 0') : part)).join('');
+              const without = (sdp, mids, isOdd) => sdp.replace(/^a=group:BUNDLE.*/m, (line) => line.split(' ').filter((mid) => !mids.includes(mid)).join(' '))
+                .split(/^(?=m=)/m).map((part) => (mids.includes((/^a=mid:(\S+)/m.exec(part) || [])[1]) ? part.replace(/^(m=\S+) \d+/, '$1 0') + (isOdd ? ODD : '') : part)).join('');
+              const ODD = 'a=bundle-onlyx\r\n';
               // how lines end, each with all those of a connection that do; the first line carries the others, so it stays if the connection does
               const WAYS = {
                 stop: (it, all) => Promise.all(all.map(async (one) => {
@@ -192,23 +198,34 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   if (typeof endOnce === 'function') endOnce(it.pc, new Error('now')); else it.cut();
                   await until(() => it.pc.signalingState === 'closed', 9000);
                 },
-                answer: async (it, all, b) => {
+                answer: async (it, all, b, isOdd) => {
                   await it.pc.setLocalDescription(await it.pc.createOffer());
                   await b.pc.setRemoteDescription(it.pc.localDescription);
                   await b.pc.setLocalDescription(await b.pc.createAnswer());
                   all.forEach((one) => { one.at = Date.now(); });
-                  await it.pc.setRemoteDescription({ type: 'answer', sdp: without(b.pc.localDescription.sdp, all.map((one) => one.t.mid)) });
+                  await it.pc.setRemoteDescription({ type: 'answer', sdp: without(b.pc.localDescription.sdp, all.map((one) => one.t.mid), isOdd) });
                 },
-                offer: async (it, all, b) => {
+                offer: async (it, all, b, isOdd) => {
                   await b.pc.setLocalDescription(await b.pc.createOffer());
                   all.forEach((one) => { one.at = Date.now(); });
-                  await it.pc.setRemoteDescription({ type: 'offer', sdp: without(b.pc.localDescription.sdp, all.map((one) => one.t.mid)) });
+                  await it.pc.setRemoteDescription({ type: 'offer', sdp: without(b.pc.localDescription.sdp, all.map((one) => one.t.mid), isOdd) });
                   await it.pc.setLocalDescription(await it.pc.createAnswer());
                 },
                 // the worker has to be gone for it, which is so for the whole page
                 gone: async (it, all) => { it.cut = () => endConnection(it, all); await until(() => it.pc.signalingState === 'closed', 20000); },
+                // the same as answer and offer, in other words
+                answer2: (it, all, b) => WAYS.answer(it, all, b, true),
+                offer2: (it, all, b) => WAYS.offer(it, all, b, true),
+                // this side's own answer, to an offer that only has what it can't take for these lines
+                own: async (it, all, b) => {
+                  await b.pc.setLocalDescription(await b.pc.createOffer());
+                  const mids = all.map((one) => one.t.mid);
+                  await it.pc.setRemoteDescription({ type: 'offer', sdp: b.pc.localDescription.sdp.split(/^(?=m=)/m).map((part) => (mids.includes((/^a=mid:(\S+)/m.exec(part) || [])[1]) ? part.replace(/^(m=\S+ \d+ \S+).*/, '$1 97').replace(/^a=(rtpmap|fmtp|rtcp-fb|ssrc|ssrc-group|rid|simulcast):.*\r\n/gm, '') + 'a=rtpmap:97 nothing/8000\r\n' : part)).join('') });
+                  all.forEach((one) => { one.at = Date.now(); });
+                  await it.pc.setLocalDescription(await it.pc.createAnswer());
+                },
               };
-              const names = Object.keys(WAYS), keepsFirst = (way) => way === 'answer' || way === 'offer';
+              const names = Object.keys(WAYS), keepsFirst = (way) => /^(answer|offer|own)/.test(way);
               // mode: 1 as the library does it, 2 without its waiting, 0 without anything that encrypts, where all is plain and what counts is how much comes after the end
               const begins = async (way, mode, each, isSound, isSoon) => {
                 const a = make(mode > 0), b = make(false, true), lines = [], looks = [];
@@ -233,23 +250,26 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 // of lines that end soon, those that nothing came from yet
                 rows.silent += isSoon ? call.lines.filter((it) => !it.look.sealed && !it.look.plain).length : call.lines.length - flowing.length;
                 for (const it of call.lines) { it.before = it.look.plain; it.at = at; }
-                await WAYS[way](call.a, call.lines, call.b);
+                await WAYS[way](call.a, call.lines, call.b).catch((e) => { call.lines.forEach((it) => { it.isLeft = true; }); rows.refused = String(e).slice(0, 90); });
                 rows.took.push(Date.now() - at);
                 await wait(700);
                 for (const it of flowing) {
                   const row = rows[it.kind], late = mode ? it.look.plain : it.look.all.filter(([when]) => when > it.at).length;
                   row.lines++;
                   row.left += !!it.isLeft;
+                  // whether WebRTC ended it, whatever it's called
+                  row.ended += it.t.mid === null || it.t.currentDirection === 'stopped' || it.t.receiver.track.readyState === 'ended';
                   if (late) { row.hit++; row.plain += late; if (row.examples.length < 8) row.examples.push(it.look.all.slice(-late).slice(0, 2).map(([when, size]) => `${when - it.at}ms/${size}B`).join('+')); }
                 }
               };
-              const newRows = () => { const row = () => ({ lines: 0, hit: 0, plain: 0, left: 0, examples: [] }); return { audio: row(), video: row(), silent: 0, errors: [], took: [] }; };
+              const newRows = () => { const row = () => ({ lines: 0, hit: 0, plain: 0, left: 0, ended: 0, examples: [] }); return { audio: row(), video: row(), silent: 0, errors: [], took: [] }; };
               const sayRows = (rows, way, mode, begun) => {
-                const say = (it) => [it.lines, it.hit, it.plain, it.left].join(' ') + (it.examples.length ? ' [' + it.examples.join(' ') + ']' : ''), took = rows.took.sort((x, y) => x - y);
-                return `E ${mode} ${way} | ${say(rows.audio)} | ${say(rows.video)} | ${rows.silent} ${rows.errors.length} ${rows.errors[0] || ''} | ${took[took.length >> 1]} ${took[took.length - 1]} ms | ${Math.round((performance.now() - begun) / 1000)} s`;
+                const say = (it) => [it.lines, it.hit, it.plain, it.left, it.ended].join(' ') + (it.examples.length ? ' [' + it.examples.join(' ') + ']' : ''), took = rows.took.sort((x, y) => x - y);
+                return `E ${mode} ${way} | ${say(rows.audio)} | ${say(rows.video)} | ${rows.silent} ${rows.errors.length} ${rows.errors[0] || ''} ${rows.refused || ''} | ${took[took.length >> 1]} ${took[took.length - 1]} ms | ${Math.round((performance.now() - begun) / 1000)} s`;
               };
               const ending = async (number, mode, most, side = 3, each = 3, limit = 1e9, isSound = false, isSoon = false) => {
                 const way = names[number], begun = performance.now(), rows = newRows();
+                if (mode === 3) oddityOf = () => undefined;
                 if (mode === 2 && typeof rests === 'function') { rests = () => null; if (typeof calm === 'function') calm = () => null; }
                 const isDone = () => (isSound ? rows.audio.lines : Math.min(rows.audio.lines, rows.video.lines)) >= most || performance.now() - begun > limit || rows.errors.length > 10;
                 if (way === 'gone') {
@@ -544,7 +564,32 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 }
                 tell(`P done, sound plays at ${playing.currentTime.toFixed(1)} s`);
               };
-              return { ending, leaving, receiving, perceiving, WAYS: names };
+              // An answer that WebRTC finds out only halfway that it can't take, of plain connections: whether a line of it sends then though its direction doesn't say so, and whether its encoder can still be turned off
+              const halfway = async () => {
+                const a = make(false), b = make(false);
+                pair(a, b);
+                a.pc.addTransceiver(trackOf('audio'));
+                await agree(a, b);
+                await until(() => a.pc.connectionState === 'connected', 9000);
+                const lines = ['video', 'audio'].map((kind) => a.pc.addTransceiver(trackOf(kind)));
+                await a.pc.setLocalDescription(await a.pc.createOffer());
+                await b.pc.setRemoteDescription(a.pc.localDescription);
+                const twice = (part, name) => part.replace('a=recvonly', 'a=sendrecv') + `a=msid:${name} x\r\na=ssrc:77 cname:x\r\na=ssrc:77 msid:${name} x\r\n`;
+                const text = (await b.pc.createAnswer()).sdp.split(/^(?=m=)/m).map((part, i) => (i === 1 || i === 3 ? twice(part, 'n' + i) : part)).join('');
+                const sent = async () => { let n = 0; (await realStats.call(a.pc)).forEach((it) => { if (it.type === 'transport') n += it.packetsSent || 0; if (it.type === 'candidate-pair' && it.nominated) n += (it.packetsSent || 0) * 1e-9; }); return n; };
+                const during = async () => { const from = await sent(); await wait(1500); return +(await sent() - from).toFixed(9); };
+                const before = await during();
+                let how = 'taken';
+                await a.pc.setRemoteDescription({ type: 'answer', sdp: text }).catch((e) => { how = String(e).slice(-90); });
+                const state = `${a.pc.signalingState} ${lines.map((t) => t.mid + ' ' + t.currentDirection).join(', ')}`;
+                await wait(500);
+                const then = await during(), off = await Promise.all(lines.map((t) => { const all = t.sender.getParameters(); (all.encodings || []).forEach((it) => { it.active = false; }); return t.sender.setParameters(all).then(() => 'off ' + (all.encodings || []).length, (e) => String(e).slice(0, 60)); }));
+                await wait(500);
+                const now = await during();
+                a.done(); b.done();
+                return `H ${how} | ${state} | packets in 1.5 s: ${before} before, ${then} after it, ${now} once the encoders are off (${off.join(', ')})`;
+              };
+              return { ending, leaving, receiving, perceiving, halfway, WAYS: names };
             })();
             """
 

@@ -11,7 +11,7 @@ whenAtRest = (then) => {
   if (waits) waits.then(then); else then();
 };
 // what the app was told last of both descriptions and of the link
-const known = { local: '', remote: '', link: 'new', ice: 'new' };
+const known = { local: '', remote: '', link: 'new' };
 // tells the app the descriptions that changed, with the candidates there are by now
 function describe() {
   const say = (name, it) => {
@@ -35,15 +35,6 @@ function follow() {
   }
   // closing has to know about an outage
   if (lost() && !resending) recover();
-}
-function followIce() {
-  const state = iceState();
-  if (state !== known.ice) post('ice', known.ice = state);
-}
-function followAll() {
-  if (pc.connectionState === 'closed') return;
-  followIce();
-  follow();
 }
 // whether an offer of the other side takes back this side's, as web views do from Chrome 80 on; Google's library only does if it's told to
 let yields = false;
@@ -75,7 +66,7 @@ function start(configuration, rollsBack) {
     return fail(e);
   }
   pc.onsignalingstatechange = () => { isNeeded = false; describe(); post('signaling', pc.signalingState, running); };
-  pc.addEventListener('iceconnectionstatechange', followIce);
+  pc.addEventListener('iceconnectionstatechange', () => post('ice', pc.iceConnectionState));
   onLink(follow);
   pc.onicegatheringstatechange = () => { describe(); gather(pc.iceGatheringState); };
   pc.onicecandidate = (e) => {
@@ -117,13 +108,11 @@ function step(id, run) {
     running = 0;
     describe();
     followLines();
-    heedUse();
     post('done', it && it.type ? it.type + '\n' + bounded(toApp(it.sdp)) : '', id);
   }).catch((e) => {
     running = 0;
     describe();
     followLines();
-    heedUse();
     post('undone', e, id);
   });
 }

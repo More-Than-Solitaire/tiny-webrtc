@@ -16,6 +16,7 @@ import org.morethansolitaire.tinywebrtc.VideoTrack
 import org.morethansolitaire.tinywebrtc.VideoView
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
+import org.morethansolitaire.tinywebrtc.engine.frames
 import org.morethansolitaire.tinywebrtc.engine.mainThread
 import org.morethansolitaire.tinywebrtc.engine.newEngine
 import platform.UIKit.UIApplication
@@ -240,6 +241,12 @@ fun iosEncryptionTests(): EncryptionTests = EncryptionTests(TinyWebRtc())
 /** Checks that apps get told that */
 @Throws(Exception::class)
 suspend fun iosRefusesToEncrypt() = iosEncryptionTests().isRefused(TinyWebRtc())
+
+/** What the app gets of lines around their end, with its copies of pictures, see [EngineTests.aroundTheEnd] */
+@OptIn(EngineApi::class)
+@Throws(Exception::class)
+suspend fun iosAroundTheEnd(way: Int, isGuarded: Boolean, rounds: Int) =
+    iosSealingEngineTests().aroundTheEnd(way, isGuarded, rounds) { it.frames }
 
 /** [LineEnds] in iOS's web view, for Swift */
 @OptIn(EngineApi::class)
