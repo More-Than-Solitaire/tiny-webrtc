@@ -19,13 +19,11 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest :loopback:compileKotlinIosSimulatorArm64 :loopback:assembleAndroidDeviceTest --continue --console=plain
-      # until the other Mac is done
-      - run: sleep 1500
 
   ios:
     name: iOS
     runs-on: macos-26
-    timeout-minutes: 200
+    timeout-minutes: 260
     needs: check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,7 +50,7 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
           xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
           xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/EngineEncryptionWebRtcTests -test-iterations 2 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 -resultBundlePath result.xcresult
+          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/test%s ' A0 A1 A2 A3 A4 A5 A6 B0 B1 B2 B3 B4 B5 B6 B7) -test-timeouts-enabled YES -default-test-execution-time-allowance 960 -maximum-test-execution-time-allowance 960 -resultBundlePath result.xcresult
       - name: Say how many tests ran
         if: always()
         run: xcrun xcresulttool get test-results summary --path ios-test/result.xcresult
@@ -67,5 +65,5 @@ jobs:
           UDID=$(xcrun simctl list devices booted -j | jq -r '[.devices[][]] | last | .udid')
           OPTIONS=(-project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -derivedDataPath build)
           xcodebuild build-for-testing "${OPTIONS[@]}"
-          xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfNoneEnds -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 -resultBundlePath before.xcresult || true
+          xcodebuild test-without-building "${OPTIONS[@]}" $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testC%s ' 0 1 2 3 4 5 6 7) -test-timeouts-enabled YES -default-test-execution-time-allowance 480 -maximum-test-execution-time-allowance 480 -resultBundlePath before.xcresult || true
           xcrun xcresulttool get test-results summary --path before.xcresult

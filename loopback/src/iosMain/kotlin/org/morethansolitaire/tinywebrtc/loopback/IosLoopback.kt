@@ -240,3 +240,7 @@ fun iosEncryptionTests(): EncryptionTests = EncryptionTests(TinyWebRtc())
 /** Checks that apps get told that */
 @Throws(Exception::class)
 suspend fun iosRefusesToEncrypt() = iosEncryptionTests().isRefused(TinyWebRtc())
+
+/** [LineEnds] in iOS's web view, for Swift */
+@OptIn(EngineApi::class)
+fun iosLineEnds(): LineEnds = LineEnds { newEngine(it, mainThread(), null) }
