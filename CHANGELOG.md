@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.9 (2027-01-01)
 
 ### Security: please update if your app encrypts
 
@@ -10,6 +10,7 @@ the library doesn't encrypt yet. We found it ourselves, and don't know of anybod
 - **A call server could have a line go on without encryption,** in all versions up to 0.12.8: with offers made for that, it could get the sound or pictures that your app sends in that line as they are, and have your app play some that aren't
   encrypted.
   - **How:** web views up to Chrome 146 take the lines of an offer one by one. If they refuse one of them, what they did for the lines before it stays done. A line that was turned down there could come back later without what encrypts.
+  - **When:** what your app sends in that line goes out plain only once it changed what it sends there, such as the microphone or the camera; until then nothing went out, and muting and unmuting alone sent only silence, as far as we saw. What the other side sends in the line could be played without being decrypted straight away.
   - **How we know:** we saw it in web views with Chrome 133 and 144: what the app sent in that line arrived unencrypted at the other side, and plain sound and pictures from the other side were decoded. By WebRTC's source, it's the same
     in all eight versions between Chrome 104 and 146 that we read. In Chrome 159 everything stayed encrypted. We didn't look at Chrome 147 to 149.
   - **Who:** whoever carries both the offers and answers and the sound and pictures, which is mostly a call server. Nobody else on the way, as WebRTC encrypts everything up to that server. `TinyWebRtc` tries each offer and answer on a
