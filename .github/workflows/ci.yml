@@ -1,6 +1,6 @@
 name: Try 18.5
 
-# Runs the iOS tests on iOS 18.5 alone, built with Xcode 16.4 (the default on macos-15): its SDK is iOS 18.5, which has no libswiftWebKit at all, so nothing can link to it and the test bundle loads there, the way apps for 18.5 were built. An otool check right after the build stops at once if swiftWebKit got in anyway. Then one fast test runs before the suite, so the job still stops early if the bundle doesn't load.
+# Runs the iOS tests on iOS 18.5 alone, built with Xcode 16.4 (the default on macos-15). A test bundle that links libswiftWebKit can't load on an 18.5 simulator, so only the tests that don't import WebKit are built: EngineEncryptionTests and LineEndsTests, which import LoopbackKit and XCTest alone (see ios-test/project.yml). An otool check after the build stops at once if swiftWebKit got into the bundle anyway. Then one fast test runs before the suite, so the job still stops early if the bundle doesn't load.
 
 on:
   push:
@@ -37,11 +37,13 @@ jobs:
           [ "$UDID" ] || { echo "::error::iOS 18.5 is not installed on this image"; exit 1; }
           echo "=== iOS 18.5: $UDID"
           xcodebuild build-for-testing $(options "$UDID")
-          # 18.5's SDK has no swiftWebKit, so the bundle shouldn't link it; if it somehow did, it wouldn't load on 18.5, so stop here before the 12 minutes of booting and installing
-          BUNDLE=build/Build/Products/Debug-iphonesimulator/LoopbackTests.xctest/LoopbackTests
-          if otool -L "$BUNDLE" | grep -q swiftWebKit; then
+          # a bundle that links swiftWebKit won't load on 18.5, so stop here, before the 12 minutes of booting and installing, if it somehow did. The bundle sits in the app's PlugIns; otool writes to a file first, as its failure in an "if ... | grep" would pass for "not in it"
+          BUNDLE=build/Build/Products/Debug-iphonesimulator/LoopbackApp.app/PlugIns/LoopbackTests.xctest/LoopbackTests
+          [ -f "$BUNDLE" ] || { echo "::error::The test bundle binary isn't where expected: $BUNDLE"; exit 1; }
+          otool -L "$BUNDLE" > linked.txt || { echo "::error::otool couldn't read the test bundle binary"; exit 1; }
+          if grep -q swiftWebKit linked.txt; then
             echo "::error::The test bundle still links swiftWebKit, so it won't load on 18.5:"
-            otool -L "$BUNDLE" | grep swiftWebKit
+            grep swiftWebKit linked.txt
             exit 1
           fi
           echo "=== no swiftWebKit in the test bundle's link"

@@ -28,13 +28,16 @@ targets:
   LoopbackTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    # only the tests that import LoopbackKit and XCTest alone, so the bundle links no swiftWebKit and loads on an 18.5 simulator; the others (InWebPage, LoopbackTests, VideoTests, WindowTests) import WebKit
+    sources: [Tests/EngineEncryptionTests.swift, Tests/LineEndsTests.swift]
     dependencies:
       - target: LoopbackApp
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         OTHER_LDFLAGS: $(inherited) -framework LoopbackKit
+        # in case LoopbackKit's module pulls WebKit in, keep its autolink out
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-autolink-library -Xfrontend swiftWebKit
 schemes:
   LoopbackTests:
     build:
