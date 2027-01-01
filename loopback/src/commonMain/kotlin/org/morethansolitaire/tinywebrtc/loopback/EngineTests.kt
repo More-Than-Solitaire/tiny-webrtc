@@ -774,10 +774,12 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             }
         }
         isConnected("at first")
-        agree(one, two)
-        // what comes late would come by then
-        delay(1.seconds)
-        isConnected("after the next descriptions")
+        for (round in 1..3) {
+            agree(one, two)
+            // what comes late would come by then
+            delay(1.seconds)
+            isConnected("after $round more descriptions of each")
+        }
         check(one.connection.transceivers() == listOf(first)) { "There are ${one.connection.transceivers().map { it.mid }}" }
     }
 
