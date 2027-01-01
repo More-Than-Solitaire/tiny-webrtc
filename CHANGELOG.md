@@ -23,6 +23,8 @@ Nothing changes in your app's code. `setRemoteDescription` and `accept` now fail
 ### Other fixes
 
 - **In connections that encrypt, an offer or answer whose lines end with a line feed only** ended the connection with `could be played without being decrypted`. The standard allows that, and now it's taken.
+- **On iOS, a connection could say "connecting" for good though the call was up,** if your app stopped one of its lines after its offer was set and before the answer was. The same could happen with "disconnected" or ICE's "checking". iOS's web
+  view goes on counting the transport that the line would have used. Now the state is that of what's in use. This is with the engine and `tiny-webrtc-compat`; `TinyWebRtc` wasn't affected.
 
 ## 0.12.7 (2026-12-31)
 

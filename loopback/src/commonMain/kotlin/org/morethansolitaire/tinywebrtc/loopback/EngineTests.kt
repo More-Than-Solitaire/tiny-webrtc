@@ -88,6 +88,13 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
             this.state.value = state
         }
 
+        /** The state of its ICE */
+        val ice = MutableStateFlow("new")
+
+        override fun onIce(state: String) {
+            ice.value = state
+        }
+
         /** Makes a candidate one for the other side, if that calls its lines something else */
         var rename: (RtcCandidate) -> RtcCandidate = { it }
 
@@ -739,6 +746,43 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         came.shows("the other side's line")
         check(first.isStopped && old.value == 0) { "The old line has ${old.value} frames" }
         theirSecond.shows("the second line at the end")
+    }
+
+    /**
+     * A connection says that it's connected though the app stopped one of its lines between its offer and the answer, and still does after the next ones. iOS's web view says "connecting" for
+     * good then, as it goes on counting what the line would have used.
+     */
+    @Throws(Exception::class)
+    suspend fun aLineCanEndBeforeTheAnswer() = withTwo { _, one, two ->
+        val (first, second) = List(2) {
+            one.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+        }
+        val offer = one.connection.createOffer()
+        one.connection.setLocalDescription(offer)
+        second.stop(now = true)
+        two.connection.setRemoteDescription(offer)
+        val answer = two.connection.createAnswer()
+        two.connection.setLocalDescription(answer)
+        one.connection.setRemoteDescription(answer)
+        one.connection.askStats(RtcConnection.Report { one.ready() })
+        two.connection.askStats(RtcConnection.Report { two.ready() })
+
+        suspend fun isConnected(what: String) {
+            for ((side, name) in listOf(one to "this side", two to "the other side")) {
+                withTimeoutOrNull(30.seconds) { side.state.first { it == "connected" } }
+                    ?: error("The connection of $name is ${side.state.value} $what, and ICE ${side.ice.value}")
+                withTimeoutOrNull(5.seconds) { side.ice.first { it == "connected" || it == "completed" } }
+                    ?: error("ICE of $name is ${side.ice.value} $what")
+            }
+        }
+        isConnected("at first")
+        for (round in 1..3) {
+            agree(one, two)
+            // what comes late would come by then
+            delay(1.seconds)
+            isConnected("after $round more descriptions of each")
+        }
+        check(one.connection.transceivers() == listOf(first)) { "There are ${one.connection.transceivers().map { it.mid }}" }
     }
 
     /** Tells soon that something arrives again in a line that was out of use for a while, and doesn't wait for as many packets as came before */
