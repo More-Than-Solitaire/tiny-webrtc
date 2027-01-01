@@ -2354,7 +2354,7 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
 
     /**
      * Nothing that isn't encrypted is decoded in a new line of this side if the answer calls it by the name of another one in a way that a script doesn't see: that's refused, and the right answer is taken after it. In both, the line
-     * names another source than the one that comes.
+     * names another source than the one that comes. Once both encrypt and agree on its real one, it's heard.
      */
     @Throws(Exception::class)
     suspend fun playsNothingPlainOfAHiddenLine() = withSealed(isAloud = true) { gets, sends, others ->
@@ -2369,30 +2369,39 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         sends.connection.setRemoteDescription(offer)
         val added = sends.connection.transceivers().last()
         added.setDirection(RtcDirection.SEND_ONLY)
-        // off, so that it sends what it gets as it is
-        Crypt(added.sender::encrypt)
+        // switched off, it sends what it gets as it is; nothing at all goes out before the app says either
+        val seal = Crypt(added.sender::encrypt).it.apply { turn(false) }
         added.sender.setTrack(others.microphone("a-tone"))
         val answer = sends.connection.createAnswer()
         sends.connection.setLocalDescription(answer)
         val mids = Regex("(?m)^a=mid:(\\S+)").findAll(answer.sdp).map { it.groupValues[1] }.toList()
         check(mids.size == 2) { "The answer has the lines $mids" }
+        // not every web view says in its stats which line something came in
+        val sources = Regex("(?m)^a=ssrc:(\\d+)").findAll(answer.sdp).map { it.groupValues[1] }.distinct().toList()
+        check(sources.size == 2) { "The answer has the sources $sources" }
+        val (known, its) = sources
         val named = answer.sdp.replace(Regex("(?m)^a=ssrc.*\r?\n"), "").trimEnd() + "\r\na=ssrc:4242 cname:x\r\n"
         val hidden = named.replace("a=mid:${mids[1]}\r\n", "a=mid:${mids[0]}\r\na=mid mid:${mids[1]}\r\n")
             .replaceFirst("a=mid:${mids[0]}\r\n", "a=mid::${mids[0]}\r\n")
         val refusal = runCatching { gets.connection.setRemoteDescription(RtcDescription("answer", hidden)) }.exceptionOrNull()
         // what would be played by then
         delay(1.seconds)
-        val first = decoded(gets, mid = mids[1])
+        val first = decoded(gets, besides = known)
         println("The hidden line: $refusal, $first")
         check(refusal != null) { "The answer isn't refused" }
         gets.connection.setRemoteDescription(RtcDescription("answer", named))
         soon("packets in the new line") {
-            while (arrived(gets).none { it.startsWith("mid ${mids[1]},") && "packetsReceived 0" !in it }) delay(100.milliseconds)
+            while (arrived(gets).none { "ssrc $its," in it && "packetsReceived 0" !in it }) delay(100.milliseconds)
         }
         delay(1.seconds)
-        val then = decoded(gets, mid = mids[1])
+        val then = decoded(gets, besides = known)
         println("The right answer: $then, ${arrived(gets)}")
         check(first.samples == 0L && then.samples == 0L) { "What isn't encrypted is decoded: $first, then $then" }
+        seal.setKey(0, SECRET)
+        seal.turn(true)
+        val ears = listened(gets.connection.transceivers().last())
+        agree(sends, gets, sends)
+        check(isHeard(ears)) { "The new line isn't heard once it's encrypted, ${arrived(gets)}" }
     }
 
     /** How the packets of the other side say which line they're for: with its mid, not at all, or not though the descriptions say so, as with some servers */
