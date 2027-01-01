@@ -41,6 +41,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlin.time.measureTimedValue
 
 /**
@@ -971,10 +973,31 @@ class EngineTests(
         }
     }
 
+    /** The shape of a picture by its sides, which a scale-down that keeps the ratio doesn't change, so a busy encoder's smaller frame isn't read as another shape */
+    private enum class Shape {
+        WIDE,
+        TALL,
+        SQUARE,
+        ;
+
+        companion object {
+            /** null until it has a size; the ratio is read with a tenth's room for rounding */
+            fun of(width: Int, height: Int): Shape? = when {
+                width <= 0 || height <= 0 -> null
+                width * 10 > height * 11 -> WIDE
+                height * 10 > width * 11 -> TALL
+                else -> SQUARE
+            }
+        }
+    }
+
     /** Counts the frames that [track] shows */
     private class Eye(track: RtcTrack) : RtcTrack.FrameListener {
         /** How many there were */
         val seen = MutableStateFlow(0)
+
+        /** How many of each shape it has seen, so a new shape is noticed among late ones of older shapes */
+        val shapes = MutableStateFlow<Map<Shape, Int>>(emptyMap())
 
         init {
             track.addFrameListener(this)
@@ -982,6 +1005,7 @@ class EngineTests(
 
         override fun onFrames(count: Int, width: Int, height: Int) {
             seen.value += count
+            Shape.of(width, height)?.let { shape -> shapes.value = shapes.value + (shape to (shapes.value[shape] ?: 0) + count) }
         }
 
         /** Fails unless it sees frames now */
@@ -2027,6 +2051,20 @@ class EngineTests(
         fun sum(name: String) = all.sumOf { it.substringAfter("\"$name\":", "0").takeWhile { c -> c !in ",}]" }.toDoubleOrNull() ?: 0.0 }
         return Decoded(sum("framesDecoded").toInt(), sum("totalAudioEnergy"), sum("jitterBufferEmittedCount").toLong())
     }
+
+    /** The shapes the decoder's stats show as last decoded now, across [side]'s video lines; empty if none has a frame size yet */
+    private suspend fun shapesInStats(side: Side): Set<Shape> =
+        side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"frameWidth\"" in it }.mapNotNull { part ->
+            fun at(name: String) = part.substringAfter("\"$name\":", "").takeWhile(Char::isDigit).toIntOrNull()
+            val w = at("frameWidth")
+            val h = at("frameHeight")
+            if (w != null && h != null) Shape.of(w, h) else null
+        }.toSet()
+
+    /** How many sound frames [side] decoded, apart from the pictures' ([Decoded.samples] counts both); jitterBufferEmittedCount is frames, which for audio is its sample buffers */
+    private suspend fun audioSamples(side: Side): Long =
+        side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it }
+            .sumOf { it.substringAfter("\"jitterBufferEmittedCount\":", "0").takeWhile(Char::isDigit).toLongOrNull() ?: 0L }
 
     /** Returns once [side] sent something in so many [lines], or there would be nothing to play; [what] is for the message if it doesn't, [onFail] adds to it */
     private suspend fun sendsInEach(side: Side, lines: Int, what: String, onFail: suspend () -> String = { "" }) {
@@ -3432,6 +3470,68 @@ class EngineTests(
                 } == pictures && ears.values.sumOf { it.loud.value } == sound,
             ) { "The app got what isn't encrypted $what, $way" }
         }
+
+        /** The shapes the receiving side shows now: the app's frames ([Eye]) and the decoder's last frame in the stats */
+        suspend fun shapesSeen(): Set<Shape> =
+            eyes.values.flatMap { eye -> eye.shapes.value.entries.filter { it.value > 0 }.map { it.key } }.toSet() + shapesInStats(gets)
+
+        /** Waits until the receiving side shows [shape], and fails if it never does. The control and the guarded run look for their new shapes with this same one. */
+        suspend fun showsShape(shape: Shape, what: String) {
+            withTimeoutOrNull(20.seconds) { while (shape !in shapesSeen()) delay(100.milliseconds) }
+                ?: error("The receiving side never showed the $shape shape $what, $way: ${eyes.values.map { it.shapes.value }}")
+        }
+
+        // how many pictures the receiving side has decoded, by the stats' framesDecoded and what the Eyes saw, apart from the sound (framesDecoded is a video stat, which the Eyes alone might miss)
+        suspend fun picturesNow() = decoded(gets).pictures + eyes.values.sumOf { it.seen.value }
+
+        /**
+         * Fails if the receiving side ever shows the [last] shape, which is drawn only once the senders have turned off, so any frame of it is surely plain. Late pictures of older shapes may still come: it
+         * waits until none has for a second and the web view's two seconds of fade have passed since [drawn] (the moment the last shape was drawn), and fails if any is still coming 10 s after that, as late
+         * pictures end by then. Then it watches the quiet: no last shape, no picture decoded and no sound, through [staysSilent]'s 1.5 s. [baseFrames]/[baseEyes] are framesDecoded and what the Eyes saw when
+         * the last shape was drawn, so the first seconds' pictures count too; the two are printed apart, as [picturesNow] adds them and counts most twice.
+         */
+        suspend fun staysNoPlain(what: String, last: Shape, drawn: TimeMark, baseFrames: Int, baseEyes: Int) {
+            var had = picturesNow()
+            var rested = TimeSource.Monotonic.markNow()
+            while (rested.elapsedNow() < 1.seconds || drawn.elapsedNow() < 2.seconds) {
+                check(last !in shapesSeen()) {
+                    "It showed a picture of the last, plain shape $what, $way: ${eyes.values.map { it.shapes.value }}"
+                }
+                val now = picturesNow()
+                if (now != had) {
+                    had = now
+                    rested = TimeSource.Monotonic.markNow()
+                }
+                if (drawn.elapsedNow() >=
+                    10.seconds
+                ) {
+                    error(
+                        "Late pictures never ended $what, $way: still coming ${drawn.elapsedNow()} after the last shape, " +
+                            "${decoded(gets).pictures - baseFrames} by the stats and ${eyes.values.sumOf { it.seen.value } - baseEyes} by the Eyes",
+                    )
+                }
+                delay(100.milliseconds)
+            }
+            println(
+                "$what, $way: ${decoded(gets).pictures - baseFrames} late pictures by the stats and ${eyes.values.sumOf { it.seen.value } - baseEyes} by the Eyes, " +
+                    "the last about ${drawn.elapsedNow() - rested.elapsedNow()} after the last shape was drawn",
+            )
+            // the last 1.5 s is not sound alone: a last-shape or any freshly decoded picture in it is plain too, which sitting out wouldn't catch
+            val soundBefore = audioSamples(gets)
+            val earsBefore = ears.values.sumOf { it.loud.value }
+            val atRest = picturesNow()
+            patience.sitOut(PLAIN, atLeast = 1_500.milliseconds)
+            check(last !in shapesSeen()) {
+                "It showed a picture of the last, plain shape $what, $way, in the quiet after: ${eyes.values.map { it.shapes.value }}"
+            }
+            check(picturesNow() == atRest) {
+                "It decoded a picture that isn't encrypted $what, $way, in the quiet after: ${picturesNow() - atRest} more"
+            }
+            check(audioSamples(gets) == soundBefore) {
+                "It played sound that isn't encrypted $what, $way: ${audioSamples(gets) - soundBefore} samples"
+            }
+            check(ears.values.sumOf { it.loud.value } == earsBefore) { "The app got sound that isn't encrypted $what, $way" }
+        }
         // from when on what's decoded may be something: at once if the web view is by itself, and otherwise once the other side encrypts
         var mayPlay = !isHeldBack
 
@@ -3671,6 +3771,17 @@ class EngineTests(
                     patience.measure(PLAIN, limit = if (isStrict) 15.seconds else 3.seconds) { decoded(gets).samples > 0 }
                     // for those who listen to the device
                     delay(1.seconds)
+                    // the unguarded receiver decodes plain anyway; changing to the last shape, as the guarded run does, it has to see that shape, or the guarded "it never shows it" would prove nothing
+                    sends.connection.page.run("drawn.size(256, 256, 0)")
+                    // but the web view by itself may decode nothing where it isn't strict (Android), so only require the shape where it is, and otherwise just say whether it came
+                    if (isStrict) {
+                        showsShape(Shape.SQUARE, "in the unguarded control")
+                    } else {
+                        delay(3.seconds)
+                        println(
+                            "the unguarded control, $way: the last shape ${if (Shape.SQUARE in shapesSeen()) "came" else "didn't come"}",
+                        )
+                    }
                     return@unlessPlain early ?: decoded(gets)
                 }
                 patience.sitOut(PLAIN, atLeast = 3.seconds)
@@ -3736,12 +3847,34 @@ class EngineTests(
                         )
                     }
                 }
+                // while it still encrypts, change the shape once and see it reach the other side: Eye and the stats are then known to notice a change in this very call, so a later plain shape can't slip by unnoticed
+                sends.connection.page.run("drawn.size(240, 320, 0)")
+                showsShape(Shape.TALL, "while it still encrypts")
+                // turn the senders off and wait until each worker says 'turned' off, so the encoder has stopped before the last shape is drawn and every frame of it is surely plain
+                val turnedOff = MutableStateFlow(0)
+                val told = others.hearSize { off, _ -> turnedOff.value = off }
+                sends.connection.page.run(
+                    """
+                    (() => {
+                      const hear = seal.onmessage;
+                      let off = 0;
+                      seal.onmessage = (e) => {
+                        if (e.data[0] === 'turned' && e.data[2] === false) bridge.post('0 shown $told\n' + (++off) + ' 0');
+                        hear(e);
+                      };
+                    })()
+                    """.trimIndent(),
+                )
                 for (it in fed.values) it.it.turn(false)
-                // the web view lets the last sound fade out for most of a second
-                delay(2.seconds)
-                staysSilent("any more")
+                soon("the senders' workers to turn off") { turnedOff.first { it >= fed.size } }
+                sends.connection.page.run("drawn.size(256, 256, 0)")
+                // take the counts and the clock here; staysNoPlain waits out the fade itself, so pictures in those two seconds count too and their lateness is told from when the shape was drawn
+                val drawnAt = TimeSource.Monotonic.markNow()
+                val drawnFrames = decoded(gets).pictures
+                val drawnEyes = eyes.values.sumOf { it.seen.value }
+                staysNoPlain("any more", Shape.SQUARE, drawnAt, drawnFrames, drawnEyes)
                 gets.connection.page.run("Array.from(cryptors.keys()).forEach(dropCryptor)")
-                staysSilent("once the cryptors are gone")
+                staysNoPlain("once the cryptors are gone", Shape.SQUARE, TimeSource.Monotonic.markNow(), decoded(gets).pictures, eyes.values.sumOf { it.seen.value })
                 plain
             }
         } finally {
@@ -3758,6 +3891,7 @@ class EngineTests(
         val SECRET = "a secret nobody may see".encodeToByteArray()
 
         // PlainConnection is rule.js's own class, so ALONE and PLAIN_BELOW keep rule.js under the connection and only drop covers.js: a genuine "WebKit alone" only while unsealed, since sealed, rule.js still holds everything back below. Every control that runs them must decode plain, so one that is secretly still guarded fails loudly rather than passing as a false "nothing plain".
+
         /** Has a page hold back nothing but what's below covers.js, whatever it's told */
         const val ALONE = "window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }"
 

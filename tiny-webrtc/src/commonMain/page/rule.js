@@ -72,7 +72,8 @@ const turnOff = (sender, who) => {
   let isOver = false;
   stillWaits();
   return sender.replaceTrack(null).catch((e) => {
-    if (e.name !== 'InvalidStateError' && !isEnded((owners.get(sender) || [])[1] || {})) throw e;
+    const [pc, t] = owners.get(sender) || [];
+    if (e.name !== 'InvalidStateError' && !isEnded(t || {}) && !(pc && pc.signalingState === 'closed')) throw e;
     isOver = true;
   }).then(() => {
     stillWaits();
@@ -227,8 +228,9 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       throw e;
     });
   }
-  ending(sdp, isAnswer, isOwn, set) {
+  ending(sdp, isAnswer, set) {
     const kept = keptIn(sdp), lines = this.getTransceivers().filter((t) => t.mid !== null && !isEnded(t) && kept.indexOf(t.mid) < 0), mids = lines.map((t) => t.mid), who = {}, page = at(this.number);
+    const named = midsIn({ sdp: sdp }), mayLose = (!isAnswer || this.signalingState === 'have-local-offer') && lines.some((t) => named.indexOf(t.mid) >= 0);
     const ended = (now) => {
       const kept = now ? keptIn(now.sdp) : mids;
       lines.forEach((t, i) => { if (t.mid !== mids[i] || kept.indexOf(mids[i]) < 0) endedLines.add(t); });
@@ -247,7 +249,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       return give();
     }).then(goOn, (e) => {
       ended(null);
-      if (isOwn || !this.reached || !lines.length) goOn();
+      if (!this.reached || !mayLose) goOn();
       throw e;
     });
   }
@@ -294,7 +296,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     if (it.type === 'rollback') return Promise.reject(markBefore(new Error('A connection that encrypts takes no rollback')));
     const isOffer = it.type === 'offer';
     this.reached = false;
-    return this.ending(it.sdp, !isOffer, true, (ended) => this.setOwn(it).then(() => {
+    return this.ending(it.sdp, !isOffer, (ended) => this.setOwn(it).then(() => {
       if (isOffer) this.offer = it.sdp;
       this.lost = [];
       ended(super.localDescription);
@@ -315,7 +317,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     if (it.type === 'rollback') return Promise.reject(markBefore(new Error('A connection that encrypts takes no rollback')));
     if (it.type === 'offer' && this.signalingState === 'have-local-offer') return Promise.reject(markBefore(new Error("A connection that encrypts can't take back its offer, which has to be answered first")));
     this.reached = false;
-    return this.ending(it.sdp, it.type !== 'offer', false, (ended) => (it.type === 'pranswer' ? this.provisional(it.sdp, ended) : (this.reached = true, super.setRemoteDescription(it)).then(() => ended(super.remoteDescription))))
+    return this.ending(it.sdp, it.type !== 'offer', (ended) => (it.type === 'pranswer' ? this.provisional(it.sdp, ended) : (this.reached = true, super.setRemoteDescription(it)).then(() => ended(super.remoteDescription))))
       .catch((e) => { if (!this.reached) markBefore(e); throw e; });
   }
   provisional(sdp, ended) {

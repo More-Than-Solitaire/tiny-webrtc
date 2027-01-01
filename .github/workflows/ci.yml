@@ -1,44 +1,20 @@
-name: Try
+name: Try 26.5
+
+# Runs the picture test (playsNothingPlain) on iOS 26.5 many times. The BACK way runs 15 times, 8 of them while every core of the Mac is kept busy, so WebRTC's encoder scales its pictures down and falls behind, as it does on a slow Mac; then every other way that turns encryption off runs once. It goes on after a failure, so one run says how often, and calls out at once in the log if a picture of the last shape is ever shown. macos-26 with Xcode 26.6, whose SDK has iOS 26.5.
 
 on:
   push:
-    branches: [scratch/ios-versions]
+    branches: [scratch/ios-26-5]
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: ./gradlew :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest :loopback:compileKotlinIosSimulatorArm64 :loopback:assembleAndroidDeviceTest --continue --console=plain
-
   ios:
-    name: iOS
-    runs-on: ${{ matrix.image }}
+    name: iOS 26.5
+    runs-on: macos-26
+    # each round starts xcodebuild anew, so with the build it reaches 45 to 55 minutes; 90 leaves room
     timeout-minutes: 90
-    needs: check
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - image: macos-15
-            xcode: '26.2'
-            versions: 18-5 26-0
-          - image: macos-15
-            xcode: '26.2'
-            versions: 26-1
-          - image: macos-26
-            xcode: '26.6'
-            versions: 26-5 26-4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # setup-java would download Java for a Mac, and can't when Adoptium's server is down
@@ -46,50 +22,70 @@ jobs:
         run: |
           [ -x "$JAVA_HOME_21_arm64/bin/java" ] || { echo "::error::This image has no Java 21 any more (JAVA_HOME_21_arm64). Use actions/setup-java again."; exit 1; }
           echo "JAVA_HOME=$JAVA_HOME_21_arm64" >> "$GITHUB_ENV"
-      - run: echo "DEVELOPER_DIR=/Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer" >> "$GITHUB_ENV"
+      - run: echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - run: >-
-          ./gradlew :tiny-webrtc:iosSimulatorArm64Test :tiny-webrtc:compileKotlinIosArm64
-          :loopback:linkDebugFrameworkIosSimulatorArm64 --console=plain
+      - run: ./gradlew :loopback:linkDebugFrameworkIosSimulatorArm64 --console=plain
       - run: brew install xcodegen
-      - name: Test in the simulator's web view
+      - name: Run the picture test on 26.5, many times and some under load
         working-directory: ios-test
         run: |
           xcodegen generate
           device() { xcrun simctl list devices available -j | jq -r --arg v "iOS-$1" '[.devices | to_entries[] | select(.key | endswith($v)) | .value[] | select(.name | startswith("iPhone"))] | first | .udid // empty'; }
           options() { echo "-project LoopbackTest.xcodeproj -scheme LoopbackTests -destination id=$1 ARCHS=arm64 -derivedDataPath build"; }
-          VERSIONS=(${{ matrix.versions }})
-          xcodebuild build-for-testing $(options "$(device "${VERSIONS[0]}")")
-          FAILED=
-          for VERSION in "${VERSIONS[@]}"; do
-            UDID=$(device "$VERSION")
-            echo "=== iOS $VERSION: ${UDID:-not installed}"
-            [ "$UDID" ] || { FAILED="$FAILED $VERSION"; continue; }
-            # nobody can answer when iOS asks for the microphone or the camera
-            xcrun simctl boot "$UDID"
-            xcrun simctl bootstatus "$UDID"
-            xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
-            xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
-            xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-            # the one that turned up the two silent lines runs alone first, on a fresh simulator, so its lines are easy to read; then the rest, without running it again
-            xcodebuild test-without-building $(options "$UDID") -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOnceBothSidesOffered -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath "result-$VERSION-first.xcresult" || FAILED="$FAILED $VERSION"
-            xcodebuild test-without-building $(options "$UDID") $(printf -- '-only-testing:LoopbackTests/LineEndsTests/testV%s ' 0 1 3 5 6 7) -only-testing:LoopbackTests/EngineEncryptionWebRtcTests -skip-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOnceBothSidesOffered -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 -resultBundlePath "result-$VERSION.xcresult" || FAILED="$FAILED $VERSION"
-            xcrun simctl shutdown "$UDID"
-          done
-          echo "=== Failed:${FAILED:- none}"
-          [ -z "$FAILED" ]
-      # last, as the page may be held then; nothing else waits for it
-      - name: Test while another app is on the screen for a minute
-        if: always() && matrix.image == 'macos-26'
-        timeout-minutes: 12
-        working-directory: ios-test
-        run: |
-          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | endswith("iOS-26-5")) | .value[] | select(.name | startswith("iPhone"))] | first | .udid')
-          xcrun simctl boot "$UDID" || true
+          UDID=$(device 26-5)
+          [ "$UDID" ] || { echo "::error::iOS 26.5 is not installed on this image"; exit 1; }
+          echo "=== iOS 26.5: $UDID"
+          xcodebuild build-for-testing $(options "$UDID")
+          xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID"
-          (sleep 75; echo "=== another app"; xcrun simctl launch "$UDID" com.apple.Preferences; sleep 60; echo "=== back"; xcrun simctl launch "$UDID" org.morethansolitaire.tinywebrtc.LoopbackApp) &
-          xcodebuild test-without-building -project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -derivedDataPath build -only-testing:LoopbackTests/LineEndsTests/testV8 -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420
-      - name: Say how many tests ran
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
+          # nobody can answer when iOS asks for the microphone or the camera
+          xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
+          xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
+          cores=$(sysctl -n hw.ncpu)
+          # one per core, discarded; the encoder then falls behind as on a slow Mac. The job ends these in any case when the step is over
+          busy() { for c in $(seq 1 "$cores"); do yes > /dev/null & done; }
+          idle() { pkill -x yes || true; }
+          trap idle EXIT
+          back=LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainInALineThatIsTakenUpAgain
+          others="testPlaysNothingPlainInAnOffer testPlaysNothingPlainInAnAnswer testPlaysNothingPlainInALaterOffer testPlaysNothingPlainOnceAnOfferCouldNotBeTakenBack testPlaysNothingPlainOnceBothSidesOffered testPlaysNothingPlainInALineThatIsUsedAgain testPlaysNothingPlainOnceTheAppStoppedLines testPlaysNothingPlainOfAnAnswerWithoutSources testPlaysNothingPlainOfLinesThatAreReceivedLater testPlaysNothingPlainWhileItsSourcesChange testPlaysNothingPlainWhileAnotherLineChangesInTheAnswer testPlaysNothingPlainBeforeAnAnswer testPlaysNothingPlainInALineOfThisSideThatAnOfferTakes"
+          ran=0; failed=0; shown=0
+          # runs one test, keeps its log, and goes on whether it passes or fails; a failure on the last shape is the one that matters, so it gets an error line that's easy to find
+          one() {
+            ran=$((ran + 1))
+            if xcodebuild test-without-building $(options "$UDID") -only-testing:"$2" -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 180 -resultBundlePath "$3" > "$1.log" 2>&1; then
+              echo "--- $1: ok"
+            else
+              failed=$((failed + 1))
+              echo "--- $1: FAILED"
+              if grep -q "picture of the last, plain shape" "$1.log"; then
+                shown=$((shown + 1))
+                echo "::error::$1 showed a picture of the last shape"
+                grep -n "picture of the last, plain shape" "$1.log" | head || true
+              else
+                echo "::warning::$1 failed, but not on the last shape"
+                grep -nE "isn't encrypted|never ended|never showed|in the quiet after" "$1.log" | head -3 || true
+              fi
+            fi
+            # on every round, passed or not: how many pictures came late and how late (the staysNoPlain lines), and the unguarded control's line, so one run says whether lateness is only under load
+            grep -E "late pictures|unguarded control" "$1.log" || true
+            return 0
+          }
+          for i in $(seq 1 15); do
+            if [ "$i" -le 8 ]; then busy; fi
+            one "back-$i" "$back" "result-back-$i.xcresult"
+            if [ "$i" -le 8 ]; then idle; fi
+          done
+          for t in $others; do
+            one "$t" "LoopbackTests/EngineEncryptionWebRtcTests/$t" "result-$t.xcresult"
+          done
+          echo "=== ran $ran, failed $failed, last shape shown $shown ==="
+          if [ "$shown" -ne 0 ]; then echo "::error::A picture of the last, plain shape was shown $shown time(s)"; fi
+          if [ "$failed" -ne 0 ]; then echo "::error::$failed of $ran runs failed"; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        working-directory: ios-test
-        run: for it in result-*.xcresult; do echo "=== $it"; xcrun xcresulttool get test-results summary --path "$it"; done
+        with:
+          name: ios-26-5-result
+          path: |
+            ios-test/*.log
+            ios-test/result-*.xcresult
