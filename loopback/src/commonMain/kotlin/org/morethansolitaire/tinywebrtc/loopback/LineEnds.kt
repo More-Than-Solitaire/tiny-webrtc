@@ -19,6 +19,20 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     suspend fun leaving(mode: Int, most: Int, seconds: Int) =
         inPage(seconds + 60, "tell(await ends.leaving($mode, $most, 2, 3, ${seconds * 1000}))")
 
+    /** [most] lines of sound that end as their connection closes */
+    @Throws(Exception::class)
+    suspend fun closing(mode: Int, most: Int, seconds: Int) =
+        inPage(seconds + 60, "tell(await ends.ending(1, $mode, $most, 3, 3, ${seconds * 1000}, true))")
+
+    /** The same for lines that end in the way [way] within 0.3 s from their start, [most] of each kind */
+    @Throws(Exception::class)
+    suspend fun endingSoon(way: Int, mode: Int, most: Int, seconds: Int) =
+        inPage(seconds + 60, "tell(await ends.ending($way, $mode, $most, 3, 3, ${seconds * 1000}, false, true))")
+
+    /** What plain connections say of themselves if one of their lines ends early, and how that goes on for [long] seconds */
+    @Throws(Exception::class)
+    suspend fun states(long: Int, seconds: Int) = inPage(seconds, "await states.run(tell, $long)", encrypts = false, page = STATES)
+
     /** Lines that receive and end at the moment [moment], [rounds] times in each way unless [seconds] are over before */
     @Throws(Exception::class)
     suspend fun receiving(moment: Int, rounds: Int, seconds: Int) =
@@ -30,7 +44,7 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         inPage(seconds, "await ends.perceiving(tell, $jobs, $rounds)")
 
     /** Runs [script] in a new page and prints what it tells until it's done; throws if that takes more than [seconds] */
-    private suspend fun inPage(seconds: Int, script: String) {
+    private suspend fun inPage(seconds: Int, script: String, encrypts: Boolean = true, page: String = SCRIPT) {
         val told = Channel<String>(Channel.UNLIMITED)
         val engine =
             newEngine(
@@ -40,11 +54,11 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                     }
                 },
             )
-        val connection = engine.connect(encrypts = true)
+        val connection = engine.connect(encrypts = encrypts)
         try {
-            val page = connection.page
-            page.run(SCRIPT)
-            page.run(
+            val shown = connection.page
+            shown.run(page)
+            shown.run(
                 "(async () => { const tell = (it) => tellFactory('limitRefused', it); try { $script; } catch (e) { tell('failed ' + e); } tell('over'); })()",
             )
             withTimeoutOrNull(seconds.seconds) {
@@ -196,22 +210,28 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
               };
               const names = Object.keys(WAYS), keepsFirst = (way) => way === 'answer' || way === 'offer';
               // mode: 1 as the library does it, 2 without its waiting, 0 without anything that encrypts, where all is plain and what counts is how much comes after the end
-              const begins = async (way, mode, each) => {
+              const begins = async (way, mode, each, isSound, isSoon) => {
                 const a = make(mode > 0), b = make(false, true), lines = [], looks = [];
                 pair(a, b);
                 b.pc.ontrack = (e) => looks.push({ mid: e.transceiver.mid, it: count(e.receiver) });
-                const kinds = Array.from({ length: 2 * each }, (_, i) => (i % 2 ? 'video' : 'audio'));
+                const kinds = Array.from({ length: isSound ? each : 2 * each }, (_, i) => (i % 2 && !isSound ? 'video' : 'audio'));
                 for (const kind of (keepsFirst(way) ? ['audio'] : []).concat(kinds)) {
                   const t = a.pc.addTransceiver(kind, { direction: 'sendonly' });
                   lines.push({ kind, t, track: trackOf(kind) });
                 }
+                // one that ends soon may start with the description, or with its track
+                const isGiven = isSoon && Math.random() < 0.5, start = (it) => { a.crypt(it.t.sender, true, true); a.give(it.t.sender, it.track); };
+                if (isGiven) { lines.forEach(start); await wait(150); }
                 await agree(a, b);
-                for (const it of lines) { a.crypt(it.t.sender, true, true); a.give(it.t.sender, it.track); it.look = looks.find((one) => one.mid === it.t.mid).it; }
-                await until(() => lines.every((it) => it.look[mode ? 'sealed' : 'plain'] > 8), 12000);
+                for (const it of lines) { if (!isGiven) start(it); it.look = looks.find((one) => one.mid === it.t.mid).it; }
+                if (isSoon) await wait(Math.random() * (Math.random() < 0.5 ? 60 : 300));
+                else await until(() => lines.every((it) => it.look[mode ? 'sealed' : 'plain'] > 8), 12000);
                 return { a, b, lines: keepsFirst(way) ? lines.slice(1) : lines, done: () => { a.done(); b.done(); lines.forEach((it) => it.track.stop()); } };
               };
-              const ends = async (call, way, mode, rows) => {
-                const flowing = call.lines.filter((it) => it.look[mode ? 'sealed' : 'plain'] > 8), at = Date.now();
+              const ends = async (call, way, mode, rows, isSoon) => {
+                const flowing = isSoon ? call.lines : call.lines.filter((it) => it.look[mode ? 'sealed' : 'plain'] > 8), at = Date.now();
+                // of lines that end soon, those that nothing came from yet
+                rows.silent += isSoon ? call.lines.filter((it) => !it.look.sealed && !it.look.plain).length : call.lines.length - flowing.length;
                 for (const it of call.lines) { it.before = it.look.plain; it.at = at; }
                 await WAYS[way](call.a, call.lines, call.b);
                 rows.took.push(Date.now() - at);
@@ -222,17 +242,16 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   row.left += !!it.isLeft;
                   if (late) { row.hit++; row.plain += late; if (row.examples.length < 8) row.examples.push(it.look.all.slice(-late).slice(0, 2).map(([when, size]) => `${when - it.at}ms/${size}B`).join('+')); }
                 }
-                rows.silent += call.lines.length - flowing.length;
               };
               const newRows = () => { const row = () => ({ lines: 0, hit: 0, plain: 0, left: 0, examples: [] }); return { audio: row(), video: row(), silent: 0, errors: [], took: [] }; };
               const sayRows = (rows, way, mode, begun) => {
                 const say = (it) => [it.lines, it.hit, it.plain, it.left].join(' ') + (it.examples.length ? ' [' + it.examples.join(' ') + ']' : ''), took = rows.took.sort((x, y) => x - y);
                 return `E ${mode} ${way} | ${say(rows.audio)} | ${say(rows.video)} | ${rows.silent} ${rows.errors.length} ${rows.errors[0] || ''} | ${took[took.length >> 1]} ${took[took.length - 1]} ms | ${Math.round((performance.now() - begun) / 1000)} s`;
               };
-              const ending = async (number, mode, most, side = 3, each = 3, limit = 1e9) => {
+              const ending = async (number, mode, most, side = 3, each = 3, limit = 1e9, isSound = false, isSoon = false) => {
                 const way = names[number], begun = performance.now(), rows = newRows();
-                if (mode === 2 && typeof rests === 'function') rests = () => null;
-                const isDone = () => Math.min(rows.audio.lines, rows.video.lines) >= most || performance.now() - begun > limit || rows.errors.length > 10;
+                if (mode === 2 && typeof rests === 'function') { rests = () => null; if (typeof calm === 'function') calm = () => null; }
+                const isDone = () => (isSound ? rows.audio.lines : Math.min(rows.audio.lines, rows.video.lines)) >= most || performance.now() - begun > limit || rows.errors.length > 10;
                 if (way === 'gone') {
                   // some sound has to go on without it, or the page has none
                   const calls = await Promise.all(Array.from({ length: side }, () => begins(way, mode, each)));
@@ -247,7 +266,7 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 await Promise.all(Array.from({ length: side }, async () => {
                   while (!isDone()) {
                     let call = null;
-                    try { call = await begins(way, mode, each); await wait(Math.random() * 60); await ends(call, way, mode, rows); } catch (e) { rows.errors.push(String(e).slice(0, 90)); }
+                    try { call = await begins(way, mode, each, isSound, isSoon); if (!isSoon) await wait(Math.random() * 60); await ends(call, way, mode, rows, isSoon); } catch (e) { rows.errors.push(String(e).slice(0, 90)); }
                     if (call) call.done();
                   }
                 }));
@@ -490,6 +509,8 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                   const steps = { feed };
                   if (when === 'before') steps.before = end;
                   if (when === 'offered') steps.offered = end;
+                  if (Array.isArray(when)) steps.within = { name: when[0], left: when[1], run: end };
+                  if (when === 'meanwhile') steps.meanwhile = end;
                   await agree(a, b, undefined, steps);
                   await wait(1800);
                   const most = (from, ms) => (async () => { const top = [0, 0, 0, 0]; for (const over = performance.now() + ms; performance.now() < over; await wait(50)) from.forEach((one, i) => { top[i] = Math.max(top[i], one.now()); }); return top; })();
@@ -524,6 +545,91 @@ class LineEnds(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
                 tell(`P done, sound plays at ${playing.currentTime.toFixed(1)} s`);
               };
               return { ending, leaving, receiving, perceiving, WAYS: names };
+            })();
+            """
+
+        /** The page for [states] */
+        const val STATES =
+            $$"""
+            // What a connection says of itself if one of its lines ends early. Plain connections of the web view, nothing of the library's.
+            window.states = (() => {
+              const wait = (ms) => new Promise((go) => setTimeout(go, ms));
+              const MOMENTS = ['never', 'before the offer is set', 'once it is set', 'before the answer', 'while the answer is set', 'in the call', 'inactive in the answer', 'turned down in the answer'];
+              // a description with the line [mid] turned down
+              const without = (it, mid) => ({ type: it.type, sdp: it.sdp.replace(/^a=group:BUNDLE.*/m, (line) => line.split(' ').filter((one) => one !== mid).join(' ')).split(/^(?=m=)/m).map((part) => ((/^a=mid:(\S+)/m.exec(part) || [])[1] === mid ? part.replace(/^(m=\S+) \d+/, '$1 0') : part)).join('') });
+              const tone = () => { const context = window.stateContext = window.stateContext || new AudioContext(), from = context.createOscillator(), to = context.createMediaStreamDestination(); from.connect(to); from.start(); return to.stream.getAudioTracks()[0]; };
+              // the state that the specification gives these transports together
+              const together = (all) => {
+                const dtls = all.map((it) => it.state), ice = all.map((it) => (it.iceTransport ? it.iceTransport.state : 'connected')), both = dtls.concat(ice), is = (...names) => both.some((it) => names.includes(it));
+                if (!all.length) return 'none';
+                if (is('failed')) return 'failed';
+                if (ice.includes('disconnected')) return 'disconnected';
+                if (both.every((it) => it === 'new' || it === 'closed')) return 'new';
+                return is('new', 'checking', 'connecting') ? 'connecting' : 'connected';
+              };
+              // One call: when the line ends, whether there's a data channel, how lines are bundled, whether the line that ends is the first, and for how many seconds it's watched until the next descriptions
+              const one = async (moment, hasChannel, policy, isFirst, seconds) => {
+                const a = new RTCPeerConnection({ bundlePolicy: policy }), b = new RTCPeerConnection({ bundlePolicy: policy }), early = [[], []], ready = [false, false], ended = new Set(), begun = performance.now(), told = [], ice = [], ours = [], watched = new Set();
+                const at = () => Math.round(performance.now() - begun);
+                [a, b].forEach((it, i) => { it.onicecandidate = (e) => { if (!e.candidate) return; const other = i ? a : b; if (ready[i ^ 1]) other.addIceCandidate(e.candidate).catch(() => {}); else early[i ^ 1].push(e.candidate); }; });
+                const open = (i) => { ready[i] = true; early[i].splice(0).forEach((it) => (i ? b : a).addIceCandidate(it).catch(() => {})); };
+                a.onconnectionstatechange = () => told.push(a.connectionState + '@' + at());
+                a.oniceconnectionstatechange = () => ice.push(a.iceConnectionState + '@' + at());
+                const inUse = () => {
+                  const all = new Set(a.getTransceivers().filter((t) => !ended.has(t) && !t.stopped && t.direction !== 'stopped' && t.currentDirection !== 'stopped').map((t) => t.sender.transport).concat(a.sctp ? [a.sctp.transport] : []).filter(Boolean));
+                  return Array.from(all);
+                };
+                let count = 0;
+                const look = () => {
+                  inUse().forEach((it) => { if (watched.has(it)) return; watched.add(it); it.addEventListener('statechange', () => { count++; look(); }); if (it.iceTransport) it.iceTransport.addEventListener('statechange', () => { count++; look(); }); });
+                  const now = together(inUse());
+                  if (!ours.length || ours[ours.length - 1].split('@')[0] !== now) ours.push(now + '@' + at());
+                };
+                const all = ['audio', 'audio', 'audio'].map(() => a.addTransceiver('audio', { direction: 'sendonly' })), ends = all[isFirst ? 0 : 1], stays = all[2], track = tone();
+                await stays.sender.replaceTrack(track);
+                if (hasChannel) a.createDataChannel('x');
+                const end = () => { ended.add(ends); ends.stop(); };
+                const agree = async (isNew) => {
+                  const offer = await a.createOffer();
+                  if (isNew && moment === 1) end();
+                  await a.setLocalDescription(offer);
+                  look();
+                  if (isNew && moment === 2) end();
+                  await b.setRemoteDescription(offer); open(1);
+                  if (isNew && moment === 6) b.getTransceivers()[isFirst ? 0 : 1].stop();
+                  await b.setLocalDescription(await b.createAnswer());
+                  if (isNew && moment === 3) end();
+                  const set = a.setRemoteDescription(isNew && moment === 7 ? without(b.localDescription, ends.mid) : b.localDescription);
+                  if (isNew && moment === 4) end();
+                  await set; if (isNew && moment === 7) ended.add(ends); open(0); look();
+                };
+                // each line, with the number of its transport, and what that says
+                const say = () => {
+                  const known = [], name = (it) => { if (!it) return '-'; if (!known.includes(it)) known.push(it); return `${known.indexOf(it)}:${it.state}/${it.iceTransport ? it.iceTransport.state : '?'}`; };
+                  return a.getTransceivers().map((t) => `${t === ends ? '*' : ''}${t.mid} ${t.direction} ${t.currentDirection} ${t.stopped === undefined ? '?' : t.stopped} ${name(t.sender.transport)} ${name(t.receiver.transport)}`).join(', ') + (a.sctp ? ', channel ' + name(a.sctp.transport) : '');
+                };
+                const arrived = async () => Array.from((await b.getStats()).values()).filter((it) => it.type === 'inbound-rtp').reduce((sum, it) => sum + (it.packetsReceived || 0), 0);
+                try {
+                  await agree(true);
+                  if (moment === 5) { await wait(1500); end(); }
+                  const looks = setInterval(look, 200);
+                  for (const over = performance.now() + seconds * 1000; performance.now() < over;) await wait(100);
+                  const first = [a.connectionState, a.iceConnectionState, together(inUse()), say(), await arrived()], next = at();
+                  await agree(false);
+                  await wait(4000);
+                  clearInterval(looks);
+                  const then = [a.connectionState, a.iceConnectionState, together(inUse()), say(), await arrived()];
+                  return `S ${moment} ${hasChannel ? 1 : 0} ${policy} ${isFirst ? 1 : 0} | ${first[0]} ${first[1]} in use ${first[2]}, ${first[4]} packets | after the next at ${next}: ${then[0]} ${then[1]} in use ${then[2]}, ${then[4]} packets | told ${told.join(' ')} | ice ${ice.join(' ')} | in use ${ours.join(' ')}, ${count} events | ${first[3]} | ${then[3]}`;
+                } catch (e) { return `S ${moment} ${hasChannel ? 1 : 0} ${policy} ${isFirst ? 1 : 0} | ${String(e).slice(0, 120)}`; } finally { track.stop(); a.close(); b.close(); }
+              };
+              // All ways for 12 seconds each, a few at a time, and then those before the answer for [long] seconds
+              const run = async (tell, long, side = 8) => {
+                const jobs = [];
+                for (let moment = 0; moment < MOMENTS.length; moment++) for (const hasChannel of [false, true]) for (const policy of ['balanced', 'max-bundle']) for (const isFirst of [false, true]) jobs.push([moment, hasChannel, policy, isFirst, 12]);
+                await Promise.all(Array.from({ length: side }, async () => { while (jobs.length) tell(await one(...jobs.shift())); }));
+                if (long) (await Promise.all([2, 3, 4, 7].map((moment) => one(moment, false, 'balanced', false, long)))).forEach((it) => tell('long ' + it));
+              };
+              return { run };
             })();
             """
     }

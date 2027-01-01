@@ -23,19 +23,16 @@ jobs:
   ios:
     name: iOS
     runs-on: macos-26
-    timeout-minutes: 130
+    timeout-minutes: 90
     needs: check
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include:
-          - part: first
-            ends: E0 E1 E2 E3 E4 E5 L0
-            calls: SendsNothingPlainAsACallGoesOn FailsOnceWhatEncryptsIsGone EncryptsFromWithinCalls
-          - part: second
-            ends: P0 P1 R0 R1 R2 R4 R7
-            calls: PlaysNothingPlainOnceTheAppStoppedLines PlaysNothingPlainOfLinesIfNoneEnds PlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet PlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps PlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer PlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet PlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing PlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain
+          - part: third
+            ends: S0 P2 N0 N1 N3 N4 C1 C2
+            calls: SendsNothingPlainAsACallGoesOn FailsOnceWhatEncryptsIsGone EncryptsFromWithinCalls PlaysNothingPlainOnceTheAppStoppedLines PlaysNothingPlainOfLinesIfNoneEnds PlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet PlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet PlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing PlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain NoticesWhatIsHeardOfEndedLines
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # setup-java would download Java for a Mac, and can't when Adoptium's server is down

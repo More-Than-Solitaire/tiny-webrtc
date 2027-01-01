@@ -4,8 +4,11 @@
 // what sends or receives through the worker for sure, and what's called once that's known of a line, by its number
 const sureEnds = new WeakSet(), waiting = new Map();
 isSure = (end) => sureEnds.has(end) && !!end.transform && !atRest.has(end);
-// the senders that are brought to an end, which get nothing to send any more, each with those of its encodings that were on, and what's called with the number of frames that came in the worker so far, by the line
+// the senders that are brought to an end, which get nothing to send any more, each with those of its encodings that were on and who waits for it, and what's called with the number of frames that came in the
+// worker so far, by the line
 const atRest = new WeakMap(), counting = new Map();
+// the connection and the line of each sender
+const owners = new WeakMap();
 // the lines that ended
 const endedLines = new WeakSet(), itsLine = RTCRtpTransceiver.prototype, wayOf = Object.getOwnPropertyDescriptor(itsLine, 'direction'), endLine = itsLine.stop;
 itsLine.stop = function () {
@@ -13,9 +16,9 @@ itsLine.stop = function () {
   return endLine.call(this);
 };
 Object.defineProperty(itsLine, 'direction', { configurable: true, enumerable: true, get() { return endedLines.has(this) ? 'stopped' : wayOf.get.call(this); }, set: wayOf.set });
-// the connections that are held back; why the worker is gone, or null; and how often it was asked for a sign of life since it last said anything
+// the connections that are held back; why the worker is gone, or null; how often it was asked for a sign of life since it last said anything; and how many ends wait for what it says, also of connections that failed already
 const holding = new Set();
-let gone = null, unanswered = 0, isWatched = false;
+let gone = null, unanswered = 0, isWatched = false, calming = 0;
 // ends it by covers.js, unless it's ending already
 const endOnce = (pc, e) => { if (holding.delete(pc)) pc.end(e); };
 function endAll(reason) {
@@ -25,7 +28,7 @@ function endAll(reason) {
 // Fails once the worker is gone, which WebKit doesn't say. If the system held the page, its timer can be due before the answer that waits.
 function watchSeal() {
   holding.forEach((pc) => { if (pc.signalingState === 'closed') holding.delete(pc); });
-  if (isWatched || !holding.size) return;
+  if (gone || isWatched || !(holding.size || calming)) return;
   isWatched = true;
   setTimeout(() => {
     isWatched = false;
@@ -76,39 +79,61 @@ const cameFrom = (sender) => new Promise((done) => {
   seal.postMessage(['count', line]);
   setTimeout(() => done(-1), 1000);
 });
-// Takes its track from a sender and turns its encoder off, and gives what it brought out and sent so far. WebRTC doesn't hand on what an encoder brings out after that.
-const turnOff = (sender) => sender.replaceTrack(null).then(() => {
-  const all = sender.getParameters(), isOn = (all.encodings || []).filter((one) => one.active !== false);
-  atRest.set(sender, atRest.get(sender).concat(isOn.map((one) => all.encodings.indexOf(one))));
-  isOn.forEach((one) => { one.active = false; });
-  // some can't be told anything before the other side answered
-  return isOn.length ? sender.setParameters(all).then(() => true, () => false) : true;
-}).then((isOff) => Promise.all([cameFrom(sender), sender.getStats()]).then(([came, stats]) => {
-  let sum = came;
-  stats.forEach((it) => { if (it.type === 'outbound-rtp') sum += (it.framesEncoded || 0) + (it.packetsSent || 0); });
-  if (!isOff && sum) throw new Error('It may still send');
-  return sum;
-}));
+// whether no description had the line of a sender send so far
+const isUnused = (sender) => { const [pc, t] = owners.get(sender) || []; return !!t && !t.currentDirection && !pc.setting; };
+// takes its track from a sender and turns its encoder off, and gives what it sent so far
+const turnOff = (sender, who) => {
+  const stillWaits = () => { if (!atRest.has(sender) || !atRest.get(sender).who.has(who)) throw new Error('Nobody waits for it'); };
+  stillWaits();
+  return sender.replaceTrack(null).then(() => {
+    stillWaits();
+    const all = sender.getParameters(), isOn = (all.encodings || []).filter((one) => one.active !== false), it = atRest.get(sender);
+    it.wereOn = it.wereOn.concat(isOn.map((one) => all.encodings.indexOf(one)));
+    isOn.forEach((one) => { one.active = false; });
+    // some can't be told anything before the other side answered
+    return isOn.length ? sender.setParameters(all).then(() => true, () => false) : true;
+  }).then((isOff) => Promise.all([cameFrom(sender), sender.getStats()]).then(([came, stats]) => {
+    let sum = came;
+    if (came < 0) throw new Error("The worker doesn't answer");
+    stats.forEach((it) => { if (it.type === 'outbound-rtp') sum += (it.framesEncoded || 0) + (it.packetsSent || 0); });
+    if (isUnused(sender) && !sum) return '';
+    if (!isOff) throw new Error('It may still send');
+    return sum;
+  }));
+};
 // waits for what these lines still send before they end
-rests = (all, isPatient) => {
+function calm(all, isPatient, who) {
   const senders = all.filter((t) => !isEnded(t) && sealedLines.has(t.sender)).map((t) => t.sender), until = performance.now() + 3000;
   if (!senders.length) return null;
-  senders.forEach((sender) => atRest.set(sender, atRest.get(sender) || []));
-  const look = (before, times) => Promise.all(senders.map(turnOff)).then(String, () => null).then((now) => {
+  senders.forEach((sender) => {
+    if (!atRest.has(sender)) atRest.set(sender, { wereOn: [], who: new Set() });
+    atRest.get(sender).who.add(who);
+  });
+  const over = (isOver) => {
+    calming--;
+    return isOver;
+  };
+  calming++;
+  unanswered = isWatched ? unanswered : 0;
+  watchSeal();
+  const look = (before, times) => new Promise((done) => done(Promise.all(senders.map((sender) => turnOff(sender, who))))).then(String, () => null).then((now) => {
     const same = now !== null && now === before ? times + 1 : 0;
-    // one that never sent anything needs no second look
-    if (same === 3 || /^[0,]+$/.test(now)) return true;
+    // those that are unused need no second look
+    if (same === 3 || /^,*$/.test(now)) return true;
     return !isPatient && performance.now() > until ? false : new Promise((done) => setTimeout(done, 50)).then(() => look(now, same));
   });
   // WebKit may not answer at all
-  return isPatient ? look(null, 0) : Promise.race([look(null, 0), new Promise((done) => setTimeout(() => done(false), 4000))]);
-};
-// has these senders send again what the app wants, as their lines go on
-const wake = (all) => all.forEach((t) => {
-  const wereOn = atRest.get(t.sender);
-  if (!atRest.delete(t.sender) || isEnded(t)) return;
+  return (isPatient ? look(null, 0) : Promise.race([look(null, 0), new Promise((done) => setTimeout(() => done(false), 4000))])).then(over);
+}
+rests = (all, isPatient) => calm(all, isPatient, {});
+// has these lines send again what the app wants, as they go on, but for those that something other than [who] still waits for
+const wake = (all, who) => all.forEach((t) => {
+  const it = atRest.get(t.sender);
+  if (!it || !it.who.delete(who) || it.who.size) return;
+  atRest.delete(t.sender);
+  if (isEnded(t)) return;
   const now = t.sender.getParameters();
-  (now.encodings || []).forEach((one, i) => { if (wereOn.indexOf(i) >= 0) one.active = true; });
+  (now.encodings || []).forEach((one, i) => { if (it.wereOn.indexOf(i) >= 0) one.active = true; });
   t.sender.setParameters(now).catch(() => {}).then(() => settleSender(t.sender)).catch(() => {});
 });
 // a line keeps its place in the worker without a cryptor, as another transform would be another moment to get right
@@ -172,6 +197,8 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     // the text of its last offer, and whether that's about to be there again, see provisional
     this.offer = '';
     this.isBetween = false;
+    // how many descriptions are on their way, which may have lines send
+    this.setting = 0;
     // each candidate the page was told of, as WebKit tells of them all again when it's given an offer a second time
     const told = new Set();
     this.addEventListener('icecandidate', (e) => {
@@ -188,6 +215,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     const all = [];
     this.getTransceivers().filter((t) => !isEnded(t)).forEach((t) => {
       if (!this.guarded.has(t.sender)) limitCodecs(t);
+      owners.set(t.sender, [this, t]);
       all.push(this.through(t.sender, true));
       if (t.mid === null) placeOf(t.receiver);
       else all.push(this.through(t.receiver, false));
@@ -208,6 +236,15 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       endOnce(this, e);
       throw e;
     }));
+  }
+  // does [set], which sets a description
+  during(set) {
+    const over = () => { this.setting--; };
+    this.setting++;
+    return set().then(() => over(), (e) => {
+      over();
+      throw e;
+    });
   }
   // for a line that the page made, which it can go on with at once
   begun(it) {
@@ -251,7 +288,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   setLocalDescription(it) {
     if (!this.guarded) return super.setLocalDescription(it);
     if (it.type === 'offer') this.offer = it.sdp;
-    return this.between(() => this.setOwn(it)).then(() => {
+    return this.during(() => this.between(() => this.setOwn(it)).then(() => {
       // What comes in a line is played from its offer on, also before the answer. So a new one receives nothing until it's held, and then the same offer is set once more.
       if (it.type !== 'offer' || !Array.from(this.deaf).some((mid) => this.isHeld(mid))) return;
       return this.setOwn(it).catch((e) => {
@@ -259,32 +296,32 @@ window.RTCPeerConnection = class extends UnguardedConnection {
         endOnce(this, e);
         throw e;
       });
-    });
+    }));
   }
   get signalingState() {
     const it = super.signalingState;
     return this.isBetween && it === 'stable' ? 'have-local-offer' : it;
   }
   setRemoteDescription(it) {
-    const set = () => super.setRemoteDescription(it);
-    if (!this.guarded) return set();
-    const gone = turnedDown(it.sdp), lines = this.getTransceivers().filter((t) => t.mid !== null && gone.indexOf(t.mid) >= 0), waits = rests(lines);
-    const give = () => this.between(it.type === 'pranswer' ? () => this.provisional(it.sdp) : set);
+    if (!this.guarded) return super.setRemoteDescription(it);
+    const gone = turnedDown(it.sdp), lines = this.getTransceivers().filter((t) => t.mid !== null && gone.indexOf(t.mid) >= 0), who = {}, waits = calm(lines, false, who);
+    const ended = () => lines.forEach((t) => endedLines.add(t));
+    const give = () => this.during(() => this.between(() => (it.type === 'pranswer' ? this.provisional(it.sdp, ended) : super.setRemoteDescription(it).then(ended))));
     if (!waits) return give();
     // these lines end with it
     return waits.then((isOver) => {
       if (!isOver) throw new Error("A line that it turns down didn't stop sending");
       return give();
     }).catch((e) => {
-      wake(lines);
+      wake(lines, who);
       throw e;
     });
   }
   // WebKit can't go on from a provisional answer, so this one is final, and then the same offer is there again. Nobody else hears of the moment between, in which nothing of the call changes.
-  provisional(sdp) {
+  provisional(sdp, ended) {
     const gone = turnedDown(sdp);
     this.isBetween = true;
-    return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => this.setOwn({ type: 'offer', sdp: withoutLines(this.offer, gone) }).catch((e) => {
+    return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(ended).then(() => this.setOwn({ type: 'offer', sdp: withoutLines(this.offer, gone) }).catch((e) => {
       endOnce(this, e);
       throw e;
     })).then(() => { this.isBetween = false; }, (e) => {

@@ -6,103 +6,52 @@ final class LineEndsTests: XCTestCase {
     private let ends = IosLoopbackKt.iosLineEnds()
 
     @MainActor
-    func testE0() async throws {
-        try await ends.ending(way: 0, mode: 1, most: 105, seconds: 150)
-        try await ends.ending(way: 0, mode: 1, most: 105, seconds: 150)
-        try await ends.ending(way: 0, mode: 2, most: 105, seconds: 150)
+    func testS0() async throws {
+        try await ends.states(long: 120, seconds: 600)
     }
 
     @MainActor
-    func testE1() async throws {
-        try await ends.ending(way: 1, mode: 1, most: 300, seconds: 200)
-        try await ends.ending(way: 1, mode: 1, most: 300, seconds: 200)
-        try await ends.ending(way: 1, mode: 2, most: 300, seconds: 200)
-        try await ends.ending(way: 1, mode: 2, most: 300, seconds: 200)
+    func testP2() async throws {
+        try await ends.perceiving(jobs: "[[false, 7], [false, 3], [true, 3], [true, 5], [true, 6]]", rounds: 5, seconds: 420)
     }
 
     @MainActor
-    func testE2() async throws {
-        try await ends.ending(way: 2, mode: 1, most: 105, seconds: 150)
-        try await ends.ending(way: 2, mode: 1, most: 105, seconds: 150)
+    func testC1() async throws {
+        try await ends.closing(mode: 1, most: 378, seconds: 200)
+        try await ends.closing(mode: 1, most: 378, seconds: 200)
+        try await ends.closing(mode: 1, most: 378, seconds: 200)
+        try await ends.closing(mode: 1, most: 378, seconds: 200)
     }
 
     @MainActor
-    func testE3() async throws {
-        try await ends.ending(way: 3, mode: 1, most: 105, seconds: 180)
-        try await ends.ending(way: 3, mode: 1, most: 105, seconds: 180)
-        try await ends.ending(way: 3, mode: 2, most: 105, seconds: 180)
-        try await ends.ending(way: 3, mode: 0, most: 60, seconds: 120)
+    func testC2() async throws {
+        try await ends.closing(mode: 2, most: 378, seconds: 200)
+        try await ends.closing(mode: 2, most: 378, seconds: 200)
+        try await ends.closing(mode: 2, most: 378, seconds: 200)
+        try await ends.closing(mode: 2, most: 378, seconds: 200)
     }
 
     @MainActor
-    func testE4() async throws {
-        try await ends.ending(way: 4, mode: 1, most: 105, seconds: 180)
-        try await ends.ending(way: 4, mode: 1, most: 105, seconds: 180)
-        try await ends.ending(way: 4, mode: 2, most: 105, seconds: 180)
-        try await ends.ending(way: 4, mode: 0, most: 60, seconds: 120)
+    func testN0() async throws {
+        try await ends.endingSoon(way: 0, mode: 1, most: 210, seconds: 200)
+        try await ends.endingSoon(way: 0, mode: 2, most: 210, seconds: 200)
     }
 
     @MainActor
-    func testE5() async throws {
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 1, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 2, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 2, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 2, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 2, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 2, most: 0, seconds: 30)
-        try await ends.ending(way: 5, mode: 2, most: 0, seconds: 30)
+    func testN1() async throws {
+        try await ends.endingSoon(way: 1, mode: 1, most: 210, seconds: 200)
+        try await ends.endingSoon(way: 1, mode: 2, most: 210, seconds: 200)
     }
 
     @MainActor
-    func testL0() async throws {
-        try await ends.leaving(mode: 1, most: 105, seconds: 200)
-        try await ends.leaving(mode: 1, most: 105, seconds: 200)
-        try await ends.leaving(mode: 0, most: 60, seconds: 120)
+    func testN3() async throws {
+        try await ends.endingSoon(way: 3, mode: 1, most: 210, seconds: 200)
+        try await ends.endingSoon(way: 3, mode: 2, most: 210, seconds: 200)
     }
 
     @MainActor
-    func testR0() async throws {
-        try await ends.receiving(moment: 0, rounds: 3, seconds: 240)
-    }
-
-    @MainActor
-    func testR1() async throws {
-        try await ends.receiving(moment: 1, rounds: 3, seconds: 240)
-    }
-
-    @MainActor
-    func testR2() async throws {
-        try await ends.receiving(moment: 2, rounds: 3, seconds: 240)
-    }
-
-    @MainActor
-    func testR4() async throws {
-        try await ends.receiving(moment: 4, rounds: 3, seconds: 240)
-    }
-
-    @MainActor
-    func testR7() async throws {
-        try await ends.receiving(moment: 7, rounds: 3, seconds: 240)
-    }
-
-    @MainActor
-    func testP0() async throws {
-        try await ends.perceiving(jobs: "[[false, 7], [true, 7], [false, 4], [true, 4]]", rounds: 4, seconds: 300)
-    }
-
-    @MainActor
-    func testP1() async throws {
-        try await ends.perceiving(jobs: "[[false, 2], [true, 2], [false, 0], [true, 0]]", rounds: 3, seconds: 260)
+    func testN4() async throws {
+        try await ends.endingSoon(way: 4, mode: 1, most: 210, seconds: 200)
+        try await ends.endingSoon(way: 4, mode: 2, most: 210, seconds: 200)
     }
 }

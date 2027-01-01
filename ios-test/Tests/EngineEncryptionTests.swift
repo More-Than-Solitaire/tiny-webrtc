@@ -57,25 +57,28 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
     func testPlaysNothingPlainWhileItsSourcesChange() async throws { try await tests.playsNothingPlain(way: .changes, isStrict: true) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesIfNoneEnds() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .never, isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfNoneEnds() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .never, isStrict: true, decodesStopped: false, decodesUntilAgreed: false) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .beforeTheOfferIsSet, isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .beforeTheOfferIsSet, isStrict: true, decodesStopped: false, decodesUntilAgreed: false) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .betweenTheSteps, isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .betweenTheSteps, isStrict: true, decodesStopped: false, decodesUntilAgreed: false) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .beforeTheAnswer, isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .beforeTheAnswer, isStrict: true, decodesStopped: false, decodesUntilAgreed: false) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .whileTheAnswerIsSet, isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .whileTheAnswerIsSet, isStrict: true, decodesStopped: false, decodesUntilAgreed: true) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .onceTheAnswerNamesNothing, isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .onceTheAnswerNamesNothing, isStrict: true, decodesStopped: false, decodesUntilAgreed: false) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .onceTheOfferIsThereAgain, isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .onceTheOfferIsThereAgain, isStrict: true, decodesStopped: false, decodesUntilAgreed: true) }
+
+    @MainActor
+    func testNoticesWhatIsHeardOfEndedLines() async throws { try await tests.noticesWhatIsHeardOfEndedLines() }
 
     @MainActor
     func testPlaysWhatComesEarly() async throws { try await tests.playsWhatComesEarly() }

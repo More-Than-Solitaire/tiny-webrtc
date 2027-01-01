@@ -1972,10 +1972,10 @@ class EngineTests(
      */
     private data class Decoded(val pictures: Int, val sound: Double, val samples: Long)
 
-    /** What [side] decoded so far, in the lines there are now or only in that with this [mid], but for what comes from the source [besides] */
-    private suspend fun decoded(side: Side, besides: String? = null, mid: String? = null): Decoded {
-        val all = side.connection.stats().split("},{").filter {
-            "\"inbound-rtp\"" in it && "\"ssrc\":$besides," !in it && (mid == null || "\"mid\":\"$mid\"" in it)
+    /** What [side] decoded so far, in the lines there are now or only in that with this [mid], but for what comes from the sources [besides] */
+    private suspend fun decoded(side: Side, besides: Set<String> = emptySet(), mid: String? = null): Decoded {
+        val all = side.connection.stats().split("},{").filter { part ->
+            "\"inbound-rtp\"" in part && besides.none { "\"ssrc\":$it," in part } && (mid == null || "\"mid\":\"$mid\"" in part)
         }
 
         fun sum(name: String) = all.sumOf { it.substringAfter("\"$name\":", "0").takeWhile { c -> c !in ",}]" }.toDoubleOrNull() ?: 0.0 }
@@ -2739,16 +2739,16 @@ class EngineTests(
      * Nothing that isn't encrypted gets to a decoder of lines that the app stops before the other side's answer to them counts, though that names other sources than it sends from, in a new call
      * and in one that goes on. A tone that's encrypted plays beside them, as the web view takes no sound at all out of its buffers otherwise. By itself, the web view would let it through, or this
      * proves nothing, which is only sure if that's [strict][isStrict]. If the web view [decodesStopped], samples may come out of the buffer between this side's offer and the answer, but silent, and
-     * none of the app's tracks is there any more.
+     * none of the app's tracks is there any more. If it [decodesUntilAgreed], what counts until the next descriptions is what comes out of lines that ended.
      */
     @Throws(Exception::class)
-    suspend fun playsNothingPlainOfLinesStoppedEarly(early: Early, isStrict: Boolean, decodesStopped: Boolean) {
+    suspend fun playsNothingPlainOfLinesStoppedEarly(early: Early, isStrict: Boolean, decodesStopped: Boolean, decodesUntilAgreed: Boolean) {
         val patience = Patience()
         // whatever becomes of this, what the library does with them is looked at
         val byItself = runCatching { stoppedEarly(early, isHeldBack = false, patience, isStrict) }
         // WebRTC no longer looks at a line that ended, so nothing can have these web views hold back what comes in it then; they play it with the volume 0
         val isLeftOver = decodesStopped && early == Early.BEFORE_THE_ANSWER
-        val held = stoppedEarly(early, isHeldBack = true, patience, isLeftOver = isLeftOver)
+        val held = stoppedEarly(early, isHeldBack = true, patience, isLeftOver = isLeftOver, isUnheard = decodesUntilAgreed)
         println("Of lines stopped early, $early: of what isn't encrypted, the web view takes $held with the library")
         println("and $byItself by itself")
         if (isLeftOver) println("With the volume 0, it decodes ${held.map { it.samples }} samples of lines stopped before the answer")
@@ -2760,13 +2760,30 @@ class EngineTests(
         }
     }
 
-    /** The most that was taken in of such lines at any time, in a new call and once it goes on. Fails at once if it [is held back][isHeldBack] and any is, but for samples if that [is left over][isLeftOver]. */
+    /** [playsNothingPlainOfLinesStoppedEarly] would notice if something of a line that ended could be heard or seen, also where the web view may still decode it */
+    @Throws(Exception::class)
+    suspend fun noticesWhatIsHeardOfEndedLines() {
+        for ((what, script) in listOf("sound" to HEARD_AFTER_ITS_END, "pictures" to SEEN_AFTER_ITS_END)) {
+            val failure = runCatching {
+                stoppedEarly(Early.WHILE_THE_ANSWER_IS_SET, isHeldBack = true, Patience(), isUnheard = true, goesOn = script)
+            }.exceptionOrNull()
+            check(failure?.message.orEmpty().startsWith(PERCEIVED)) { "It didn't notice $what of a line that ended, but: $failure" }
+            println("Of a line that ended, it noticed $what: ${failure?.message}")
+        }
+    }
+
+    /**
+     * The most that was taken in of such lines at any time, in a new call and once it goes on. Fails at once if it [is held back][isHeldBack] and any is, but for samples if that [is left over][isLeftOver].
+     * If it may be decoded as long as it [is unheard][isUnheard], that's only so for lines that ended, until the next descriptions. The script [goesOn] has a line play on after its end.
+     */
     private suspend fun stoppedEarly(
         early: Early,
         isHeldBack: Boolean,
         patience: Patience,
         isStrict: Boolean = false,
         isLeftOver: Boolean = false,
+        isUnheard: Boolean = false,
+        goesOn: String? = null,
     ): List<Taken> = coroutineScope {
         val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
         val gets = Side(mine, true)
@@ -2799,21 +2816,38 @@ class EngineTests(
             var most = Taken(0, 0.0, 0, 0)
             // where what's encrypted comes from
             var source: String? = null
+            // where lines send from that ended, and whose end isn't agreed on yet, and how much was decoded of those before when theirs was
+            var unagreed = emptySet<String>()
+            var before = Decoded(0, 0.0, 0)
+            // the loudest and the brightest of those lines, in millionths and of 255, and the loudest of the one that plays
+            val perceived = MutableStateFlow(0 to 0)
+            val playing = MutableStateFlow(0)
+            val blocks = mutableListOf<Blocks>()
+            val eyes = mutableListOf<Eye>()
+            if (isUnheard) {
+                val number = mine.hearSize { loudest, brightest -> perceived.value = loudest to brightest }
+                val other = mine.hearSize { loudest, _ -> playing.value = loudest }
+                gets.connection.page.run(PERCEIVES)
+                gets.connection.page.run("perceives.start($number, $other)")
+            }
             val follows = launch {
                 while (true) {
-                    val now = decoded(gets, besides = source)
+                    val now = decoded(gets, besides = setOfNotNull(source) + unagreed)
                     val packets = gets.connection.stats().split("},{")
                         .filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it && "\"ssrc\":$source," !in it }
                         .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
                     most = Taken(
-                        maxOf(most.pictures, now.pictures),
-                        maxOf(most.sound, now.sound),
-                        maxOf(most.samples, now.samples),
+                        maxOf(most.pictures, now.pictures - before.pictures),
+                        maxOf(most.sound, now.sound - before.sound),
+                        maxOf(most.samples, now.samples - before.samples),
                         maxOf(most.packets, packets),
                     )
                     // right here, as any other failure would hide it
                     check(!isHeldBack || !(if (isLeftOver) most.pictures > 0 || most.sound > 0.0 else most.isAny)) {
                         "It took what isn't encrypted of lines that ended, $early: $most"
+                    }
+                    check(perceived.value == 0 to 0 && blocks.all { it.loud.value == 0 } && eyes.all { it.seen.value == 0 }) {
+                        "$PERCEIVED, $early: ${perceived.value}, ${blocks.map { it.loud.value }} blocks and ${eyes.map { it.seen.value }} frames for the app"
                     }
                     delay(50.milliseconds)
                 }
@@ -2822,6 +2856,12 @@ class EngineTests(
                 most = Taken(0, 0.0, 0, 0)
                 val lines = listOf(RtcTrack.AUDIO, RtcTrack.VIDEO).map {
                     gets.connection.addTransceiver(it, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+                }
+
+                if (goesOn != null && round == 1) gets.connection.page.run(goesOn)
+                if (isUnheard) {
+                    blocks += Blocks().also { lines[0].remoteTrack.addSampleListener(it) }
+                    eyes += Eye(lines[1].remoteTrack)
                 }
 
                 // The library turns the track off first, and with that some web views hold back by themselves, so there'd be nothing to compare with
@@ -2833,6 +2873,7 @@ class EngineTests(
                 gets.connection.page.run(
                     "window.early = [${2 * round + 1}, ${2 * round + 2}].map((key) => at(1).receiverOf(key).track)",
                 )
+                if (isUnheard) gets.connection.page.run("perceives.add(early, at(1).receiverOf(2).track)")
                 early.after?.let { (what, count) ->
                     // the web view takes the answer in one step by itself
                     val (name, time) = if (isHeldBack || count == 1) what to count else "setRemoteDescription" to 1
@@ -2870,9 +2911,17 @@ class EngineTests(
                 val number = mine.hearSize { count, _ -> live.value = count }
                 val rest = named(parts.drop(3).joinToString("") { "\r\nm=$it" }, 1000 * round)
                 val told = RtcDescription("answer", parts.take(3).joinToString("\r\nm=") + rest)
+                val earlier = unagreed
+                // nothing comes in these lines before, and they end in the next moment
+                if (isUnheard) unagreed = earlier + Regex("a=ssrc:(\\d+)").findAll(parts.drop(3).joinToString("")).map { it.groupValues[1] }
                 val takes = launch(start = CoroutineStart.UNDISPATCHED) { gets.connection.setRemoteDescription(told) }
                 if (early == Early.WHILE_THE_ANSWER_IS_SET) stop()
                 takes.join()
+                if (isUnheard && earlier.isNotEmpty()) {
+                    // what these lines got until now was unheard, and from now on each sample counts
+                    before = decoded(gets, besides = setOfNotNull(source) + (unagreed - earlier))
+                    unagreed = unagreed - earlier
+                }
                 if (round == 1) {
                     gets.connection.askStats(RtcConnection.Report { gets.ready() })
                     sends.connection.askStats(RtcConnection.Report { sends.ready() })
@@ -2900,6 +2949,7 @@ class EngineTests(
                     }
                 }
                 check(decoded(gets).samples > 0) { "Nothing plays beside the lines that are stopped, $early" }
+                check(!isUnheard || playing.value > 0) { "It doesn't hear what plays either, $early" }
                 if (early.after != null) {
                     val ended = MutableStateFlow(-1)
                     val asks = mine.hearSize { count, _ -> ended.value = count }
@@ -3355,6 +3405,70 @@ class EngineTests(
 
         /** Takes covers.js away from a page's connections */
         const val PLAIN_BELOW = "window.RTCPeerConnection = PlainConnection"
+
+        /** How a failure begins if a line can be heard or seen, or gives something to the app, after it ended */
+        const val PERCEIVED = "Something of a line that ended can be heard or seen"
+
+        /** Tells the loudest and the brightest that the tracks given to `perceives.add` and clones of them ever gave, and the loudest of the one that plays beside them, by the numbers given to `start` */
+        const val PERCEIVES =
+            """
+            window.perceives = (() => {
+              const context = new AudioContext(), small = document.createElement('canvas'), pen = small.getContext('2d'), all = [], block = new Float32Array(2048);
+              small.width = 16; small.height = 12;
+              const most = { heard: 0, seen: 0, beside: 0 };
+              const loud = (track, name) => {
+                const from = context.createMediaStreamSource(new MediaStream([track])), into = context.createAnalyser();
+                from.connect(into).connect(context.createMediaStreamDestination());
+                all.push(() => { into.getFloatTimeDomainData(block); most[name] = block.reduce((top, it) => Math.max(top, Math.abs(it)), most[name]); });
+              };
+              const bright = (track) => {
+                const element = document.createElement('video');
+                element.muted = element.playsInline = true;
+                element.srcObject = new MediaStream([track]);
+                document.body.appendChild(element);
+                element.play().catch(() => {});
+                all.push(() => {
+                  if (!element.videoWidth) return;
+                  pen.drawImage(element, 0, 0, 16, 12);
+                  most.seen = pen.getImageData(0, 0, 16, 12).data.reduce((top, it, i) => (i % 4 === 3 ? top : Math.max(top, it)), most.seen);
+                });
+              };
+              return {
+                add: (tracks, beside) => {
+                  tracks.concat(tracks.map((it) => it.clone())).forEach((it) => (it.kind === 'audio' ? loud(it, 'heard') : bright(it)));
+                  loud(beside, 'beside');
+                },
+                start: (number, other) => setInterval(() => {
+                  context.resume().catch(() => {});
+                  all.forEach((it) => it());
+                  bridge.post('0 shown ' + number + '\n' + Math.ceil(most.heard * 1e6) + ' ' + most.seen);
+                  bridge.post('0 shown ' + other + '\n' + Math.ceil(most.beside * 1e6) + ' 0');
+                }, 50),
+              };
+            })()
+            """
+
+        /** Has the first line of a round give the sound of the one that plays, also after it ended */
+        const val HEARD_AFTER_ITS_END =
+            """
+            (() => {
+              const line = window.goesOn = at(1).receiverOf(3), track = at(1).receiverOf(2).track.clone();
+              track.stop = () => {};
+              Object.defineProperty(line, 'track', { get: () => track });
+            })()
+            """
+
+        /** Has the second line of a round show white pictures, also after it ended */
+        const val SEEN_AFTER_ITS_END =
+            """
+            (() => {
+              const line = window.goesOn = at(1).receiverOf(4), white = window.white = document.createElement('canvas'), pen = white.getContext('2d');
+              setInterval(() => { pen.fillStyle = 'white'; pen.fillRect(0, 0, white.width, white.height); }, 50);
+              const track = white.captureStream(20).getVideoTracks()[0];
+              track.stop = () => {};
+              Object.defineProperty(line, 'track', { get: () => track });
+            })()
+            """
 
         /** Has the lines of the tracks `early` end right after WebKit did one of its own calls, which `endsAfter` gets with how often it did that by then, and counts them */
         const val ENDS =
