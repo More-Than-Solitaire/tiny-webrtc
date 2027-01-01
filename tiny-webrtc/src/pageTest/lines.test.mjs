@@ -373,6 +373,78 @@ test('a line that ended is gone once both sides know, also where the web view st
   assert.deepEqual(told(it).map(({ key, stopped }) => [key, stopped]), [[2, false]]);
 });
 
+/** A transport for lines, which tells those that listen once it's in another state: of DTLS, and of ICE below it */
+class FakeTransport {
+  constructor(below) { Object.assign(this, { state: 'new', iceTransport: below, hearers: [] }); }
+  addEventListener(type, it) { if (type === 'statechange') this.hearers.push(it); }
+  is(state) { this.state = state; this.hearers.forEach((it) => it()); }
+}
+const transport = () => new FakeTransport(new FakeTransport());
+
+test('a line that ended before the answer does not keep the connection from being connected, as WebKit goes on counting its transport', async () => {
+  const it = speaking(), all = (type) => it.posts.filter((one) => one.startsWith(`1 ${type} `)).map((one) => one.split('\n')[1]);
+  it.pc.keepsEnded = true;
+  it.js("at(1).addTrack(1, 7, 'mic', ['me']); at(1).addTransceiver(2, 'audio', 0, '', [], 'recvonly', [])");
+  await it.steps('setLocal(null)');
+  const [used, left] = it.pc.lines.map((line) => line.sender.transport = transport());
+  it.js('at(1).stopLine(2)');
+  await it.steps(set('answer', theirs(['0', 'sendrecv', 'them t'], ['1', 'inactive'])));
+  // what it calls itself from here on
+  Object.assign(it.pc, { connectionState: 'connecting', iceConnectionState: 'checking' });
+  it.pc.onconnectionstatechange();
+  used.iceTransport.is('checking');
+  used.is('connecting');
+  used.iceTransport.is('connected');
+  assert.deepEqual([all('connection'), all('ice')], [['connecting'], ['checking', 'connected']]);
+  used.is('connected');
+  assert.deepEqual([all('connection'), all('ice')], [['connecting', 'connected'], ['checking', 'connected']]);
+  // an outage counts, and its end
+  used.iceTransport.is('disconnected');
+  used.iceTransport.is('failed');
+  used.iceTransport.is('completed');
+  assert.deepEqual([all('connection').slice(2), all('ice').slice(2)], [['disconnected', 'failed', 'connected'], ['disconnected', 'failed', 'completed']]);
+  // the next descriptions don't change it, and what has a transport of its own from then on counts as well
+  it.js("at(1).addTransceiver(3, 'audio', 0, '', [], 'recvonly', [])");
+  const added = it.pc.lines[2].sender.transport = transport();
+  await it.steps('setLocal(null)', set('answer', theirs(['0', 'sendrecv', 'them t'], ['1', 'inactive'], ['2', 'sendonly', 'them u'])));
+  assert.equal(all('connection').pop(), 'connecting');
+  added.iceTransport.is('connected');
+  added.is('connected');
+  assert.equal(all('connection').pop(), 'connected');
+  assert.equal(left.hearers.length, 0);
+  // the other side ended DTLS, which ICE doesn't know
+  [used, added].forEach((one) => { one.state = 'closed'; one.iceTransport.state = 'completed'; });
+  used.is('closed');
+  assert.deepEqual([it.last('connection'), it.last('ice')], ['connected', 'completed']);
+  // nothing is told of one that closed
+  const count = it.posts.length;
+  it.pc.connectionState = 'closed';
+  used.is('closed');
+  assert.equal(it.posts.length, count);
+});
+
+test('the state is what the web view says as long as every transport is in use, or none is', async () => {
+  for (const uses of [(one) => [one, one], (one) => [one, null], () => [null, null]]) {
+    const it = await withTwoLines(null), one = transport();
+    it.pc.lines.forEach((line, i) => { line.sender.transport = uses(one)[i]; });
+    it.js('at(1).stopLine(2)');
+    await it.steps('setLocal(null)');
+    it.pc.connectionState = 'disconnected';
+    it.pc.onconnectionstatechange();
+    const now = [it.last('connection'), one.hearers.length];
+    // or the page waits for the end of the outage
+    it.pc.connectionState = 'closed';
+    assert.deepEqual(now, ['disconnected', 0]);
+  }
+  // both lines are over
+  const it = await withTwoLines(null);
+  it.pc.lines.forEach((line) => { line.sender.transport = transport(); });
+  it.js('at(1).stopLine(1); at(1).stopLine(2)');
+  it.pc.connectionState = 'connected';
+  it.pc.onconnectionstatechange();
+  assert.equal(it.last('connection'), 'connected');
+});
+
 test('a new track of the app gets another line than the one that rests', async () => {
   const it = await withTwoLines(91), [line] = it.pc.lines;
   it.js("at(1).stopLine(1); at(1).stopLine(2)");
