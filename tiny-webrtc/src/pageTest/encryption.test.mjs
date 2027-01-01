@@ -641,6 +641,21 @@ test('ends if an offer can not be answered or taken back, as WebRTC would make i
   }
 });
 
+test('ends if the web view refuses an offer that turns a line down though another connection took it, and takes no other one until it is closed', async () => {
+  const known = 'v=0\r\n' + part('audio', 0, 11) + part('video', 1, 12), refuses = (page) => {
+    const take = page.pc.take;
+    page.pc.take = async function (it) { page.pc.take = take; page.given.push(['refused', it.sdp]); throw new Error('Not like this'); };
+  };
+  for (const [next, ends] of [[known.replace('video 9', 'video 0'), true], [known, false]]) {
+    const { page, answers } = answering();
+    await answers(known);
+    refuses(page);
+    assert.deepEqual(await answers(next), ['Not like this', 1]);
+    assert.equal(page.posts.some((it) => /^failed Error: A refused offer or answer turned a line down/.test(it)), ends);
+    assert.deepEqual(await answers(known), ends ? ['The connection failed', 0] : [known]);
+  }
+});
+
 test('takes the next offer only once the first one is answered, though the app gave up on that', async () => {
   const page = new Page({ change: quiet });
   const first = 'v=0\r\n' + part('audio', 0, 11), second = first + part('audio', 1, 12);

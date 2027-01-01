@@ -69,6 +69,17 @@ function oddityOf(sdp) {
   // WebRTC goes by the last one
   if (parts.some((part) => all(part, /^a=(sendrecv|sendonly|recvonly|inactive)/gm) > 1)) return 'One of its lines has several directions';
 }
+// The mids of the lines that a description plainly keeps, as WebRTC reads it and a script too: each is in there once, by nothing but its name, and with a port, or with the word that stands for one. Whatever else a server writes there can end a
+// line, in words that only look as if they didn't. So whoever asks takes every line that isn't among these for one that may end.
+function keptIn(sdp) {
+  const names = new Map(), kept = [];
+  sdp.split(/^m=/m).slice(1).forEach((part) => {
+    const all = part.match(/^a=mid.*/gm) || [], name = (/^a=mid:([^: \r]+)\r?$/.exec(all[0]) || [])[1];
+    all.forEach((line) => { const one = line.replace(/\r$/, '').replace(/^.*[: ]/, ''); names.set(one, (names.get(one) || 0) + 1); });
+    if (all.length === 1 && name && (/^(audio|video|application) [1-9]\d* /.test(part) || (/^(audio|video|application) 0 /.test(part) && /^a=bundle-only\r?$/m.test(part)))) kept.push(name);
+  });
+  return kept.filter((mid) => names.get(mid) === 1);
+}
 // Has WebRTC look again at what keeps the sound of these lines back. As long as a line has no source, it only does when the track is turned off or on, and everything that comes in it from then on is kept back, whatever is named.
 const lookAgain = (lines) => lines.forEach((t) => {
   const track = t.receiver.track, kind = Object.getPrototypeOf(track), is = Reflect.get(kind, 'enabled', track);
@@ -130,6 +141,11 @@ window.RTCPeerConnection = class extends PlainConnection {
     const it = at(this.number);
     if (it) it.hushLine(t, isSilent);
   }
+  // does `end`, and takes no description any more, as one can wait already and closing can take a moment
+  giveUp(e) {
+    this.hasFailed = true;
+    this.end(e);
+  }
   get signalingState() {
     const it = super.signalingState;
     return it === 'have-remote-pranswer' ? 'have-local-offer' : it;
@@ -156,6 +172,7 @@ window.RTCPeerConnection = class extends PlainConnection {
   isStopped(mid) { return (this.lineOf(mid) || {}).direction === 'stopped'; }
   // Why [it] is refused, or undefined. Taking back an offer makes lines anew, and in some versions nothing has their sound kept back then.
   refusal(it, isTheirs) {
+    if (this.hasFailed) return 'The connection failed';
     if (it.type !== 'offer' && it.type !== 'answer') return 'A connection that encrypts takes no ' + it.type;
     if (isTheirs && it.type === 'offer' && this.signalingState === 'have-local-offer') return "A connection that encrypts can't take back its offer, which has to be answered first";
     if (isTheirs) return oddityOf(it.sdp);
@@ -209,6 +226,14 @@ window.RTCPeerConnection = class extends PlainConnection {
     // Whether an offer is refused is only judged once nothing waits any more. An answer doesn't wait: the app could stop a new line meanwhile, and 133 and 138 to 144 decode what comes in it then, see setLocalDescription.
     return this.sources.size && it.type === 'offer' ? strays.then(take) : take();
   }
+  // Whether WebRTC could leave a line that's in use without what encrypts and decrypts if it refuses this description of the other side's. Up to 146, by its source, it takes the lines one by one, and if it refuses one, it keeps what it did
+  // for those before it: one that's turned down has lost its channel then, and gets a new one with the next description, which knows nothing of that. This side's own needn't be asked about, as WebRTC takes no others once it refused one like that.
+  mayLose(sdp, isOffer) {
+    // it looks at none of the lines of an answer that it isn't waiting for
+    if (!isOffer && this.signalingState !== 'have-local-offer') return false;
+    const all = midsIn({ sdp: sdp }), kept = keptIn(sdp);
+    return this.getTransceivers().some((t) => t.mid !== null && t.direction !== 'stopped' && all.indexOf(t.mid) >= 0 && kept.indexOf(t.mid) < 0);
+  }
   // does what setRemoteDescription is for, with one that isn't refused; [strays] is a promise of the lines in which there was sound that nobody named
   takeSafely(it, strays) {
     // the lines without a mid get the one that WebRTC gives them
@@ -217,7 +242,7 @@ window.RTCPeerConnection = class extends PlainConnection {
       const mid = i && midIn(part) === undefined && (mids[0][i - 1] || mids[1][i - 1]);
       return mid ? trimmed(part) + '\r\na=mid:' + mid + '\r\n' : part;
     }).join('m=');
-    const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional;
+    const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional, mayLose = this.mayLose(sdp, isOffer);
     const isNew = (mid) => !this.covered.has(this.lineOf(mid));
     // the new ones in which this side doesn't receive
     const shut = isOffer ? [] : this.shutIn(super.localDescription).filter(isNew), isShut = (mid) => shut.indexOf(mid) >= 0;
@@ -336,7 +361,8 @@ window.RTCPeerConnection = class extends PlainConnection {
     }, (e) => {
       this.toldBy = null;
       // first, as what's refused may not be kept back
-      if (isIn) this.end(e);
+      if (isIn) this.giveUp(e);
+      else if (mayLose) this.giveUp(new Error("A refused offer or answer turned a line down, and that line could go on without being encrypted: " + e));
       unhush();
       throw e;
     });

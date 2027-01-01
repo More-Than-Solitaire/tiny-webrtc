@@ -267,7 +267,7 @@ export class FakeMedia extends FakeConnection {
 
 /**
  * One that knows what of its lines would be played as it is, as was measured with `encodedInsertableStreams` in Chrome 109, 124 and 159 and read in WebRTC's own source. Each line has a channel, with what holds back the sources that
- * nobody named: for sound and for pictures, as the two differ. It's new when a line starts, when an offer of this side is taken back, and when a line that was turned down is taken up again. One that the app stops keeps it, and is
+ * nobody named: for sound and for pictures, as the two differ; and with what encrypts, which only a line's first one gets up to 146. See `take` for descriptions that are refused halfway. It's new when a line starts, when an offer of this side is taken back, and when a line that was turned down is taken up again. One that the app stops keeps it, and is
  * heard until both sides agreed on that, but nothing changes any more what holds back. All sources of a line for sound share the way back from what decrypts, which the newest has and which ends with any of them.
  */
 export class FakeSources extends FakeMedia {
@@ -289,6 +289,8 @@ export class FakeSources extends FakeMedia {
   meanwhile = () => {};
   /** The same for one of this side's own */
   meanwhileOwn = () => {};
+  /** Whether it refuses all from now on, as one of this side's failed halfway, or one of the other side's too late */
+  isBroken = false;
   /** The number of the last description it made, as each has its own */
   version = 0;
   listeners = [];
@@ -353,6 +355,8 @@ export class FakeSources extends FakeMedia {
     if (line.channel || (line.direction === 'stopped' && !line.isBack && !/recv/.test(line.told ?? ''))) return;
     line.channel = { sound: line.isHeld && !line.hasStarted && this.chrome >= 145, pictures: line.isHeld && line.source === null, isEarly: false };
     line.channel.isEarly = this.isEarly && !line.channel.sound;
+    // what it sends with is known by its source, which stays the same
+    line.channel.encrypts = !line.hasSource || this.chrome >= 150;
   }
   /** Has a line start with the source that its description names, or null */
   begin(line, source) {
@@ -382,12 +386,18 @@ export class FakeSources extends FakeMedia {
   async setLocalDescription(it) {
     if (it.type === 'rollback') return this.goBack();
     this.meanwhileOwn();
+    if (this.isBroken) throw new Error('Session error code: ERROR_CONTENT');
     if (it.sdp.includes('refused')) throw new Error('Not an SDP');
+    if (it.sdp.includes('a=halfway')) {
+      this.isBroken = true;
+      throw new Error('Session error code: ERROR_CONTENT');
+    }
     this.start();
     const ways = new Map(it.sdp.split(/^m=/m).slice(1).map((part) => [/^a=mid:(\S+)/m.exec(part)?.[1], /^\S+ 0 /.test(part) ? 'stopped' : /^a=(sendrecv|sendonly|recvonly|inactive)/m.exec(part)?.[1]]));
     this.lines.forEach((line) => { line.told = it.type === 'offer' ? ways.get(line.mid ?? line.next) : line.direction; });
     await super.setLocalDescription(it);
     if (it.type === 'offer') this.lines.forEach((one) => this.connect(one));
+    this.lines.forEach((one) => { one.hasSource = one.hasSource || (!!one.channel && /^send/.test(one.told)); });
     this.route(it, true);
     this.meanwhileOwn();
   }
@@ -399,13 +409,28 @@ export class FakeSources extends FakeMedia {
     end.then(() => { if (this.taking === end) this.taking = null; });
     return mine;
   }
+  /**
+   * Does what the other side's description says. WebRTC refuses most before it changes anything, here with `refused` somewhere in the text. Up to 146 it takes the lines one by one, and keeps what it did for those before the one that
+   * it refuses, which has `a=halfway` here. Later it looks at all of them first. What it refuses after all lines, with `a=too-late`, leaves nothing that could go on. All by its source.
+   */
   async take({ type, sdp }) {
     if (type === 'rollback') return this.goBack();
     this.meanwhile();
+    if (this.isBroken) throw new Error('Session error code: ERROR_CONTENT');
+    if (type !== 'offer' && !/^have-(local-offer|remote-pranswer)$/.test(this.state)) throw new Error(`Called in wrong state: ${this.state}`);
     if (sdp.includes('refused')) throw new Error('Not an SDP');
     // it also takes lines that end like this, and writes its own ones
     const it = { type, sdp: asRead(sdp.replace(/\r?\n/g, '\r\n')) }, refusal = refusalOf(it.sdp) ?? (type === 'offer' ? undefined : this.wrongWay(it.sdp));
     if (refusal) throw new Error(refusal);
+    const all = it.sdp.split(/^m=/m).slice(1), fails = all.findIndex((part) => /^a=halfway/m.test(part)), isTooLate = sdp.includes('a=too-late');
+    if (fails >= 0 || isTooLate) {
+      if (fails < 0 || this.chrome < 150) all.slice(0, fails < 0 ? all.length : fails).forEach((part) => {
+        const line = this.lines.find((one) => one.mid === /^a=mid:(\S+)/m.exec(part)?.[1]);
+        if (line && /^\S+ 0 /.test(part) && !/^a=bundle-only/m.test(part)) line.channel = null; else if (line) this.connect(line);
+      });
+      this.isBroken = isTooLate;
+      throw new Error(isTooLate ? 'Session error code: ERROR_CONTENT' : 'Transceiver type does not match media description type');
+    }
     if (it.type === 'offer' && this.state === 'have-local-offer') this.goBack();
     this.start();
     const had = this.lines.length, change = this.change, before = this.state;
@@ -582,9 +607,10 @@ export class FakeSources extends FakeMedia {
   }
   /** Those of the lines that the app stopped whose sound would be decoded as it is now, though with the volume 0 */
   silent() { return this.playing().filter((it) => it.direction === 'stopped' && it.channel.isSilent); }
-  /** What would be played as it is now: the line, and whether it's sound or pictures */
+  /** What would be played as it is now: the line, and whether it's sound or pictures; and `<mid> sends` for a line in which this side's would go out as it is */
   plain() {
-    return this.playing().flatMap(({ mid, channel }) => ['sound', 'pictures'].filter((kind) => !channel[kind] || channel.isEarly).map((kind) => `${mid} ${kind}`));
+    const sends = this.state === 'closed' ? [] : this.lines.filter((it) => it.channel && !it.channel.encrypts && it.direction !== 'stopped' && it.sender.track && /^send/.test(it.currentDirection ?? ''));
+    return this.playing().flatMap(({ mid, channel }) => ['sound', 'pictures'].filter((kind) => !channel[kind] || channel.isEarly).map((kind) => `${mid} ${kind}`)).concat(sends.map((it) => `${it.mid} sends`));
   }
 }
 

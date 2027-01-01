@@ -970,6 +970,88 @@ test('one that WebRTC refuses leaves the connection as it was, and one that it r
   }
 });
 
+/** A call of this Chrome in which both sides send in the line 0, and a second one of the server's, `a`; `change` makes something else of the script */
+async function talking(chrome, change) {
+  const it = sealed(change, chrome);
+  it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+  await it.does('setLocal(null)');
+  assert.equal(await it.does(remote('answer', theirs(1, ['0', 'sendrecv', 5]))), 'done ');
+  assert.equal(await it.does(remote('offer', theirs(2, ['0', 'sendrecv', 5], ['a', 'sendonly', 6]))), 'done ');
+  assert.equal(await it.does('setLocal(null)'), 'done ');
+  // that's what cryptors.js does, which isn't here
+  it.first.lines[0].sender.track = { kind: 'audio' };
+  assert.deepEqual(it.first.plain(), []);
+  return it;
+}
+/** The other side's description `sdp`, which WebRTC refuses at its last line, or for what's in `how` */
+const halfway = (sdp, how = 'a=halfway') => `${sdp}${how}\r\n`;
+/** Without what ends a connection for a line that could be lost */
+const unasked = (code) => { const next = code.replace('mayLose = this.mayLose(sdp, isOffer)', 'mayLose = false'); assert.notEqual(next, code); return next; };
+const CHROMES = [109, 113, 124, 133, 140, 146, 159];
+
+test('a description that turns a line down and is refused halfway ends the connection, before the next one that waits already has the line go on without what encrypts', async () => {
+  const gone = [['0', 'gone'], ['a', 'sendonly', 6]], next = remote('offer', theirs(4, ['0', 'sendrecv', 5], ['a', 'sendonly', 6]));
+  for (const chrome of CHROMES) for (const how of ['a=halfway', 'a=too-late', 'a=refused']) for (const type of ['offer', 'answer']) {
+    for (const change of [undefined, unasked]) {
+      const it = await talking(chrome, change), what = `${type} with ${how} in Chrome ${chrome}`;
+      if (type === 'answer') await it.does('setLocal(null)');
+      const all = [it.does(remote(type, halfway(theirs(3, ...gone), how))), it.does(next)];
+      if (type === 'answer') all.splice(1, 1, it.does(remote('answer', theirs(4, ['0', 'sendrecv', 5], ['a', 'sendonly', 6]))));
+      const said = await Promise.all(all);
+      if (type === 'offer') await it.does('setLocal(null)');
+      if (change) {
+        // or this shows nothing
+        assert.deepEqual([it.first.plain(), it.last('failed')], [how === 'a=halfway' && chrome < 150 ? ['0 sound', '0 pictures', '0 sends'] : [], undefined], `${what}, if nobody asks`);
+        continue;
+      }
+      assert.ok(said.every((one) => /^undone /.test(one)), what);
+      await it.settled();
+      assert.match(it.last('failed'), /^Error: A refused offer or answer turned a line down, .*: Error: \w+/, what);
+      assert.deepEqual([it.first.state, it.first.given.at(-1).sdp.includes(how)], ['closed', true], `${what}: the next one got there`);
+    }
+  }
+});
+
+test('nothing goes out as it is while a connection that failed takes a moment to close', async () => {
+  for (const chrome of CHROMES) {
+    const it = await talking(chrome);
+    it.first.close = () => {};
+    assert.match(await it.does(remote('offer', halfway(theirs(3, ['0', 'gone'], ['a', 'sendonly', 6])))), /^undone /);
+    const had = it.first.given.length;
+    for (const what of [remote('offer', theirs(4, ['0', 'sendrecv', 5], ['a', 'sendonly', 6])), 'setLocal(null)', 'setLocal({ type: "offer", sdp: "v=0\\r\\n" })']) assert.match(await it.does(what), /^undone /, what);
+    assert.deepEqual([it.first.plain(), it.first.given.length], [[], had]);
+  }
+});
+
+test('a refused description ends no connection if it turns nothing down that is in use, or if nobody waits for it', async () => {
+  for (const chrome of CHROMES) {
+    const it = await talking(chrome), all = [['0', 'sendrecv', 5], ['a', 'sendonly', 6]];
+    for (const text of [halfway(theirs(3, ...all)), halfway(theirs(3, ...all, ['b', 'gone'])), halfway(theirs(3, ...all), 'a=refused'), 'bad', `v=0\r\n${'x'.repeat(50)} 0 refused`]) assert.match(await it.does(remote('offer', text)), /^undone /);
+    // with the port 0, but it goes along with another one
+    assert.match(await it.does(remote('offer', halfway(theirs(3, ...all).replace('m=audio 9', 'm=audio 0').replace('a=mid:0', 'a=mid:0\r\na=bundle-only')))), /^undone /);
+    // an answer that comes twice, or late
+    assert.match(await it.does(remote('answer', halfway(theirs(3, ['0', 'gone'], ['a', 'gone'])))), /^undone /);
+    assert.deepEqual([it.last('failed'), it.first.plain()], [undefined, []]);
+    // one that ended for both
+    assert.equal(await it.does(remote('offer', theirs(4, ['0', 'sendrecv', 5], ['a', 'gone']))), 'done ');
+    assert.equal(await it.does('setLocal(null)'), 'done ');
+    assert.match(await it.does(remote('offer', halfway(theirs(5, ['0', 'sendrecv', 5], ['a', 'gone'], ['b', 'sendonly', 7])))), /^undone /);
+    assert.equal(await it.does(remote('offer', theirs(6, ['0', 'sendrecv', 5], ['a', 'gone'], ['b', 'sendonly', 7]))), 'done ');
+    assert.equal(await it.does('setLocal(null)'), 'done ');
+    assert.deepEqual([it.last('failed'), it.first.plain()], [undefined, []]);
+  }
+});
+
+test('nothing goes out as it is after a description of this side is refused halfway, as WebRTC takes none any more', async () => {
+  for (const chrome of CHROMES) {
+    const it = await talking(chrome);
+    assert.match(await it.does(`setLocal(${JSON.stringify({ type: 'offer', sdp: halfway(theirs(3, ['0', 'gone'], ['a', 'recvonly'])) })})`), /^undone /);
+    assert.match(await it.does(remote('offer', theirs(4, ['0', 'sendrecv', 5], ['a', 'sendonly', 6]))), /^undone /);
+    assert.match(await it.does('setLocal(null)'), /^undone /);
+    assert.deepEqual(it.first.plain(), []);
+  }
+});
+
 test('a description that WebRTC reads in another way than the script ends the connection, and an odd one never gets there', async () => {
   // it finds a source where the script finds none, or a line where the script finds another
   for (const [from, to] of [['a=recvonly\r\n', 'a=recvonly\r\na=ssrc:9 cname:x\r\n'], ['a=mid:a\r\n', 'a=mid:b\r\n'], ['a=mid:a\r\n', '']]) {

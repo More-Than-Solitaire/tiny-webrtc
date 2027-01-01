@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Security: please update if your app encrypts
+
+This is only on Android and only in connections that encrypt: those of `TinyWebRtc` with an `EncryptionConfig`, of the engine with `connect(encrypts = true)`, and of `tiny-webrtc-compat` with a `FrameCryptor`. On iOS,
+the library doesn't encrypt yet. We found it ourselves, and don't know of anybody who used it.
+
+- **A call server could have a line go on without encryption,** in all versions up to 0.12.8: with offers made for that, it could get the sound or pictures that your app sends in that line as they are, and have your app play some that aren't
+  encrypted.
+  - **How:** web views up to Chrome 146 take the lines of an offer one by one. If they refuse one of them, what they did for the lines before it stays done. A line that was turned down there could come back later without what encrypts.
+  - **How we know:** from WebRTC's source, which is the same there in the eight versions between Chrome 104 and 146 that we read. **We haven't seen it happen,** as we had no such web view to try it in. In Chrome 159 we tried it, and
+    everything stayed encrypted. We didn't look at Chrome 147 to 149.
+  - **Who:** whoever carries both the offers and answers and the sound and pictures, which is mostly a call server. Nobody else on the way, as WebRTC encrypts everything up to that server. `TinyWebRtc` tries each offer and answer on a
+    connection of its own first, which stops most of these.
+  - **Now** a connection that encrypts ends if the web view refuses an offer or answer that turns down a line in use, and takes no other one after that.
+
+Nothing changes in your app's code. Before, `setRemoteDescription` or `accept` only failed for such an offer or answer, and the call went on. Now the call ends too, and the reason says
+`A refused offer or answer turned a line down`. Refused offers and answers that turn down nothing in use still leave the call as it was.
+
 ## 0.12.8 (2027-01-01)
 
 ### Security: please update if your app encrypts
