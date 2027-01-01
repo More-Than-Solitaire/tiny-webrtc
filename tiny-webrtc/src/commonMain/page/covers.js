@@ -35,6 +35,7 @@ const unreceiving = (part) => part.replace(/^a=sendrecv\r\n/gm, 'a=sendonly\r\n'
 const originIn = (sdp) => (/^o=\S+ (\S+ \S+)/m.exec(sdp) || [])[1];
 // the mid of each line of a description, or undefined for one without
 const midsIn = (it) => ((it || {}).sdp || '').split(/^m=/m).slice(1).map(midIn);
+// What a connection made of a side's description, whose text [sdp] is WebRTC's own: for each line its mid, whether it's for sound or pictures, whether it's sound, whether it's turned down, whether that side sends in it, and whether a source and a track are
 // named. A server can write a text that WebRTC reads in another way than a script. What the server chose is in there as it was, also what a script takes for the end of a line, so it's only taken apart where WebRTC does.
 function readAll(sdp) {
   const parts = [];
@@ -51,6 +52,7 @@ function readAll(sdp) {
   });
   return parts;
 }
+// the same of the lines for sound and pictures only
 const readBack = (sdp) => readAll(sdp).filter((part) => part.isMedia);
 // The lines that the scripts go by, and how each has to be written: as in its RFC, with nothing but spaces after that. WebRTC reads some others too, and not as a script does: to it, `a=mid::0` is the name 0, and `a=recvonlyx` is nothing.
 // So whoever reads another one in a script has to add it here.
@@ -68,6 +70,17 @@ function oddityOf(sdp) {
   if (parts.some((part) => (part.match(/^a=mid:/gm) || []).length > 1)) return 'One of its lines has several names';
   // WebRTC goes by the last one
   if (parts.some((part) => all(part, /^a=(sendrecv|sendonly|recvonly|inactive)/gm) > 1)) return 'One of its lines has several directions';
+}
+// The mids of the lines that a description plainly keeps, as WebRTC reads it and a script too: each is in there once, by nothing but its name, and with a port, or with the word that stands for one. Whatever else a server writes there can end a
+// line, in words that only look as if they didn't. So whoever asks takes every line that isn't among these for one that may end.
+function keptIn(sdp) {
+  const names = new Map(), kept = [];
+  sdp.split(/^m=/m).slice(1).forEach((part) => {
+    const all = part.match(/^a=mid.*/gm) || [], name = (/^a=mid:([^: \r]+)\r?$/.exec(all[0]) || [])[1];
+    all.forEach((line) => { const one = line.replace(/\r$/, '').replace(/^.*[: ]/, ''); names.set(one, (names.get(one) || 0) + 1); });
+    if (all.length === 1 && name && (/^(audio|video|application) [1-9]\d* /.test(part) || (/^(audio|video|application) 0 /.test(part) && /^a=bundle-only\r?$/m.test(part)))) kept.push(name);
+  });
+  return kept.filter((mid) => names.get(mid) === 1);
 }
 // Has WebRTC look again at what keeps the sound of these lines back. As long as a line has no source, it only does when the track is turned off or on, and everything that comes in it from then on is kept back, whatever is named.
 const lookAgain = (lines) => lines.forEach((t) => {
@@ -120,10 +133,12 @@ window.RTCPeerConnection = class extends PlainConnection {
   // ends the connection, as half of a description is there, which the app can't know
   end(e) {
     const it = at(this.number);
-    // the app closed it meanwhile
-    if (!it) return;
+    // the app closed it meanwhile, or it ended already: rule.js's endOnce and this class's giveUp can both reach here for one failure, and the first reason is the true one
+    if (!it || this.ended) return;
+    this.ended = true;
     bridge.post(this.number + ' failed 0\n' + e);
-    it.cut();
+    // the app is already closing; cutting now would drop what still waits to go out
+    if (!it.closing) it.cut();
   }
   // has the lines there are go through what decrypts, where the web view doesn't keep them back by itself
   guardLines() {}
@@ -131,6 +146,11 @@ window.RTCPeerConnection = class extends PlainConnection {
   hushLine(t, isSilent) {
     const it = at(this.number);
     if (it) it.hushLine(t, isSilent);
+  }
+  // does `end`, and takes no description any more, as one can wait already and closing can take a moment
+  giveUp(e) {
+    this.hasFailed = true;
+    this.end(e);
   }
   get signalingState() {
     const it = super.signalingState;
@@ -156,8 +176,14 @@ window.RTCPeerConnection = class extends PlainConnection {
     return all.find((t) => t.direction !== 'stopped') || all[0];
   }
   isStopped(mid) { return (this.lineOf(mid) || {}).direction === 'stopped'; }
+  // Whether this side's own description [sdp] turns a line down that's in use. WebRTC takes such a one without an error, and makes the line anew without what encrypts once it's on again, so the other side's is then played as it is. createOffer and createAnswer keep every line in use, so only one the app changed this way is among these. A line the app stopped, a new one without a mid yet, and a place a new line took over aren't in use. Only offers need this: an answer that turns a line down stops it for good, and a later offer makes it as a new line, which is kept back.
+  ownTurnsDown(sdp) {
+    const all = midsIn({ sdp: sdp }), kept = keptIn(sdp);
+    return this.getTransceivers().some((t) => t.mid !== null && t.direction !== 'stopped' && all.indexOf(t.mid) >= 0 && kept.indexOf(t.mid) < 0);
+  }
   // Why [it] is refused, or undefined. Taking back an offer makes lines anew, and in some versions nothing has their sound kept back then.
   refusal(it, isTheirs) {
+    if (this.hasFailed) return 'The connection failed';
     if (it.type !== 'offer' && it.type !== 'answer') return 'A connection that encrypts takes no ' + it.type;
     if (isTheirs && it.type === 'offer' && this.signalingState === 'have-local-offer') return "A connection that encrypts can't take back its offer, which has to be answered first";
     if (isTheirs) return oddityOf(it.sdp);
@@ -166,6 +192,7 @@ window.RTCPeerConnection = class extends PlainConnection {
     if (!this.covered) return super.setLocalDescription(it);
     const refusal = this.refusal(it, false);
     if (refusal) return Promise.reject(new Error(refusal));
+    if (it.type === 'offer' && this.ownTurnsDown(it.sdp)) return Promise.reject(new Error("A connection that encrypts can't set an offer that turns a line in use down: WebRTC would make it anew without what encrypts"));
     // A new line can be heard as soon as there's an answer, and WebRTC no longer looks once the app stopped it. So where turning a track off reaches it, it looks now, and what the app stops until then is stopped right after.
     // Elsewhere, in 133 and from 138 to 144, what comes in a line stopped between now and the answer is decoded, but with the volume 0, and the app gets none of it.
     const lines = this.getTransceivers().filter((t) => !this.covered.has(t)), stopped = [];
@@ -211,6 +238,15 @@ window.RTCPeerConnection = class extends PlainConnection {
     // Whether an offer is refused is only judged once nothing waits any more. An answer doesn't wait: the app could stop a new line meanwhile, and 133 and 138 to 144 decode what comes in it then, see setLocalDescription.
     return this.sources.size && it.type === 'offer' ? strays.then(take) : take();
   }
+  // Whether WebRTC could leave a line that's in use without what encrypts and decrypts if it refuses this description of the other side's. Up to 146, by its source, it takes the lines one by one, and if it refuses one, it keeps what it did
+  // for those before it: one that's turned down has lost its channel then, and gets a new one with the next description, which knows nothing of that. Only the other side's is asked about here: a refused own one sets a lasting error, so WebRTC takes no others after it, and an accepted own one that turns a line down is refused before WebRTC takes it, see ownTurnsDown.
+  mayLose(sdp, isOffer) {
+    // It looks at none of the lines of an answer that it isn't waiting for. What's asked here is still so when it gets there, and nothing of this side's waits behind it, as the page gives it one description after another: the next one only
+    // once it's done with the one before (`steps` in connection.js and peer.js).
+    if (!isOffer && this.signalingState !== 'have-local-offer') return false;
+    const all = midsIn({ sdp: sdp }), kept = keptIn(sdp);
+    return this.getTransceivers().some((t) => t.mid !== null && t.direction !== 'stopped' && all.indexOf(t.mid) >= 0 && kept.indexOf(t.mid) < 0);
+  }
   // does what setRemoteDescription is for, with one that isn't refused; [strays] is a promise of the lines in which there was sound that nobody named
   takeSafely(it, strays) {
     // the lines without a mid get the one that WebRTC gives them
@@ -219,7 +255,7 @@ window.RTCPeerConnection = class extends PlainConnection {
       const mid = i && midIn(part) === undefined && (mids[0][i - 1] || mids[1][i - 1]);
       return mid ? trimmed(part) + '\r\na=mid:' + mid + '\r\n' : part;
     }).join('m=');
-    const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional;
+    const isOffer = it.type === 'offer', isStepwise = isOffer || goesOnFromProvisional, mayLose = this.mayLose(sdp, isOffer);
     const isNew = (mid) => !this.covered.has(this.lineOf(mid));
     // the new ones in which this side doesn't receive
     const shut = isOffer ? [] : this.shutIn(super.localDescription).filter(isNew), isShut = (mid) => shut.indexOf(mid) >= 0;
@@ -343,8 +379,9 @@ window.RTCPeerConnection = class extends PlainConnection {
       unhush();
     }, (e) => {
       this.toldBy = null;
-      // first, as what's refused may not be kept back
-      if (isIn) this.end(e);
+      // first, as what's refused may not be kept back. isIn: a step was already taken, so any refusal gives up. Otherwise one that rule.js made before WebRTC saw the description (isBefore) loses no line and wakes its own lines; any other, WebKit's own included, gives up.
+      if (isIn) this.giveUp(e);
+      else if (mayLose && !e.isBefore) this.giveUp(new Error("A refused offer or answer turned a line down, and that line could go on without being encrypted: " + e));
       unhush();
       throw e;
     });

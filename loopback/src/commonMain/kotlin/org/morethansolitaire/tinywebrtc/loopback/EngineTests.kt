@@ -2040,21 +2040,6 @@ class EngineTests(
         } ?: error("Not every line sent something, $what: $sent${onFail()}")
     }
 
-    /** Returns once [side] sent something in at least one line of [early] and one of [later], by their mids; for a rollback, where WebKit may leave the rest of the reused lines silent. [what]/[onFail] are for the message if it doesn't */
-    private suspend fun sendsFromBoth(side: Side, early: Set<RtcTransceiver>, later: Set<RtcTransceiver>, what: String, onFail: suspend () -> String = { "" }) {
-        val earlyMids = early.mapNotNull { it.mid }.toSet()
-        val laterMids = later.mapNotNull { it.mid }.toSet()
-        var sent = emptyMap<String, Int>()
-        withTimeoutOrNull(15.seconds) {
-            while (true) {
-                sent = side.connection.stats().split("},{").filter { "\"outbound-rtp\"" in it }.associate {
-                    it.substringAfter("\"mid\":\"", "?").substringBefore('"') to it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit).toInt()
-                }
-                if (earlyMids.any { (sent[it] ?: 0) > 20 } && laterMids.any { (sent[it] ?: 0) > 20 }) return@withTimeoutOrNull
-                delay(100.milliseconds)
-            }
-        } ?: error("No line sent from both sides of the rollback, $what: took back $earlyMids, added $laterMids, sent $sent${onFail()}")
-    }
 
     /** What [side]'s stats say of what goes through each line: its kind, its source, how many packets and how many frames were coded */
     private suspend fun arrived(side: Side): List<String> = side.connection.stats().split("},{").filter {
@@ -2077,6 +2062,12 @@ class EngineTests(
         println("$way: by itself, the web view decodes $plain of what isn't encrypted")
         check(plain.samples > 0 || !isStrict) { "The web view decodes no sound that isn't encrypted by itself either, $way: $plain" }
         played(way, isHeldBack = true, patience)
+        if (way == Way.TAKES_BACK) {
+            // the same once with the old ALONE, where the rollback goes through rule.js: it refuses the rollback by itself, covers.js aside, so this side throws at it
+            val refused = runCatching { played(way, isHeldBack = true, Patience(), rollsBack = ALONE) }.exceptionOrNull()
+            check(refused?.message?.contains("takes no rollback") == true) { "rule.js didn't refuse the rollback by itself, $way: $refused" }
+            println("$way: with the old ALONE, rule.js refuses the rollback by itself: ${refused?.message}")
+        }
     }
 
     /** A tone with so many [waves] in a row, with its pitch in [hertz] */
@@ -3337,6 +3328,8 @@ class EngineTests(
         hertz: Int = 440,
         isStrict: Boolean = false,
         byItself: String = alone,
+        // what the side that takes its glare offer back runs, for TAKES_BACK; the old ALONE makes rule.js refuse the rollback, to show it does so by itself
+        rollsBack: String = ROLLS_BACK_ALONE,
         tells: (String?) -> Unit = {},
     ): Decoded {
         val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
@@ -3390,10 +3383,6 @@ class EngineTests(
 
         // the one that's open when the other side offers too
         var open: RtcDescription? = null
-        // For TAKES_BACK: the lines this side takes back through the rollback (its glare offer), and those it adds afterwards. sends is unguarded
-        // here (ALONE), so after a rollback WebKit may leave some reused lines silent; the test then asks only that at least one of each set sends.
-        var takesBackEarly = emptySet<RtcTransceiver>()
-        var takesBackLater = emptySet<RtcTransceiver>()
 
         /** The other side offers, and names sources from [first] on, or its own if that's null, as it does with [sound]; [encrypt] is before anything of new lines goes out */
         suspend fun offered(first: Int?, sound: Int? = first, encrypt: () -> Unit = {}) {
@@ -3465,7 +3454,8 @@ class EngineTests(
                         sends,
                     )
                 }) {
-                    it.connection.page.run(if (it == gets) byItself else ALONE)
+                    // the side that takes its glare offer back sends the rollback to the web view by itself (see ROLLS_BACK_ALONE); rule.js would end the reused lines on it
+                    it.connection.page.run(if (it == gets) byItself else if (way == Way.TAKES_BACK) rollsBack else ALONE)
                 }
                 for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
                 gets.connection.page.run(BESIDE_OTHERS)
@@ -3489,8 +3479,6 @@ class EngineTests(
                     // only one that's added like this is taken by the other side's offer
                     if (way == Way.TAKEN) gets.connection.addTrack(mine.microphone("mine"), listOf("mine"))
                     add(sends, RtcDirection.SEND_ONLY)
-                    // these are the only lines sends has yet, so for TAKES_BACK they are the ones its glare offer takes back
-                    if (way == Way.TAKES_BACK) takesBackEarly = sends.connection.transceivers().toSet()
                     offered(1000) { if (way == Way.TAKEN) sends.connection.transceivers().last().setDirection(RtcDirection.SEND_RECV) }
                 }
                 gets.connection.askStats(RtcConnection.Report { gets.ready() })
@@ -3508,12 +3496,9 @@ class EngineTests(
                     check(gets.connection.transceivers().size == 2) { "It has ${gets.connection.transceivers().size} lines" }
                 }
                 if (way == Way.LATER || way == Way.TAKES_BACK) {
-                    val before = sends.connection.transceivers().toSet()
                     add(sends, RtcDirection.SEND_ONLY)
                     if (way == Way.LATER) sends.connection.restartIce()
                     offered(2000)
-                    // the lines sends adds after the rollback, so the test can ask that at least one of them sends too
-                    if (way == Way.TAKES_BACK) takesBackLater = sends.connection.transceivers().toSet() - before
                 }
                 if (way == Way.LATE) {
                     val turned = gets.connection.transceivers().takeLast(2)
@@ -3680,15 +3665,8 @@ class EngineTests(
                 }
                 // the app takes its time
                 tells(IDLE)
-                // TAKES_BACK rolls a glare offer back with no guard on sends (ALONE), and the control takes the same way. If WebKit leaves some of the
-                // reused lines silent after that, the control does too; asking for all of them would only test that WebKit fault. So here the test asks
-                // that at least one line from before the rollback and one added after it send, which is what the app can still count on; less would prove
-                // less than it says. The prints below still show every line, so a run where even one of the two sets is wholly silent is plain to see.
-                if (way == Way.TAKES_BACK) {
-                    sendsFromBoth(sends, takesBackEarly, takesBackLater, "$way") { "\n  sends ${lineState(sends)}\n  gets ${lineState(gets)}" }
-                } else {
-                    sendsInEach(sends, fed.size, "$way") { "\n  sends ${lineState(sends)}\n  gets ${lineState(gets)}" }
-                }
+                // every fed line has to send, TAKES_BACK included: its glare rollback now goes to the web view by itself (ROLLS_BACK_ALONE), so rule.js doesn't end the reused lines, and all of them should come back. The prints below show every line if one doesn't.
+                sendsInEach(sends, fed.size, "$way") { "\n  sends ${lineState(sends)}\n  gets ${lineState(gets)}" }
                 if (!isHeldBack) {
                     patience.measure(PLAIN, limit = if (isStrict) 15.seconds else 3.seconds) { decoded(gets).samples > 0 }
                     // for those who listen to the device
@@ -3779,8 +3757,14 @@ class EngineTests(
         /** What sound is encrypted with */
         val SECRET = "a secret nobody may see".encodeToByteArray()
 
+        // PlainConnection is rule.js's own class, so ALONE and PLAIN_BELOW keep rule.js under the connection and only drop covers.js: a genuine "WebKit alone" only while unsealed, since sealed, rule.js still holds everything back below. Every control that runs them must decode plain, so one that is secretly still guarded fails loudly rather than passing as a false "nothing plain".
         /** Has a page hold back nothing but what's below covers.js, whatever it's told */
         const val ALONE = "window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }"
+
+        // As ALONE, but the rollback that undoes a glare offer goes to the web view by itself, not through rule.js: on iOS rule.js ends the reused lines on a rollback (their encoders never come back, so two of six send nothing), so the rollback goes to
+        // UnguardedConnection, which only iOS has; every other description stays rule.js's. Android has no rule.js, so there super is the web view's own class and takes the rollback itself.
+        const val ROLLS_BACK_ALONE =
+            "window.RTCPeerConnection = class extends PlainConnection { guardAs() {} setLocalDescription(it) { return it && it.type === 'rollback' && typeof UnguardedConnection !== 'undefined' ? UnguardedConnection.prototype.setLocalDescription.call(this, it) : super.setLocalDescription(it); } }"
 
         /** Has a page play while another one of the app does, which iOS stops otherwise. Not for one that sends: WebKit takes no sound of a tone that comes later there. */
         const val BESIDE_OTHERS = "if (navigator.audioSession) navigator.audioSession.type = 'ambient'"

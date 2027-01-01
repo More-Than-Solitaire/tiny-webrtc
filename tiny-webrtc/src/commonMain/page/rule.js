@@ -11,6 +11,7 @@ Object.defineProperty(itsLine, 'direction', { configurable: true, enumerable: tr
 const holding = new Set();
 let gone = null, unanswered = 0, isWatched = false, calming = 0;
 const endOnce = (pc, e) => { if (holding.delete(pc)) pc.end(e); };
+const markBefore = (e) => { e.isBefore = true; return e; };
 function endAll(reason) {
   gone = 'Encrypting failed: ' + reason;
   holding.forEach((pc) => endOnce(pc, new Error(gone)));
@@ -154,15 +155,6 @@ function sealable(part) {
 }
 const fitAll = fits.to;
 fits.to = (sdp, seals) => fitAll(seals ? sdp.split(/^(?=m=)/m).map(sealable).join('') : sdp);
-function keptIn(sdp) {
-  const names = new Map(), kept = [];
-  sdp.split(/^m=/m).slice(1).forEach((part) => {
-    const all = part.match(/^a=mid.*/gm) || [], name = (/^a=mid:([^: \r]+)\r?$/.exec(all[0]) || [])[1];
-    all.forEach((line) => { const one = line.replace(/\r$/, '').replace(/^.*[: ]/, ''); names.set(one, (names.get(one) || 0) + 1); });
-    if (all.length === 1 && name && (/^(audio|video|application) [1-9]\d* /.test(part) || (/^(audio|video|application) 0 /.test(part) && /^a=bundle-only\r?$/m.test(part)))) kept.push(name);
-  });
-  return kept.filter((mid) => names.get(mid) === 1);
-}
 const offIn = (sdp) => {
   const all = readAll(sdp), on = new Set(all.filter((one) => !one.isOff).map((one) => one.mid));
   return new Set(all.map((one) => one.mid).filter((mid) => !on.has(mid)));
@@ -235,7 +227,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       throw e;
     });
   }
-  ending(sdp, isAnswer, set) {
+  ending(sdp, isAnswer, isOwn, set) {
     const kept = keptIn(sdp), lines = this.getTransceivers().filter((t) => t.mid !== null && !isEnded(t) && kept.indexOf(t.mid) < 0), mids = lines.map((t) => t.mid), who = {}, page = at(this.number);
     const ended = (now) => {
       const kept = now ? keptIn(now.sdp) : mids;
@@ -255,7 +247,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       return give();
     }).then(goOn, (e) => {
       ended(null);
-      goOn();
+      if (isOwn || !this.reached || !lines.length) goOn();
       throw e;
     });
   }
@@ -291,6 +283,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       return less;
     });
     this.deaf = new Set(Array.from(before).concat(Array.from(shut)));
+    this.reached = true;
     return super.setLocalDescription({ type: it.type, sdp: shut.size ? sdp : it.sdp }).then(() => { this.deaf = shut; }, (e) => {
       this.deaf = before;
       throw e;
@@ -298,8 +291,10 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   }
   setLocalDescription(it) {
     if (!this.guarded) return super.setLocalDescription(it);
+    if (it.type === 'rollback') return Promise.reject(markBefore(new Error('A connection that encrypts takes no rollback')));
     const isOffer = it.type === 'offer';
-    return this.ending(it.sdp, !isOffer, (ended) => this.setOwn(it).then(() => {
+    this.reached = false;
+    return this.ending(it.sdp, !isOffer, true, (ended) => this.setOwn(it).then(() => {
       if (isOffer) this.offer = it.sdp;
       this.lost = [];
       ended(super.localDescription);
@@ -309,7 +304,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
         endOnce(this, e);
         throw e;
       });
-    }));
+    }), (e) => { if (!this.reached) markBefore(e); throw e; });
   }
   get signalingState() {
     const it = super.signalingState;
@@ -317,10 +312,15 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   }
   setRemoteDescription(it) {
     if (!this.guarded) return super.setRemoteDescription(it);
-    return this.ending(it.sdp, it.type !== 'offer', (ended) => (it.type === 'pranswer' ? this.provisional(it.sdp, ended) : super.setRemoteDescription(it).then(() => ended(super.remoteDescription))));
+    if (it.type === 'rollback') return Promise.reject(markBefore(new Error('A connection that encrypts takes no rollback')));
+    if (it.type === 'offer' && this.signalingState === 'have-local-offer') return Promise.reject(markBefore(new Error("A connection that encrypts can't take back its offer, which has to be answered first")));
+    this.reached = false;
+    return this.ending(it.sdp, it.type !== 'offer', false, (ended) => (it.type === 'pranswer' ? this.provisional(it.sdp, ended) : (this.reached = true, super.setRemoteDescription(it)).then(() => ended(super.remoteDescription))))
+      .catch((e) => { if (!this.reached) markBefore(e); throw e; });
   }
   provisional(sdp, ended) {
     this.isBetween = true;
+    this.reached = true;
     return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => {
       const off = offIn(super.remoteDescription.sdp), names = this.getTransceivers().map((t) => t.mid);
       readBack(this.offer).forEach((one) => { if (names.indexOf(one.mid) < 0) off.add(one.mid); });

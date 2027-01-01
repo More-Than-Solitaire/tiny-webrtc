@@ -170,7 +170,9 @@ function stopLine(key) {
     const waits = rests([it.t]);
     stopping.add(it.t);
     if (waits) {
+      // its track isn't stopped yet, as the line may have to stay, and the other side can take it for a new one then
       shade(it, true);
+      // the next step waits for it, as its offer would still have the line otherwise
       return steps = steps.then(() => waits).then((isOver) => (isOver ? whenSet(() => { it.t.receiver.track.stop(); it.t.stop(); }) : rest(it))).catch(() => {});
     }
     // nothing is heard any more, though the line may only end in a moment
@@ -180,6 +182,7 @@ function stopLine(key) {
   }
   rest(it);
 }
+// has a line stay that's over for the app
 function rest(it) {
   resting.set(it.t, sentIn(theirPart(it.t)));
   stopping.delete(it.t);
@@ -293,10 +296,12 @@ function hushLine(t, isSilent) {
   it.isHushed = isSilent;
   hearLine(it);
 }
+// Has nobody hear, see or get anything of a line, as it may end at any moment, and what comes in it isn't held back any more then. Or has it be there again, if it didn't.
 function shade(it, is) {
   it.isShaded = is;
   if (kindOf(it.t) === 'video') {
     if (is) {
+      // the last picture stays, and nothing is copied for the app from here on
       it.isSeen = false;
       dropFeed(number + '/' + it.key);
       if (window.copies) copies.check(number + '/' + it.key);
@@ -304,6 +309,7 @@ function shade(it, is) {
   }
   hearLine(it);
 }
+// the same by its transceiver, see rule.js
 function shadeLine(t, is) {
   const it = lineOf(t);
   if (it) shade(it, is);

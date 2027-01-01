@@ -157,6 +157,7 @@ const cryptors = new Map();
 const sealedLines = new Map(), wanted = new Map();
 const bytesOf = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 const tellSeal = (type, number, value) => bridge.post('0 seal ' + number + '\n' + type + ' ' + (value === undefined ? '' : value));
+// whether what a sender gets goes through the worker, which the web view's own rule sees to; on iOS rule.js does
 let isSure = () => true;
 // Whether what a sender gets now can go out as the app wants it. A phone's encoder whose first pictures are dropped never sends any more, so until then it gets nothing.
 // While the worker makes the next key, it goes on with the one before.
