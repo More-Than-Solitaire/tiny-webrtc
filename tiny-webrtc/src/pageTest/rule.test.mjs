@@ -78,6 +78,9 @@ class WebKit extends FakeMedia {
     const change = this.change;
     if (it.type === 'offer' && this.state === 'have-local-offer') this.change = () => {};
     try { await super.setLocalDescription(it); } finally { this.change = change; }
+    this.lines.forEach((one) => { one.was = one.mid ?? one.was; });
+    // one that ended is played until an offer no longer has it
+    if (it.type === 'offer') this.lines.filter((one) => one.mid === null).forEach((one) => { one.hears = false; });
     // it tells of all candidates again with each offer, also with the same one
     if (it.type === 'offer') this.tellsCandidate({ candidate: 'candidate:1', sdpMid: this.lines[0].mid, sdpMLineIndex: 0, usernameFragment: this.ufrag });
     others.forEach((one) => { one.mid = null; });
@@ -87,6 +90,7 @@ class WebKit extends FakeMedia {
       if (line) Object.assign(line, { isThere: true, hears: /^a=(sendrecv|recvonly)/m.test(part) });
     }
     if (it.type === 'answer') this.isConnected = true;
+    this.web.after?.('setLocalDescription');
   }
   async setRemoteDescription(it) {
     this.set = (this.set ?? []).concat(it);
@@ -102,13 +106,16 @@ class WebKit extends FakeMedia {
       if (free && !this.lines.some((one) => one.mid === mid)) free.mid = mid;
     }
     try { await super.setRemoteDescription(it); } finally { this.change = change; }
+    this.lines.forEach((one) => { one.was = one.mid ?? one.was; });
     for (const part of it.sdp.split(/^m=/m).slice(1)) {
-      const line = this.lines.find((one) => one.mid === /^a=mid:(\S+)/m.exec(part)[1]);
+      // also one that ended with this
+      const line = this.lines.find((one) => one.was === /^a=mid:(\S+)/m.exec(part)[1]);
       if (line) line.isThere = true;
       if (/^a=send/m.test(part)) this.opens(line, /^a=ssrc:/m.test(part));
     }
     if (it.type === 'answer') this.isConnected = true;
     if (this.web.reads) this.remote = { type: it.type, sdp: this.web.reads(it.sdp) };
+    this.web.after?.('setRemoteDescription');
   }
   addTransceiver(what, init) { if (this.web.adds) this.web.adds(init); return super.addTransceiver(what, init); }
   addTrack(...all) { const sender = super.addTrack(...all); this.lines.find((it) => it.sender === sender).isAdded = true; return sender; }
@@ -116,7 +123,7 @@ class WebKit extends FakeMedia {
   /** What goes out or is played as it is right now */
   leaks() {
     if (this.signalingState === 'closed') return [];
-    return this.lines.filter((it) => !it.stopped).flatMap((it) => [
+    return this.lines.flatMap((it) => [
       /send/.test(it.currentDirection ?? '') && it.sender.track && !it.sender.isScripted ? 'sent' : null,
       /recv/.test(it.currentDirection ?? '') && !it.receiver.isScripted ? 'played' : null,
       this.isConnected && it.hears && !it.all ? 'played beside it' : null,
@@ -193,6 +200,8 @@ function webkit({ change = (it) => it, seed = 1, old = false, codecs = ['opus', 
     cryptor: (number, key, sends) => it.js(`addCryptor(${number}, 1, ${key}, ${sends}, { salt: [], window: 0, tolerance: -1, trailer: [], drops: false }); setCryptorKey(${number}, 0, 'AAAA'); turnCryptor(${number}, true)`),
   });
 }
+/** The directions of all lines in a description */
+const directionsOf = (sdp) => sdp.match(/^a=(sendrecv|sendonly|recvonly|inactive)/gm);
 const remote = (type, sdp) => `setRemote(${JSON.stringify({ type, sdp })})`;
 
 /** A call with all that can go wrong in it, whose steps come while the worker is anywhere */
@@ -243,7 +252,7 @@ test('the same calls let something through if any part of the rule is missing', 
     'the worker answers twice': ["seal.postMessage(['echo', line, 1])", "seal.postMessage(['echo', line, 0])"],
     'answers name nothing in new lines, and receivers wait for WebRTC': [/isNew\(mid\) && !isStepwise \? unnamed\(part\) : part|if \(t\.mid === null\) placeOf\(t\.receiver\);\s+else (?=all\.push)/g, (all) => (all.startsWith('is') ? 'part' : '')],
     'receivers wait for WebRTC': [/if \(t\.mid === null\) placeOf\(t\.receiver\);\s+else (?=all\.push)/, ''],
-    'new lines of this side receive nothing at first': ['const deaf = it.type', 'const deaf = true ? it.sdp : it.type'],
+    'new lines of this side receive nothing at first': ['const less = this.isHeld(mid) ? part : mute(part);', 'const less = part;'],
     'offers name nothing at first': ['(isStepwise ? (made !== bare ? cover()', '(isStepwise ? (false ? cover()'],
     'a line has one transform for good': ['if (line) sealedLines.set(end, line);', ''],
   };
@@ -324,6 +333,89 @@ test('the app sees its offer as it made it from the start, though a new line rec
   it.first.ufrag = 'me again';
   await it.does('setLocal(null)');
   assert.deepEqual([before, candidates()], [1, 2]);
+});
+
+/** When the page stops a line that it offers, past all that waits: what the connection does in between is known by how often its descriptions were set */
+const MOMENTS = {
+  'before its offer is set': null,
+  'between the two steps of its offer': ['setLocalDescription', 1],
+  'before the answer': ['setLocalDescription', 2],
+  'after the first step of the answer, before its offer is there again': ['setRemoteDescription', 1],
+  'once its offer is there again': ['setLocalDescription', 3],
+  'after the answer': ['setRemoteDescription', 2],
+};
+
+test('a line that is stopped plays nothing as it is, whenever that is, and the call goes on', async () => {
+  for (const [when, at] of Object.entries(MOMENTS)) {
+    for (const direction of ['recvonly', 'sendrecv', 'recvonly in a call that goes on']) {
+      for (let seed = 1; seed <= 20; seed++) {
+        // as the app does it, which covers.js puts off while a description is set, and past that
+        const isPast = seed % 2 > 0, it = webkit({ seed: seed * 7919 }), pc = it.first, about = `${when}, ${direction}, seed ${seed}`;
+        const way = direction.split(' ')[0];
+        it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+        if (way !== direction) {
+          await it.does('setLocal(null)');
+          await it.does(remote('answer', theirs(1, ['0', 'sendrecv', 5])));
+          pc.own.length = 0;
+        }
+        it.js(`at(1).addTransceiver(2, 'audio', ${way === 'sendrecv' ? 8 : 0}, '', [], '${way}', []); at(1).addTransceiver(3, 'audio', 0, '', [], 'recvonly', [])`);
+        const offer = (await pc.createOffer({})).sdp, line = pc.lines[1], stop = () => (isPast ? Object.getPrototypeOf(line).stop.call(line) : line.stop());
+        if (!at) stop();
+        else {
+          let count = 0;
+          it.web.after = (what) => { if (what === at[0] && ++count === at[1]) stop(); };
+        }
+        assert.equal(await it.does(`setLocal(${JSON.stringify({ type: 'offer', sdp: offer })})`), 'done ', about);
+        // the other side gets the offer as the app made it, and can answer it as it is
+        assert.deepEqual(directionsOf(it.last('local')), ['a=sendrecv', `a=${way}`, 'a=recvonly'], about);
+        if (!at || (isPast && at[1] === 1 && at[0] === 'setLocalDescription')) {
+          assert.ok(pc.own.every(({ sdp }) => directionsOf(sdp)[1] === (way === 'sendrecv' ? 'a=sendonly' : 'a=inactive')), about);
+        }
+        assert.equal(await it.does(remote('answer', theirs(2, ['0', 'sendrecv', 5], ['1', 'sendrecv', 6], ['2', 'sendonly', 7]))), 'done ', about);
+        await it.flow();
+        assert.deepEqual([Array.from(it.web.leaked), pc.signalingState, it.posts.filter((one) => /^1 (failed|undone)/.test(one))], [[], 'stable', []], about);
+        // later lines are heard, also if one takes the place of that
+        it.js("at(1).addTransceiver(4, 'audio', 0, '', [], 'recvonly', [])");
+        assert.equal(await it.does('setLocal(null)'), 'done ', about);
+        const last = pc.lines[pc.lines.length - 1];
+        assert.equal(await it.does(remote('answer', theirs(3, ['0', 'sendrecv', 5], ['2', 'sendonly', 7], [last.mid, 'sendonly', 9]))), 'done ', about);
+        assert.deepEqual([last.hears, last.all, last.receiver.isScripted, line.hears, Array.from(it.web.leaked), pc.signalingState], [true, true, true, false, [], 'stable'], about);
+      }
+    }
+  }
+});
+
+test('a line that is stopped is played as it is if any step takes the offer as it was made', async () => {
+  const without = {
+    'the second step of an offer': ['return this.setOwn(it).catch(', 'return super.setLocalDescription(it).catch('],
+    'the offer that is there again': ["this.setOwn({ type: 'offer'", "super.setLocalDescription({ type: 'offer'"],
+  };
+  for (const [what, [from, to]] of Object.entries(without)) {
+    const leaked = new Set();
+    for (let seed = 1; seed <= 20; seed++) {
+      const it = webkit({ seed: seed * 7919, change: (text) => { assert.ok(text.includes(from), what); return text.replace(from, to); } });
+      // in a call that goes on, as nothing comes before the first answer; the other new line is what the second step is for
+      it.js("at(1).addTrack(1, 7, 'mic', ['me'])");
+      await it.does('setLocal(null)');
+      await it.does(remote('answer', theirs(1, ['0', 'sendrecv', 5])));
+      it.js("at(1).addTransceiver(2, 'audio', 0, '', [], 'recvonly', []); at(1).addTransceiver(3, 'audio', 0, '', [], 'recvonly', [])");
+      const offer = (await it.first.createOffer({})).sdp;
+      it.first.lines[1].stop();
+      await it.does(`setLocal(${JSON.stringify({ type: 'offer', sdp: offer })})`);
+      assert.deepEqual([what, Array.from(it.web.leaked)], [what, what.startsWith('the second') ? ['played beside it'] : []]);
+      await it.does(remote('answer', theirs(2, ['0', 'sendrecv', 5], ['1', 'sendrecv', 6], ['2', 'sendonly', 7])));
+      it.web.leaked.forEach((one) => leaked.add(one));
+    }
+    assert.ok(leaked.has('played beside it'), what);
+  }
+});
+
+test('a line without a word about its direction would receive, so that is held back too', async () => {
+  const it = webkit(), less = (part) => it.js(`mute(${JSON.stringify(part)})`), line = 'audio 9 UDP 111\r\na=mid:0\r\n';
+  assert.equal(less(line), `${line}a=sendonly\r\n`);
+  // the last one counts
+  assert.equal(less(`${line}a=inactive\r\na=recvonly\r\n`), `${line}a=inactive\r\na=inactive\r\n`);
+  assert.equal(less(`${line}a=sendonly\r\n`), `${line}a=sendonly\r\n`);
 });
 
 test('sound goes on in the same call when an answer names another source, of which the app and the other side see no step', async () => {

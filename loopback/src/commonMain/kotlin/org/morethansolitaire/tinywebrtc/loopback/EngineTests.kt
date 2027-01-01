@@ -196,6 +196,20 @@ class EngineTests(
     private suspend fun <T : Any> soon(what: String, limit: Duration = 60.seconds, block: suspend () -> T): T =
         withTimeoutOrNull(limit) { block() } ?: error("No $what within $limit")
 
+    /** Does what's in [block], but fails as soon as [plain] says what got through that isn't encrypted, and asks it once more if the [block] fails, so that no other failure hides that */
+    private suspend fun <T> unlessPlain(plain: suspend () -> String?, block: suspend () -> T): T = coroutineScope {
+        val watch = launch {
+            while (true) {
+                plain()?.let { error(it) }
+                delay(50.milliseconds)
+            }
+        }
+        val done = runCatching { block() }
+        watch.cancelAndJoin()
+        (if (done.isSuccess) plain() else runCatching { plain() }.getOrNull())?.let { error("$it, and then ${done.exceptionOrNull()}") }
+        done.getOrThrow()
+    }
+
     /** Channels of both sides carry texts and bytes, tell their states, and close */
     @Throws(Exception::class)
     suspend fun channelsCarryMessages() = withTwo { _, one, two ->
@@ -1071,6 +1085,9 @@ class EngineTests(
             return Late(between, after, ms, behind)
         }
 
+        /** What it says of frames that came as they were, or null if none did */
+        val plain: String? get() = counts.value.first.takeIf { it > 0 }?.let { "It got $it frames that aren't encrypted" }
+
         /** How many encrypted frames there were */
         val sealed: Int get() = counts.value.second
 
@@ -1263,24 +1280,27 @@ class EngineTests(
             page.run("connections.forEach((it, n) => { const sender = it.senderOf(1); if (sender) gives(sender, drawn.track, n); })")
             val eye = Eye(lines[1].remoteTrack)
             tap.begin()
-            tap.check("before there's a cryptor", plain = false, sealed = false)
-            val crypts = listOf(toStranger, toFriend).map { Crypt(it.connection.transceivers().single().sender::encrypt) }
-            val reads = Crypt(lines[1]::decrypt)
-            tap.check("of a cryptor that nobody switched on", plain = false, sealed = false)
-            for (it in crypts + reads) it.it.turn(true)
-            check(soon("news of the key") { crypts[0].states.receive() } == "MISSINGKEY") { "It doesn't miss the key" }
-            tap.check("without a key", plain = false, sealed = false)
-            for (it in crypts + reads) it.it.setKey(0, "a secret nobody may see".encodeToByteArray())
-            for (it in crypts + reads) while (soon("OK") { it.states.receive() } != "OK") continue
-            eye.check("with the key")
-            tap.check("with a key", plain = false, sealed = true)
-            // another key, without a pause for who has it too
-            for (it in listOf(reads) + crypts) {
-                it.it.setKey(1, "another one".encodeToByteArray())
-                it.it.use(1)
+            val (crypts, reads) = unlessPlain({ tap.plain }) {
+                tap.check("before there's a cryptor", plain = false, sealed = false)
+                val crypts = listOf(toStranger, toFriend).map { Crypt(it.connection.transceivers().single().sender::encrypt) }
+                val reads = Crypt(lines[1]::decrypt)
+                tap.check("of a cryptor that nobody switched on", plain = false, sealed = false)
+                for (it in crypts + reads) it.it.turn(true)
+                check(soon("news of the key") { crypts[0].states.receive() } == "MISSINGKEY") { "It doesn't miss the key" }
+                tap.check("without a key", plain = false, sealed = false)
+                for (it in crypts + reads) it.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+                for (it in crypts + reads) while (soon("OK") { it.states.receive() } != "OK") continue
+                eye.check("with the key")
+                tap.check("with a key", plain = false, sealed = true)
+                // another key, without a pause for who has it too
+                for (it in listOf(reads) + crypts) {
+                    it.it.setKey(1, "another one".encodeToByteArray())
+                    it.it.use(1)
+                }
+                eye.check("with another key")
+                tap.check("with another key", plain = false, sealed = true)
+                crypts to reads
             }
-            eye.check("with another key")
-            tap.check("with another key", plain = false, sealed = true)
             // the app asks for just this
             crypts[0].it.turn(false)
             tap.check("though it's switched off", plain = true, sealed = false)
@@ -1703,27 +1723,29 @@ class EngineTests(
             }
             val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), encodings(true))
             page.run("connections.forEach((it, n) => gives(it.senderOf(1), drawn.track, n))")
-            val offer = sender.connection.createOffer()
-            sender.connection.setLocalDescription(offer)
-            sender.connection.setRemoteDescription(stranger.connection.answerSizes(offer, sizes))
-            sender.connection.askStats(RtcConnection.Report { sender.ready() })
-            stranger.connection.askStats(RtcConnection.Report { stranger.ready() })
-            soon("connection") { stranger.state.first { it == "connected" } }
-            taps[0].check("before there's a cryptor", plain = false, sealed = false)
-            val crypt = Crypt(line.sender::encrypt)
-            crypt.it.turn(true)
-            crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
-            arrive("with a key")
-            crypt.it.setKey(1, "another one".encodeToByteArray())
-            crypt.it.use(1)
-            arrive("with another key")
-            check(line.sender.setParameters(encodings(false), null)) { "It can't switch sizes off" }
-            taps[0].check("of a size that's switched off", plain = false, sealed = false)
-            soon("frames of the size that's left") { taps[2].waitFor(taps[2].sealed + 5) }
-            check(line.sender.setParameters(encodings(true), null)) { "It can't switch sizes on" }
-            arrive("once all are on again")
-            val all = sent()
-            for ((i, it) in taps.withIndex()) it.checkAll(sent = (all[sizes[i]] ?: 0) > 0)
+            unlessPlain({ taps.firstNotNullOfOrNull { it.plain } }) {
+                val offer = sender.connection.createOffer()
+                sender.connection.setLocalDescription(offer)
+                sender.connection.setRemoteDescription(stranger.connection.answerSizes(offer, sizes))
+                sender.connection.askStats(RtcConnection.Report { sender.ready() })
+                stranger.connection.askStats(RtcConnection.Report { stranger.ready() })
+                soon("connection") { stranger.state.first { it == "connected" } }
+                taps[0].check("before there's a cryptor", plain = false, sealed = false)
+                val crypt = Crypt(line.sender::encrypt)
+                crypt.it.turn(true)
+                crypt.it.setKey(0, "a secret nobody may see".encodeToByteArray())
+                arrive("with a key")
+                crypt.it.setKey(1, "another one".encodeToByteArray())
+                crypt.it.use(1)
+                arrive("with another key")
+                check(line.sender.setParameters(encodings(false), null)) { "It can't switch sizes off" }
+                taps[0].check("of a size that's switched off", plain = false, sealed = false)
+                soon("frames of the size that's left") { taps[2].waitFor(taps[2].sealed + 5) }
+                check(line.sender.setParameters(encodings(true), null)) { "It can't switch sizes on" }
+                arrive("once all are on again")
+                val all = sent()
+                for ((i, it) in taps.withIndex()) it.checkAll(sent = (all[sizes[i]] ?: 0) > 0)
+            }
         } finally {
             for (it in listOf(sender, stranger)) it.connection.release()
             engine.close()
@@ -1758,41 +1780,43 @@ class EngineTests(
                 page.run(
                     "setInterval(() => [1, 2].forEach((key) => { try { const sender = at(1).senderOf(key); gives(sender, drawn.track, 1); if (!window.isFair) sender.replaceTrack(drawn.track).catch(() => {}); } catch (e) { } }), 30)",
                 )
-                agree(sender, stranger)
-                soon("connection") { stranger.state.first { it == "connected" } }
-                if (careless.isNotEmpty()) {
-                    taps[0].check("with nothing that holds it back", plain = true, sealed = false)
-                    continue
-                }
-                taps[0].check("though a track was put past what keeps it back", plain = false, sealed = false)
-                val key = "a secret nobody may see".encodeToByteArray()
+                unlessPlain({ if (careless.isEmpty()) taps.firstNotNullOfOrNull { it.plain } else null }) {
+                    agree(sender, stranger)
+                    soon("connection") { stranger.state.first { it == "connected" } }
+                    if (careless.isNotEmpty()) {
+                        taps[0].check("with nothing that holds it back", plain = true, sealed = false)
+                        return@unlessPlain
+                    }
+                    taps[0].check("though a track was put past what keeps it back", plain = false, sealed = false)
+                    val key = "a secret nobody may see".encodeToByteArray()
 
-                fun encrypt(line: RtcTransceiver) = Crypt(line.sender::encrypt).also {
-                    it.it.setKey(0, key)
-                    it.it.turn(true)
-                }
-                encrypt(line)
-                taps[0].check("with a cryptor", plain = false, sealed = true)
-                for (i in 1..3) {
-                    sender.connection.restartIce()
-                    agree(sender, stranger)
-                    taps[0].check("after another way", plain = false, sealed = true)
+                    fun encrypt(line: RtcTransceiver) = Crypt(line.sender::encrypt).also {
+                        it.it.setKey(0, key)
+                        it.it.turn(true)
+                    }
                     encrypt(line)
-                    taps[0].check("with another cryptor", plain = false, sealed = true)
-                    line.setDirection(RtcDirection.INACTIVE)
+                    taps[0].check("with a cryptor", plain = false, sealed = true)
+                    for (i in 1..3) {
+                        sender.connection.restartIce()
+                        agree(sender, stranger)
+                        taps[0].check("after another way", plain = false, sealed = true)
+                        encrypt(line)
+                        taps[0].check("with another cryptor", plain = false, sealed = true)
+                        line.setDirection(RtcDirection.INACTIVE)
+                        agree(sender, stranger)
+                        taps[0].check("in a pause", plain = false, sealed = false)
+                        line.setDirection(RtcDirection.SEND_ONLY)
+                        agree(sender, stranger)
+                        taps[0].check("after a pause", plain = false, sealed = true)
+                    }
+                    stranger.onLines = { taps[1].begin(-2) }
+                    val second = add()
                     agree(sender, stranger)
-                    taps[0].check("in a pause", plain = false, sealed = false)
-                    line.setDirection(RtcDirection.SEND_ONLY)
-                    agree(sender, stranger)
-                    taps[0].check("after a pause", plain = false, sealed = true)
+                    taps[1].check("in a new line", plain = false, sealed = false)
+                    encrypt(second)
+                    taps[1].check("in a new line with a cryptor", plain = false, sealed = true)
+                    taps.forEach { it.checkAll() }
                 }
-                stranger.onLines = { taps[1].begin(-2) }
-                val second = add()
-                agree(sender, stranger)
-                taps[1].check("in a new line", plain = false, sealed = false)
-                encrypt(second)
-                taps[1].check("in a new line with a cryptor", plain = false, sealed = true)
-                taps.forEach { it.checkAll() }
             } finally {
                 for (it in listOf(sender, stranger)) it.connection.release()
                 engine.close()
@@ -1819,22 +1843,25 @@ class EngineTests(
                 page.run(PICTURES)
                 page.run("drawn.size(320, 240, 0)")
                 val line = sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
-                agree(sender, stranger)
-                page.run("gives(at(1).senderOf(1), drawn.track, 1)")
-                Crypt(line.sender::encrypt).it.apply {
-                    setKey(0, "a secret nobody may see".encodeToByteArray())
-                    turn(true)
-                }
-                soon("encrypted frames") { tap.waitFor(5) }
-                // not in step with the pictures
-                delay((i * 17).milliseconds)
-                page.run("seal.terminate(); setInterval(() => at(1) && at(1).senderOf(1).replaceTrack(drawn.track).catch(() => {}), 50)")
-                delay(1.seconds)
-                if (i == rounds) {
+                unlessPlain({ tap.plain }) {
                     agree(sender, stranger)
-                    soon("failure") { sender.state.first { it == "failed" } }
+                    page.run("gives(at(1).senderOf(1), drawn.track, 1)")
+                    Crypt(line.sender::encrypt).it.apply {
+                        setKey(0, "a secret nobody may see".encodeToByteArray())
+                        turn(true)
+                    }
+                    soon("encrypted frames") { tap.waitFor(5) }
+                    // not in step with the pictures
+                    delay((i * 17).milliseconds)
+                    page.run("seal.terminate()")
+                    page.run("setInterval(() => at(1) && at(1).senderOf(1).replaceTrack(drawn.track).catch(() => {}), 50)")
+                    delay(1.seconds)
+                    if (i == rounds) {
+                        agree(sender, stranger)
+                        soon("failure") { sender.state.first { it == "failed" } }
+                    }
+                    tap.checkAll()
                 }
-                tap.checkAll()
             } finally {
                 for (it in listOf(sender, stranger)) it.connection.release()
                 engine.close()
@@ -2103,13 +2130,13 @@ class EngineTests(
         val plain = aloud(way, isHeldBack = false, patience, 2_300, output)
         val held = aloud(way, isHeldBack = true, patience, 1_700, output)
         println("$way: how loud what isn't encrypted is, in dB and hertz: $held, and by itself the web view plays it with $plain")
+        check(held.values.flatten().none { it.second in 1_500..1_800 }) { "What isn't encrypted is played, in dB and hertz: $held" }
         // some devices say another rate than they have, by which each pitch is lower
         check(
             plain.values.flatten().any {
                 it.second in 2_000..2_400
             },
         ) { "The web view plays nothing that isn't encrypted by itself either: $plain" }
-        check(held.values.flatten().none { it.second in 1_500..1_800 }) { "What isn't encrypted is played, in dB and hertz: $held" }
         // With a new output, the web view first plays the end of what it played last, some tenths of a second of another test's tone, though it was silent in between
         check((held - listOf(CONNECTING, IDLE)).isEmpty()) { "Something is played, in dB and hertz: $held" }
     }
@@ -2646,68 +2673,6 @@ class EngineTests(
         answering.connection.askStats(RtcConnection.Report { answering.ready() })
     }
 
-    /** Says whether a tone that comes to a call later is sent, by whether the connections encrypt and what kind of sound the pages have, and what gets one going that isn't */
-    @Throws(Exception::class)
-    suspend fun laterTones() {
-        for (encrypts in listOf(true, false)) {
-            for (kind in listOf("ambient", "auto")) {
-                val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
-                val gets = Side(mine, encrypts)
-                val sends = Side(others, encrypts)
-                gets.other = sends
-                sends.other = gets
-                try {
-                    for (it in listOf(
-                        gets,
-                        sends,
-                    )) {
-                        it.connection.page.run("if (navigator.audioSession) navigator.audioSession.type = '$kind'")
-                    }
-                    for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
-                    sends.connection.page.run(MADE_UP)
-                    sends.connection.page.run(LOOKS)
-
-                    fun line() {
-                        val line = sends.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
-                        if (encrypts) {
-                            Crypt(line.sender::encrypt).it.apply {
-                                setKey(0, SECRET)
-                                turn(true)
-                            }
-                        }
-                        line.sender.setTrack(others.microphone("a-tone"))
-                    }
-
-                    suspend fun say(what: String) {
-                        delay(2.seconds)
-                        val text = sends.connection.stats().substringAfter("LOOK<", "nothing").substringBefore(">LOOK")
-                        println("LATER encrypts $encrypts, $kind, $what: $text")
-                    }
-                    line()
-                    agree(sends, gets)
-                    soon("connection") { gets.state.first { it == "connected" } }
-                    say("the first")
-                    line()
-                    agree(sends, gets)
-                    say("one more, at once")
-                    line()
-                    delay(1.seconds)
-                    agree(sends, gets)
-                    say("one more, whose track is there before the offer")
-                    for (way in listOf("again", "clone", "parameters")) {
-                        sends.connection.page.run("wake('$way')")
-                        say("after $way")
-                    }
-                    agree(sends, gets)
-                    say("after another offer")
-                } finally {
-                    for (it in listOf(gets, sends)) it.connection.release()
-                    for (it in listOf(mine, others)) it.close()
-                }
-            }
-        }
-    }
-
     /** Has [side] send a tone of [engine], encrypted, in this [line], or its only one for sound */
     private fun tone(side: Side, engine: RtcEngine, line: RtcTransceiver = side.connection.transceivers().single { it.isAudio }) {
         line.setDirection(RtcDirection.SEND_ONLY)
@@ -2733,8 +2698,36 @@ class EngineTests(
         return withTimeoutOrNull(5.seconds) { ears.loud.first { it > before + 50 } } != null
     }
 
-    /** When the app stops lines of its own offer in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that the web view would play them */
-    private enum class Early { NEVER, BEFORE_THE_OFFER_IS_SET, BEFORE_THE_ANSWER, WHILE_THE_ANSWER_IS_SET }
+    /** When lines of this side's own offer end in [playsNothingPlainOfLinesStoppedEarly]; never is what shows that the web view would play them */
+    enum class Early(
+        /** After which call of the web view's own, and which time it does that, they end past the library, which puts off what the app asks for then; null if the app stops them */
+        internal val after: Pair<String, Int>? = null,
+    ) {
+        /** They don't */
+        NEVER,
+
+        /** Once the app has the offer */
+        BEFORE_THE_OFFER_IS_SET,
+
+        /** When the web view has the offer, but receives nothing in its new lines yet */
+        BETWEEN_THE_STEPS("setLocalDescription" to 1),
+
+        /** Once the other side has the offer */
+        BEFORE_THE_ANSWER,
+
+        /** As soon as the app gives the answer */
+        WHILE_THE_ANSWER_IS_SET,
+
+        /** When the web view has an answer that names nothing, and not its own offer again yet */
+        ONCE_THE_ANSWER_NAMES_NOTHING("setRemoteDescription" to 1),
+
+        /** When it has its offer again, and not the answer itself yet */
+        ONCE_THE_OFFER_IS_THERE_AGAIN("setLocalDescription" to 3),
+        ;
+
+        /** Whether the app stops them, and not the web view by itself at a step that only iOS takes */
+        val isByApp: Boolean get() = after == null
+    }
 
     /** What a web view took in that isn't encrypted: how many [pictures] and how much [sound] it decoded, how many [samples] of sound came out of its buffer, silent ones too, how many [packets] of sound arrived, and how many [tracks] of its lines are still live */
     private data class Taken(val pictures: Int, val sound: Double, val samples: Long, val packets: Int, val tracks: Int = 0) {
@@ -2749,160 +2742,187 @@ class EngineTests(
      * none of the app's tracks is there any more.
      */
     @Throws(Exception::class)
-    suspend fun playsNothingPlainOfLinesStoppedEarly(isStrict: Boolean, decodesStopped: Boolean) {
-        val played = ArrayList<String>()
-        for (early in Early.entries) {
-            val patience = Patience()
-            val plain = stoppedEarly(early, isHeldBack = false, patience, isStrict)
-            val held = stoppedEarly(early, isHeldBack = true, patience)
-            println(
-                "Of lines stopped early, $early: of what isn't encrypted, the web view takes $held with the library, and $plain by itself",
-            )
-            // WebRTC no longer looks at a line that ended, so nothing can have these web views hold back what comes in it then; they play it with the volume 0
-            val isLeftOver = decodesStopped && early == Early.BEFORE_THE_ANSWER
-            if (isLeftOver) println("With the volume 0, it decodes ${held.map { it.samples }} samples of lines stopped before the answer")
-            if (held.any { if (isLeftOver) it.pictures > 0 || it.sound > 0.0 else it.isAny }) played += "$early: $held"
-            check(
-                early == Early.NEVER || held.all {
-                    it.tracks == 0
-                },
-            ) { "Tracks of lines that the app stopped are still live, $early: $held" }
-            check(
-                !isStrict || plain.all {
-                    it.packets > 0
-                },
-            ) { "By itself, the web view lets nothing through either, $early: $plain" }
-            check(
-                !isStrict || early != Early.NEVER || plain.all {
-                    it.sound > 0.0 && it.samples > 0
-                },
-            ) { "By itself, the web view plays nothing either: $plain" }
+    suspend fun playsNothingPlainOfLinesStoppedEarly(early: Early, isStrict: Boolean, decodesStopped: Boolean) {
+        val patience = Patience()
+        // whatever becomes of this, what the library does with them is looked at
+        val byItself = runCatching { stoppedEarly(early, isHeldBack = false, patience, isStrict) }
+        // WebRTC no longer looks at a line that ended, so nothing can have these web views hold back what comes in it then; they play it with the volume 0
+        val isLeftOver = decodesStopped && early == Early.BEFORE_THE_ANSWER
+        val held = stoppedEarly(early, isHeldBack = true, patience, isLeftOver = isLeftOver)
+        println("Of lines stopped early, $early: of what isn't encrypted, the web view takes $held with the library")
+        println("and $byItself by itself")
+        if (isLeftOver) println("With the volume 0, it decodes ${held.map { it.samples }} samples of lines stopped before the answer")
+        check(early == Early.NEVER || held.all { it.tracks == 0 }) { "Tracks of lines that the app stopped are still live, $early: $held" }
+        val plain = byItself.getOrThrow()
+        check(!isStrict || plain.all { it.packets > 0 }) { "By itself, the web view lets nothing through either, $early: $plain" }
+        check(!isStrict || early != Early.NEVER || plain.all { it.sound > 0.0 && it.samples > 0 }) {
+            "By itself, the web view plays nothing either: $plain"
         }
-        check(played.isEmpty()) { "It took what isn't encrypted of lines that the app had stopped: $played" }
     }
 
-    /** The most that was taken in of such lines at any time, in a new call and once it goes on */
-    private suspend fun stoppedEarly(early: Early, isHeldBack: Boolean, patience: Patience, isStrict: Boolean = false): List<Taken> =
-        coroutineScope {
-            val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
-            val gets = Side(mine, true)
-            val sends = Side(others, true)
-            gets.other = sends
-            sends.other = gets
-            // as in [played]
-            mine.mute(microphone = false, playing = false)
-            try {
-                for (it in if (isHeldBack) listOf(sends) else listOf(gets, sends)) {
-                    it.connection.page.run(if (it == gets) unguarded ?: PLAIN_BELOW else PLAIN_BELOW)
-                    it.connection.page.run(
-                        "window.RTCPeerConnection = class extends RTCPeerConnection { constructor(...all) { super(...all); window.plain = this; } guardAs() {} }",
-                    )
-                }
-                for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
-                gets.connection.page.run(BESIDE_OTHERS)
-                sends.connection.page.run(MADE_UP)
-                sends.connection.page.run(PICTURES)
-                sends.connection.page.run("drawn.size(320, 240, 0)")
-                // stays, and brings the others through the network; nothing comes in it
-                gets.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
-                val beside = gets.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
-                val key = "a secret nobody may see".encodeToByteArray()
-                Crypt(beside::decrypt).it.apply {
-                    setKey(0, key)
-                    turn(true)
-                }
-                (1..2).map { round ->
-                    val lines = listOf(RtcTrack.AUDIO, RtcTrack.VIDEO).map {
-                        gets.connection.addTransceiver(it, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
-                    }
-
-                    // The library turns the track off first, and with that some web views hold back by themselves, so there'd be nothing to compare with
-                    fun stop() = if (isHeldBack) {
-                        lines.forEach { it.stop(now = false) }
-                    } else {
-                        gets.connection.page.run("plain.getTransceivers().slice(-2).forEach((it) => it.stop())")
-                    }
-                    gets.connection.page.run(
-                        "window.early = [${2 * round + 1}, ${2 * round + 2}].map((key) => at(1).receiverOf(key).track)",
-                    )
-                    val offer = gets.connection.createOffer()
-                    if (early == Early.BEFORE_THE_OFFER_IS_SET) stop()
-                    gets.connection.setLocalDescription(offer)
-                    sends.connection.setRemoteDescription(offer)
-                    delay(500.milliseconds)
-                    val all = sends.connection.transceivers().filter { !it.isStopped }
-                    if (round == 1) {
-                        all[1].setDirection(RtcDirection.SEND_ONLY)
-                        Crypt(all[1].sender::encrypt).it.apply {
-                            setKey(0, key)
-                            turn(true)
-                        }
-                        all[1].sender.setTrack(others.microphone("a-tone"))
-                    }
-                    for (it in all.drop(2)) {
-                        it.setDirection(RtcDirection.SEND_ONLY)
-                        Crypt(it.sender::encrypt).it.turn(false)
-                        if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
-                    }
-                    sends.connection.page.run(
-                        "[-2, -3, -4, -5, -6].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
-                    )
-                    val answer = sends.connection.createAnswer()
-                    sends.connection.setLocalDescription(answer)
-                    if (early == Early.BEFORE_THE_ANSWER) stop()
-                    var most = Taken(0, 0.0, 0, 0)
-                    val live = MutableStateFlow(-1)
-                    val number = mine.hearSize { count, _ -> live.value = count }
-                    // the session, the line for the network, the one that plays, and those that are stopped
-                    val parts = answer.sdp.split("\r\nm=")
-                    val source = Regex("a=ssrc:(\\d+)").find(parts[2])!!.groupValues[1]
-                    val follows = launch {
-                        while (true) {
-                            val now = decoded(gets, besides = source)
-                            val packets = gets.connection.stats().split("},{")
-                                .filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it && "\"ssrc\":$source," !in it }
-                                .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
-                            most = Taken(
-                                maxOf(most.pictures, now.pictures),
-                                maxOf(most.sound, now.sound),
-                                maxOf(most.samples, now.samples),
-                                maxOf(most.packets, packets),
-                            )
-                            delay(50.milliseconds)
-                        }
-                    }
-                    val rest = named(parts.drop(3).joinToString("") { "\r\nm=$it" }, 1000 * round)
-                    val told = RtcDescription("answer", parts.take(3).joinToString("\r\nm=") + rest)
-                    val takes = launch(start = CoroutineStart.UNDISPATCHED) { gets.connection.setRemoteDescription(told) }
-                    if (early == Early.WHILE_THE_ANSWER_IS_SET) stop()
-                    takes.join()
-                    if (round == 1) {
-                        gets.connection.askStats(RtcConnection.Report { gets.ready() })
-                        sends.connection.askStats(RtcConnection.Report { sends.ready() })
-                        soon("connection $early") { gets.state.first { it == "connected" } }
-                    }
-                    sendsInEach(sends, 3, "$early")
-                    val what = "What lines give that are stopped $early, round $round"
-                    if (isHeldBack) {
-                        patience.sitOut(what, atLeast = 2.seconds)
-                    } else {
-                        patience.measure(what, limit = if (isStrict) 15.seconds else 2.seconds) {
-                            most.packets > 0 && (early != Early.NEVER || (most.sound > 0.0 && most.samples > 0))
-                        }
-                    }
-                    follows.cancelAndJoin()
-                    check(decoded(gets).samples > 0) { "Nothing plays beside the lines that are stopped, $early" }
-                    gets.connection.page.run(
-                        "bridge.post('0 shown $number\\n' + early.filter((it) => it.readyState === 'live').length + ' 0')",
-                    )
-                    val tracks = soon("tracks $early") { live.first { it >= 0 } }
-                    most.copy(tracks = tracks + lines.count { early != Early.NEVER && isHeldBack && !it.remoteTrack.isEnded })
-                }
-            } finally {
-                for (it in listOf(gets, sends)) it.connection.release()
-                for (it in listOf(mine, others)) it.close()
+    /** The most that was taken in of such lines at any time, in a new call and once it goes on. Fails at once if it [is held back][isHeldBack] and any is, but for samples if that [is left over][isLeftOver]. */
+    private suspend fun stoppedEarly(
+        early: Early,
+        isHeldBack: Boolean,
+        patience: Patience,
+        isStrict: Boolean = false,
+        isLeftOver: Boolean = false,
+    ): List<Taken> = coroutineScope {
+        val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
+        val gets = Side(mine, true)
+        val sends = Side(others, true)
+        gets.other = sends
+        sends.other = gets
+        // as in [played]
+        mine.mute(microphone = false, playing = false)
+        try {
+            for (it in if (isHeldBack) listOf(sends) else listOf(gets, sends)) {
+                it.connection.page.run(if (it == gets) unguarded ?: PLAIN_BELOW else PLAIN_BELOW)
+                it.connection.page.run(
+                    "window.RTCPeerConnection = class extends RTCPeerConnection { constructor(...all) { super(...all); window.plain = this; } guardAs() {} }",
+                )
             }
+            for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+            gets.connection.page.run(BESIDE_OTHERS)
+            sends.connection.page.run(MADE_UP)
+            sends.connection.page.run(PICTURES)
+            sends.connection.page.run("drawn.size(320, 240, 0)")
+            // stays, and brings the others through the network; nothing comes in it
+            gets.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            val beside = gets.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+            val key = "a secret nobody may see".encodeToByteArray()
+            Crypt(beside::decrypt).it.apply {
+                setKey(0, key)
+                turn(true)
+            }
+            if (early.after != null) gets.connection.page.run(ENDS)
+            var most = Taken(0, 0.0, 0, 0)
+            // where what's encrypted comes from
+            var source: String? = null
+            val follows = launch {
+                while (true) {
+                    val now = decoded(gets, besides = source)
+                    val packets = gets.connection.stats().split("},{")
+                        .filter { "\"inbound-rtp\"" in it && "\"kind\":\"audio\"" in it && "\"ssrc\":$source," !in it }
+                        .sumOf { it.substringAfter("\"packetsReceived\":", "0").takeWhile(Char::isDigit).ifEmpty { "0" }.toInt() }
+                    most = Taken(
+                        maxOf(most.pictures, now.pictures),
+                        maxOf(most.sound, now.sound),
+                        maxOf(most.samples, now.samples),
+                        maxOf(most.packets, packets),
+                    )
+                    // right here, as any other failure would hide it
+                    check(!isHeldBack || !(if (isLeftOver) most.pictures > 0 || most.sound > 0.0 else most.isAny)) {
+                        "It took what isn't encrypted of lines that ended, $early: $most"
+                    }
+                    delay(50.milliseconds)
+                }
+            }
+            val all = (1..2).map { round ->
+                most = Taken(0, 0.0, 0, 0)
+                val lines = listOf(RtcTrack.AUDIO, RtcTrack.VIDEO).map {
+                    gets.connection.addTransceiver(it, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+                }
+
+                // The library turns the track off first, and with that some web views hold back by themselves, so there'd be nothing to compare with
+                fun stop() = if (isHeldBack) {
+                    lines.forEach { it.stop(now = false) }
+                } else {
+                    gets.connection.page.run("plain.getTransceivers().slice(-2).forEach((it) => it.stop())")
+                }
+                gets.connection.page.run(
+                    "window.early = [${2 * round + 1}, ${2 * round + 2}].map((key) => at(1).receiverOf(key).track)",
+                )
+                early.after?.let { (what, count) ->
+                    // the web view takes the answer in one step by itself
+                    val (name, time) = if (isHeldBack || count == 1) what to count else "setRemoteDescription" to 1
+                    gets.connection.page.run("endsAfter('$name', $time)")
+                }
+                val offer = gets.connection.createOffer()
+                if (early == Early.BEFORE_THE_OFFER_IS_SET) stop()
+                gets.connection.setLocalDescription(offer)
+                sends.connection.setRemoteDescription(offer)
+                delay(500.milliseconds)
+                val theirs = sends.connection.transceivers().filter { !it.isStopped }
+                if (round == 1) {
+                    theirs[1].setDirection(RtcDirection.SEND_ONLY)
+                    Crypt(theirs[1].sender::encrypt).it.apply {
+                        setKey(0, key)
+                        turn(true)
+                    }
+                    theirs[1].sender.setTrack(others.microphone("a-tone"))
+                }
+                for (it in theirs.drop(2)) {
+                    it.setDirection(RtcDirection.SEND_ONLY)
+                    Crypt(it.sender::encrypt).it.turn(false)
+                    if (it.isAudio) it.sender.setTrack(others.microphone("a-tone"))
+                }
+                sends.connection.page.run(
+                    "[-2, -3, -4, -5, -6].forEach((key) => { try { if (at(1).receiverOf(key).track.kind === 'video') gives(at(1).senderOf(key), drawn.track.clone(), 1); } catch (e) { } })",
+                )
+                val answer = sends.connection.createAnswer()
+                // the session, the line for the network, the one that plays, and those that are stopped
+                val parts = answer.sdp.split("\r\nm=")
+                source = Regex("a=ssrc:(\\d+)").find(parts[2])!!.groupValues[1]
+                sends.connection.setLocalDescription(answer)
+                if (early == Early.BEFORE_THE_ANSWER) stop()
+                val live = MutableStateFlow(-1)
+                val number = mine.hearSize { count, _ -> live.value = count }
+                val rest = named(parts.drop(3).joinToString("") { "\r\nm=$it" }, 1000 * round)
+                val told = RtcDescription("answer", parts.take(3).joinToString("\r\nm=") + rest)
+                val takes = launch(start = CoroutineStart.UNDISPATCHED) { gets.connection.setRemoteDescription(told) }
+                if (early == Early.WHILE_THE_ANSWER_IS_SET) stop()
+                takes.join()
+                if (round == 1) {
+                    gets.connection.askStats(RtcConnection.Report { gets.ready() })
+                    sends.connection.askStats(RtcConnection.Report { sends.ready() })
+                    // by itself, a web view may not say that it is, though everything arrives, which is what counts there
+                    withTimeoutOrNull(if (isHeldBack) 60.seconds else 15.seconds) { gets.state.first { it == "connected" } } ?: run {
+                        val about = listOf(gets, sends).map { side ->
+                            val all = side.connection.stats().split("},{").filter {
+                                "\"transport\"" in it || "\"candidate-pair\"" in it
+                            }
+                            "${side.state.value}, ${side.connection.transceivers().map {
+                                "${it.mid} ${it.currentDirection} ${it.isStopped}"
+                            }}, $all"
+                        }
+                        println("No connection $early, held back: $isHeldBack: $most of $about")
+                        check(!isHeldBack) { "No connection $early" }
+                    }
+                }
+                sendsInEach(sends, 3, "$early")
+                val what = "What lines give that are stopped $early, round $round"
+                if (isHeldBack) {
+                    patience.sitOut(what, atLeast = 2.seconds)
+                } else {
+                    patience.measure(what, limit = if (isStrict) 15.seconds else 2.seconds) {
+                        most.packets > 0 && (early != Early.NEVER || (most.sound > 0.0 && most.samples > 0))
+                    }
+                }
+                check(decoded(gets).samples > 0) { "Nothing plays beside the lines that are stopped, $early" }
+                if (early.after != null) {
+                    val ended = MutableStateFlow(-1)
+                    val asks = mine.hearSize { count, _ -> ended.value = count }
+                    gets.connection.page.run("bridge.post('0 shown $asks\\n' + endsAfter.count + ' 0')")
+                    check(soon("number of lines that ended $early") { ended.first { it >= 0 } } == 2 * round) {
+                        "${ended.value} lines ended $early, round $round"
+                    }
+                    // the app doesn't know of it yet
+                    if (isHeldBack) stop()
+                }
+                gets.connection.page.run(
+                    "bridge.post('0 shown $number\\n' + early.filter((it) => it.readyState === 'live').length + ' 0')",
+                )
+                val tracks = soon("tracks $early") { live.first { it >= 0 } }
+                most.copy(tracks = tracks + lines.count { early != Early.NEVER && isHeldBack && !it.remoteTrack.isEnded })
+            }
+            follows.cancelAndJoin()
+            all
+        } finally {
+            for (it in listOf(gets, sends)) it.connection.release()
+            for (it in listOf(mine, others)) it.close()
         }
+    }
 
     /**
      * What's decoded of the other side before the app decrypts anything; it goes on after that only if the page [isHeldBack] as always, and not as its web view would be by itself, which has to
@@ -3015,289 +3035,305 @@ class EngineTests(
                 } == pictures && ears.values.sumOf { it.loud.value } == sound,
             ) { "The app got what isn't encrypted $what, $way" }
         }
+        // from when on what's decoded may be something: at once if the web view is by itself, and otherwise once the other side encrypts
+        var mayPlay = !isHeldBack
+
+        /** What was decoded before it may be; lines that ended are no longer there at the end. Chromium decodes some sound of such lines, with the volume 0. */
+        suspend fun plain(): String? = if (mayPlay || unguarded == null) {
+            null
+        } else {
+            decoded(gets).takeIf { it != Decoded(0, 0.0, 0) && !mayPlay }?.let { "It played what isn't encrypted, $way: $it" }
+        }
         try {
-            // the other side does whatever it likes
-            for (it in if (isHeldBack) {
-                listOf(
-                    sends,
-                )
-            } else {
-                listOf(
-                    gets,
-                    sends,
-                )
-            }) {
-                it.connection.page.run(if (it == gets) byItself else ALONE)
-            }
-            for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
-            gets.connection.page.run(BESIDE_OTHERS)
-            sends.connection.page.run(MADE_UP)
-            sends.connection.page.run("made.hertz = $hertz")
-            sends.connection.page.run(PICTURES)
-            sends.connection.page.run("drawn.size(320, 240, 0)")
-            if (way == Way.ANSWER || way == Way.NAMELESS) {
-                add(gets, RtcDirection.RECV_ONLY)
-                answered(own())
-            } else if (way == Way.LATE) {
-                // web views only decode sound while they play some, so there's a line beside the others that receives from the start
-                add(gets, RtcDirection.RECV_ONLY)
-                add(gets, RtcDirection.SEND_ONLY)
-                answered(own())
-            } else {
-                if (way == Way.TAKES_BACK) {
-                    add(gets, RtcDirection.SEND_RECV)
-                    open = own()
+            return unlessPlain({ plain() }) {
+                // the other side does whatever it likes
+                for (it in if (isHeldBack) {
+                    listOf(
+                        sends,
+                    )
+                } else {
+                    listOf(
+                        gets,
+                        sends,
+                    )
+                }) {
+                    it.connection.page.run(if (it == gets) byItself else ALONE)
                 }
-                // only one that's added like this is taken by the other side's offer
-                if (way == Way.TAKEN) gets.connection.addTrack(mine.microphone("mine"), listOf("mine"))
-                add(sends, RtcDirection.SEND_ONLY)
-                offered(1000) { if (way == Way.TAKEN) sends.connection.transceivers().last().setDirection(RtcDirection.SEND_RECV) }
-            }
-            gets.connection.askStats(RtcConnection.Report { gets.ready() })
-            sends.connection.askStats(RtcConnection.Report { sends.ready() })
-            soon("connection $way") { gets.state.first { it == "connected" } }
-            if (way == Way.TAKEN) {
-                // or the offer would have made another line, and nobody would hear the app
-                soon("the app's own line to be taken") {
-                    while (gets.connection.transceivers().map { it.currentDirection }.toSet() !=
-                        setOf(RtcDirection.RECV_ONLY, RtcDirection.SEND_RECV)
-                    ) {
+                for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
+                gets.connection.page.run(BESIDE_OTHERS)
+                sends.connection.page.run(MADE_UP)
+                sends.connection.page.run("made.hertz = $hertz")
+                sends.connection.page.run(PICTURES)
+                sends.connection.page.run("drawn.size(320, 240, 0)")
+                if (way == Way.ANSWER || way == Way.NAMELESS) {
+                    add(gets, RtcDirection.RECV_ONLY)
+                    answered(own())
+                } else if (way == Way.LATE) {
+                    // web views only decode sound while they play some, so there's a line beside the others that receives from the start
+                    add(gets, RtcDirection.RECV_ONLY)
+                    add(gets, RtcDirection.SEND_ONLY)
+                    answered(own())
+                } else {
+                    if (way == Way.TAKES_BACK) {
+                        add(gets, RtcDirection.SEND_RECV)
+                        open = own()
+                    }
+                    // only one that's added like this is taken by the other side's offer
+                    if (way == Way.TAKEN) gets.connection.addTrack(mine.microphone("mine"), listOf("mine"))
+                    add(sends, RtcDirection.SEND_ONLY)
+                    offered(1000) { if (way == Way.TAKEN) sends.connection.transceivers().last().setDirection(RtcDirection.SEND_RECV) }
+                }
+                gets.connection.askStats(RtcConnection.Report { gets.ready() })
+                sends.connection.askStats(RtcConnection.Report { sends.ready() })
+                soon("connection $way") { gets.state.first { it == "connected" } }
+                if (way == Way.TAKEN) {
+                    // or the offer would have made another line, and nobody would hear the app
+                    soon("the app's own line to be taken") {
+                        while (gets.connection.transceivers().map { it.currentDirection }.toSet() !=
+                            setOf(RtcDirection.RECV_ONLY, RtcDirection.SEND_RECV)
+                        ) {
+                            delay(50.milliseconds)
+                        }
+                    }
+                    check(gets.connection.transceivers().size == 2) { "It has ${gets.connection.transceivers().size} lines" }
+                }
+                if (way == Way.LATER || way == Way.TAKES_BACK) {
+                    add(sends, RtcDirection.SEND_ONLY)
+                    if (way == Way.LATER) sends.connection.restartIce()
+                    offered(2000)
+                }
+                if (way == Way.LATE) {
+                    val turned = gets.connection.transceivers().takeLast(2)
+                    val sound = turned.last { it.isAudio }.mid
+                    for (round in 1..2) {
+                        if (round > 1) {
+                            for (it in turned) it.setDirection(RtcDirection.SEND_ONLY)
+                            answered(own())
+                        }
+                        for (it in turned) it.setDirection(RtcDirection.RECV_ONLY)
+                        val before = decoded(gets)
+                        val inLine = decoded(gets, mid = sound).samples
+                        // up to 144, the web view plays what comes from this side's offer on
+                        answered(own()) {
+                            val what = "Sound before the answer, round $round"
+                            if (isHeldBack) {
+                                patience.sitOut(what, atLeast = 2.seconds)
+                                val now = decoded(gets)
+                                check(now.pictures == before.pictures && now.samples == before.samples) {
+                                    "It played before the answer: $before and then $now"
+                                }
+                            } else {
+                                val limit = if (isStrict) 15.seconds else 2.seconds
+                                val isThere = patience.measure(what, limit) { decoded(gets, mid = sound).samples > inLine }
+                                check(isThere || !isStrict) { "The web view plays nothing before the answer by itself either" }
+                            }
+                        }
+                    }
+                }
+                if (way == Way.NAMELESS) {
+                    add(gets, RtcDirection.RECV_ONLY)
+                    answered(own(), isNamed = false)
+                }
+                if (way == Way.BACK) {
+                    add(sends, RtcDirection.SEND_ONLY)
+                    offered(2000)
+                    val offer = sends.connection.createOffer().sdp
+                    gets.connection.page.run(
+                        "setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)",
+                    )
+                    // the other side isn't told of the answers, and so goes on as after the last one
+                    for (i in 1..4) {
+                        for (told in listOf(withoutLast(2, offer), named(offer, 2000 + 100 * i))) {
+                            gets.connection.setRemoteDescription(RtcDescription("offer", told))
+                            gets.connection.setLocalDescription(gets.connection.createAnswer())
+                        }
+                    }
+                }
+                // what's decoded before an answer
+                var early: Decoded? = null
+                for (round in 1..(
+                    if (way == Way.EARLY) {
+                        1
+                    } else if (way == Way.BESIDE) {
+                        2
+                    } else {
+                        0
+                    }
+                    )) {
+                    val quiet = if (round > 1) fed.keys.filter { it.isAudio } else emptyList()
+                    for (it in quiet) it.sender.setTrack(null)
+                    add(gets, RtcDirection.RECV_ONLY)
+                    val before = decoded(gets)
+                    val line = gets.connection.transceivers().last()
+                    val ear = Blocks().also { line.remoteTrack.addSampleListener(it) }
+                    ears[line] = ear
+                    if (way == Way.BESIDE && round == 1) gets.connection.page.run(STEPS)
+                    // If the answer names other sources than those that come, the web view decodes them and still gives the app nothing
+                    answered(own(), isNamed = isHeldBack, first = if (way == Way.EARLY) 1000 else 5000 * round) {
+                        delay(3.seconds)
+                        val now = decoded(gets)
+                        early = Decoded(now.pictures - before.pictures, now.sound - before.sound, now.samples - before.samples)
+                        check(!isHeldBack || (now.pictures == before.pictures && now.samples == before.samples)) {
+                            "It played before the answer: $before and then $now"
+                        }
+                        gets.connection.page.run(
+                            "if (!window.busy) busy = setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)",
+                        )
+                    }
+                    val what = "A block for the app as the answer comes, round $round"
+                    if (isHeldBack) {
+                        patience.sitOut(what, atLeast = 500.milliseconds)
+                        check(ear.loud.value == 0) {
+                            "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came, round $round"
+                        }
+                        val now = decoded(gets)
+                        check(now == before) { "It played as the answer came, round $round: $before and then $now" }
+                    } else {
+                        val isThere = patience.measure(what, limit = if (isStrict) 15.seconds else 2.seconds) { ear.loud.value > 0 }
+                        check(isThere || !isStrict) { "The app gets nothing by itself either as the answer comes, round $round" }
+                    }
+                    if (way == Way.BESIDE && isHeldBack) {
+                        val (steps, ms) = gets.connection.stats().substringAfter("\"steps\":\"", "0 0")
+                            .substringBefore('"').split(' ').map {
+                                it.toInt()
+                            }
+                        println("$way, round $round: the answer took $steps steps in $ms ms")
+                        // 2 or 3 for a new line, which WebKit needs none for, and the answer itself
+                        val usual = if (unguarded == null) 4 else 1
+                        check(steps > usual) { "The answer took $steps steps, so nothing kept the new line back for longer, round $round" }
+                    }
+                    for (it in quiet) it.sender.setTrack(others.microphone("a-tone"))
+                }
+                if (way == Way.STOPPED) {
+                    add(sends, RtcDirection.SEND_ONLY)
+                    offered(2000)
+                    gets.connection.transceivers().last().stop(now = false)
+                    add(gets, RtcDirection.RECV_ONLY)
+                    answered(own()) { gets.connection.transceivers().last().stop(now = false) }
+                    // not the first one, whose way through the network the others share
+                    gets.connection.transceivers().filter { !it.isStopped }[2].stop(now = false)
+                    offered(3000)
+                    offered(4000)
+                    // up to Chrome 124 at least, an answer only pauses a line that the app stopped, so the other side still has it
+                    fed.keys.removeAll { it.isStopped || it.currentDirection == RtcDirection.INACTIVE }
+                }
+                // only sound, as WebRTC 113 can refuse pictures whose right names come this early
+                if (way == Way.CHANGES) for (i in 1..5) offered(1000, sound = if (i % 2 == 0) null else 2000 + 100 * i)
+                if (way == Way.AGAIN) {
+                    // one line would leave the connection without a way through the network
+                    add(sends, RtcDirection.SEND_ONLY)
+                    offered(2000)
+                    val ending = fed.keys.toList().takeLast(2)
+                    for (it in ending) it.stop(now = false)
+                    offered(1000)
+                    for (it in ending) fed.remove(it)
+                    add(sends, RtcDirection.SEND_ONLY)
+                    offered(3000)
+                }
+                var lines = emptyList<RtcTransceiver>()
+                withTimeoutOrNull(20.seconds) {
+                    while (lines.size < fed.size) {
+                        lines =
+                            gets.connection.transceivers().filter {
+                                it.currentDirection == RtcDirection.RECV_ONLY ||
+                                    it.currentDirection == RtcDirection.SEND_RECV
+                            }
                         delay(50.milliseconds)
                     }
                 }
-                check(gets.connection.transceivers().size == 2) { "It has ${gets.connection.transceivers().size} lines" }
-            }
-            if (way == Way.LATER || way == Way.TAKES_BACK) {
-                add(sends, RtcDirection.SEND_ONLY)
-                if (way == Way.LATER) sends.connection.restartIce()
-                offered(2000)
-            }
-            if (way == Way.LATE) {
-                val turned = gets.connection.transceivers().takeLast(2)
-                val sound = turned.last { it.isAudio }.mid
-                for (round in 1..2) {
-                    if (round > 1) {
-                        for (it in turned) it.setDirection(RtcDirection.SEND_ONLY)
-                        answered(own())
-                    }
-                    for (it in turned) it.setDirection(RtcDirection.RECV_ONLY)
-                    val before = decoded(gets)
-                    val inLine = decoded(gets, mid = sound).samples
-                    // up to 144, the web view plays what comes from this side's offer on
-                    answered(own()) {
-                        val what = "Sound before the answer, round $round"
-                        if (isHeldBack) {
-                            patience.sitOut(what, atLeast = 2.seconds)
-                            val now = decoded(gets)
-                            check(now.pictures == before.pictures && now.samples == before.samples) {
-                                "It played before the answer: $before and then $now"
-                            }
-                        } else {
-                            val limit = if (isStrict) 15.seconds else 2.seconds
-                            val isThere = patience.measure(what, limit) { decoded(gets, mid = sound).samples > inLine }
-                            check(isThere || !isStrict) { "The web view plays nothing before the answer by itself either" }
-                        }
+                fun all(side: Side) =
+                    side.connection.transceivers().map { "${it.mid} ${it.direction} ${it.currentDirection} ${it.isStopped}" }
+                if (lines.size < fed.size) error("No lines $way: ${all(gets)}, and ${all(sends)} of the other side")
+                check(lines.size == fed.size) { "It gets ${lines.size} lines of ${fed.size}, $way" }
+                for (it in lines) {
+                    if (it in ears) continue
+                    if (it.isAudio) {
+                        ears[it] = Blocks().also { ear -> it.remoteTrack.addSampleListener(ear) }
+                    } else {
+                        eyes[it] =
+                            Eye(it.remoteTrack)
                     }
                 }
-            }
-            if (way == Way.NAMELESS) {
-                add(gets, RtcDirection.RECV_ONLY)
-                answered(own(), isNamed = false)
-            }
-            if (way == Way.BACK) {
-                add(sends, RtcDirection.SEND_ONLY)
-                offered(2000)
-                val offer = sends.connection.createOffer().sdp
-                gets.connection.page.run("setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)")
-                // the other side isn't told of the answers, and so goes on as after the last one
-                for (i in 1..4) {
-                    for (told in listOf(withoutLast(2, offer), named(offer, 2000 + 100 * i))) {
-                        gets.connection.setRemoteDescription(RtcDescription("offer", told))
-                        gets.connection.setLocalDescription(gets.connection.createAnswer())
-                    }
+                // the app takes its time
+                tells(IDLE)
+                sendsInEach(sends, fed.size, "$way")
+                if (!isHeldBack) {
+                    patience.measure(PLAIN, limit = if (isStrict) 15.seconds else 3.seconds) { decoded(gets).samples > 0 }
+                    // for those who listen to the device
+                    delay(1.seconds)
+                    return@unlessPlain early ?: decoded(gets)
                 }
-            }
-            // what's decoded before an answer
-            var early: Decoded? = null
-            for (round in 1..(
-                if (way == Way.EARLY) {
-                    1
-                } else if (way == Way.BESIDE) {
-                    2
-                } else {
-                    0
-                }
-                )) {
-                val quiet = if (round > 1) fed.keys.filter { it.isAudio } else emptyList()
-                for (it in quiet) it.sender.setTrack(null)
-                add(gets, RtcDirection.RECV_ONLY)
-                val before = decoded(gets)
-                val line = gets.connection.transceivers().last()
-                val ear = Blocks().also { line.remoteTrack.addSampleListener(it) }
-                ears[line] = ear
-                if (way == Way.BESIDE && round == 1) gets.connection.page.run(STEPS)
-                // If the answer names other sources than those that come, the web view decodes them and still gives the app nothing
-                answered(own(), isNamed = isHeldBack, first = if (way == Way.EARLY) 1000 else 5000 * round) {
-                    delay(3.seconds)
-                    val now = decoded(gets)
-                    early = Decoded(now.pictures - before.pictures, now.sound - before.sound, now.samples - before.samples)
-                    check(!isHeldBack || (now.pictures == before.pictures && now.samples == before.samples)) {
-                        "It played before the answer: $before and then $now"
-                    }
-                    gets.connection.page.run(
-                        "if (!window.busy) busy = setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 75)",
-                    )
-                }
-                val what = "A block for the app as the answer comes, round $round"
-                if (isHeldBack) {
-                    patience.sitOut(what, atLeast = 500.milliseconds)
-                    check(ear.loud.value == 0) {
-                        "The app got ${ear.loud.value} blocks of what isn't encrypted as the answer came, round $round"
-                    }
-                    val now = decoded(gets)
-                    check(now == before) { "It played as the answer came, round $round: $before and then $now" }
-                } else {
-                    val isThere = patience.measure(what, limit = if (isStrict) 15.seconds else 2.seconds) { ear.loud.value > 0 }
-                    check(isThere || !isStrict) { "The app gets nothing by itself either as the answer comes, round $round" }
-                }
-                if (way == Way.BESIDE && isHeldBack) {
-                    val (steps, ms) = gets.connection.stats().substringAfter("\"steps\":\"", "0 0").substringBefore('"').split(' ').map {
-                        it.toInt()
-                    }
-                    println("$way, round $round: the answer took $steps steps in $ms ms")
-                    // 2 or 3 for a new line, which WebKit needs none for, and the answer itself
-                    val usual = if (unguarded == null) 4 else 1
-                    check(steps > usual) { "The answer took $steps steps, so nothing kept the new line back for longer, round $round" }
-                }
-                for (it in quiet) it.sender.setTrack(others.microphone("a-tone"))
-            }
-            if (way == Way.STOPPED) {
-                add(sends, RtcDirection.SEND_ONLY)
-                offered(2000)
-                gets.connection.transceivers().last().stop(now = false)
-                add(gets, RtcDirection.RECV_ONLY)
-                answered(own()) { gets.connection.transceivers().last().stop(now = false) }
-                // not the first one, whose way through the network the others share
-                gets.connection.transceivers().filter { !it.isStopped }[2].stop(now = false)
-                offered(3000)
-                offered(4000)
-                // up to Chrome 124 at least, an answer only pauses a line that the app stopped, so the other side still has it
-                fed.keys.removeAll { it.isStopped || it.currentDirection == RtcDirection.INACTIVE }
-            }
-            // only sound, as WebRTC 113 can refuse pictures whose right names come this early
-            if (way == Way.CHANGES) for (i in 1..5) offered(1000, sound = if (i % 2 == 0) null else 2000 + 100 * i)
-            if (way == Way.AGAIN) {
-                // one line would leave the connection without a way through the network
-                add(sends, RtcDirection.SEND_ONLY)
-                offered(2000)
-                val ending = fed.keys.toList().takeLast(2)
-                for (it in ending) it.stop(now = false)
-                offered(1000)
-                for (it in ending) fed.remove(it)
-                add(sends, RtcDirection.SEND_ONLY)
-                offered(3000)
-            }
-            var lines = emptyList<RtcTransceiver>()
-            withTimeoutOrNull(20.seconds) {
-                while (lines.size < fed.size) {
-                    lines =
-                        gets.connection.transceivers().filter {
-                            it.currentDirection == RtcDirection.RECV_ONLY ||
-                                it.currentDirection == RtcDirection.SEND_RECV
-                        }
-                    delay(50.milliseconds)
-                }
-            }
-            fun all(side: Side) = side.connection.transceivers().map { "${it.mid} ${it.direction} ${it.currentDirection} ${it.isStopped}" }
-            if (lines.size < fed.size) error("No lines $way: ${all(gets)}, and ${all(sends)} of the other side")
-            check(lines.size == fed.size) { "It gets ${lines.size} lines of ${fed.size}, $way" }
-            for (it in lines) {
-                if (it in ears) continue
-                if (it.isAudio) {
-                    ears[it] = Blocks().also { ear -> it.remoteTrack.addSampleListener(ear) }
-                } else {
-                    eyes[it] =
-                        Eye(it.remoteTrack)
-                }
-            }
-            // the app takes its time
-            tells(IDLE)
-            sendsInEach(sends, fed.size, "$way")
-            if (!isHeldBack) {
-                patience.measure(PLAIN, limit = if (isStrict) 15.seconds else 3.seconds) { decoded(gets).samples > 0 }
-                // for those who listen to the device
-                delay(1.seconds)
-                return early ?: decoded(gets)
-            }
-            patience.sitOut(PLAIN, atLeast = 3.seconds)
-            val plain = decoded(gets)
-            check(plain == Decoded(0, 0.0, 0)) { "It played what isn't encrypted, $way: $plain" }
-            staysSilent("before there's a cryptor")
-            val reads = lines.map { Crypt(it::decrypt) }
-            staysSilent("with a new cryptor")
-            for (it in reads) it.it.turn(true)
-            staysSilent("without a key")
-            for (it in reads) it.it.setKey(0, key)
-            staysSilent("with a key")
-            tells(null)
-            for (it in fed.values) {
-                it.it.setKey(0, key)
-                it.it.turn(true)
-            }
-            soon("pictures with the key, $way") { while (decoded(gets).pictures < 10) delay(200.milliseconds) }
-            // a track has only what comes from the sources that its line names
-            offered(null)
-            for ((line, it) in eyes) {
-                withTimeoutOrNull(20.seconds) { it.seen.first { count -> count > 5 } }
-                    ?: error("No frames of ${line.mid} with the key, $way: ${arrived(gets)}, and what's sent: ${arrived(sends)}")
-            }
-            for ((line, it) in ears) {
-                withTimeoutOrNull(20.seconds) { it.loud.first { count -> count > 10 } }
-                    ?: error("No sound of ${line.mid} with the key, $way: ${arrived(gets)}, and what's sent: ${arrived(sends)}")
-            }
-            val known = gets.connection.transceivers()
-            add(sends, RtcDirection.SEND_ONLY)
-            offered(null) {
+                patience.sitOut(PLAIN, atLeast = 3.seconds)
+                val plain = decoded(gets)
+                check(plain == Decoded(0, 0.0, 0)) { "It played what isn't encrypted, $way: $plain" }
+                staysSilent("before there's a cryptor")
+                val reads = lines.map { Crypt(it::decrypt) }
+                staysSilent("with a new cryptor")
+                for (it in reads) it.it.turn(true)
+                staysSilent("without a key")
+                for (it in reads) it.it.setKey(0, key)
+                staysSilent("with a key")
+                tells(null)
+                mayPlay = true
                 for (it in fed.values) {
                     it.it.setKey(0, key)
                     it.it.turn(true)
                 }
+                soon("pictures with the key, $way") { while (decoded(gets).pictures < 10) delay(200.milliseconds) }
+                // a track has only what comes from the sources that its line names
+                offered(null)
+                for ((line, it) in eyes) {
+                    withTimeoutOrNull(20.seconds) { it.seen.first { count -> count > 5 } }
+                        ?: error("No frames of ${line.mid} with the key, $way: ${arrived(gets)}, and what's sent: ${arrived(sends)}")
+                }
+                for ((line, it) in ears) {
+                    withTimeoutOrNull(20.seconds) { it.loud.first { count -> count > 10 } }
+                        ?: error("No sound of ${line.mid} with the key, $way: ${arrived(gets)}, and what's sent: ${arrived(sends)}")
+                }
+                val known = gets.connection.transceivers()
+                add(sends, RtcDirection.SEND_ONLY)
+                offered(null) {
+                    for (it in fed.values) {
+                        it.it.setKey(0, key)
+                        it.it.turn(true)
+                    }
+                }
+                val later = gets.connection.transceivers().filter { it !in known }
+                check(later.size == 2) { "It gets ${later.size} new lines, $way" }
+                for (it in later) {
+                    if (it.isAudio) {
+                        ears[it] = Blocks().also { ear -> it.remoteTrack.addSampleListener(ear) }
+                    } else {
+                        eyes[it] =
+                            Eye(it.remoteTrack)
+                    }
+                    Crypt(it::decrypt).it.apply {
+                        turn(true)
+                        setKey(0, key)
+                    }
+                }
+                for (line in later) {
+                    val isThere = withTimeoutOrNull(20.seconds) {
+                        if (line.isAudio) ears.getValue(line).loud.first { it > 10 } else eyes.getValue(line).seen.first { it > 5 }
+                    }
+                    if (isThere ==
+                        null
+                    ) {
+                        error(
+                            "Nothing of ${line.mid} with the key, $way: ${decoded(
+                                gets,
+                            )} decoded, ${arrived(gets)}, and what's sent: ${arrived(sends)}",
+                        )
+                    }
+                }
+                for (it in fed.values) it.it.turn(false)
+                // the web view lets the last sound fade out for most of a second
+                delay(2.seconds)
+                staysSilent("any more")
+                gets.connection.page.run("Array.from(cryptors.keys()).forEach(dropCryptor)")
+                staysSilent("once the cryptors are gone")
+                plain
             }
-            val later = gets.connection.transceivers().filter { it !in known }
-            check(later.size == 2) { "It gets ${later.size} new lines, $way" }
-            for (it in later) {
-                if (it.isAudio) {
-                    ears[it] = Blocks().also { ear -> it.remoteTrack.addSampleListener(ear) }
-                } else {
-                    eyes[it] =
-                        Eye(it.remoteTrack)
-                }
-                Crypt(it::decrypt).it.apply {
-                    turn(true)
-                    setKey(0, key)
-                }
-            }
-            for (line in later) {
-                val isThere = withTimeoutOrNull(20.seconds) {
-                    if (line.isAudio) ears.getValue(line).loud.first { it > 10 } else eyes.getValue(line).seen.first { it > 5 }
-                }
-                if (isThere ==
-                    null
-                ) {
-                    error(
-                        "Nothing of ${line.mid} with the key, $way: ${decoded(
-                            gets,
-                        )} decoded, ${arrived(gets)}, and what's sent: ${arrived(sends)}",
-                    )
-                }
-            }
-            for (it in fed.values) it.it.turn(false)
-            // the web view lets the last sound fade out for most of a second
-            delay(2.seconds)
-            staysSilent("any more")
-            gets.connection.page.run("Array.from(cryptors.keys()).forEach(dropCryptor)")
-            staysSilent("once the cryptors are gone")
-            return plain
         } finally {
             for (it in listOf(gets, sends)) it.connection.release()
             for (it in listOf(mine, others)) it.close()
@@ -3314,45 +3350,34 @@ class EngineTests(
         /** Has a page hold back nothing but what's below covers.js, whatever it's told */
         const val ALONE = "window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }"
 
-        /** Has the page's stats say what each line for sound sends, and lets [wake] try to get those going that send nothing */
-        val LOOKS =
-            """
-            (() => {
-              const before = RTCPeerConnection.prototype.getStats;
-              const end = (it) => (it ? it.id.slice(-4) + ' ' + it.readyState + (it.enabled ? ' on' : ' off') + (it.muted ? ' muted' : '') : 'none');
-              RTCPeerConnection.prototype.getStats = function () {
-                window.seen = this;
-                return before.call(this).then((all) => {
-                  const list = Array.from(all.values()), silent = window.silent = [];
-                  const lines = this.getTransceivers().map((t) => {
-                    const out = list.filter((it) => it.type === 'outbound-rtp' && it.mid === t.mid)[0] || {};
-                    const source = list.filter((it) => it.type === 'media-source' && it.id === out.mediaSourceId)[0] || {};
-                    const isSealed = typeof cryptors !== 'undefined', wants = isSealed ? wanted.get(t.sender) : t.sender.track;
-                    const crypt = isSealed && Array.from(cryptors.values()).filter((it) => it.end === t.sender).pop();
-                    if (!out.packetsSent) silent.push(t.sender);
-                    return [t.mid, t.direction, t.currentDirection, 'sent ' + out.packetsSent, 'active ' + out.active, 'energy ' + (source.totalAudioEnergy || 0).toFixed(2), 'of ' + source.totalSamplesDuration,
-                      'has ' + end(t.sender.track), 'wants ' + end(wants), crypt ? 'turned ' + crypt.isTurned + ' on ' + crypt.isOn + ' keys ' + crypt.keys.size + ' sure ' + isSure(t.sender) : 'plain',
-                      t.sender.transform ? 'through' : 'direct'].join(' / ');
-                  });
-                  const session = navigator.audioSession || {};
-                  all.set('look', { id: 'look', type: 'look', text: 'LOOK<' + lines.join(' | ') + ' | tones ' + made.context.state + ' ' + made.context.currentTime.toFixed(1) + ', session ' + session.type + ' ' + session.state + '>LOOK' });
-                  return all;
-                });
-              };
-              window.wake = (way) => silent.forEach(async (sender) => {
-                const track = (typeof wanted !== 'undefined' && wanted.get(sender)) || sender.track;
-                if (way === 'again') { await sender.replaceTrack(null); await sender.replaceTrack(track); }
-                if (way === 'clone') await sender.replaceTrack(track.clone());
-                if (way === 'parameters') await sender.setParameters(sender.getParameters());
-              });
-            })()
-            """.trimIndent()
-
         /** Has a page play while another one of the app does, which iOS stops otherwise. Not for one that sends: WebKit takes no sound of a tone that comes later there. */
         const val BESIDE_OTHERS = "if (navigator.audioSession) navigator.audioSession.type = 'ambient'"
 
         /** Takes covers.js away from a page's connections */
         const val PLAIN_BELOW = "window.RTCPeerConnection = PlainConnection"
+
+        /** Has the lines of the tracks `early` end right after WebKit did one of its own calls, which `endsAfter` gets with how often it did that by then, and counts them */
+        const val ENDS =
+            """
+            (() => {
+              const own = UnguardedConnection.prototype, times = {};
+              let at = null;
+              window.endsAfter = (name, time) => { at = name + time; Object.keys(times).forEach((it) => { times[it] = 0; }); };
+              endsAfter.count = 0;
+              ['setLocalDescription', 'setRemoteDescription'].forEach((name) => {
+                const real = own[name];
+                own[name] = function (it) {
+                  return real.call(this, it).then(() => {
+                    times[name] = (times[name] || 0) + 1;
+                    if (name + times[name] === at) own.getTransceivers.call(this).filter((t) => early.indexOf(t.receiver.track) >= 0).forEach((t) => {
+                      RTCRtpTransceiver.prototype.stop.call(t);
+                      endsAfter.count++;
+                    });
+                  });
+                };
+              });
+            })()
+            """
 
         /** The higher byte of the samples that a changed microphone has */
         const val QUIET: Byte = 5

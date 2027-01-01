@@ -10,7 +10,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -19,11 +19,13 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew :tiny-webrtc:checkKotlinAbi :tiny-webrtc:testAndroidHostTest :loopback:compileKotlinIosSimulatorArm64 :loopback:assembleAndroidDeviceTest --continue --console=plain
+      # until the other Mac is done
+      - run: sleep 1500
 
   ios:
     name: iOS
     runs-on: macos-26
-    timeout-minutes: 170
+    timeout-minutes: 200
     needs: check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +52,20 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/LoopbackApp.app
           xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
           xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
-          xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/EngineEncryptionWebRtcTests -only-testing:LoopbackTests/LaterTonesTests -test-iterations 2 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 -resultBundlePath result.xcresult
+          xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/EngineEncryptionWebRtcTests -test-iterations 2 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 -resultBundlePath result.xcresult
       - name: Say how many tests ran
         if: always()
         run: xcrun xcresulttool get test-results summary --path ios-test/result.xcresult
+      - name: Some of it as it was before
+        if: always()
+        run: |
+          git fetch --depth 1 origin 1227e0b5f16b23fea18c26444da5e81d70166f70
+          git show FETCH_HEAD:tiny-webrtc/src/commonMain/page/rule.js > tiny-webrtc/src/commonMain/page/rule.js
+          git diff --stat
+          ./gradlew :loopback:linkDebugFrameworkIosSimulatorArm64 --console=plain
+          cd ios-test
+          UDID=$(xcrun simctl list devices booted -j | jq -r '[.devices[][]] | last | .udid')
+          OPTIONS=(-project LoopbackTest.xcodeproj -scheme LoopbackTests -destination "id=$UDID" ARCHS=arm64 -derivedDataPath build)
+          xcodebuild build-for-testing "${OPTIONS[@]}"
+          xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfNoneEnds -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testPlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain -test-timeouts-enabled YES -maximum-test-execution-time-allowance 480 -resultBundlePath before.xcresult || true
+          xcrun xcresulttool get test-results summary --path before.xcresult

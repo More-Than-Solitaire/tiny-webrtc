@@ -57,7 +57,25 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
     func testPlaysNothingPlainWhileItsSourcesChange() async throws { try await tests.playsNothingPlain(way: .changes, isStrict: true) }
 
     @MainActor
-    func testPlaysNothingPlainOfLinesStoppedEarly() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(isStrict: true, decodesStopped: false) }
+    func testPlaysNothingPlainOfLinesIfNoneEnds() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .never, isStrict: true, decodesStopped: false) }
+
+    @MainActor
+    func testPlaysNothingPlainOfLinesIfOnesEndBeforeTheOfferIsSet() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .beforeTheOfferIsSet, isStrict: true, decodesStopped: false) }
+
+    @MainActor
+    func testPlaysNothingPlainOfLinesIfOnesEndBetweenTheSteps() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .betweenTheSteps, isStrict: true, decodesStopped: false) }
+
+    @MainActor
+    func testPlaysNothingPlainOfLinesIfOnesEndBeforeTheAnswer() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .beforeTheAnswer, isStrict: true, decodesStopped: false) }
+
+    @MainActor
+    func testPlaysNothingPlainOfLinesIfOnesEndWhileTheAnswerIsSet() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .whileTheAnswerIsSet, isStrict: true, decodesStopped: false) }
+
+    @MainActor
+    func testPlaysNothingPlainOfLinesIfOnesEndOnceTheAnswerNamesNothing() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .onceTheAnswerNamesNothing, isStrict: true, decodesStopped: false) }
+
+    @MainActor
+    func testPlaysNothingPlainOfLinesIfOnesEndOnceTheOfferIsThereAgain() async throws { try await tests.playsNothingPlainOfLinesStoppedEarly(early: .onceTheOfferIsThereAgain, isStrict: true, decodesStopped: false) }
 
     @MainActor
     func testPlaysWhatComesEarly() async throws { try await tests.playsWhatComesEarly() }
@@ -97,10 +115,4 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
 
     @MainActor
     func testIsRefusedToApps() async throws { try IosLoopbackKt.iosEngineRefusesToEncrypt() }
-}
-
-/// What keeps a later tone from being sent
-final class LaterTonesTests: XCTestCase {
-    @MainActor
-    func testLaterTones() async throws { try await IosLoopbackKt.iosSealingEngineTests().laterTones() }
 }

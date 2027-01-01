@@ -92,6 +92,12 @@ fits.to = (sdp, seals) => fitAll(seals ? sdp.split(/^(?=m=)/m).map(sealable).joi
 // This side's offer [sdp] once an answer turned down its lines [gone], by their mids: WebRTC has none of them any more, so they can only be there as turned down.
 const withoutLines = (sdp, gone) => sdp.replace(/^a=group:BUNDLE.*/m, (line) => line.split(' ').filter((mid) => gone.indexOf(mid) < 0).join(' '))
   .split(/^m=/m).map((part, i) => (i && gone.indexOf(midIn(part)) >= 0 ? part.replace(/^(\S+) \d+/, '$1 0') : part)).join('m=');
+// A line of this side in which nothing is received: every direction it has is without that, or the one it would have by itself.
+const mute = (part) => {
+  const ways = /^a=(?:sendrecv|sendonly|recvonly|inactive)[^\r\n]*/gm, way = (part.match(ways) || ['a=sendrecv']).pop(), less = /^a=sendrecv/.test(way) ? 'a=sendonly' : 'a=inactive';
+  if (!/recv/.test(way)) return part;
+  return part.search(ways) < 0 ? part + less + '\r\n' : part.replace(ways, less);
+};
 const isEnded = (t) => t.stopped || t.direction === 'stopped' || t.currentDirection === 'stopped';
 const UnguardedConnection = window.RTCPeerConnection;
 // Goes below covers.js, whose steps take effect here and which ends the connection: each only does once every line there is goes through the worker for sure, and is only done once those it brought do.
@@ -104,7 +110,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     if (gone) throw new Error(gone);
     // each sender and receiver, with what's done once it goes through the worker for sure
     this.guarded = new Map();
-    // the lines of this side's offer that don't have the app's direction yet, by their mid
+    // the lines that receive nothing though this side's description says so, by their mid
     this.deaf = new Set();
     // the text of its last offer, and whether that's about to be there again, see provisional
     this.offer = '';
@@ -166,26 +172,36 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     if (!it || !this.deaf || !this.deaf.size) return it;
     return { type: it.type, sdp: eachLine(it.sdp, (part, mid) => (this.deaf.has(mid) ? part.replace(/^a=sendonly/m, 'a=sendrecv').replace(/^a=inactive/m, 'a=recvonly') : part)) };
   }
-  setLocalDescription(it) {
-    const set = (what) => super.setLocalDescription(what);
-    if (!this.guarded) return set(it);
-    if (it.type === 'offer') this.offer = it.sdp;
-    // What comes in a line is played from its offer on, also before the answer. So a new one receives nothing at first, until it goes through the worker.
-    const isNew = (mid) => !this.getTransceivers().some((t) => t.mid === mid), changed = [];
-    const deaf = it.type !== 'offer' ? it.sdp : eachLine(it.sdp, (part, mid) => {
-      const less = isNew(mid) ? part.replace(/^a=sendrecv/m, 'a=sendonly').replace(/^a=recvonly/m, 'a=inactive') : part;
-      if (less !== part) changed.push(mid);
+  // whether all that comes in the line [mid] goes through the worker for sure right now
+  isHeld(mid) {
+    const lines = this.getTransceivers().filter((t) => t.mid === mid);
+    return lines.length > 0 && lines.every((t) => isSure(t.receiver));
+  }
+  // Sets a description of this side, in which a line only receives if it's held right now. Whatever one lacks that for, nothing comes in it, such as in one that the app stopped before WebRTC had it.
+  setOwn(it) {
+    const shut = new Set(), before = this.deaf, sdp = eachLine(it.sdp, (part, mid) => {
+      const less = this.isHeld(mid) ? part : mute(part);
+      if (less !== part) shut.add(mid);
       return less;
     });
-    if (!changed.length) return this.between(() => set(it));
-    let isIn = false;
-    return this.between(() => {
-      changed.forEach((mid) => this.deaf.add(mid));
-      return set({ type: it.type, sdp: deaf }).then(() => { isIn = true; });
-    }).then(() => set(it)).then(() => this.deaf.clear(), (e) => {
-      // Half of an offer can't stay. One that was refused at once left all as it was.
-      if (isIn) endOnce(this, e); else this.deaf.clear();
+    // until it's set, the page may still see the one before
+    this.deaf = new Set(Array.from(before).concat(Array.from(shut)));
+    return super.setLocalDescription({ type: it.type, sdp: shut.size ? sdp : it.sdp }).then(() => { this.deaf = shut; }, (e) => {
+      this.deaf = before;
       throw e;
+    });
+  }
+  setLocalDescription(it) {
+    if (!this.guarded) return super.setLocalDescription(it);
+    if (it.type === 'offer') this.offer = it.sdp;
+    return this.between(() => this.setOwn(it)).then(() => {
+      // What comes in a line is played from its offer on, also before the answer. So a new one receives nothing until it's held, and then the same offer is set once more.
+      if (it.type !== 'offer' || !Array.from(this.deaf).some((mid) => this.isHeld(mid))) return;
+      return this.setOwn(it).catch((e) => {
+        // half of an offer can't stay
+        endOnce(this, e);
+        throw e;
+      });
     });
   }
   get signalingState() {
@@ -201,7 +217,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
   provisional(sdp) {
     const gone = sdp.split(/^m=/m).slice(1).filter((part) => /^\S+ 0 /.test(part) && !/^a=bundle-only/m.test(part)).map(midIn);
     this.isBetween = true;
-    return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => super.setLocalDescription({ type: 'offer', sdp: withoutLines(this.offer, gone) }).catch((e) => {
+    return super.setRemoteDescription({ type: 'answer', sdp: sdp }).then(() => this.setOwn({ type: 'offer', sdp: withoutLines(this.offer, gone) }).catch((e) => {
       endOnce(this, e);
       throw e;
     })).then(() => { this.isBetween = false; }, (e) => {
