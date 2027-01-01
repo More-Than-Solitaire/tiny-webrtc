@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Security: please update if your app encrypts
+
+This is only on Android and only in connections that encrypt: those of `TinyWebRtc` with an `EncryptionConfig`, of the engine with `connect(encrypts = true)`, and of `tiny-webrtc-compat` with a `FrameCryptor`. On iOS,
+the library doesn't encrypt yet. We found it ourselves, and don't know of anybody who used it. Nothing that isn't encrypted was heard or seen: this is about sound from somebody who has your app's key.
+
+- **A call server could make mute do nothing,** in 0.12.7. In 0.12.6 and before, sound that was muted could be heard without such a trick, see 0.12.7.
+  - **How:** the library reads the offers and answers, and so does WebRTC. If a server wrote a line in an odd way, WebRTC could understand it differently, so the library didn't notice that the line had another source. If your app
+    then muted it, turned it off or stopped it, it was still heard. What your app had muted before that stayed silent.
+  - **And** in a line for sound in which your app only sends, the server could have its sound played as well.
+  - **Who:** whoever carries both the offers and answers and the sound, which is mostly a call server. Nobody else on the way.
+  - **What it couldn't:** hear or see anything your app sent, or have anything played that wasn't encrypted with your app's key.
+  - **Now** the library refuses an offer or answer in which one of the lines that it goes by isn't written as the standards say. We held what it understands against what Chrome 159 does in 11,600 texts: in 0.12.7, 166 of them were taken
+    and understood in two ways, and now none.
+- If one of a line's candidates had the port 0, the library took the line for one that was turned down, and left out its last look at whether everything in it is kept back. We know of no way in which a server could have used that.
+
+Nothing changes in your app's code. `setRemoteDescription` and `accept` now fail for such an offer or answer, with `One of its lines is written in an odd way` and that line, and the call goes on as it was. Only a
+`PeerConnection` that answers ends with it, if it's the first offer. We held what 11 other projects write or test with against this, among them Firefox, Janus and LiveKit: nothing is refused that WebRTC takes. If yours is, please tell us.
+
+### Other fixes
+
+- **In connections that encrypt, an offer or answer whose lines end with a line feed only** ended the connection with `could be played without being decrypted`. The standard allows that, and now it's taken.
+
 ## 0.12.7 (2026-12-31)
 
 - **Encrypted sound could stay silent for good once the other side sent it from another source in the same line,** as some call servers do for another person: mostly if the old one still sent for a moment after the offer or answer

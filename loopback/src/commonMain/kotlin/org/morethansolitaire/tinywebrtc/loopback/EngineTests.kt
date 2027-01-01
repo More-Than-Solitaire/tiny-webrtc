@@ -2237,6 +2237,120 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
         return problems
     }
 
+    /**
+     * What the app mutes or turns off isn't heard, also if the other side names another source in a way that a script doesn't see: that's refused, and the call goes on as it was. It also goes on with the forms that are only
+     * unusual.
+     */
+    @Throws(Exception::class)
+    suspend fun whatIsMutedStaysSilentWhateverIsHidden() = withSealed(isAloud = true) { gets, sends, others ->
+        sends.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+        tone(sends, others, sends.connection.transceivers().single())
+        val own = sends.connection.createOffer()
+        sends.connection.setLocalDescription(own)
+        // without a source, WebRTC plays whatever comes, and goes on with that after it's told one
+        val plain = own.sdp.replace(Regex("(?m)^a=ssrc.*\r?\n"), "")
+
+        /** Has this side take such an offer and answer it */
+        suspend fun take(sdp: String): RtcDescription {
+            gets.connection.setRemoteDescription(RtcDescription("offer", sdp))
+            return gets.connection.createAnswer().also { gets.connection.setLocalDescription(it) }
+        }
+        sends.connection.setRemoteDescription(take(plain))
+        gets.connection.askStats(RtcConnection.Report { gets.ready() })
+        sends.connection.askStats(RtcConnection.Report { sends.ready() })
+        soon("connection") { gets.state.first { it == "connected" } }
+        val line = gets.connection.transceivers().single()
+        val ears = listened(line)
+        soon("sound") { ears.loud.first { it > 50 } }
+        val problems = ArrayList<String>()
+
+        /** Finds out how loud a second is, in which something has to come, and be heard only if it's [heard] */
+        suspend fun second(what: String, heard: Boolean) {
+            // it sums up a level that falls to a quarter every 110 ms, which takes a second after a loud tone
+            delay(if (heard) 1.seconds else 2.seconds)
+            val before = decoded(gets)
+            delay(1.seconds)
+            val after = decoded(gets)
+            val sound = after.sound - before.sound
+            val text = "$what: $sound in ${after.samples - before.samples} samples"
+            println(text)
+            if (after.samples - before.samples < 24_000 || heard != sound > 0.0) problems += text
+        }
+        val unusual = mapOf(
+            "only line feeds" to plain.replace("\r\n", "\n"),
+            "a space after the direction" to plain.replace("a=sendonly\r\n", "a=sendonly \r\n"),
+            "the direction twice" to plain.replace("a=sendonly\r\n", "a=sendonly\r\na=sendonly\r\n"),
+            "a direction for all lines" to plain.replaceFirst("m=audio", "a=recvonly\r\nm=audio"),
+            "attributes that begin alike" to plain.replace("a=sendonly\r\n", "a=sendonly\r\na=midi:1\r\na=ssrc-x\r\n"),
+        )
+        for ((what, sdp) in unusual) {
+            check(sdp != plain) { "There's nothing to change for $what" }
+            runCatching { take(sdp) }.onFailure { problems += "$what: $it" }
+        }
+        second("after unusual offers", heard = true)
+        val named = plain.replace(Regex("(?m)^a=sendonly\r\n"), "a=sendonly\r\na=ssrc:4242 cname:x\r\n")
+        val hidden = mapOf(
+            "a name after two colons" to named.replace("a=mid:", "a=mid::"),
+            "a name after another one" to named.replace(Regex("a=mid:(\\S+)"), "a=mid:x\r\na=mid mid:$1"),
+            "a source after two colons" to named.replace("a=ssrc:", "a=ssrc::"),
+        )
+        for ((i, form) in hidden.entries.withIndex()) {
+            val (what, sdp) = form
+            val refusal = runCatching { take(sdp) }.exceptionOrNull()
+            println("$what: $refusal")
+            if (refusal == null) problems += "$what: it isn't refused"
+            if (i == 1) line.remoteTrack.enable(false) else line.remoteTrack.setVolume(0.0)
+            second("$what, then silent", heard = false)
+            if (i == 1) line.remoteTrack.enable(true) else line.remoteTrack.setVolume(1.0)
+            second("$what, then no longer silent", heard = true)
+        }
+        check(gets.state.value == "connected") { "It's ${gets.state.value}" }
+        check(problems.isEmpty()) { problems.joinToString("\n") }
+    }
+
+    /**
+     * Nothing that isn't encrypted is decoded in a new line of this side if the answer calls it by the name of another one in a way that a script doesn't see: that's refused, and the right answer is taken after it. In both, the line
+     * names another source than the one that comes.
+     */
+    @Throws(Exception::class)
+    suspend fun playsNothingPlainOfAHiddenLine() = withSealed(isAloud = true) { gets, sends, others ->
+        sends.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+        tone(sends, others)
+        agree(sends, gets, sends)
+        soon("connection") { gets.state.first { it == "connected" } }
+        check(isHeard(listened(gets.connection.transceivers().single()))) { "The first line isn't heard, ${arrived(gets)}" }
+        gets.connection.addTransceiver(RtcTrack.AUDIO, null, RtcDirection.RECV_ONLY, emptyList(), emptyList())
+        val offer = gets.connection.createOffer()
+        gets.connection.setLocalDescription(offer)
+        sends.connection.setRemoteDescription(offer)
+        val added = sends.connection.transceivers().last()
+        added.setDirection(RtcDirection.SEND_ONLY)
+        // off, so that it sends what it gets as it is
+        Crypt(added.sender::encrypt)
+        added.sender.setTrack(others.microphone("a-tone"))
+        val answer = sends.connection.createAnswer()
+        sends.connection.setLocalDescription(answer)
+        val mids = Regex("(?m)^a=mid:(\\S+)").findAll(answer.sdp).map { it.groupValues[1] }.toList()
+        check(mids.size == 2) { "The answer has the lines $mids" }
+        val named = answer.sdp.replace(Regex("(?m)^a=ssrc.*\r?\n"), "").trimEnd() + "\r\na=ssrc:4242 cname:x\r\n"
+        val hidden = named.replace("a=mid:${mids[1]}\r\n", "a=mid:${mids[0]}\r\na=mid mid:${mids[1]}\r\n")
+            .replaceFirst("a=mid:${mids[0]}\r\n", "a=mid::${mids[0]}\r\n")
+        val refusal = runCatching { gets.connection.setRemoteDescription(RtcDescription("answer", hidden)) }.exceptionOrNull()
+        // what would be played by then
+        delay(1.seconds)
+        val first = decoded(gets, mid = mids[1])
+        println("The hidden line: $refusal, $first")
+        check(refusal != null) { "The answer isn't refused" }
+        gets.connection.setRemoteDescription(RtcDescription("answer", named))
+        soon("packets in the new line") {
+            while (arrived(gets).none { it.startsWith("mid ${mids[1]},") && "packetsReceived 0" !in it }) delay(100.milliseconds)
+        }
+        delay(1.seconds)
+        val then = decoded(gets, mid = mids[1])
+        println("The right answer: $then, ${arrived(gets)}")
+        check(first.samples == 0L && then.samples == 0L) { "What isn't encrypted is decoded: $first, then $then" }
+    }
+
     /** How the packets of the other side say which line they're for: with its mid, not at all, or not though the descriptions say so, as with some servers */
     private enum class Mids { SENT, MISSING, ONLY_SAID }
 

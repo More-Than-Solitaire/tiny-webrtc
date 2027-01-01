@@ -189,6 +189,22 @@ for (const [what, steps] of Object.entries(WAYS)) {
   });
 }
 
+test('plays nothing as it is in lines that WebRTC writes with the port 0 although they are in use, as one of their candidates has it', async () => {
+  const candidate = 'a=candidate:1 1 udp 2130706431 127.0.0.1 0 typ host\r\n';
+  for (const chrome of [109, 124, 133, 140, 159]) for (const isEarly of [false, true]) for (const isAnswer of [false, true]) for (const isLater of [false, true]) {
+    const it = sealed(undefined, chrome), name = `Chrome ${chrome}${isEarly ? ', sent early' : ''}, ${isAnswer ? 'answer' : 'offer'}${isLater ? ', candidate on its own' : ''}`;
+    it.first.isEarly = isEarly;
+    if (isAnswer) { it.js("at(1).addTrack(1, 7, 'mic', ['me'])"); await it.does('setLocal(null)'); }
+    // it can also come by itself, while the description takes effect
+    if (isLater) it.first.meanwhile = () => { if (it.first.remote && !it.first.remote.sdp.includes(candidate)) it.first.remote = { type: it.first.remote.type, sdp: it.first.remote.sdp + candidate }; };
+    const sdp = theirs(1, ['0', 'sendrecv', 5]) + (isLater ? '' : candidate);
+    assert.equal(await it.does(remote(isAnswer ? 'answer' : 'offer', sdp)), 'done ', name);
+    if (!isAnswer) await it.does('setLocal(null)');
+    assert.deepEqual(it.first.plain(), [], name);
+    assert.equal(it.first.covered.size, 1, name);
+  }
+});
+
 test('a line that the app stopped is no reason to end the call, and plays nothing', async () => {
   for (const isAsked of [false, true]) {
     const it = sealed();
@@ -970,6 +986,83 @@ test('a description that WebRTC reads in another way than the script ends the co
     assert.match(await odd.does(remote('offer', theirs(1, ['a', 'sendrecv', 5]).replace(from, to))), /^undone /);
   }
   assert.deepEqual(odd.first.given, []);
+});
+
+/** Forms of lines that WebRTC reads in another way than a script, each as what makes it of the plain one */
+const ODD = {
+  'a name after two colons': (it) => it.replace('a=mid:', 'a=mid::'),
+  'a name after another one': (it) => it.replace(/a=mid:(\S+)/, 'a=mid:x\r\na=mid mid:$1'),
+  'a source after two colons': (it) => it.replace('a=ssrc:', 'a=ssrc::'),
+  'a direction that is none': (it) => it.replace(/a=(sendrecv|sendonly)/, 'a=recvonlyx'),
+  'a direction with a tab': (it) => it.replace(/a=(sendrecv|sendonly)/, 'a=inactive\t'),
+  'another direction before': (it) => it.replace(/a=(sendrecv|sendonly)/, 'a=recvonly\r\na=$1'),
+};
+
+test('what the app makes silent or stops is silent, also if the server tries to hide that it names another source', async () => {
+  const off = { muted: (it, line) => it.first.turn(line, { volume: 0 }), 'turned off': (it, line) => it.first.turn(line, { isOn: false }), stopped: (it, line) => line.stop() };
+  for (const chrome of [109, 113, 124, 133, 140, 159]) for (const [form, odd] of Object.entries(ODD)) for (const [way, does] of Object.entries(off)) {
+    const it = sealed(undefined, chrome), name = `Chrome ${chrome}, ${form}, ${way}`;
+    it.first.sending.set('0', 10);
+    assert.equal(await it.does(remote('offer', theirs(1, ['0', 'sendonly']))), 'done ', name);
+    await it.does('setLocal(null)');
+    it.first.packets();
+    const [line] = it.first.lines;
+    assert.deepEqual([it.first.isHeard('0'), line.levels.others], [true, 1], name);
+    assert.match(await it.does(remote('offer', odd(theirs(2, ['0', 'sendonly', 20])))), /^undone /, name);
+    // the call goes on as it was
+    assert.deepEqual([it.first.signalingState, it.last('failed'), it.first.isHeard('0'), line.levels.others], ['stable', undefined, true, 1], name);
+    does(it, line);
+    it.first.packets();
+    assert.ok(line.levels.others <= 1e-6 && (line.source === null || line.levels.named <= 1e-6), `${name}: ${JSON.stringify(line.levels)}`);
+  }
+});
+
+test('a server can not have a line play in which the app only sends, however it writes its answer', async () => {
+  for (const chrome of [109, 113, 124, 133, 140, 159]) for (const [form, odd] of Object.entries({ 'nothing odd': (it) => it, ...ODD })) for (const sources of [[], [5]]) {
+    const it = sealed(undefined, chrome), name = `Chrome ${chrome}, ${form}, ${sources.length} sources`;
+    it.js("at(1).addTransceiver(1, 'audio', null, null, [], 'sendonly', [])");
+    await it.does('setLocal(null)');
+    // some say nothing of streams
+    const how = await it.does(remote('answer', odd(theirs(1, ['0', 'sendrecv', ...sources])).replace(sources.length ? '' : /a=msid:.*\r\n/, '')));
+    if (form !== 'nothing odd' && (sources.length || form !== 'a source after two colons')) assert.match(how, /^undone Error: One of its lines /, name);
+    assert.doesNotMatch(it.first.lines[0].currentDirection ?? '', /recv/, name);
+  }
+});
+
+test('takes the forms that others write, and refuses all that WebRTC and a script read in different ways', async () => {
+  const plain = theirs(1, ['0', 'sendrecv', 5]), id = '{0b5a0e4c-5f0e-4d5b-9c55-6a3f6b1f2c11}';
+  const taken = {
+    'no more line breaks than needed': plain.replace(/\r\n/g, '\n'), 'a word as the name': plain.replace('a=mid:0', 'a=mid:audio'), 'a UUID as the name': plain.replace('a=mid:0', 'a=mid:0b5a0e4c-5f0e-4d5b-9c55-6a3f6b1f2c11'),
+    'no name': plain.replace('a=mid:0\r\n', ''), 'no direction': plain.replace('a=sendrecv\r\n', ''), 'the same direction twice': plain.replace('a=sendrecv', 'a=sendrecv\r\na=sendrecv'),
+    'a space after the direction': plain.replace('a=sendrecv', 'a=sendrecv '), 'a direction for all lines too': plain.replace('m=audio', 'a=recvonly\r\nm=audio'),
+    'a stream without a track': plain.replace(/a=msid:.*/, 'a=msid:x'), 'no stream': plain.replace(/a=msid:.*/, `a=msid:- ${id}`), 'ids as Firefox has them': plain.replace(/a=msid:.*/, `a=msid:${id} ${id}`), 'a space after the track': plain.replace(/a=msid:.*/, 'a=msid:a b '),
+    'ids as servers have them': plain.replace(/a=msid:.*/, 'a=msid:PA_x|camera TR_y:0/z'), 'streams said twice': plain.replace(/(a=msid:)(\S+) (\S+)/, '$1$2 $3\r\n$1other $3'),
+    'all that there is about a source': plain.replace('a=ssrc:5 cname:them', 'a=ssrc:5 cname:them\r\na=ssrc:5 msid:them 0\r\na=ssrc:5 mslabel:them\r\na=ssrc:5 label:0'), 'a name of a source with colons and spaces': plain.replace('cname:them', 'cname:{them}: and others '), 'an empty one': plain.replace('cname:them', 'cname:'),
+    'groups': plain.replace('m=audio', 'a=group:BUNDLE 0\r\na=group:LS 0 \r\na=msid-semantic:WMS *\r\nm=audio'), 'none in the group': plain.replace('m=audio', 'a=group:BUNDLE\r\nm=audio'), 'attributes that begin alike': plain.replace('a=mid:0', 'a=mid:0\r\na=midi:x\r\na=ssrc-audio\r\na=msid-x:1\r\na=groups: 1'),
+    'sources for repeating': plain + 'a=ssrc-group:FID 5 6\r\n', 'a line that goes along': plain.replace('audio 9', 'audio 0') + 'a=bundle-only\r\n', 'one that is turned down': plain + 'm=video 0 UDP/TLS/RTP/SAVPF 0\r\na=inactive\r\na=mid:1\r\n', 'one for data': plain + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:1\r\n',
+  };
+  for (const [what, sdp] of Object.entries(taken)) for (const chrome of [109, 159]) {
+    const it = sealed(undefined, chrome);
+    // the fake makes up no names, unlike Chrome 159, which takes this one as well
+    if (what === 'no name') { assert.equal(it.context.oddityOf(sdp), undefined); continue; }
+    assert.deepEqual([await it.does(remote('offer', sdp)), it.last('failed')], ['done ', undefined], `Chrome ${chrome}, ${what}`);
+  }
+  const lines = {
+    'a=mid:0': ['a=mid', 'a=mid:', 'a=mid::0', 'a=mid: 0', 'a=mid:0 ', 'a=mid :0', 'a=mid mid:0', 'a=mid:0:', 'a=mid:0\0', 'a=mid:0\ra=x', 'a=mid:0\u2028', 'a=mid:0\u2029', 'a=mid:0\r\na=mid:0', 'a=mid:0\r\na=mid:1'],
+    'a=sendrecv': ['a=sendrecv:', 'a=sendrecv x', 'a=sendrecv:x', 'a=sendrecvx', 'a=sendrecv\t', 'a=sendrecv\0', 'a=recvonly\u00a0', 'a=inactive-x', 'a=recvonly\r\na=sendrecv', 'a=sendrecv\r\na=inactive '],
+    'a=ssrc:5 cname:them': ['a=ssrc', 'a=ssrc:', 'a=ssrc:5', 'a=ssrc:5 ', 'a=ssrc:5 x', 'a=ssrc::5 cname:x', 'a=ssrc:5  cname:x', 'a=ssrc:-0 cname:x', 'a=ssrc:+5 cname:x', 'a=ssrc:05 cname:x', 'a=ssrc:5\tcname:x', 'a=ssrc ssrc:5 cname:x', 'a=ssrc:x cname:x', 'a=ssrc-group::FID 5 6', 'a=ssrc-group:FID', 'a=ssrc-group:FID  5', 'a=ssrc-group:FID -0'],
+    'a=msid:them 0': ['a=msid', 'a=msid:', 'a=msid::them 0', 'a=msid: them 0', 'a=msid:them  0', 'a=msid:them 0 0', 'a=msid msid:them', 'a=msid:them\t0'],
+    'm=audio 9 UDP 111': ['m=audio 00 UDP 111', 'm=audio -0 UDP 111', 'm=audio  9 UDP 111', 'm= audio 9 UDP 111', 'm=audio 9', 'm=audio\t9 UDP 111', 'm=audio 9  UDP 111'],
+  };
+  for (const [line, all] of Object.entries(lines)) for (const odd of all) {
+    const it = sealed(), sdp = plain.replace(line, () => odd);
+    assert.notEqual(sdp, plain, line);
+    assert.match(await it.does(remote('offer', sdp)), /^undone Error: (One of its lines |It has odd )/, JSON.stringify(odd));
+    // WebRTC never gets it, and takes the next one
+    assert.equal(it.first.given.length, 0, JSON.stringify(odd));
+    assert.deepEqual([await it.does(remote('offer', plain)), it.last('failed')], ['done ', undefined], JSON.stringify(odd));
+  }
+  for (const odd of ['a=group::BUNDLE 0', 'a=group: BUNDLE 0', 'a=group:BUNDLE  0', 'a=group x:BUNDLE 0', 'a=bundle-onlyx', 'a=bundle-only:', 'a=bundle-only x']) assert.match(sealed().context.oddityOf(plain.replace('m=audio', `${odd}\r\nm=audio`)) ?? '', /odd way: a=/, odd);
 });
 
 test('a line with the port 0 that goes along with another is made safe like any, and its end need not have a line break', async () => {

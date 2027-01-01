@@ -13,7 +13,7 @@ const quiet = (part) => part.replace(/^a=(sendrecv|sendonly|recvonly|inactive)\r
 // one with a track that nobody has; WebRTC refuses a description in which two lines have the same
 const tracked = (part) => part + 'a=msid:- ' + crypto.randomUUID() + '\r\n';
 // one without its tracks and streams
-const nameless = (part) => part.replace(/^a=msid:.*\r\n/gm, '');
+const nameless = (part) => part.replace(/^a=msid:.*\r?\n/gm, '');
 // One without its sources. Some servers only say there what stream and track it is, and a track keeps the id that it starts with. Without any, WebRTC wouldn't let go of what it began to play before.
 const unnamed = (part) => {
   const text = (/^a=msid:/m.test(part) ? part : part.replace(/^a=ssrc:\d+ msid:/m, 'a=msid:')).replace(/^a=ssrc(-group)?:.*\r?\n/gm, '');
@@ -41,14 +41,25 @@ function readBack(sdp) {
     if (text === 'a=recvonly' || text === 'a=inactive') part.sends = false;
     if (text.indexOf('a=ssrc') === 0) part.isNamed = true;
     if (text.indexOf('a=msid:') === 0) part.hasTrack = true;
-    if (text === 'a=bundle-only') part.isOff = false;
+    // a line in use has the port of one of its candidates, which can be 0 as well
+    if (text === 'a=bundle-only' || /^a=candidate:\S+ \d+ udp \S+ \S+ 0 /i.test(text)) part.isOff = false;
   });
   return parts.filter((part) => part.isMedia);
 }
+// The lines that the scripts go by, and how each has to be written: as in its RFC, with nothing but spaces after that. WebRTC reads some others too, and not as a script does: to it, `a=mid::0` is the name 0, and `a=recvonlyx` is nothing.
+// So whoever reads another one in a script has to add it here.
+const readHere = /^(m=|a=((mid|msid|ssrc|ssrc-group|group)([: ]|$)|sendrecv|sendonly|recvonly|inactive|bundle-only))/;
+const wellWritten = new RegExp('^(m=\\S+ (0|[1-9]\\d*) \\S+ .*|a=(mid:[^\\s:]+|(sendrecv|sendonly|recvonly|inactive|bundle-only) *|msid:[^\\s:]\\S*( \\S+)? *'
+  + '|ssrc:(0|[1-9]\\d*) [^\\s:]+:.*|ssrc-group:[^\\s:]+( \\d+)+ *|group:[^\\s:]+( \\S+)* *))$');
 // why such a description is refused, or undefined: what no honest side writes, and what a script and WebRTC take apart in different ways
 function oddityOf(sdp) {
-  if (/\r(?!\n)|[\u2028\u2029]/.test(sdp)) return 'It has odd line breaks';
-  if (sdp.split(/^m=/m).some((part) => (part.match(/^a=mid:/gm) || []).length > 1)) return 'One of its lines has several names';
+  if (/\r(?!\n)|[\0\u2028\u2029]/.test(sdp)) return 'It has odd line breaks';
+  const odd = sdp.split(/\r?\n/).find((line) => readHere.test(line) && !wellWritten.test(line));
+  if (odd !== undefined) return 'One of its lines is written in an odd way: ' + odd.slice(0, 100);
+  const parts = sdp.split(/^m=/m), all = (part, what) => new Set(part.match(what) || []).size;
+  if (parts.some((part) => (part.match(/^a=mid:/gm) || []).length > 1)) return 'One of its lines has several names';
+  // WebRTC goes by the last one
+  if (parts.some((part) => all(part, /^a=(sendrecv|sendonly|recvonly|inactive)/gm) > 1)) return 'One of its lines has several directions';
 }
 // Has WebRTC look again at what keeps the sound of these lines back. As long as a line has no source, it only does when the track is turned off or on, and everything that comes in it from then on is kept back, whatever is named.
 const lookAgain = (lines) => lines.forEach((t) => {

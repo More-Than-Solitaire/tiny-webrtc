@@ -604,6 +604,8 @@ test('refuses an offer whose lines WebRTC takes for others than they seem to be,
   const tricks = [
     `m=audio 9 X 0\r\na=mid:0\r\na=mid:3\r\n${named}`,
     ...['\r', '\u2028', '\u2029'].map((end) => `m=audio 9 X 0\r\na=mid:3\r\na=x-foo:${end}m=audio${end}a=mid:0\r\n${named}`),
+    // names and sources that the script would look for elsewhere
+    ...['a=mid::3', 'a=mid mid:3', 'a=mid:3\r\na=ssrc::77 cname:c', 'a=mid:3\r\na=recvonlyx'].map((it) => `m=audio 9 X 0\r\n${it}\r\n${named}`),
     // in what WebRTC keeps as it is
     ...['\r', '\u2028'].map((end) => `m=audio 9 X 0\r\na=mid:3\r\na=fmtp:111 x=1${end}m=audio${end}a=mid:0\r\n${named}`),
   ];
@@ -611,7 +613,7 @@ test('refuses an offer whose lines WebRTC takes for others than they seem to be,
     const { page, answers } = answering();
     await answers(known);
     const [reason, given] = await answers(known + trick);
-    assert.match(reason, /odd line breaks|several names/, trick);
+    assert.match(reason, /odd line breaks|several names|in an odd way/, trick);
     assert.equal(given, 0, 'The connection got to see it');
     // and goes on
     const next = known + part('audio', 4, 14);
