@@ -2040,7 +2040,6 @@ class EngineTests(
         } ?: error("Not every line sent something, $what: $sent${onFail()}")
     }
 
-
     /** What [side]'s stats say of what goes through each line: its kind, its source, how many packets and how many frames were coded */
     private suspend fun arrived(side: Side): List<String> = side.connection.stats().split("},{").filter {
         "bound-rtp\"" in it &&
@@ -2065,7 +2064,9 @@ class EngineTests(
         if (way == Way.TAKES_BACK) {
             // the same once with the old ALONE, where the rollback goes through rule.js: it refuses the rollback by itself, covers.js aside, so this side throws at it
             val refused = runCatching { played(way, isHeldBack = true, Patience(), rollsBack = ALONE) }.exceptionOrNull()
-            check(refused?.message?.contains("takes no rollback") == true) { "rule.js didn't refuse the rollback by itself, $way: $refused" }
+            check(refused?.message?.contains("takes no rollback") == true) {
+                "rule.js didn't refuse the rollback by itself, $way: $refused"
+            }
             println("$way: with the old ALONE, rule.js refuses the rollback by itself: ${refused?.message}")
         }
     }
@@ -3455,7 +3456,15 @@ class EngineTests(
                     )
                 }) {
                     // the side that takes its glare offer back sends the rollback to the web view by itself (see ROLLS_BACK_ALONE); rule.js would end the reused lines on it
-                    it.connection.page.run(if (it == gets) byItself else if (way == Way.TAKES_BACK) rollsBack else ALONE)
+                    it.connection.page.run(
+                        if (it == gets) {
+                            byItself
+                        } else if (way == Way.TAKES_BACK) {
+                            rollsBack
+                        } else {
+                            ALONE
+                        },
+                    )
                 }
                 for (it in listOf(gets, sends)) it.connection.start(RtcConfig(), rollsBack = true, it)
                 gets.connection.page.run(BESIDE_OTHERS)
@@ -3641,12 +3650,14 @@ class EngineTests(
                 }
                 fun all(side: Side) =
                     side.connection.transceivers().map { "${it.mid} ${it.direction} ${it.currentDirection} ${it.isStopped}" }
+
                 // each line's mid, direction, currentDirection, whether it ended and whether its sender has a track, next to what each outbound line sent,
                 // so a line that sends nothing can be told from one the guard turned off (ended or stopped) or one that only receives. The transform and the
                 // live encodings are the page's to see; a line that's sendonly with a track and a mid but sends nothing points to its encoder or the web view.
                 suspend fun lineState(side: Side): String {
                     val out = side.connection.stats().split("},{").filter { "\"outbound-rtp\"" in it }.map {
-                        it.substringAfter("\"mid\":\"", "?").substringBefore('"') + "=" + it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit)
+                        it.substringAfter("\"mid\":\"", "?").substringBefore('"') + "=" +
+                            it.substringAfter("\"packetsSent\":", "0").takeWhile(Char::isDigit)
                     }
                     return side.connection.transceivers().joinToString(", ") {
                         "[${it.mid} ${it.direction} ${it.currentDirection} stopped=${it.isStopped} track=${it.sender.track != null}]"
@@ -3689,7 +3700,13 @@ class EngineTests(
                     it.it.setKey(0, key)
                     it.it.turn(true)
                 }
-                soon("pictures with the key, $way") { while (decoded(gets).pictures < 10) delay(200.milliseconds) }
+                // not soon(), so the failure says whether any picture came and whether the sender sent, not just that none did
+                withTimeoutOrNull(60.seconds) { while (decoded(gets).pictures < 10) delay(200.milliseconds) }
+                    ?: error(
+                        "No pictures with the key, $way: ${decoded(
+                            gets,
+                        )}, what got here ${arrived(gets)}, and what's sent ${arrived(sends)}",
+                    )
                 // a track has only what comes from the sources that its line names
                 offered(null)
                 for ((line, it) in eyes) {
@@ -3758,6 +3775,7 @@ class EngineTests(
         val SECRET = "a secret nobody may see".encodeToByteArray()
 
         // PlainConnection is rule.js's own class, so ALONE and PLAIN_BELOW keep rule.js under the connection and only drop covers.js: a genuine "WebKit alone" only while unsealed, since sealed, rule.js still holds everything back below. Every control that runs them must decode plain, so one that is secretly still guarded fails loudly rather than passing as a false "nothing plain".
+
         /** Has a page hold back nothing but what's below covers.js, whatever it's told */
         const val ALONE = "window.RTCPeerConnection = class extends PlainConnection { guardAs() {} }"
 
