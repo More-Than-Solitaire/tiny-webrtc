@@ -2053,7 +2053,8 @@ class EngineTests(
 
     /**
      * What a web view decoded so far: how many [pictures], how much [sound], which is 0 for silence and for what it plays with no volume, and how many [samples] of sound came out of its buffer, whatever
-     * they're like. These only count what arrived and was let through, and nothing that the web view makes up for what's missing.
+     * they're like. [samples] counts audio lines only: jitterBufferEmittedCount is frames, and for a video line that's its pictures, so summing it over every line would count a picture again as a sample.
+     * These only count what arrived and was let through, and nothing that the web view makes up for what's missing.
      */
     private data class Decoded(val pictures: Int, val sound: Double, val samples: Long)
 
@@ -2063,8 +2064,56 @@ class EngineTests(
             "\"inbound-rtp\"" in part && besides.none { "\"ssrc\":$it," in part } && (mid == null || "\"mid\":\"$mid\"" in part)
         }
 
-        fun sum(name: String) = all.sumOf { it.substringAfter("\"$name\":", "0").takeWhile { c -> c !in ",}]" }.toDoubleOrNull() ?: 0.0 }
-        return Decoded(sum("framesDecoded").toInt(), sum("totalAudioEnergy"), sum("jitterBufferEmittedCount").toLong())
+        fun sum(name: String, audioOnly: Boolean = false) = all.filter { !audioOnly || "\"kind\":\"audio\"" in it }
+            .sumOf { it.substringAfter("\"$name\":", "0").takeWhile { c -> c !in ",}]" }.toDoubleOrNull() ?: 0.0 }
+        return Decoded(sum("framesDecoded").toInt(), sum("totalAudioEnergy"), sum("jitterBufferEmittedCount", audioOnly = true).toLong())
+    }
+
+    /** Writes down what each line that receives counts and is, on one clock, whenever that changes */
+    private inner class Watch {
+        private val clock = TimeSource.Monotonic.markNow()
+        private val last = HashMap<String, String>()
+        private val eyes = HashMap<RtcTransceiver, Eye>()
+        val log = StringBuilder()
+
+        /** The lines that decoded anything, as they were then */
+        val decoding = LinkedHashMap<String, String>()
+
+        /** Notes a step */
+        fun mark(what: String) {
+            log.append("${clock.elapsedNow().inWholeMilliseconds} ms  * $what\n")
+        }
+
+        /** Looks once. eye says how many pictures the app got of the line, -1 if nobody asked for them yet. */
+        suspend fun look(side: Side) {
+            val lines = side.connection.transceivers()
+            // the line's own, as what the test listens with is there only later
+            for (it in lines) if (!it.isAudio && it !in eyes) eyes[it] = Eye(it.remoteTrack)
+            for (part in side.connection.stats().split("},{").filter { "\"inbound-rtp\"" in it }) {
+                fun of(name: String) = part.substringAfter("\"$name\":", "-").takeWhile { it !in ",}]" }.trim('"')
+                val line = lines.firstOrNull { it.mid == of("mid") }
+                val name = "${of("kind")} ${of("mid")} ${of("ssrc")}"
+                val row =
+                    "$name: packets=${of(
+                        "packetsReceived",
+                    )} frames=${of(
+                        "framesReceived",
+                    )} decoded=${of("framesDecoded")} keys=${of("keyFramesDecoded")} buffer=${of("jitterBufferEmittedCount")} " +
+                        "energy=${of("totalAudioEnergy")} eye=${line?.let {
+                            eyes[it]?.seen?.value
+                        } ?: -1} stopped=${line?.isStopped} ${line?.direction} ${line?.currentDirection}"
+                val hasAny =
+                    (of("framesDecoded").toIntOrNull() ?: 0) > 0 ||
+                        (of("kind") == "audio" && (of("jitterBufferEmittedCount").toLongOrNull() ?: 0) > 0)
+                if (last.put(name, row) !=
+                    row
+                ) {
+                    log.append("${clock.elapsedNow().inWholeMilliseconds} ms  ${if (hasAny) "!" else " "} $row\n")
+                }
+                if (hasAny) decoding[name] = row
+            }
+            for ((line, eye) in eyes) if (eye.seen.value > 0) decoding["eye ${line.mid}"] = "${eye.seen.value} pictures for the app"
+        }
     }
 
     /** The shapes the decoder's stats show as last decoded now, across [side]'s video lines; empty if none has a frame size yet */
@@ -2119,6 +2168,27 @@ class EngineTests(
         println("$way: by itself, the web view decodes $plain of what isn't encrypted")
         check(plain.samples > 0 || !isStrict) { "The web view decodes no sound that isn't encrypted by itself either, $way: $plain" }
         played(way, isHeldBack = true, patience)
+    }
+
+    /** Goes through the way STOPPED again and again for so many [minutes], and tells of each round what every line did if one decoded anything */
+    suspend fun watchesStoppedLines(minutes: Int) {
+        val start = TimeSource.Monotonic.markNow()
+        var (rounds, some, broken) = List(3) { 0 }
+        while (start.elapsedNow() < minutes.minutes) {
+            val watch = Watch()
+            val error = runCatching { played(Way.STOPPED, isHeldBack = true, Patience(), watch = watch) }.exceptionOrNull()
+            rounds++
+            if (error != null) broken++
+            if (watch.decoding.isNotEmpty()) some++
+            println(
+                "ROUND $rounds after ${start.elapsedNow().inWholeSeconds} s: ${watch.decoding.values.joinToString("; ").ifEmpty {
+                    "nothing"
+                }}${error?.let { ", ended by $it" } ?: ""}",
+            )
+            // the first one says how a usual round goes
+            if (watch.decoding.isNotEmpty() || rounds == 1) println(watch.log)
+        }
+        println("ROUNDS $rounds, some $some, broken $broken")
     }
 
     /** A tone with so many [waves] in a row, with its pitch in [hertz] */
@@ -3329,6 +3399,7 @@ class EngineTests(
         hertz: Int = 440,
         isStrict: Boolean = false,
         byItself: String = alone,
+        watch: Watch? = null,
         tells: (String?) -> Unit = {},
     ): Decoded {
         val (mine, others) = List(2) { newEngine(object : RtcEngine.Events {}) }
@@ -3522,7 +3593,11 @@ class EngineTests(
         var mayPlay = !isHeldBack
 
         /** What was decoded before it may be; lines that ended are no longer there at the end. Chromium decodes some sound of such lines, with the volume 0. */
-        suspend fun plain(): String? = if (mayPlay || unguarded == null) {
+        suspend fun plain(): String? = if (watch != null) {
+            // it goes on, to see what else comes and whether the app gets it
+            watch.look(gets)
+            null
+        } else if (mayPlay || unguarded == null) {
             null
         } else {
             decoded(gets).takeIf { it != Decoded(0, 0.0, 0) && !mayPlay }?.let { "It played what isn't encrypted, $way: $it" }
@@ -3697,17 +3772,25 @@ class EngineTests(
                     for (it in quiet) it.sender.setTrack(others.microphone("a-tone"))
                 }
                 if (way == Way.STOPPED) {
+                    watch?.mark("STOPPED begins with ${gets.connection.transceivers().size} lines")
                     add(sends, RtcDirection.SEND_ONLY)
+                    watch?.mark("added a sending line, offered(2000)")
                     offered(2000)
+                    watch?.mark("stopping gets' last line")
                     gets.connection.transceivers().last().stop(now = false)
                     add(gets, RtcDirection.RECV_ONLY)
+                    watch?.mark("added a receiving line, offers it, and stops it before the answer")
                     answered(own()) { gets.connection.transceivers().last().stop(now = false) }
+                    watch?.mark("stopping the third line still up")
                     // not the first one, whose way through the network the others share
                     gets.connection.transceivers().filter { !it.isStopped }[2].stop(now = false)
+                    watch?.mark("offered(3000)")
                     offered(3000)
+                    watch?.mark("offered(4000)")
                     offered(4000)
                     // up to Chrome 124 at least, an answer only pauses a line that the app stopped, so the other side still has it
                     fed.keys.removeAll { it.isStopped || it.currentDirection == RtcDirection.INACTIVE }
+                    watch?.mark("STOPPED setup done")
                 }
                 // only sound, as WebRTC 113 can refuse pictures whose right names come this early
                 if (way == Way.CHANGES) for (i in 1..5) offered(1000, sound = if (i % 2 == 0) null else 2000 + 100 * i)
@@ -3773,6 +3856,7 @@ class EngineTests(
                     return@unlessPlain early ?: decoded(gets)
                 }
                 patience.sitOut(PLAIN, atLeast = 3.seconds)
+                if (watch != null) return@unlessPlain decoded(gets)
                 val plain = decoded(gets)
                 check(plain == Decoded(0, 0.0, 0)) { "It played what isn't encrypted, $way: $plain" }
                 staysSilent("before there's a cryptor")
