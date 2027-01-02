@@ -170,10 +170,11 @@ function stopLine(key) {
     const waits = rests([it.t]);
     stopping.add(it.t);
     if (waits) {
-      // its track isn't stopped yet, as the line may have to stay, and the other side can take it for a new one then
+      // its track ends here too, before the wait: a shaded line keeps its last picture back, but its sound was still heard otherwise. The line may still have to stay; the other side takes a new track in it for a fresh one, see fresh.
       shade(it, true);
+      it.t.receiver.track.stop();
       // the next step waits for it, as its offer would still have the line otherwise
-      return steps = steps.then(() => waits).then((isOver) => (isOver ? whenSet(() => { it.t.receiver.track.stop(); it.t.stop(); }) : rest(it))).catch(() => {});
+      return steps = steps.then(() => waits).then((isOver) => (isOver ? whenSet(() => it.t.stop()) : rest(it))).catch(() => {});
     }
     // nothing is heard any more, though the line may only end in a moment
     it.t.receiver.track.stop();

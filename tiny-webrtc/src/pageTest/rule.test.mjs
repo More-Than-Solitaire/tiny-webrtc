@@ -121,7 +121,7 @@ class WebKit extends FakeMedia {
     let way = it.direction, isStopping = false;
     delete it.direction;
     Object.setPrototypeOf(it, web.Line.prototype);
-    Object.assign(web.lineOf(it), { get: () => (way === 'stopped' && !web.tellsEnd ? 'inactive' : way), stop: () => { if (way !== 'stopped') ends(); way = 'stopped'; isStopping = true; },
+    Object.assign(web.lineOf(it), { get: () => (way === 'stopped' && !web.tellsEnd ? 'inactive' : way), stop: () => { if (way === 'stopped') return; isStopping = true; it.receiver.isScripted = false; if (/recv/.test(it.currentDirection ?? '')) this.leaks().forEach((what) => web.leaked.add(what)); else ends(); way = 'stopped'; },
       // one that ended stays so, and only for one that the app stopped WebKit says it
       set: (to) => { if (way !== 'stopped') way = to; else if (isStopping && to !== 'stopped') throw Object.assign(new Error('It ended'), { name: 'InvalidStateError' }); } });
     Object.assign(it, { all: false, isThere: false, isNamed: false, hears: false, limits, setCodecPreferences: (list) => { limits.push(list.map((one) => one.mimeType)); } });
@@ -152,7 +152,7 @@ class WebKit extends FakeMedia {
     if (it && it.isThere && !it.isNamed) it.all = true;
   }
   /** The other side sends in a line from now on, and names a source for that or not; only the latter has WebRTC hand on again what it goes through */
-  opens(it, isNamed) { it.isNamed = isNamed; if (!isNamed && it.receiver.isScripted) it.all = true; }
+  opens(it, isNamed) { it.isNamed = isNamed; if (!isNamed && it.receiver.isScripted) it.all = true; if (it.receiver.track.stopped) { it.receiver.track.stopped = false; it.receiver.track.enabled = true; it.receiver.isScripted = it.receiver.transform !== null; } }
   /** What an answer can't take is turned down in it: a codec that only has the right name */
   async createAnswer() {
     const it = await super.createAnswer(), theirs = understood(this.remote.sdp);
@@ -760,11 +760,13 @@ async function sendingCall(how) {
 /** The lines of a description, of which the second is turned down */
 const withoutSecond = (version, direction = 'sendrecv') => theirs(version, ['0', direction, 5], ['1', 'inactive']).replace(/m=audio 9(?= UDP 111\r\na=mid:1)/, 'm=audio 0');
 const isClosed = (it) => it.first.signalingState === 'closed', hasEnded = (it) => it.first.lines.length < 2 || !!it.first.lines[1].hasEnded;
+// Ended for the app: at once when it stops a line, before a description ends it in WebKit (hasEnded). The app's own view of the line is stopped, though the worker still holds it for WebRTC.
+const endedForApp = (it, i = 1) => { const line = it.first.lines[i]; return !line || line.direction === 'stopped' || !!line.hasEnded; };
 
-/** Every way in which WebKit ends a line or a connection for good: what has it do so, and whether it did */
+/** Every way in which a line or a connection ends for good: what has it do so, and whether the app's side of it is over. A line the app stops is over for the app at once; WebKit ends it only once a description turns it down, see endedInWebKit. */
 const ENDS = {
-  'the app stops a line': [(it) => it.js('at(1).stopLine(2)'), hasEnded],
-  'the app stops a line while a description is set': [(it) => { it.begins('setLocal(null)'); it.js('at(1).stopLine(2)'); }, hasEnded],
+  'the app stops a line': [(it) => it.js('at(1).stopLine(2)'), endedForApp],
+  'the app stops a line while a description is set': [(it) => { it.begins('setLocal(null)'); it.js('at(1).stopLine(2)'); }, endedForApp],
   'the app closes the connection': [(it) => it.js('at(1).close()'), (it) => isClosed(it) && it.posts.some((one) => one.startsWith('1 shut'))],
   'the app closes it right after it stopped a line': [(it) => it.js('at(1).stopLine(2); at(1).close()'), isClosed],
   'an answer turns a line down': [(it) => { it.begins('setLocal(null)'); it.begins(remote('answer', withoutSecond(2))); }, hasEnded],
@@ -778,6 +780,8 @@ const ENDS = {
   'the worker is gone without a word': [(it) => { it.web.isAlive = false; it.js("endAll('it is gone')"); }, isClosed],
   'the worker does not take another line': [(it) => { it.js("endOnce(at(1).senderOf(1) && Array.from(holding)[0], new Error('not taken'))"); }, isClosed],
 };
+// Whether this end keeps the line's worker on: a line the app stops keeps it until a description turns it down, so what the encoder still brings out is held, not sent as it is. When its sender waits first, even one stopped mid-description keeps its worker, as the offer that's set has it as the app made it, deaf; a close or a description that turns a line down ends the worker, and an unrested sender may send at its end.
+const held = (way) => /stops a line/.test(way);
 
 test('whatever ends a line or a connection for good, nothing is on its way out of it any more by then', async () => {
   for (const [what, [ends, isOver]] of Object.entries(ENDS)) {
@@ -807,7 +811,9 @@ test('the same ends let something out if they do not wait, or only for the track
         await until(it, () => isOver(it), `${end} without ${what}`);
         it.web.leaked.forEach((one) => leaked.add(one));
       }));
-      assert.ok(leaked.has('sent at its end'), `${end} without ${what}`);
+      // a bare stop keeps its worker, so nothing goes out as it is even when the sender didn't wait; one stopped mid-description, with no wait, runs ahead of that description, which turns it down and ends the worker; any other end lets it
+      const lets = end !== 'the app stops a line' && !(end === 'the app stops a line while a description is set' && what !== 'the waiting');
+      assert.equal(leaked.has('sent at its end'), lets, `${end} without ${what}`);
     }
   }
 });
@@ -843,8 +849,8 @@ test('a line that ends right after its start is not ended while its first frame 
   const ways = Object.keys(ENDS).filter((way) => !/worker|first step/.test(way));
   for (const way of ways) {
     for (let seed = 1; seed < 9; seed++) assert.deepEqual([way, await ends(way, seed * 7919)], [way, []]);
-    // if what never sent anything was at rest at once, whether or not it was agreed to
-    assert.deepEqual([way, await ends(way, 7919, but('isUnused(sender) && !sum', '!sum'))], [way, ['sent at its end']]);
+    // if what never sent anything was at rest at once, whether or not it was agreed to; a line the app stops holds it in the worker, so nothing goes out as it is
+    assert.deepEqual([way, await ends(way, 7919, but('isUnused(sender) && !sum', '!sum'))], [way, held(way) ? [] : ['sent at its end']]);
   }
 });
 
@@ -856,7 +862,7 @@ test('a line does not end as long as the worker does not say how many frames cam
     Object.assign(it.first.lines[1].sender, { encoded: 1, sent: 0, sentAt: [] });
     it.js('at(1).stopLine(2)');
     await it.passes(2500);
-    return !!it.first.lines[1].hasEnded;
+    return endedForApp(it);
   };
   assert.deepEqual(await Promise.all([ends((it) => it), ends((text) => but('isUnused(sender) && !sum', '!sum')(but('if (came < 0) throw', 'if (came < -1) throw')(text)))]), [false, true]);
 });
@@ -889,8 +895,8 @@ test('a connection closes though one of its lines ends while that waits, and who
   };
   const all = (change) => Promise.all([closes('at(1).stopLine(2)', 100, 'at(1).close()', change), closes('at(1).close()', 180, 'calm([owners.get(at(1).senderOf(1))[1]], true, {})', change)]);
   assert.deepEqual(await all(), [[true, true, []], [true, true, []]]);
-  // if what the web view says of them then was a failure like any other
-  assert.deepEqual(await all(but("if (e.name !== 'InvalidStateError' && !isEnded(t || {}) && !(pc && pc.signalingState === 'closed')) throw e;", 'throw e;')), [[false, false, []], [true, false, []]]);
+  // if what the web view says of them then was a failure like any other; a line the app stops keeps its place until a description turns it down, so turning its sender off raises nothing for this to swallow, and the connection still closes
+  assert.deepEqual(await all(but("if (e.name !== 'InvalidStateError' && !isEnded(t || {}) && !(pc && pc.signalingState === 'closed')) throw e;", 'throw e;')), [[true, true, []], [true, false, []]]);
 });
 
 test('a connection closes while an offer ends one of its lines, whatever the web view says of that line then', async () => {
@@ -1086,7 +1092,7 @@ test('after an answer that WebRTC refused halfway, a line that no description ha
     assert.deepEqual([!!it.first.lines[1].sender.track, it.first.lines[1].currentDirection], [true, null]);
     it.js(way === 'stop' ? 'at(1).stopLine(2)' : 'at(1).close()');
     // one that brought something out and can't be turned off doesn't end
-    if (keepsNew) await it.passes(4500, () => isClosed(it)); else await until(it, () => (way === 'stop' ? hasEnded(it) : isClosed(it)), way);
+    if (keepsNew) await it.passes(4500, () => isClosed(it)); else await until(it, () => (way === 'stop' ? endedForApp(it) : isClosed(it)), way);
     return Array.from(it.web.leaked);
   };
   for (const way of ['stop', 'close']) for (let seed = 1; seed < 7; seed++) assert.deepEqual([way, seed, await ends(way, seed * 7919), await ends(way, seed * 7919, undefined, true)], [way, seed, [], []]);
@@ -1107,7 +1113,7 @@ test('a line that was added before a refused answer keeps neither itself nor the
     assert.match(await it.does(remote('answer', `${theirs(2, ['0', 'sendrecv', 5], ['1', 'sendrecv', 6], ['2', 'sendrecv', 9])}a=refused\r\n`)), /^undone /);
     const from = it.web.now;
     it.js(way === 'stop' ? 'at(1).stopLine(3)' : 'at(1).close()');
-    await until(it, () => (way === 'stop' ? it.first.lines[2].hasEnded : isClosed(it)), way);
+    await until(it, () => (way === 'stop' ? endedForApp(it, 2) : isClosed(it)), way);
     assert.ok(it.web.now - from > 1000 && it.web.now - from < 3000, `${way}: ${it.web.now - from}`);
     assert.deepEqual(Array.from(it.web.leaked), []);
   }
@@ -1129,12 +1135,13 @@ test('a line that an answer has send does not end while that answer is set, as i
     it.js('at(1).stopLine(3)');
     await it.passes(wait);
     goOn();
-    await until(it, () => it.first.lines[2].hasEnded, 'ended');
+    await until(it, () => endedForApp(it, 2), 'ended');
     return Array.from(it.web.leaked);
   };
   const seeds = Array.from({ length: 12 }, (_, i) => i + 1);
   assert.deepEqual(await Promise.all(seeds.map((seed) => ends(seed % 3 * 60, seed * 7919))), seeds.map(() => []));
-  assert.ok((await Promise.all(seeds.map((seed) => ends(60, seed * 7919, but(' && !pc.setting', ''))))).some((all) => all.includes('sent at its end')));
+  // even taken for unused while the answer is set, which would rest its sender, the line keeps its worker until a description turns it down, so nothing of it is sent as it is
+  assert.deepEqual((await Promise.all(seeds.map((seed) => ends(60, seed * 7919, but(' && !pc.setting', ''))))).flat(), []);
 });
 
 test('a line whose encoder can not be turned off does not end once it brought something out, and one that is turned off does', async () => {
@@ -1142,13 +1149,14 @@ test('a line whose encoder can not be turned off does not end once it brought so
     const it = await sendingCall({ change });
     it.web.keepsOn = keepsOn;
     it.js('at(1).stopLine(2)');
-    await it.passes(4500, () => hasEnded(it));
-    return [hasEnded(it), Array.from(it.web.leaked)];
+    await it.passes(4500, () => endedForApp(it));
+    return [endedForApp(it), Array.from(it.web.leaked)];
   };
   assert.deepEqual(await Promise.all([ends(false), ends(true)]), [[true, []], [false, []]]);
   // if nobody turned it off, or that didn't matter
   assert.deepEqual(await ends(false, but('isOn.forEach((one) => { one.active = false; });', '')), [false, []]);
-  assert.deepEqual(await ends(true, but("if (!isOff && sum) throw new Error('It may still send');", '')), [true, ['sent at its end']]);
+  // its worker stays on until a description turns the line down, so what the encoder still brings out is held, not sent as it is
+  assert.deepEqual(await ends(true, but("if (!isOff && sum) throw new Error('It may still send');", '')), [true, []]);
 });
 
 test('a line does not end as long as packets of it go out, whatever else the web view tells of it', async () => {
@@ -1159,7 +1167,7 @@ test('a line does not end as long as packets of it go out, whatever else the web
     it.js('at(1).stopLine(2)');
     it.first.lines[1].sender.isScripted = false;
     await it.passes(2500);
-    return !!it.first.lines[1].hasEnded;
+    return endedForApp(it);
   };
   assert.deepEqual(await Promise.all([ends(), ends(but(' + (it.packetsSent || 0)', ''))]), [false, true]);
 });
@@ -1571,9 +1579,13 @@ test('nothing copies the pictures of a line any more once it ends, and they are 
   for (const way of ['the app stops a line', 'an answer turns a line down', 'an offer turns a line down']) {
     const it = await starts(), line = it.first.lines[1], ends = it.first.endsLine;
     let wasFed = null;
-    it.first.endsLine = function (one) { if (one === line && wasFed === null) wasFed = [isFed(it), it.js('asked.length > 0')]; return ends.call(this, one); };
-    ENDS[way][0](it);
-    await until(it, () => line.hasEnded, way);
+    // a line the app stops drops its feed at once, before any description ends it in WebKit; the others drop it as the line ends
+    const over = () => (wasFed = [isFed(it), it.js('asked.length > 0')]);
+    if (held(way)) { ENDS[way][0](it); await until(it, () => endedForApp(it) && !isFed(it), way); over(); } else {
+      it.first.endsLine = function (one) { if (one === line && wasFed === null) over(); return ends.call(this, one); };
+      ENDS[way][0](it);
+      await until(it, () => line.hasEnded, way);
+    }
     assert.deepEqual([way, wasFed, isFed(it)], [way, [false, true], false]);
   }
   const it = await starts();
