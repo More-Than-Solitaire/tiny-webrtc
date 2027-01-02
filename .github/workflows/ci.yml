@@ -37,6 +37,10 @@ jobs:
           xcrun simctl privacy "$UDID" grant microphone org.morethansolitaire.tinywebrtc.LoopbackApp
           xcrun simctl privacy "$UDID" grant camera org.morethansolitaire.tinywebrtc.LoopbackApp
           trap 'pkill -x yes || true' EXIT
+          for i in 1 2 3; do
+            xcodebuild test-without-building "${OPTIONS[@]}" -only-testing:LoopbackTests/EngineEncryptionWebRtcTests/testAsksForAnOfferWhenAStoppedLineWaits -only-testing:LoopbackTests/EngineEncryptionTests/testAsksForAnOfferWhenAStoppedLineWaits > "asks$i.log" 2>&1 || true
+            grep -E "Test Case|error:|Executed" "asks$i.log" || tail -30 "asks$i.log"
+          done
           for how in idle busy; do
             if [ "$how" = busy ]; then for c in $(seq 1 "$(sysctl -n hw.ncpu)"); do yes > /dev/null & done; fi
             echo "=== $how"

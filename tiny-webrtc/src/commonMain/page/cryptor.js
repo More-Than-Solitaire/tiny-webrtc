@@ -166,7 +166,14 @@ function cryptor(report, own) {
         transform: (frame, to) => {
           if (frame.data.byteLength === 0) return to.enqueue(frame);
           const pass = (data) => {
-            if (!data) return;
+            // a picture that's only dropped keeps its buffer of a phone's encoder, see drop in cryptors.js
+            if (!data) {
+              if (!encrypts || !('type' in frame)) return;
+              try { frame.data = new ArrayBuffer(0); } catch (e) { return; }
+              if (frame.data.byteLength) return;
+              to.enqueue(frame);
+              return;
+            }
             frame.data = data.buffer;
             to.enqueue(frame);
           };

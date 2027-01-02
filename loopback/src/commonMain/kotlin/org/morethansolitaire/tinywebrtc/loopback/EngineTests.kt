@@ -569,6 +569,36 @@ class EngineTests(
         }
     }
 
+    /**
+     * A connection that encrypts is asked for the offer that turns down a line it stopped. On iOS that offer is what WebKit's own stop waits for, and WebKit's stop is what would fire
+     * negotiationneeded, so the page asks for it instead; an app that offers when it's asked gets to turn the line down, which nobody else would ask for.
+     */
+    @Throws(Exception::class)
+    suspend fun asksForAnOfferWhenAStoppedLineWaits() {
+        val engine = newEngine(object : RtcEngine.Events {})
+        val (one, two) = listOf(Side(engine, true), Side(engine, true))
+        one.other = two
+        two.other = one
+        try {
+            for (it in listOf(one, two)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            one.connection.page.run(MADE_UP)
+            one.connection.addTrack(engine.microphone("a-tone"), emptyList())
+            agree(one, two)
+            val line = soon("a line two receives in") { two.received.first { it.isNotEmpty() }.single() }
+            soon("connection") { two.state.first { it == "connected" } }
+            val asked = MutableStateFlow(false)
+            two.onNeed = {
+                two.onNeed = {}
+                asked.value = true
+            }
+            line.stop(now = false)
+            soon("the page to ask two for an offer") { asked.first { it } }
+        } finally {
+            for (it in listOf(one, two)) it.connection.release()
+            engine.close()
+        }
+    }
+
     /** The app gets what arrives and what the microphone hears, in whole blocks of 20 ms of which none is missing, until it doesn't want them any more */
     @Throws(Exception::class)
     suspend fun soundIsGivenAsSamples() = withTwo { engine, one, two ->
@@ -1020,7 +1050,7 @@ class EngineTests(
      * Looks at each frame that [side], which has an engine of its own without encryption, gets from the other side, before any decoder does: that one can show an encrypted frame as noise, as its start is
      * readable.
      */
-    private class Tap(engine: RtcEngine, private val side: Side, private val onARealPhone: Boolean = false) {
+    private class Tap(engine: RtcEngine, private val side: Side) {
         /** How many frames were as they are, and how many encrypted */
         private val counts = MutableStateFlow(0 to 0)
 
@@ -1167,13 +1197,9 @@ class EngineTests(
             counts.first { it.second > count }
         }
 
-        /** Fails if any frame ever came as it was, or none that's encrypted did though the other side [sent] some. On a real phone, where the encoder can get stuck short of them after a cryptor has changed often (see the 0.13.0 CHANGELOG), it says so instead when none is encrypted and none is plain; a plain frame still fails everywhere. */
+        /** Fails if any frame ever came as it was, or none that's encrypted did though the other side [sent] some. */
         fun checkAll(sent: Boolean = true) {
             val (plain, sealed) = counts.value
-            if (onARealPhone && sent && plain == 0 && sealed == 0) {
-                println("No encrypted frames came at all on this phone, whose encoder can get stuck short of them; not failing here")
-                return
-            }
             check(plain == 0 && (sealed > 0 || !sent)) {
                 "It got $plain plain and $sealed encrypted frames in all"
             }
@@ -1186,11 +1212,6 @@ class EngineTests(
             delay(2.seconds)
             val now = counts.value
             val got = now.first - before.first to now.second - before.second
-            // on a real phone the encoder can get stuck after a cryptor has changed often, so no encrypted frame comes though one should (see the 0.13.0 CHANGELOG); there, and only there, say so instead of failing. A plain frame is still a leak and fails everywhere; emulators and iOS still require the encrypted ones.
-            if (onARealPhone && sealed && !plain && got.first == 0 && got.second == 0) {
-                println("No encrypted frames came $what on this phone, whose encoder can get stuck short of them; not failing here")
-                return
-            }
             check(got.first > 0 == plain && got.second > 0 == sealed) {
                 "It got ${got.first} plain and ${got.second} encrypted frames $what"
             }
@@ -1441,6 +1462,57 @@ class EngineTests(
             println("Encrypted between connections of the engine")
         } finally {
             for (it in sides) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
+     * A sender given a new cryptor [swaps] times over, in a call whose other side has the key and decrypts, keeps sending all the while. A phone's hardware encoder has very few output
+     * buffers, and a frame kept back during a cryptor handover held one until the worker that encrypts was next collected; enough handovers stopped the encoder for good, so the other side
+     * stopped getting anything. The track is given to the sender the whole time, so the encoder is busy while the cryptors change. Only a real phone shows this.
+     */
+    @Throws(Exception::class)
+    suspend fun keepsSendingThroughManyCryptors(swaps: Int = 40) {
+        val events = object : RtcEngine.Events {}
+        val (engine, strangers) = List(2) { newEngine(events) }
+        val sender = Side(engine, true)
+        // the friend decrypts, so its connection encrypts too
+        val friend = Side(strangers, true)
+        sender.other = friend
+        friend.other = sender
+        try {
+            for (it in listOf(sender, friend)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = sender.connection.page
+            page.run(PICTURES)
+            // smaller frames come faster, so the few encoder buffers run out after fewer cryptor changes
+            page.run("drawn.size(160, 120, 0)")
+            sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            agree(sender, friend)
+            val line = soon("line") { friend.received.first { it.isNotEmpty() }.single() }
+            soon("connection") { friend.state.first { it == "connected" } }
+            val eye = Eye(line.remoteTrack)
+            val key = "a secret nobody may see".encodeToByteArray()
+            // the other side has the key all along, so every cryptor the sender swaps in, which all use it, decrypts
+            Crypt(line::decrypt).it.apply {
+                setKey(0, key)
+                turn(true)
+            }
+            // the track is given to the sender over and over, as in a call where the app sends its own camera, so the encoder is busy while the cryptors change
+            page.run("setInterval(() => { try { gives(at(1).senderOf(1), drawn.track, 1); } catch (e) {} }, 30)")
+            // each new cryptor in quick succession, without waiting for it to settle, so the frames kept back in the handovers pile up before the encoder can recover — as when an app rekeys often
+            for (i in 1..swaps) {
+                Crypt(sender.connection.transceivers().single().sender::encrypt).it.apply {
+                    setKey(0, key)
+                    turn(true)
+                }
+                delay(500.milliseconds)
+            }
+            // the last cryptor stays on with the key; unless the encoder stopped, the other side still gets new frames it decrypts. Before the fix, it's stuck and none comes, which fails here.
+            val before = eye.seen.value
+            soon("decrypted frames after $swaps cryptor swaps") { eye.seen.first { it > before + 5 } }
+        } finally {
+            for (it in listOf(sender, friend)) it.connection.release()
             engine.close()
             strangers.close()
         }
@@ -1839,11 +1911,9 @@ class EngineTests(
     /**
      * Nothing goes out as it is while a call goes on: with another way through the network, other cryptors, a line that pauses and one that's new. A track is
      * given to the sender all the while, also right in the page, past what keeps it back.
-     *
-     * @param onARealPhone true only on a real phone, whose encoder can get stuck short of encrypted frames after a cryptor has changed often; there it says so instead of failing for the missing ones, never for a plain one
      */
     @Throws(Exception::class)
-    suspend fun sendsNothingPlainAsACallGoesOn(onARealPhone: Boolean = false) {
+    suspend fun sendsNothingPlainAsACallGoesOn() {
         val events = object : RtcEngine.Events {}
         for (careless in listOfNotNull("", alone.takeIf { unguarded != null })) {
             val (engine, strangers) = List(2) { newEngine(events) }
@@ -1852,7 +1922,7 @@ class EngineTests(
             sender.other = stranger
             stranger.other = sender
             try {
-                val taps = List(2) { Tap(strangers, stranger, onARealPhone) }
+                val taps = List(2) { Tap(strangers, stranger) }
                 val page = sender.connection.page
                 page.run(careless)
                 for (it in listOf(sender, stranger)) it.connection.start(RtcConfig(), rollsBack = false, it)

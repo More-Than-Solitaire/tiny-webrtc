@@ -47,12 +47,18 @@ function sealer(report) {
     }
     return asks.answer;
   };
-  const send = (it, frame, pass) => {
-    if (!it.materials[it.index]) return say(it, 'MISSINGKEY');
+  const send = (it, frame, pass, drop) => {
+    if (!it.materials[it.index]) {
+      drop();
+      return say(it, 'MISSINGKEY');
+    }
     return it.own.encrypt(frame).then((data) => {
       pass(data);
       // it can be off by now, and the app would take that for news of the next time that it's on
       if (it.isOn) say(it, 'OK');
+    }, (e) => {
+      drop();
+      throw e;
     }).catch(() => say(it, 'ENCRYPTIONFAILED'));
   };
   const receive = (it, frame, pass) => {
@@ -127,19 +133,28 @@ function sealer(report) {
           // there's nothing in it to hide
           if (frame.data.byteLength === 0) return to.enqueue(frame);
           if (it && !encrypts) passes(it, false);
-          if (!it || it.isOn === null || (!it.isOn && it.rules.drops)) return undefined;
+          // A picture that's only dropped keeps its buffer of the encoder until the worker's garbage is collected, and a phone has so few that the encoder then stops for good. An empty one gives
+          // it back at once, and WebRTC makes no packet of it. Sound has no such encoder, so it's dropped.
+          const drop = () => {
+            if (!encrypts || !('type' in frame)) return;
+            try { frame.data = new ArrayBuffer(0); } catch (e) { return; }
+            // a web view that ignored that would send the picture as it is
+            if (frame.data.byteLength) return;
+            to.enqueue(frame);
+          };
+          if (!it || it.isOn === null || (!it.isOn && it.rules.drops)) return drop();
           // the app asked for just this
           if (!it.isOn) {
             if (!encrypts) passes(it, true);
             return to.enqueue(frame);
           }
           const pass = (data) => {
-            if (!data) return;
+            if (!data) return drop();
             if (!encrypts) passes(it, true);
             frame.data = data.buffer;
             to.enqueue(frame);
           };
-          const go = () => (encrypts ? send : receive)(it, frame, pass), waits = named(it, frame);
+          const go = () => (encrypts ? send : receive)(it, frame, pass, drop), waits = named(it, frame);
           return waits ? waits.then(go) : go();
         },
       })).pipeTo(streams.writable).catch(() => {});

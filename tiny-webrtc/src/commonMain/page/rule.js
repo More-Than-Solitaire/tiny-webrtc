@@ -6,9 +6,10 @@ const endedLines = new WeakSet(), itsLine = RTCRtpTransceiver.prototype, wayOf =
 itsLine.stop = function () {
   endedLines.add(this);
   const own = owners.get(this.sender), pc = own && own[0];
-  if (pc && pc.toStop && (pc.setting || (this.mid !== null && (this.currentDirection === null || /recv/.test(this.currentDirection))))) {
+  if (pc && pc.toStop && (pc.setting || pc.signalingState !== 'stable' || (this.mid !== null && (this.currentDirection === null || /recv/.test(this.currentDirection))))) {
     try { this.receiver.track.stop(); } catch (e) {}
-    return void pc.toStop.add(this);
+    pc.toStop.add(this);
+    return void pc.maybeNeeded();
   }
   return endLine.call(this);
 };
@@ -297,6 +298,12 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     try { t.receiver.track.stop(); } catch (e) {}
     endLine.call(t);
   }
+  endNameless() {
+    if (this.setting === 0) Array.from(this.toStop).forEach((t) => { if (t.mid === null) this.endStop(t); });
+  }
+  maybeNeeded() {
+    if (this.signalingState === 'stable' && this.onnegotiationneeded && Array.from(this.toStop).some((t) => t.mid !== null && !this.stopAfterAnswer.has(t))) this.onnegotiationneeded();
+  }
   setOwn(it) {
     const kept = keptIn(it.sdp), maySend = (t) => t.mid !== null && !isEnded(t) && kept.indexOf(t.mid) < 0 && !(atRest.get(t.sender) || {}).isStill;
     if (it.sdp !== this.offer && this.getTransceivers().some(maySend)) return Promise.reject(new Error("It would end a line that didn't stop sending"));
@@ -330,6 +337,8 @@ window.RTCPeerConnection = class extends UnguardedConnection {
       });
     }), (e) => { if (!this.reached) markBefore(e); throw e; }).then(() => {
       stopping.forEach((t) => (isOffer ? this.stopAfterAnswer.add(t) : this.endStop(t)));
+      this.endNameless();
+      this.maybeNeeded();
     });
   }
   get signalingState() {
@@ -342,7 +351,7 @@ window.RTCPeerConnection = class extends UnguardedConnection {
     if (it.type === 'offer' && this.signalingState === 'have-local-offer') return Promise.reject(markBefore(new Error("A connection that encrypts can't take back its offer, which has to be answered first")));
     this.reached = false;
     return this.ending(it.sdp, it.type !== 'offer', false, (ended) => (it.type === 'pranswer' ? this.provisional(it.sdp, ended) : (this.reached = true, super.setRemoteDescription(it)).then(() => ended(super.remoteDescription))))
-      .then(() => { if (it.type !== 'offer') Array.from(this.stopAfterAnswer).forEach((t) => this.endStop(t)); })
+      .then(() => { if (it.type !== 'offer') Array.from(this.stopAfterAnswer).forEach((t) => this.endStop(t)); this.endNameless(); this.maybeNeeded(); })
       .catch((e) => { if (!this.reached) markBefore(e); throw e; });
   }
   provisional(sdp, ended) {

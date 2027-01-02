@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0 (2027-01-01)
+## 0.13.0 (2027-01-02)
 
 **On iOS, the engine now encrypts audio and video from device to device, as on Android,** from iOS 26.0 on. This was only tried in the simulators of
 iOS 26.0, 26.1, 26.2, 26.4 and 26.5, and never on a real iPhone.
@@ -8,8 +8,17 @@ iOS 26.0, 26.1, 26.2, 26.4 and 26.5, and never on a real iPhone.
 - **On iOS 26.0 and later, the engine's `connect(encrypts = true)` encrypts:** the same encryption as on Android, LiveKit's format, when an app asks for it.
   Below iOS 26.0 it throws an `UnsupportedOperationException`, as before.
 - **`TinyWebRtc` still doesn't encrypt on iOS:** a connection with an `EncryptionConfig` closes with a `failure` there.
-- **Known, on a phone:** a sender given a new cryptor again and again stopped sending for good after 9 to 28 of them on an Android 16 phone, in earlier
-  versions too; to change keys without that, change the key of the same cryptor with `setKey` instead of giving it a new one.
+
+## 0.12.10 (2027-01-02)
+
+### Fixed: video could stop for good on a phone
+
+- **A sender that got a new cryptor again and again could stop sending video for good,** and the other side's picture froze. On a phone with Android 16, that took 6 to 28 cryptors. A call that keeps its cryptor went on.
+  - **Who:** apps that give the same sender one cryptor after another, with the engine's `RtcSender.encrypt` or with `FrameCryptor` in `tiny-webrtc-compat`, both since 0.11.0. Switching one off and on again and again,
+    or to a key it doesn't have, could do the same; we didn't try that. Changing the key of the cryptor that's there with `setKey` is the better way to change keys anyway. `TinyWebRtc` has no cryptors to change, and we
+    haven't seen it there.
+  - **Why:** the encoder in a phone has only a few buffers. Pictures that the library held back while it changed cryptors kept theirs for too long, until none was left. Now they give them back at once.
+  - **Nothing went out that wasn't encrypted,** and nothing more is sent now either: in 10 seconds of pictures that were held back, in Chrome 159 on a phone, no packet went out, before and after this.
 
 ## 0.12.9 (2027-01-01)
 

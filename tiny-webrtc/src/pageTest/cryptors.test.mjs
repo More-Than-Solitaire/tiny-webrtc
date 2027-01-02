@@ -62,6 +62,20 @@ class Sealer {
     for (const end = Date.now() + 5000; Date.now() < end && !its.out.some((one) => one.length === 0);) await soon();
     return its.out.splice(0).find((one) => one.length > 0) ?? null;
   }
+
+  /** The lengths of the frames `it` comes out as, [] if it's dropped and [0] if it's let go empty; the empty frame that flushes the line isn't counted */
+  async outOf(line, it) {
+    const its = this.lines.get(line), at = its.out.length;
+    its.in.enqueue(it);
+    // the line takes one frame at a time, so this empty one comes out last, after anything `it` leaves
+    its.in.enqueue({ data: new ArrayBuffer(0) });
+    for (const end = Date.now() + 5000; Date.now() < end;) {
+      const n = its.out.length;
+      await new Promise((done) => setTimeout(done, 25));
+      if (n > at && its.out.length === n) break;
+    }
+    return its.out.splice(at).slice(0, -1).map((one) => one.length);
+  }
 }
 
 test('nothing goes out of a new cryptor before the app switched it on or off', async () => {
@@ -223,6 +237,67 @@ test('a line goes on through another cryptor if it gets one', async () => {
   assert.equal(await it.through(1, frame()), null);
   it.it.turn(2, false);
   assert.equal(hex(await it.through(1, frame())), hex(PICTURE));
+});
+
+test('a sender lets every frame it keeps back go out empty, so the web view gives its encoder the buffer back', async () => {
+  // a phone's encoder has so few output buffers that a frame kept back until the worker is collected stops it for good; an empty frame goes nowhere on the wire
+  const not = new Sealer();
+  await not.add(1, 1, true, { is: null });
+  assert.deepEqual(await not.outOf(1, frame()), [0], 'before it is switched on or off');
+  const off = new Sealer();
+  await off.add(1, 1, true, { drops: true });
+  off.it.turn(1, false);
+  assert.deepEqual(await off.outOf(1, frame()), [0], 'switched off where the app drops it');
+  const none = new Sealer();
+  await none.add(1, 1, true, { keys: {} });
+  assert.deepEqual([await none.outOf(1, frame()), none.states(1)], [[0], ['MISSINGKEY']], 'without the key');
+  const gone = new Sealer();
+  await gone.add(1, 1, true, { keys: { 0: KEY } });
+  gone.it.use(1, 1);
+  assert.deepEqual(await gone.outOf(1, frame()), [0], 'without the key of the index in use');
+  const fails = new Sealer();
+  await fails.add(1, 1, true);
+  assert.deepEqual([await fails.outOf(1, frame(PICTURE, 'AV1')), fails.states(1)], [[0], ['ENCRYPTIONFAILED']], 'what can not be encrypted');
+  // and what is encrypted still goes out, not empty
+  assert.deepEqual((await fails.outOf(1, frame())).map((one) => one > 0), [true]);
+});
+
+test('a sender drops the sound it keeps back, as that has no encoder of the phone', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true, { keys: {} });
+  const sound = frame(PICTURE, 'opus');
+  delete sound.type;
+  assert.deepEqual([await it.outOf(1, sound), it.states(1)], [[], ['MISSINGKEY']]);
+});
+
+test('a receiver still keeps back what it can not decrypt, as received frames are left as they are', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, false, { keys: {} });
+  assert.deepEqual([await it.outOf(1, frame()), it.states(1)], [[], ['DECRYPTIONFAILED']]);
+  for (const rules of [{ is: null }, { drops: true }]) {
+    const other = new Sealer();
+    await other.add(1, 1, false, rules);
+    if (rules.drops) other.it.turn(1, false);
+    assert.deepEqual(await other.outOf(1, frame()), [], JSON.stringify(rules));
+  }
+});
+
+test('a sender whose cryptor is gone lets its pictures go out empty', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true);
+  it.it.drop(1);
+  assert.deepEqual(await it.outOf(1, frame()), [0]);
+});
+
+test('a sender that can not be emptied keeps the frame back as before, never passing it on with anything in it', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true, { is: null });
+  const nasty = frame();
+  Object.defineProperty(nasty, 'data', { get: () => PICTURE.slice().buffer, set: () => { throw new Error('the frame is gone'); } });
+  assert.deepEqual(await it.outOf(1, nasty), []);
+  const deaf = frame();
+  Object.defineProperty(deaf, 'data', { get: () => PICTURE.slice().buffer, set: () => {} });
+  assert.deepEqual(await it.outOf(1, deaf), [], 'nor if the web view ignores it');
 });
 
 /** The engine's page with an old connection, 1, and one from after the app asked for encryption, 2; `standard` web views have a transform for each line, and the others streams */

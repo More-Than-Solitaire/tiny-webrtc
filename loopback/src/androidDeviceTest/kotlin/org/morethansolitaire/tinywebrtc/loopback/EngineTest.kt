@@ -81,6 +81,14 @@ class EngineTest {
     }
 
     @Test
+    fun keepsSendingThroughManyCryptors() {
+        assumeWebView(109, "can't encrypt")
+        // only a real phone's hardware encoder runs out of output buffers; an emulator's software one never stalls, so it would pass with or without the fix
+        assumeTrue("It needs a real phone's encoder", !isEmulator)
+        runBlocking { tests.keepsSendingThroughManyCryptors() }
+    }
+
+    @Test
     fun sendsNoTonesPastWhatEncrypts() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.sendsNoTonesPastWhatEncrypts() }
@@ -304,7 +312,13 @@ class EngineTest {
     @Test
     fun sendsNothingPlainAsACallGoesOn() {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.sendsNothingPlainAsACallGoesOn(onARealPhone = !isEmulator) }
+        runBlocking { tests.sendsNothingPlainAsACallGoesOn() }
+    }
+
+    @Test
+    fun asksForAnOfferWhenAStoppedLineWaits() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.asksForAnOfferWhenAStoppedLineWaits() }
     }
 
     @Test
