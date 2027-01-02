@@ -824,12 +824,14 @@ class EncryptionTests(private val webRtc: TinyWebRtc) {
         }
     }
 
-    /** iOS's library refuses to encrypt until it was tried on a real iPhone, and [webRtc] is what apps get there */
+    /** On iOS `TinyWebRtc` doesn't encrypt yet, whatever the version — only the engine does, from 26.0 — so its `createOffer()` fails and says so; [webRtc] is what apps get there */
     @Throws(Exception::class)
     suspend fun isRefused(webRtc: TinyWebRtc) {
         val peer = webRtc.connect(sending(EncryptionConfig(key)))
         val failure = runCatching { peer.createOffer() }.exceptionOrNull()
-        check(failure is PeerConnectionException && "real iPhone" in failure.message.orEmpty()) { "It ended with $failure" }
+        check(failure is PeerConnectionException && "doesn't encrypt audio and video on iOS yet" in failure.message.orEmpty()) {
+            "It ended with $failure"
+        }
     }
 
     private companion object {

@@ -10,6 +10,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.devices.allow
+import org.morethansolitaire.tinywebrtc.devices.isEmulator
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import kotlin.math.PI
@@ -303,7 +304,7 @@ class EngineTest {
     @Test
     fun sendsNothingPlainAsACallGoesOn() {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.sendsNothingPlainAsACallGoesOn() }
+        runBlocking { tests.sendsNothingPlainAsACallGoesOn(onARealPhone = !isEmulator) }
     }
 
     @Test

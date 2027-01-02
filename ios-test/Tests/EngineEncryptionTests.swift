@@ -115,7 +115,7 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
     func testSeesItsOffersAsTheyAre() async throws { try await tests.seesItsOffersAsTheyAre() }
 
     @MainActor
-    func testSendsNothingPlainAsACallGoesOn() async throws { try await tests.sendsNothingPlainAsACallGoesOn() }
+    func testSendsNothingPlainAsACallGoesOn() async throws { try await tests.sendsNothingPlainAsACallGoesOn(onARealPhone: false) }
 
     @MainActor
     func testFailsOnceWhatEncryptsIsGone() async throws { try await tests.failsOnceWhatEncryptsIsGone(rounds: 12) }

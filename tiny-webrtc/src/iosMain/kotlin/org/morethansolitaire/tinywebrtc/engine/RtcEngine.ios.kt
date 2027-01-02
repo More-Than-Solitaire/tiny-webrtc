@@ -31,7 +31,7 @@ public fun RtcEngine(events: RtcEngine.Events, thread: EngineThread = mainThread
     )
 }
 
-/** The oldest iOS an engine encrypts audio and video on, its major to its minor version. What holds them back goes by what that iOS's web view does, and the rule was written for iOS 26's WebKit, so nothing older may. Tried in the 26.0, 26.1, 26.4 and 26.5 simulators, never on a real iPhone. */
+/** The oldest iOS an engine encrypts audio and video on, its major to its minor version. What holds them back goes by what that iOS's web view does, and the rule was written for iOS 26's WebKit, so nothing older may. Tried in the 26.0, 26.1, 26.2, 26.4 and 26.5 simulators, never on a real iPhone. */
 private val OLDEST_TO_ENCRYPT = 26L to 0L
 
 /** This device's iOS version, its major to its minor */

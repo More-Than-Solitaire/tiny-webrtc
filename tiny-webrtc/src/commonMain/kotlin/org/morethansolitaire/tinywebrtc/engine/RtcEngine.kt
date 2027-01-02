@@ -233,7 +233,7 @@ public class RtcEngine internal constructor(
     /**
      * The same, and if it [encrypts], it sends and plays nothing but what goes through an [RtcCryptor] of [RtcSender.encrypt] or [RtcTransceiver.decrypt], as long as it's there. What's meant to go
      * out as it is needs one too, which is switched off. That takes a web view with Chrome 109; in an older one, it fails at once. It sends no dial tones, as they go past what encrypts. On iOS it
-     * takes 26.0, and was only tried in the simulators of 26.0, 26.1, 26.4 and 26.5, never on a real iPhone.
+     * takes 26.0, and was only tried in the simulators of 26.0, 26.1, 26.2, 26.4 and 26.5, never on a real iPhone.
      * @throws IllegalStateException if this is closed
      * @throws UnsupportedOperationException if it's to encrypt on an iOS before 26.0, the oldest whose web view it was tried in
      */

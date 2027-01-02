@@ -622,7 +622,7 @@ How it works:
 - **Nothing goes out or is played as it is**, whatever goes wrong: without a key nothing is sent, and if the encryption fails, the connection closes with a
   `failure`, half a minute later if the web view lost what encrypts without a word. In web views that can't encrypt, which are those before Chrome 109,
   `createOffer()` and `acceptOffer()` throw.
-- **On iOS, only the engine, from 26.0**: a `TinyWebRtc` connection with an `EncryptionConfig` still closes with a `failure` there. The engine's `connect(encrypts = true)` encrypts from iOS 26.0, tried only in the simulators of 26.0, 26.1, 26.4 and 26.5, not a real iPhone; below 26.0 it throws.
+- **On iOS, only the engine, from 26.0**: a `TinyWebRtc` connection with an `EncryptionConfig` still closes with a `failure` there. The engine's `connect(encrypts = true)` encrypts from iOS 26.0, tried only in the simulators of 26.0, 26.1, 26.2, 26.4 and 26.5, not a real iPhone; below 26.0 it throws.
 - **To change the key during a call**, give everyone the next one with `peer.setEncryptionKey(EncryptionKey(next, index = 1), isUsed = false)`, which only
   decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. Each returns once it's true: when
   `setEncryptionKey` does, nothing is encrypted with the old key any more.
