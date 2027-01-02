@@ -138,6 +138,8 @@ function sealer(report) {
           const drop = () => {
             if (!encrypts || !('type' in frame)) return;
             try { frame.data = new ArrayBuffer(0); } catch (e) { return; }
+            // a web view that ignored that would send the picture as it is
+            if (frame.data.byteLength) return;
             to.enqueue(frame);
           };
           if (!it || it.isOn === null || (!it.isOn && it.rules.drops)) return drop();

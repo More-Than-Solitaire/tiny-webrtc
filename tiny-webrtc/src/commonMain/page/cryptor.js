@@ -170,6 +170,7 @@ function cryptor(report, own) {
             if (!data) {
               if (!encrypts || !('type' in frame)) return;
               try { frame.data = new ArrayBuffer(0); } catch (e) { return; }
+              if (frame.data.byteLength) return;
               to.enqueue(frame);
               return;
             }

@@ -274,6 +274,19 @@ test('a receiver still keeps back what it can not decrypt, as received frames ar
   const it = new Sealer();
   await it.add(1, 1, false, { keys: {} });
   assert.deepEqual([await it.outOf(1, frame()), it.states(1)], [[], ['DECRYPTIONFAILED']]);
+  for (const rules of [{ is: null }, { drops: true }]) {
+    const other = new Sealer();
+    await other.add(1, 1, false, rules);
+    if (rules.drops) other.it.turn(1, false);
+    assert.deepEqual(await other.outOf(1, frame()), [], JSON.stringify(rules));
+  }
+});
+
+test('a sender whose cryptor is gone lets its pictures go out empty', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true);
+  it.it.drop(1);
+  assert.deepEqual(await it.outOf(1, frame()), [0]);
 });
 
 test('a sender that can not be emptied keeps the frame back as before, never passing it on with anything in it', async () => {
@@ -282,6 +295,9 @@ test('a sender that can not be emptied keeps the frame back as before, never pas
   const nasty = frame();
   Object.defineProperty(nasty, 'data', { get: () => PICTURE.slice().buffer, set: () => { throw new Error('the frame is gone'); } });
   assert.deepEqual(await it.outOf(1, nasty), []);
+  const deaf = frame();
+  Object.defineProperty(deaf, 'data', { get: () => PICTURE.slice().buffer, set: () => {} });
+  assert.deepEqual(await it.outOf(1, deaf), [], 'nor if the web view ignores it');
 });
 
 /** The engine's page with an old connection, 1, and one from after the app asked for encryption, 2; `standard` web views have a transform for each line, and the others streams */

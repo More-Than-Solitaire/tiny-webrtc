@@ -271,6 +271,11 @@ test('a sender lets a frame it keeps back for want of a key go out empty, so the
   // a phone's encoder has so few output buffers that a frame kept back until the worker is collected stops it for good; an empty frame goes nowhere on the wire
   const it = new Cryptor();
   assert.deepEqual(await it.outOf('sends', true, frame('vp8', 'key', random(50))), [0], 'a sender without a key lets it go empty');
+  for (const set of [() => { throw new Error('the frame is gone'); }, () => {}]) {
+    const nasty = frame('vp8', 'key', random(50)), data = nasty.data;
+    Object.defineProperty(nasty, 'data', { get: () => data, set });
+    assert.deepEqual(await it.outOf('sends', true, nasty), [], 'one that can not be emptied is dropped');
+  }
   // sound has no encoder of the phone
   assert.deepEqual(await it.outOf('sound', true, frame('opus', undefined, random(50))), [], 'sound is dropped');
   // a receiver is left as it is: what it can't decrypt stays kept back
