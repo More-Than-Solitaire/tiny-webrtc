@@ -3740,14 +3740,20 @@ class EngineTests(
                     // for those who listen to the device
                     delay(1.seconds)
                     // the unguarded receiver decodes plain anyway; changing to the last shape, as the guarded run does, it has to see that shape, or the guarded "it never shows it" would prove nothing
+                    // but only where a picture had come at all: some older Android web views (33 to 36) play plain sound in these ways and decode no picture, so there's none to draw the last shape in. The stats count it as well as the Eyes, which may come late.
+                    val hadPicture = decoded(gets).pictures > 0 || shapesSeen().isNotEmpty()
                     sends.connection.page.run("drawn.size(256, 256, 0)")
-                    // the control may decode nothing to see the shape in: where it isn't strict (Android), or where this isn't the plain run by itself (a misordered run asks only for sound, and no picture need come). So require the shape only where it is strict and the page is the web view by itself, and otherwise just say whether it came
-                    if (isStrict && byItself == alone) {
+                    // the control may decode nothing to see the shape in: where it isn't strict (Android), where this isn't the plain run by itself (a misordered run asks only for sound, and no picture need come), or where no picture came at all. So require the shape only where it is strict, by itself, and a picture had come; otherwise just say what happened.
+                    if (isStrict && byItself == alone && hadPicture) {
                         showsShape(Shape.SQUARE, "in the unguarded control")
                     } else {
                         delay(3.seconds)
                         println(
-                            "the unguarded control, $way: the last shape ${if (Shape.SQUARE in shapesSeen()) "came" else "didn't come"}",
+                            if (isStrict && byItself == alone) {
+                                "the unguarded control, $way: it decoded no picture before the last shape, so this says nothing of pictures here, only of sound"
+                            } else {
+                                "the unguarded control, $way: the last shape ${if (Shape.SQUARE in shapesSeen()) "came" else "didn't come"}"
+                            },
                         )
                     }
                     return@unlessPlain early ?: decoded(gets)

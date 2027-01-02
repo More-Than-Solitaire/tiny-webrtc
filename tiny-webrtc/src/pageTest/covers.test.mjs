@@ -1191,8 +1191,8 @@ test('a very long description keeps the page busy for a moment at most, in conne
     let how;
     const ms = await busy(async () => { how = await it.does(remote('offer', sdp.replace('o=- 1 1', 'o=- 1 2')), number); });
     assert.ok(how, `${what}: nothing is said of it`);
-    // with the patterns there were before, one of 60 KB took up to 16 s
-    assert.ok(ms < 1500, `${what} in the connection ${number}: ${Math.round(ms)} ms, ${how.slice(0, 80)}`);
+    // these descriptions are 200 KB ('many streams' 400 KB). The patterns there were before grew with the square of the length, one of only 60 KB taking up to 16 s, so at this size a regression in any case here runs into minutes, far past 5000 ms: the limit still catches every one. The slowest here, 'many sources', takes about 600 ms, but a slower CI machine reached 2400, so 1500 was too tight.
+    assert.ok(ms < 5000, `${what} in the connection ${number}: ${Math.round(ms)} ms, ${how.slice(0, 80)}`);
     if (process.env.TIMES) console.log(number, what, Math.round(ms), how.slice(0, 60));
   }
 });
