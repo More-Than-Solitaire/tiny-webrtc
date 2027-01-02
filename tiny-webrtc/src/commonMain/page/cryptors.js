@@ -47,14 +47,19 @@ function sealer(report) {
     }
     return asks.answer;
   };
-  const send = (it, frame, pass) => {
-    // pass(0) lets the frame go empty, so a held-back one still gives the encoder its buffer back; the frame isn't touched while it's being encrypted, only once that's failed or there's no key
-    if (!it.materials[it.index]) { pass(0); return say(it, 'MISSINGKEY'); }
+  const send = (it, frame, pass, drop) => {
+    if (!it.materials[it.index]) {
+      drop();
+      return say(it, 'MISSINGKEY');
+    }
     return it.own.encrypt(frame).then((data) => {
       pass(data);
       // it can be off by now, and the app would take that for news of the next time that it's on
       if (it.isOn) say(it, 'OK');
-    }).catch(() => { pass(0); return say(it, 'ENCRYPTIONFAILED'); });
+    }, (e) => {
+      drop();
+      throw e;
+    }).catch(() => say(it, 'ENCRYPTIONFAILED'));
   };
   const receive = (it, frame, pass) => {
     const data = new Uint8Array(frame.data), index = data[data.length - 1];
@@ -128,11 +133,10 @@ function sealer(report) {
           // there's nothing in it to hide
           if (frame.data.byteLength === 0) return to.enqueue(frame);
           if (it && !encrypts) passes(it, false);
-          // A sender gives a held-back frame's buffer back to the web view's encoder at once by emptying it and passing it on; an empty frame is packetized into nothing, so nothing of it goes
-          // out. Without this a held-back frame keeps the buffer until the worker is next collected, and a phone has so few that the encoder then stops for good. Emptied before it's enqueued,
-          // and if emptying throws the frame is dropped as before, never passed on. A receiver keeps back as before.
+          // A picture that's only dropped keeps its buffer of the encoder until the worker's garbage is collected, and a phone has so few that the encoder then stops for good. An empty one gives
+          // it back at once, and WebRTC makes no packet of it. Sound has no such encoder, so it's dropped.
           const drop = () => {
-            if (!encrypts) return;
+            if (!encrypts || !('type' in frame)) return;
             try { frame.data = new ArrayBuffer(0); } catch (e) { return; }
             to.enqueue(frame);
           };
@@ -148,7 +152,7 @@ function sealer(report) {
             frame.data = data.buffer;
             to.enqueue(frame);
           };
-          const go = () => (encrypts ? send : receive)(it, frame, pass), waits = named(it, frame);
+          const go = () => (encrypts ? send : receive)(it, frame, pass, drop), waits = named(it, frame);
           return waits ? waits.then(go) : go();
         },
       })).pipeTo(streams.writable).catch(() => {});

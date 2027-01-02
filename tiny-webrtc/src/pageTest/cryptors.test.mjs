@@ -262,6 +262,14 @@ test('a sender lets every frame it keeps back go out empty, so the web view give
   assert.deepEqual((await fails.outOf(1, frame())).map((one) => one > 0), [true]);
 });
 
+test('a sender drops the sound it keeps back, as that has no encoder of the phone', async () => {
+  const it = new Sealer();
+  await it.add(1, 1, true, { keys: {} });
+  const sound = frame(PICTURE, 'opus');
+  delete sound.type;
+  assert.deepEqual([await it.outOf(1, sound), it.states(1)], [[], ['MISSINGKEY']]);
+});
+
 test('a receiver still keeps back what it can not decrypt, as received frames are left as they are', async () => {
   const it = new Sealer();
   await it.add(1, 1, false, { keys: {} });
