@@ -26,8 +26,8 @@ without a web view, such as tvOS. [Here's the whole list](#what-it-cant-do). Dit
 | | It's for you if | Where | Adds² |
 |---|---|---|---|
 | **`TinyWebRtc`**, [described here](#use). Most apps want this one | you want a connection without learning WebRTC: it makes the offers and answers, and your app only carries them to the other side | Android, iOS | 117 KB, 158 KB with audio and video |
-| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android, iOS | 107 KB with the microphone and a view |
-| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 108 KB, 135 KB with audio, video and the camera |
+| [**`RtcEngine`**](#webrtc-as-the-web-has-it), the engine | you know WebRTC, and your app speaks a server's protocol, has several lines of audio and video, or sends one track in several connections | Android, iOS | 108 KB with the microphone and a view |
+| [**`tiny-webrtc-compat`**](tiny-webrtc-compat/README.md) | your app uses Google's library (`org.webrtc`) already and should keep its code | Android | 109 KB, 136 KB with audio, video and the camera |
 
 The first two are in the same artifact, and an app only gets the code of what it uses.
 
@@ -622,7 +622,7 @@ How it works:
 - **Nothing goes out or is played as it is**, whatever goes wrong: without a key nothing is sent, and if the encryption fails, the connection closes with a
   `failure`, half a minute later if the web view lost what encrypts without a word. In web views that can't encrypt, which are those before Chrome 109,
   `createOffer()` and `acceptOffer()` throw.
-- **Not on iOS yet**: connections with an `EncryptionConfig` close with a `failure` there, until it was tried on a real iPhone.
+- **On iOS, only the engine, from 26.0**: a `TinyWebRtc` connection with an `EncryptionConfig` still closes with a `failure` there. The engine's `connect(encrypts = true)` encrypts from iOS 26.0, tried only in the simulators of 26.0, 26.1, 26.2, 26.4 and 26.5, not a real iPhone; below 26.0 it throws.
 - **To change the key during a call**, give everyone the next one with `peer.setEncryptionKey(EncryptionKey(next, index = 1), isUsed = false)`, which only
   decrypts with it. Once everybody has it, call it again without `isUsed`, and then `peer.removeEncryptionKey(0)`. Each returns once it's true: when
   `setEncryptionKey` does, nothing is encrypted with the old key any more.
@@ -735,7 +735,7 @@ have only one side make offers, which the other can ask for one, or make a new c
 | Data channels, audio, codecs, dial tones, stats | yes | yes, in the simulator |
 | Showing a track, its sound as samples, changing the microphone's | yes | yes, in the simulator. H.265 is always left out, also if your app asks for it with `prefer`, until somebody has seen it work on an iPhone, as its pictures never came in the simulator |
 | Counting frames | yes | yes, but some can be left out while the device is busy |
-| Encrypting from device to device | yes, with Chrome 109 | not yet: `connect(encrypts = true)` throws an `UnsupportedOperationException` |
+| Encrypting from device to device | yes, with Chrome 109 | yes from iOS 26.0, in the simulator; below that `connect(encrypts = true)` throws an `UnsupportedOperationException` |
 | Pictures of your own | yes | yes, in the simulator |
 | Cameras | yes | yes, one at a time, in the simulator |
 | The pictures of a track as data, `frames` | yes, also `drawOn` a surface | yes, in the simulator |

@@ -4,7 +4,7 @@ What's missing for complete WebRTC, in the order it's best done. "Hidden" is the
 
 | | What | In a hidden web view? |
 |---|---|---|
-| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, whether the app's own sound fits its pictures if they come from Android, and encrypting audio and video, which stays off on iOS until then | They work in the simulator, which has a made-up camera |
+| 1 | **A try on a real iPhone**: sound, the microphone, the camera, H.265, the background, whether the app's own sound fits its pictures if they come from Android, and the engine's encryption of audio and video | They work in the simulator, which has a made-up camera |
 | 2 | **What `tiny-webrtc-compat` could still have:** Stream's `ExternalAudioProcessingFactory.AudioProcessing`, which could get what the changed microphone gets, and `NetworkMonitor`, which is only Android's own | Yes, neither needs native code. Nobody has asked for them so far |
 | | **Several cameras at once** | No: see [below](#what-video-takes) |
 

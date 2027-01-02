@@ -20,6 +20,8 @@ public class RtcEngine internal constructor(
     private val cannotEncrypt: String? = null,
     /** What pages run first on this platform, or null for nothing */
     private val platformScript: String? = null,
+    /** What this platform's pages run besides, after what encrypts, to hold back what isn't encrypted, or nothing */
+    private val sealScript: String = "",
 ) {
     // Locks: whoever holds one only takes others further down in this order, or two threads could wait for each other: a connection's lines (RtcLines), a track, a source, its Drawing,
     // RtcCodecs, the engine, its Sounds, a channel (RtcChannel), its page. A source's list of tracks and an RtcConnection have one each with which nothing else is taken.
@@ -215,7 +217,7 @@ public class RtcEngine internal constructor(
 
     /** The same, and there is one from now on */
     private fun cryptorsOrNew(): Cryptors = lock.hold {
-        cryptors ?: Cryptors(this).also { made ->
+        cryptors ?: Cryptors(this, sealScript).also { made ->
             cryptors = made
             val now = page
             if (now != null && now.isAlive) made.start(now)
@@ -230,9 +232,10 @@ public class RtcEngine internal constructor(
 
     /**
      * The same, and if it [encrypts], it sends and plays nothing but what goes through an [RtcCryptor] of [RtcSender.encrypt] or [RtcTransceiver.decrypt], as long as it's there. What's meant to go
-     * out as it is needs one too, which is switched off. That takes a web view with Chrome 109; in an older one, it fails at once. It sends no dial tones, as they go past what encrypts.
+     * out as it is needs one too, which is switched off. That takes a web view with Chrome 109; in an older one, it fails at once. It sends no dial tones, as they go past what encrypts. On iOS it
+     * takes 26.0, and was only tried in the simulators of 26.0, 26.1, 26.2, 26.4 and 26.5, never on a real iPhone.
      * @throws IllegalStateException if this is closed
-     * @throws UnsupportedOperationException if it's to encrypt on iOS, where that hasn't been tried on a real iPhone yet
+     * @throws UnsupportedOperationException if it's to encrypt on an iOS before 26.0, the oldest whose web view it was tried in
      */
     public fun connect(encrypts: Boolean): RtcConnection {
         if (encrypts && cannotEncrypt != null) throw UnsupportedOperationException(cannotEncrypt)
