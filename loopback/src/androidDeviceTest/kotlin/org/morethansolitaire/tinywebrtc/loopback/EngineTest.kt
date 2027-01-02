@@ -10,6 +10,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.morethansolitaire.tinywebrtc.devices.allow
+import org.morethansolitaire.tinywebrtc.devices.isEmulator
 import org.morethansolitaire.tinywebrtc.engine.EngineApi
 import org.morethansolitaire.tinywebrtc.engine.RtcEngine
 import kotlin.math.PI
@@ -77,6 +78,14 @@ class EngineTest {
     fun sendsOnlyWhatIsEncrypted() {
         assumeWebView(109, "can't encrypt")
         runBlocking { tests.sendsOnlyWhatIsEncrypted() }
+    }
+
+    @Test
+    fun keepsSendingThroughManyCryptors() {
+        assumeWebView(109, "can't encrypt")
+        // only a real phone's hardware encoder runs out of output buffers; an emulator's software one never stalls, so it would pass with or without the fix
+        assumeTrue("It needs a real phone's encoder", !isEmulator)
+        runBlocking { tests.keepsSendingThroughManyCryptors() }
     }
 
     @Test

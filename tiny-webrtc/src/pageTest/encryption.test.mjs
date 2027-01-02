@@ -78,6 +78,26 @@ class Cryptor {
     return got ?? null;
   }
 
+  /** The lengths of the frames `it` comes out as for a line that sends or receives, [] if it's kept back and [0] if it's let go empty; the empty frame that flushes the line isn't counted */
+  async outOf(name, encrypts, it) {
+    if (!this.lines.has(name)) {
+      const line = { out: [] };
+      const readable = new ReadableStream({ start: (to) => { line.in = to; } });
+      this.it.run(name, encrypts, name, { readable, writable: new WritableStream({ write: (frame) => { line.out.push(new Uint8Array(frame.data)); } }) });
+      this.lines.set(name, line);
+    }
+    const line = this.lines.get(name), at = line.out.length;
+    line.in.enqueue(it);
+    // the line takes one frame at a time, so this empty one comes out last, after anything `it` leaves
+    line.in.enqueue({ data: new ArrayBuffer(0), getMetadata: () => ({}) });
+    for (const end = Date.now() + 2000; Date.now() < end;) {
+      const n = line.out.length;
+      await later(25);
+      if (n > at && line.out.length === n) break;
+    }
+    return line.out.splice(at).slice(0, -1).map((one) => one.length);
+  }
+
   /** Has encrypting wait for `hold`; the promise is done once a frame does */
   encryptsSlowly(hold) { this.hold = hold; return new Promise((done) => { this.begun = done; }); }
 
@@ -245,6 +265,17 @@ test('sends nothing without a key', async () => {
   assert.ok(await it.encrypt(frame('opus', undefined, plain)));
   it.it.remove(1, 2);
   assert.equal(await it.encrypt(frame('opus', undefined, plain)), null);
+});
+
+test('a sender lets a frame it keeps back for want of a key go out empty, so the encoder gets its buffer back', async () => {
+  // a phone's encoder has so few output buffers that a frame kept back until the worker is collected stops it for good; an empty frame goes nowhere on the wire
+  const it = new Cryptor();
+  assert.deepEqual(await it.outOf('sends', true, frame('vp8', 'key', random(50))), [0], 'a sender without a key lets it go empty');
+  // a receiver is left as it is: what it can't decrypt stays kept back
+  assert.deepEqual(await it.outOf('reads', false, frame('vp8', 'key', random(50))), [], 'a receiver keeps it back');
+  // and once it has the key, what is encrypted still goes out, not empty
+  await it.it.key(1, 3, SECRET.slice(), true);
+  assert.deepEqual((await it.outOf('sends', true, frame('vp8', 'key', random(50)))).map((one) => one > 0), [true]);
 });
 
 test('takes a number with two names for no codec at all, for ever', async () => {

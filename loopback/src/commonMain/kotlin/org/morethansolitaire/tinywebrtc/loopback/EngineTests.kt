@@ -1344,6 +1344,57 @@ class EngineTests(private val newEngine: (RtcEngine.Events) -> RtcEngine) {
     }
 
     /**
+     * A sender given a new cryptor [swaps] times over, in a call whose other side has the key and decrypts, keeps sending all the while. A phone's hardware encoder has very few output
+     * buffers, and a frame kept back during a cryptor handover held one until the worker that encrypts was next collected; enough handovers stopped the encoder for good, so the other side
+     * stopped getting anything. The track is given to the sender the whole time, so the encoder is busy while the cryptors change. Only a real phone shows this.
+     */
+    @Throws(Exception::class)
+    suspend fun keepsSendingThroughManyCryptors(swaps: Int = 40) {
+        val events = object : RtcEngine.Events {}
+        val (engine, strangers) = List(2) { newEngine(events) }
+        val sender = Side(engine, true)
+        // the friend decrypts, so its connection encrypts too
+        val friend = Side(strangers, true)
+        sender.other = friend
+        friend.other = sender
+        try {
+            for (it in listOf(sender, friend)) it.connection.start(RtcConfig(), rollsBack = false, it)
+            val page = sender.connection.page
+            page.run(PICTURES)
+            // smaller frames come faster, so the few encoder buffers run out after fewer cryptor changes
+            page.run("drawn.size(160, 120, 0)")
+            sender.connection.addTransceiver(RtcTrack.VIDEO, null, RtcDirection.SEND_ONLY, emptyList(), emptyList())
+            agree(sender, friend)
+            val line = soon("line") { friend.received.first { it.isNotEmpty() }.single() }
+            soon("connection") { friend.state.first { it == "connected" } }
+            val eye = Eye(line.remoteTrack)
+            val key = "a secret nobody may see".encodeToByteArray()
+            // the other side has the key all along, so every cryptor the sender swaps in, which all use it, decrypts
+            Crypt(line::decrypt).it.apply {
+                setKey(0, key)
+                turn(true)
+            }
+            // the track is given to the sender over and over, as in a call where the app sends its own camera, so the encoder is busy while the cryptors change
+            page.run("setInterval(() => { try { gives(at(1).senderOf(1), drawn.track, 1); } catch (e) {} }, 30)")
+            // each new cryptor in quick succession, without waiting for it to settle, so the frames kept back in the handovers pile up before the encoder can recover — as when an app rekeys often
+            for (i in 1..swaps) {
+                Crypt(sender.connection.transceivers().single().sender::encrypt).it.apply {
+                    setKey(0, key)
+                    turn(true)
+                }
+                delay(500.milliseconds)
+            }
+            // the last cryptor stays on with the key; unless the encoder stopped, the other side still gets new frames it decrypts. Before the fix, it's stuck and none comes, which fails here.
+            val before = eye.seen.value
+            soon("decrypted frames after $swaps cryptor swaps") { eye.seen.first { it > before + 5 } }
+        } finally {
+            for (it in listOf(sender, friend)) it.connection.release()
+            engine.close()
+            strangers.close()
+        }
+    }
+
+    /**
      * In a web view that can't encrypt, nothing goes out at all, though the app does everything as if it could: its connection fails instead. Somebody without encryption, whose own web view
      * shows each frame that arrives, is there to see it.
      */

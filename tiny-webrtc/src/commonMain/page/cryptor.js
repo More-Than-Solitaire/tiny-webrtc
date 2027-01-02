@@ -166,7 +166,15 @@ function cryptor(report, own) {
         transform: (frame, to) => {
           if (frame.data.byteLength === 0) return to.enqueue(frame);
           const pass = (data) => {
-            if (!data) return;
+            // A sender gives a held-back frame's buffer back to the web view's encoder at once by emptying it and passing it on; an empty frame is packetized into nothing, so nothing of it
+            // goes out. Without this a phone's encoder, which has few buffers, can stop for good. Emptied only once encrypting is done, before enqueuing, and dropped as before if that throws.
+            // A receiver keeps back as before.
+            if (!data) {
+              if (!encrypts) return;
+              try { frame.data = new ArrayBuffer(0); } catch (e) { return; }
+              to.enqueue(frame);
+              return;
+            }
             frame.data = data.buffer;
             to.enqueue(frame);
           };

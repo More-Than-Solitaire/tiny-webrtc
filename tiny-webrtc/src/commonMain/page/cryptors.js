@@ -48,12 +48,13 @@ function sealer(report) {
     return asks.answer;
   };
   const send = (it, frame, pass) => {
-    if (!it.materials[it.index]) return say(it, 'MISSINGKEY');
+    // pass(0) lets the frame go empty, so a held-back one still gives the encoder its buffer back; the frame isn't touched while it's being encrypted, only once that's failed or there's no key
+    if (!it.materials[it.index]) { pass(0); return say(it, 'MISSINGKEY'); }
     return it.own.encrypt(frame).then((data) => {
       pass(data);
       // it can be off by now, and the app would take that for news of the next time that it's on
       if (it.isOn) say(it, 'OK');
-    }).catch(() => say(it, 'ENCRYPTIONFAILED'));
+    }).catch(() => { pass(0); return say(it, 'ENCRYPTIONFAILED'); });
   };
   const receive = (it, frame, pass) => {
     const data = new Uint8Array(frame.data), index = data[data.length - 1];
@@ -127,14 +128,22 @@ function sealer(report) {
           // there's nothing in it to hide
           if (frame.data.byteLength === 0) return to.enqueue(frame);
           if (it && !encrypts) passes(it, false);
-          if (!it || it.isOn === null || (!it.isOn && it.rules.drops)) return undefined;
+          // A sender gives a held-back frame's buffer back to the web view's encoder at once by emptying it and passing it on; an empty frame is packetized into nothing, so nothing of it goes
+          // out. Without this a held-back frame keeps the buffer until the worker is next collected, and a phone has so few that the encoder then stops for good. Emptied before it's enqueued,
+          // and if emptying throws the frame is dropped as before, never passed on. A receiver keeps back as before.
+          const drop = () => {
+            if (!encrypts) return;
+            try { frame.data = new ArrayBuffer(0); } catch (e) { return; }
+            to.enqueue(frame);
+          };
+          if (!it || it.isOn === null || (!it.isOn && it.rules.drops)) return drop();
           // the app asked for just this
           if (!it.isOn) {
             if (!encrypts) passes(it, true);
             return to.enqueue(frame);
           }
           const pass = (data) => {
-            if (!data) return;
+            if (!data) return drop();
             if (!encrypts) passes(it, true);
             frame.data = data.buffer;
             to.enqueue(frame);

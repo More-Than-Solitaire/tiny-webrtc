@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.10 (2027-01-02)
+
+### Fixed: video could stop for good on some phones
+
+- **A sender could stop sending video for good after its cryptor changed often.** A phone's hardware encoder has very few output buffers. Each frame the library kept back during a cryptor
+  handover — while a cryptor was switched on, while it had no key yet, or the moment a new one took another's place — held one of those buffers until the worker that encrypts was next
+  collected. Enough kept-back frames used them all up, and then the encoder sent nothing more in that line, so the other side's picture froze. On an Android 16 phone it took 9 to 28 cryptor
+  changes; changing the key of the same cryptor with `setKey` was another way to it.
+  - **Who:** apps that encrypt and send video and change the cryptor again and again during a call. `TinyWebRtc` with an `EncryptionConfig` and `tiny-webrtc-compat`'s `FrameCryptor` have had
+    this since 0.7.0, the engine's `connect(encrypts = true)` since 0.11.0. Sound isn't affected, as its encoder isn't the phone's, nor is a call whose cryptor stays as it is.
+  - **Nothing ever went out that wasn't encrypted** — the picture only froze. The library now empties a frame it keeps back and passes it on, rather than holding it, so the encoder gets its
+    buffer back at once; an empty frame is packetized into nothing, so none of the picture leaves. A frame that's switched off and meant to go out as it is still does, and what a receiver
+    can't decrypt is still kept back.
+
 ## 0.12.9 (2027-01-01)
 
 ### Security: please update if your app encrypts
