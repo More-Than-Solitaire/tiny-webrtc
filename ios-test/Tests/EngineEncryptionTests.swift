@@ -48,6 +48,9 @@ final class EngineEncryptionWebRtcTests: XCTestCase {
     func testPlaysNothingPlainOnceTheAppStoppedLines() async throws { try await tests.playsNothingPlain(way: .stopped, isStrict: true) }
 
     @MainActor
+    func testTriesLines() async throws { try await inWebPage { try await LinesTrialKt.iosTriesLines(page: $0) } }
+
+    @MainActor
     func testWatchesStoppedLines() async throws { try await tests.watchesStoppedLines(minutes: 14) }
 
     @MainActor
