@@ -97,9 +97,8 @@ window.copies = window.copies || (() => {
     };
     look();
   }
-  // follows the video of [it], which can get another stream, as that of a camera does, or be turned off and on
-  function follow(number, it) {
-    if (all.get(number) !== it) return;
+  // looks what there is of the video of [it] now
+  function look(number, it) {
     const stream = streamOf(it.name), isOn = !!stream && stream.getVideoTracks()[0].enabled !== false;
     if (stream !== it.stream || isOn !== it.isOn) {
       it.stop();
@@ -108,6 +107,11 @@ window.copies = window.copies || (() => {
       it.stop = it.next = () => {};
       if (stream) (isOn ? copy : darken)(number, it);
     }
+  }
+  // follows the video of [it], which can get another stream, as that of a camera does, or be turned off and on
+  function follow(number, it) {
+    if (all.get(number) !== it) return;
+    look(number, it);
     later(200).then(() => follow(number, it));
   }
   return {
@@ -116,6 +120,8 @@ window.copies = window.copies || (() => {
       all.set(number, it);
       follow(number, it);
     },
+    // looks at once at the video [name], of which nothing may be copied any more if there's nothing to see now
+    check: (name) => all.forEach((it, number) => { if (it.name === name) look(number, it); }),
     next: (number) => { if (all.has(number)) all.get(number).next(); },
     stop: (number) => { if (all.has(number)) all.get(number).stop(); all.delete(number); },
   };

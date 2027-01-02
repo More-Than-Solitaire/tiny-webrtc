@@ -267,8 +267,8 @@ jobs:
   ios:
     name: iOS
     runs-on: macos-26
-    # it takes 37 on most runners, and up to 43
-    timeout-minutes: 60
+    # it took 53 minutes on 0.12.9's pull request, with the whole encryption suite; 90 leaves room. If it ever nears 75, the stopped-early family (playsNothingPlainOfLinesStoppedEarly, each Early case waits on a connection) is the slow part to split or trim.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # setup-java would download Java for a Mac, and can't when Adoptium's server is down

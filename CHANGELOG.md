@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.0 (2027-01-01)
+
+**On iOS, the engine now encrypts audio and video from device to device, as on Android,** from iOS 26.0 on. This was only tried in the simulators of
+iOS 26.0, 26.1, 26.4 and 26.5, and never on a real iPhone.
+
+- **On iOS 26.0 and later, the engine's `connect(encrypts = true)` encrypts:** the same encryption as on Android, LiveKit's format, when an app asks for it.
+  Below iOS 26.0 it throws an `UnsupportedOperationException`, as before.
+- **`TinyWebRtc` still doesn't encrypt on iOS:** a connection with an `EncryptionConfig` closes with a `failure` there.
+
 ## 0.12.9 (2027-01-01)
 
 ### Security: please update if your app encrypts

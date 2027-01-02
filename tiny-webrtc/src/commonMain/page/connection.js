@@ -5,6 +5,11 @@ function tell(type, value, key) {
 }
 // so that channels.js calls the other side's channels -1, -2 and so on; the app calls its own 1, 2 and so on
 main = true;
+// also if it takes longer, as the page may only end after that
+whenAtRest = (then) => {
+  const waits = pc && rests(pc.getTransceivers(), true);
+  if (waits) waits.then(then); else then();
+};
 // what the app was told last of both descriptions and of the link
 const known = { local: '', remote: '', link: 'new', ice: 'new' };
 // tells the app the descriptions that changed, with the candidates there are by now
@@ -54,7 +59,8 @@ function start(configuration, rollsBack) {
   configuration.sdpSemantics = 'unified-plan';
   if (isSealed) {
     // Chrome 86 is the first that knows the rule below, and others ignore it, so there it would be sent and played as it is. Up to 108, frames can get lost on their way back from a worker.
-    if (!(chromium >= 109) || !window.isSecureContext || !window.crypto || !crypto.subtle || !(window.RTCRtpScriptTransform || RTCRtpSender.prototype.createEncodedStreams)) {
+    // WebKit doesn't know it either, and gets it from rule.js.
+    if (!(chromium >= 109 || window.holdsBack) || !window.isSecureContext || !window.crypto || !crypto.subtle || !(window.RTCRtpScriptTransform || RTCRtpSender.prototype.createEncodedStreams)) {
       return fail(new Error("This web view can't encrypt audio and video"));
     }
     // the web view's own rule: nothing is sent or played of a line before its frames go through a script
@@ -171,10 +177,10 @@ function setRemote(it) {
   // Chrome 69 refuses every description with this line, which Google's library and today's web views have in all their offers. It's about audio and video,
   // and a side that doesn't know it needn't answer it.
   if (chromium < 71) it.sdp = it.sdp.replace(/^a=extmap-allow-mixed\r?\n/gm, '');
-  const before = theirs;
+  // first, as it throws if there's nothing in a line that can be encrypted
+  const seen = fits.to(fitTones(it.sdp), isSealed), before = theirs;
   // channels.js reads from it how much the other side takes, which it wants to know as soon as a channel opens
   if (it.type !== 'rollback') theirs = it.sdp;
-  const seen = fits.to(fitTones(it.sdp));
   if (seen !== it.sdp) {
     fitted.unshift(it.sdp);
     fitted.length = Math.min(2, fitted.length);
@@ -234,6 +240,6 @@ return {
   // whether the app is closing it gracefully, so that a failure needn't cut what still waits to go out
   get closing() { return ending; },
   start, openChannel, send, sendBytes, closeChannel, step, restart, offer, answer, setLocal, setRemote, addCandidate, configure, tellStats, tellLineStats, close, cut,
-  addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, hushLine, watch, hearLines, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
+  addTrack, settled, addTransceiver, setTrack, removeTrack, setStreams, setDirection, stopLine, hear, hushLine, shadeLine, watch, hearLines, setPlayout, setRecording, setParameters, preferCodecs, sendTones,
   senderOf, receiverOf, playedNow, startAgain, ask,
 };

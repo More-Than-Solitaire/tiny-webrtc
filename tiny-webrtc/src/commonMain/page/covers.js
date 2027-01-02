@@ -35,9 +35,9 @@ const unreceiving = (part) => part.replace(/^a=sendrecv\r\n/gm, 'a=sendonly\r\n'
 const originIn = (sdp) => (/^o=\S+ (\S+ \S+)/m.exec(sdp) || [])[1];
 // the mid of each line of a description, or undefined for one without
 const midsIn = (it) => ((it || {}).sdp || '').split(/^m=/m).slice(1).map(midIn);
-// What a connection made of a side's description, whose text [sdp] is WebRTC's own: for each line for sound or pictures its mid, whether it's sound, whether it's turned down, whether that side sends in it, and whether a source and a track are
+// What a connection made of a side's description, whose text [sdp] is WebRTC's own: for each line its mid, whether it's for sound or pictures, whether it's sound, whether it's turned down, whether that side sends in it, and whether a source and a track are
 // named. A server can write a text that WebRTC reads in another way than a script. What the server chose is in there as it was, also what a script takes for the end of a line, so it's only taken apart where WebRTC does.
-function readBack(sdp) {
+function readAll(sdp) {
   const parts = [];
   sdp.split('\r\n').forEach((text) => {
     if (text.indexOf('m=') === 0) parts.push({ isMedia: /^m=(audio|video) /.test(text), isSound: /^m=audio /.test(text), mid: null, sends: true, isNamed: false, hasTrack: false, isOff: /^m=\S+ 0 /.test(text) });
@@ -50,8 +50,10 @@ function readBack(sdp) {
     // a line in use has the port of one of its candidates, which can be 0 as well
     if (text === 'a=bundle-only' || /^a=candidate:\S+ \d+ udp \S+ \S+ 0 /i.test(text)) part.isOff = false;
   });
-  return parts.filter((part) => part.isMedia);
+  return parts;
 }
+// the same of the lines for sound and pictures only
+const readBack = (sdp) => readAll(sdp).filter((part) => part.isMedia);
 // The lines that the scripts go by, and how each has to be written: as in its RFC, with nothing but spaces after that. WebRTC reads some others too, and not as a script does: to it, `a=mid::0` is the name 0, and `a=recvonlyx` is nothing.
 // So whoever reads another one in a script has to add it here.
 const readHere = /^(m=|a=((mid|msid|ssrc|ssrc-group|group)([: ]|$)|sendrecv|sendonly|recvonly|inactive|bundle-only))/;
@@ -106,8 +108,10 @@ function hush(pc, lines) {
     pc.hushLine(lines[i], false);
   });
 }
-// WebKit can't go on from a provisional answer. It has none of its own that keeps anything back either, so all lines this side offers go through what decrypts before that, see encryption.js.
+// WebKit can't go on from a provisional answer. It has none of its own that keeps anything back either, so all lines this side offers go through what decrypts before that, see encryption.js and rule.js.
 const goesOnFromProvisional = /Chrome\//.test(navigator.userAgent);
+// whether an answer can have several steps, which rule.js, before this, has WebKit do in another way
+const hasSteps = goesOnFromProvisional || !!window.holdsBack;
 window.RTCPeerConnection = class extends PlainConnection {
   constructor(configuration) {
     super(configuration);
@@ -129,8 +133,9 @@ window.RTCPeerConnection = class extends PlainConnection {
   // ends the connection, as half of a description is there, which the app can't know
   end(e) {
     const it = at(this.number);
-    // the app closed it meanwhile
-    if (!it) return;
+    // the app closed it meanwhile, or it ended already: rule.js's endOnce and this class's giveUp can both reach here for one failure, and the first reason is the true one
+    if (!it || this.ended) return;
+    this.ended = true;
     bridge.post(this.number + ' failed 0\n' + e);
     // the app is already closing; cutting now would drop what still waits to go out
     if (!it.closing) it.cut();
@@ -258,15 +263,19 @@ window.RTCPeerConnection = class extends PlainConnection {
     // For lines for sound, by their mids: all numbers, the names of the sources of those that may stay silent if nothing else is done, and of those of which WebRTC isn't told them.
     const sources = new Map(), unsure = new Map(), untold = new Map(), changed = new Set(), late = new Set();
     eachLine(sdp, (part, mid) => {
-      if (!goesOnFromProvisional || !/^audio/.test(part)) return;
+      if (!hasSteps || !/^audio/.test(part)) return;
       const had = (!isNew(mid) && this.sources.get(mid)) || [], now = sourcesIn(part);
       sources.set(mid, now.length ? now : had);
-      if (this.untold.has(mid) || now.some((one) => had.indexOf(one) < 0)) changed.add(mid);
+      const wasUntold = this.untold.has(mid);
+      if (wasUntold || now.some((one) => had.indexOf(one) < 0)) changed.add(mid);
       if (now.length && !isNew(mid) && !this.named.has(mid) && !this.untold.has(mid)) late.add(mid);
-      if (had.length && now.length) unsure.set(mid, part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join(''));
+      const names = () => part.match(/^a=(ssrc|msid).*/gm).map((text) => text.replace(/\r?$/, '\r\n')).join('');
+      if (had.length && now.length) unsure.set(mid, names());
       // they stay out until nobody hears the line, see settle
-      if (this.untold.has(mid) && unsure.has(mid)) untold.set(mid, unsure.get(mid));
+      if (wasUntold && unsure.has(mid)) untold.set(mid, unsure.get(mid));
     });
+    let bringsNames = false;
+    if (hasSteps) eachLine(sdp, (part, mid) => { bringsNames = bringsNames || (isNew(mid) && sourcesIn(part).length > 0); });
     // The server may not know yet that the app stopped a line, which it can do at any time, so this is made anew when it's given. What such a line names isn't kept back any more, unlike what nobody named.
     const real = () => eachLine(sdp, (part, mid) => {
       if (this.isStopped(mid)) return unnamed(quiet(part));
@@ -358,7 +367,9 @@ window.RTCPeerConnection = class extends PlainConnection {
     // for all others. It sets the second as long as there's no name, and then leaves it as it is, whatever the app does to the track. So it has to be 0 by the time a name comes, or sound that nobody named would be heard in
     // a line that the app muted or stopped.
     const unheard = !isStepwise ? [] : this.getTransceivers().filter((t) => !this.covered.has(t) || late.has(t.mid)), ends = [hush(this, unheard)], unhush = () => ends.forEach((end) => end());
-    return (isStepwise && made !== bare ? cover() : Promise.resolve()).then(() => strays).then((all) => {
+    // In WebKit a new line comes without sources first too, and all of them are kept back once it's there. It needs their names right after that, or it would stay silent if packets don't say which line they're for.
+    const begin = () => (isStepwise ? (made !== bare ? cover() : Promise.resolve()) : bringsNames ? goOn(type, real()) : Promise.resolve());
+    return begin().then(() => strays).then((all) => {
       unsure.forEach((names, mid) => { if (!all.has(mid) && !changed.has(mid)) unsure.delete(mid); });
       return unsure.size && settle();
     }).then(() => goOn(it.type, real())).then(() => {
@@ -368,9 +379,9 @@ window.RTCPeerConnection = class extends PlainConnection {
       unhush();
     }, (e) => {
       this.toldBy = null;
-      // first, as what's refused may not be kept back
+      // first, as what's refused may not be kept back. isIn: a step was already taken, so any refusal gives up. Otherwise one that rule.js made before WebRTC saw the description (isBefore) loses no line and wakes its own lines; any other, WebKit's own included, gives up.
       if (isIn) this.giveUp(e);
-      else if (mayLose) this.giveUp(new Error("A refused offer or answer turned a line down, and that line could go on without being encrypted: " + e));
+      else if (mayLose && !e.isBefore) this.giveUp(new Error("A refused offer or answer turned a line down, and that line could go on without being encrypted: " + e));
       unhush();
       throw e;
     });

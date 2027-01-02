@@ -8,8 +8,13 @@ const sealed = new Set();
 // Gives a sender of the connection [number] a track, or none if it's null. All of the app's go this way, so that cryptors.js can keep one that can't be encrypted yet. Without that script, a
 // connection that needs it gets none at all, whatever the web view makes of its settings.
 let gives = (sender, track, number) => sender.replaceTrack(sealed.has(number) ? null : track);
-// What the web view gets to see of the other side's description, if it needs something else there (taller.js), and a part of that text as it was, by the same part of what the app gave
+// What the web view gets to see of the other side's description, if it needs something else there (taller.js), also as its connection encrypts, and a part of that text as it was, by the same part of what the app gave
 let fits = { to: (sdp) => sdp, back: (part) => part };
+// Brings what the transceivers [all] send to an end, before they end themselves: a promise of whether nothing more comes, or null if it needn't be waited for. Only rule.js does, as WebKit sends the last frames as they are.
+// If [isPatient], it goes on for as long as it takes.
+let rests = (all, isPatient) => null;
+// lets a transceiver send again that `rests` was for and that stays
+let goesOn = (t) => {};
 // Whether something of what [receiver] gets in a connection in `sealed` gets as far as the decoder, which only cryptors.js knows. What doesn't isn't heard for that, and not for want of an output.
 let isReadable = () => false;
 // makes a connection, which the app calls [number]

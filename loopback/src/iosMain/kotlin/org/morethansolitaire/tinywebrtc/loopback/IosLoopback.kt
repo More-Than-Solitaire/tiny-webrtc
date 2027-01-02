@@ -32,6 +32,24 @@ fun iosLoopback(): Loopback = Loopback(TinyWebRtc())
 @OptIn(EngineApi::class)
 fun iosEngineTests(): EngineTests = EngineTests { RtcEngine(it) }
 
+/** The same with an engine that encrypts — an app's own [RtcEngine], as on iOS 26.0 and later — and with WebKit alone, which holds nothing back */
+@OptIn(EngineApi::class)
+fun iosSealingEngineTests(): EngineTests = EngineTests("window.RTCPeerConnection = UnguardedConnection", MISORDERED) { RtcEngine(it) }
+
+/** Has lines go through what decrypts before WebRTC has them, and has new ones of this side's offer receive at once */
+private const val MISORDERED = """
+    PlainConnection.prototype.guardAll = function () {
+      return Promise.all([].concat(...this.getTransceivers().filter((t) => !isEnded(t)).map((t) => {
+        if (!this.guarded.has(t.sender)) limitCodecs(t);
+        return [this.through(t.sender, true), this.through(t.receiver, false)];
+      })));
+    };
+    PlainConnection.prototype.setLocalDescription = function (it) {
+      const set = () => UnguardedConnection.prototype.setLocalDescription.call(this, it);
+      return this.guarded ? this.between(set) : set();
+    };
+"""
+
 /** [UpstreamTests] in iOS's web view, for Swift */
 fun iosUpstreamTests(): UpstreamTests = UpstreamTests(TinyWebRtc())
 

@@ -64,7 +64,7 @@ function heedUse() {
   followAll();
 }
 function addLine(key, t, stream, ids) {
-  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, isHushed: false, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false, dtmf: null };
+  const it = { key: key, t: t, stream: stream, ids: ids, silent: null, track: null, uses: null, audio: null, isOn: true, isHushed: false, isShaded: false, volume: 1, watched: false, awaits: false, received: undefined, isSeen: false, dtmf: null };
   // gives the sender the microphone's track, or what it has without one
   it.give = (live) => {
     const track = live || (it.track ? it.silent = it.silent || placeholder(kindOf(t)) : null);
@@ -167,13 +167,25 @@ function stopLine(key) {
   it.track = null;
   leave(it);
   if (it.t.stop && !carriesOthers(it.t)) {
+    const waits = rests([it.t]);
+    stopping.add(it.t);
+    if (waits) {
+      // its track isn't stopped yet, as the line may have to stay, and the other side can take it for a new one then
+      shade(it, true);
+      // the next step waits for it, as its offer would still have the line otherwise
+      return steps = steps.then(() => waits).then((isOver) => (isOver ? whenSet(() => { it.t.receiver.track.stop(); it.t.stop(); }) : rest(it))).catch(() => {});
+    }
     // nothing is heard any more, though the line may only end in a moment
     it.t.receiver.track.stop();
-    stopping.add(it.t);
     // the next step waits for the same, and later, so it knows that the line ended
     return whenSet(() => { it.t.stop(); heedUse(); });
   }
+  rest(it);
+}
+// has a line stay that's over for the app
+function rest(it) {
   resting.set(it.t, sentIn(theirPart(it.t)));
+  stopping.delete(it.t);
   it.t.direction = 'inactive';
   it.give(null);
 }
@@ -186,6 +198,7 @@ function renew(before, t) {
   // the app still has the one before
   if (lineOf(t)) return resting.set(t, now);
   resting.delete(t);
+  goesOn(t);
   // nothing that the app chose for the one before counts
   t.direction = 'recvonly';
   t.receiver.track.enabled = true;
@@ -246,6 +259,7 @@ function playLine(it, receives) {
 // Has what a line receives be there for the app's views and sinks, or not any more; it's shown until there's something else.
 function seeLine(it, receives) {
   const name = number + '/' + it.key;
+  receives = receives && !it.isShaded;
   if (receives === it.isSeen) return;
   it.isSeen = receives;
   setFeed(name, receives ? it.t.receiver.track : null);
@@ -270,7 +284,7 @@ function startAgain() {
 document.addEventListener('visibilitychange', resumeAll);
 function hearLine(it) {
   // one that ends is already off, and would be heard again until the other side knows
-  const isOn = it.isOn && !isStopped(it.t);
+  const isOn = it.isOn && !isStopped(it.t) && !it.isShaded;
   it.t.receiver.track.enabled = isOn;
   if (!it.audio) return;
   playAt(it.audio, it.t.receiver.track, Math.min(1, it.volume), noOutput || !mayPlay || it.volume === 0 || !isOn || it.isHushed);
@@ -281,6 +295,24 @@ function hushLine(t, isSilent) {
   if (!it) return;
   it.isHushed = isSilent;
   hearLine(it);
+}
+// Has nobody hear, see or get anything of a line, as it may end at any moment, and what comes in it isn't held back any more then. Or has it be there again, if it didn't.
+function shade(it, is) {
+  it.isShaded = is;
+  if (kindOf(it.t) === 'video') {
+    if (is) {
+      // the last picture stays, and nothing is copied for the app from here on
+      it.isSeen = false;
+      dropFeed(number + '/' + it.key);
+      if (window.copies) copies.check(number + '/' + it.key);
+    } else seeLine(it, !!it.received);
+  }
+  hearLine(it);
+}
+// the same by its transceiver, see rule.js
+function shadeLine(t, is) {
+  const it = lineOf(t);
+  if (it) shade(it, is);
 }
 const hearLines = () => lines.forEach(hearLine);
 function setPlayout(is) {

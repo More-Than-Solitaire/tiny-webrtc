@@ -150,16 +150,18 @@ const seal = new Worker(URL.createObjectURL(new Blob(['const cryptor = ' + crypt
   // A key takes a while to make, and what chooses one comes after it. The rest doesn't wait for that: if switching it on did, what's sent until then would go out as before.
   + 'const run = (e) => it[e.data[0]](...e.data.slice(1)), failed = (x) => postMessage(["failed", 0, String(x)]);'
   + 'onmessage = (e) => { if (e.data[0] === "key" || e.data[0] === "use") last = last.then(() => run(e)).catch(failed); else try { run(e); } catch (x) { failed(x); } };'
-  + 'onrtctransform = (e) => it.run(...e.transformer.options, e.transformer);'], { type: 'text/javascript' })));
+  + 'onrtctransform = (e) => it.run(...e.transformer.options, e.transformer);' + (window.sealMore || '')], { type: 'text/javascript' })));
 // What the page knows of each cryptor: the sender it's for, or null for a receiver; which keys the worker has; the one in use; and whether it's on, off, or neither yet
 const cryptors = new Map();
 // the lines that go through the worker, by their sender or receiver, and what each sender should send
 const sealedLines = new Map(), wanted = new Map();
 const bytesOf = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 const tellSeal = (type, number, value) => bridge.post('0 seal ' + number + '\n' + type + ' ' + (value === undefined ? '' : value));
+// whether what a sender gets goes through the worker, which the web view's own rule sees to; on iOS rule.js does
+let isSure = () => true;
 // Whether what a sender gets now can go out as the app wants it. A phone's encoder whose first pictures are dropped never sends any more, so until then it gets nothing.
 // While the worker makes the next key, it goes on with the one before.
-const isReady = (it) => it.isTurned && (it.isOn ? it.keys.has(it.index) || (it.sends && it.given.has(it.index)) : it.isOn === false && !it.drops);
+const isReady = (it) => isSure(it.end) && it.isTurned && (it.isOn ? it.keys.has(it.index) || (it.sends && it.given.has(it.index)) : it.isOn === false && !it.drops);
 function settleSender(sender) {
   const it = Array.from(cryptors.values()).filter((one) => one.sender === sender).pop();
   if (it) it.sends = isReady(it);

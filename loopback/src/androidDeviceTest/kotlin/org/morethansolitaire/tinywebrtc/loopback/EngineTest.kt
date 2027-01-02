@@ -209,7 +209,17 @@ class EngineTest {
     @Test
     fun playsNothingPlainOfLinesStoppedEarly() {
         assumeWebView(109, "can't encrypt")
-        runBlocking { tests.playsNothingPlainOfLinesStoppedEarly(isStrict = playsAnswers(), decodesStopped = decodesStoppedLines()) }
+        val all = EngineTests.Early.entries.filter { it.isByApp }
+        runBlocking {
+            for (it in all) {
+                tests.playsNothingPlainOfLinesStoppedEarly(
+                    it,
+                    isStrict = playsAnswers(),
+                    decodesStopped = decodesStoppedLines(),
+                    decodesUntilAgreed = false,
+                )
+            }
+        }
     }
 
     /** The tone that a page makes up is played aloud here if something is wrong, and always to see that this would notice */
@@ -288,6 +298,12 @@ class EngineTest {
                     EngineTests.Way.LATE,
                 )
         runBlocking { tests.playsNothingPlain(way, isStrict = !isOwn || playsAnswers()) }
+    }
+
+    @Test
+    fun sendsNothingPlainAsACallGoesOn() {
+        assumeWebView(109, "can't encrypt")
+        runBlocking { tests.sendsNothingPlainAsACallGoesOn() }
     }
 
     @Test

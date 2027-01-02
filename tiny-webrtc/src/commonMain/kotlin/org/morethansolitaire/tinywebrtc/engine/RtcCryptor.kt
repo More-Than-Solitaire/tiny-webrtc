@@ -76,7 +76,11 @@ public class RtcCryptor internal constructor(private val page: FactoryPage, inte
 }
 
 /** The cryptors of [engine]; an engine only has these once its app asked for encryption, so that others don't get the code */
-internal class Cryptors(private val engine: RtcEngine) {
+internal class Cryptors(
+    private val engine: RtcEngine,
+    /** What this system's web view needs besides, to hold back what isn't encrypted, or nothing */
+    private val more: String,
+) {
     /** Guards the three below */
     private val lock = Lock()
 
@@ -92,9 +96,14 @@ internal class Cryptors(private val engine: RtcEngine) {
 
     /** Has [page], which is a new one or has no connection that encrypts yet, get what does it */
     fun start(page: FactoryPage) {
-        // by itself, so that nothing is played as it is also if the other can't start its worker
-        page.run(PageScripts.COVERS)
+        // by itself, so that nothing is played as it is also if the other can't start its worker; what this system needs besides goes below it, and needs the worker
+        if (more.isEmpty()) page.run(PageScripts.COVERS)
         page.run("${PageScripts.CRYPTOR}\n${PageScripts.CRYPTORS}")
+        if (more.isNotEmpty()) {
+            page.run(more)
+            // never as a part of a longer text, which would put it into each app twice
+            page.run(PageScripts.COVERS)
+        }
     }
 
     /** Has [page] send and play nothing of its [connection] but what goes through cryptors, before that begins. It's by itself, so that it counts also if the web view can't run the script above. */

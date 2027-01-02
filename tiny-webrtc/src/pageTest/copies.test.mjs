@@ -159,6 +159,24 @@ test('in the engine\'s page, it copies what a feed has', async () => {
   assert.equal(page.posts.length, 1);
 });
 
+test('whoever takes a feed away can have nothing more of it copied from then on', async () => {
+  const page = new Page();
+  delete page.context.videos;
+  page.context.feeds = new Map([['1/2', page.stream], ['1/3', page.stream]]);
+  page.js("copies.start(1, '1/2'); copies.start(2, '1/3')");
+  page.context.feeds.delete('1/2');
+  const timers = page.timers.length;
+  page.js("copies.check('1/2')");
+  // at once, and the other one goes on, with no second timer for either
+  assert.deepEqual([page.workers.map((it) => !!it.isOver), page.timers.length], [[true, false], timers]);
+  page.track.clones[0].show(new Picture(3));
+  await soon();
+  assert.equal(page.posts.length, 0);
+  page.context.feeds.set('1/2', page.stream);
+  page.js("copies.check('1/2')");
+  assert.equal(page.workers.length, 3);
+});
+
 test('one that is turned off gives black pictures, as WebKit copies it as if it was on', async () => {
   const page = new Page();
   Object.assign(page.track, { enabled: true, getSettings: () => ({ width: 32, height: 24 }) });

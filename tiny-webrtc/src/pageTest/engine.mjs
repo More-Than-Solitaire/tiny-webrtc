@@ -250,16 +250,18 @@ export class FakeMedia extends FakeConnection {
     if (this.keepsEnded) this.lines.forEach((it) => { if (it.stopped) it.mid = null; });
     else this.lines = this.lines.filter((it) => !it.stopped);
   }
+  /** Whether the other side's description makes a line with a name that isn't there yet */
+  makes() { return true; }
   /** What this side does in a line as far as both agree on */
   ownWay(line) { return line.direction; }
   async setLocalDescription(it) {
-    this.lines.forEach((line) => { line.mid = line.mid ?? line.next; });
+    this.lines.forEach((line) => { line.mid = line.mid ?? line.next ?? null; });
     if (it.type === 'answer') this.agree();
     return super.setLocalDescription(it);
   }
   async setRemoteDescription(it) {
     this.remote = it;
-    for (const [, mid] of it.sdp.matchAll(/a=mid:(\S+)/g)) if (!this.lines.some((line) => line.mid === mid)) this.line(null, 'recvonly', null, mid);
+    for (const [, mid] of it.sdp.matchAll(/a=mid:(\S+)/g)) if (!this.lines.some((line) => line.mid === mid) && this.makes(mid, it)) this.line(null, 'recvonly', null, mid);
     if (it.type === 'answer') this.agree();
     return super.setRemoteDescription(it);
   }
